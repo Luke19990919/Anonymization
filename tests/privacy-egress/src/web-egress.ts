@@ -12,7 +12,8 @@
  *   W4 no-side-channel-egress  禁用 MediaRecorder、createDataChannel、toDataURL、toBlob、
  *                             convertToBlob、sendBeacon（網頁版不錄影，也不匯出影格；ADR-001 §決定 5、架構 §10）。
  *   W5 no-math-random          見 common.ts。
- *   W6 room-id-in-fragment     不可讀 location.search：房間 ID 只放在 URL fragment（ADR-002 §1）。
+ *   W6 room-id-in-fragment     不可讀 location.search，字串裡也不可出現 ?room=／&room=：房間 ID 只放 URL fragment，
+ *                             /turn-credentials 用 POST body（ADR-002 §1、contracts v0.4）。
  *   W7 ocr-self-hosted         原始碼不可寫死公開 CDN 網址；tesseract.js 的 createWorker 必須指定
  *                             workerPath／corePath／langPath（否則預設從 jsDelivr 下載，ADR-002 §2）。
  *
@@ -248,6 +249,10 @@ class FileAnalyzer {
       }
       if (ts.isPropertyAccessExpression(n) && n.name.text === 'search' && isLocation(n.expression) && !hasAllowComment(sf, n)) {
         out.push({ rule: 'room-id-in-fragment', file, line: lineOf(sf, n), message: 'location.search is forbidden: the room ID lives in the URL fragment (#room=...) so it never reaches servers, logs or Referer (ADR-002 §1).' });
+      }
+      if ((ts.isStringLiteralLike(n) || ts.isTemplateHead(n) || ts.isTemplateMiddle(n) || ts.isTemplateTail(n)) &&
+          /[?&]room=/.test(n.text) && !hasAllowComment(sf, n)) {
+        out.push({ rule: 'room-id-in-fragment', file, line: lineOf(sf, n), message: 'Room ID in a query string (?room=). Use the URL fragment for pages and a POST JSON body for /turn-credentials (ADR-002 §1, contracts v0.4).' });
       }
       if (ts.isStringLiteralLike(n) && CDN_URL.test(n.text) && !hasAllowComment(sf, n)) {
         out.push({ rule: 'ocr-self-hosted', file, line: lineOf(sf, n), message: 'Hard-coded public CDN URL. OCR WASM, workers and language data must be served same-origin from /ocr/ (ADR-002 §2).' });

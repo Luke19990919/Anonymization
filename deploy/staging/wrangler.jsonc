@@ -1,0 +1,34 @@
+// 測試站（ADR-012）：網頁版靜態檔與信令放在同一個 Worker、同一個網域。
+// 前面以 Cloudflare Access 保護，只有允許的 email 能進入。
+// 部署：pnpm deploy:staging（見根目錄 package.json）。部署前必須先建立 Access 門禁。
+{
+  "$schema": "../../node_modules/wrangler/config-schema.json",
+  "name": "anonymization-staging",
+  "main": "../../services/signaling/src/index.ts",
+  "compatibility_date": "2026-12-01",
+  // Access 門禁（app 89661a33…，只允許擁有者 email）已在部署前建立（ADR-012 §3）
+  "workers_dev": true,
+  "preview_urls": false,
+  "assets": {
+    "directory": "../../apps/web/dist",
+    "binding": "ASSETS",
+    "html_handling": "auto-trailing-slash",
+    "not_found_handling": "404-page",
+    // 只有信令路徑交給 Worker，其他路徑都由靜態檔處理
+    "run_worker_first": ["/room/*", "/turn-credentials", "/health"]
+  },
+  "durable_objects": {
+    "bindings": [{ "name": "ROOMS", "class_name": "Room" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Room"] }],
+  "vars": {
+    // 部署時填入測試站自己的網域，例如 "https://anonymization-staging.<subdomain>.workers.dev"
+    "ALLOWED_ORIGINS": "https://anonymization-staging.akye2350.workers.dev"
+  },
+  "ratelimits": [
+    { "name": "TURN_RATE_LIMITER", "namespace_id": "1001", "simple": { "limit": 10, "period": 60 } }
+  ],
+  // ADR-002 §1：信令路徑 /room/<roomId> 含 roomId，不得進日誌。在改成固定路徑之前，一律關閉 observability
+  "observability": { "enabled": false }
+  // 機密：TURN_KEY_ID、TURN_KEY_API_TOKEN 以 wrangler secret put --config deploy/staging/wrangler.jsonc 設定
+}

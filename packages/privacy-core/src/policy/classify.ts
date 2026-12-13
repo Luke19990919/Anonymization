@@ -12,10 +12,11 @@
  * 不確定時預設遮蔽（contracts §2）。一般金額絕不輸出為 Candidate（planMasks 會遮所有 Candidate）。
  * 畫面文字只當資料處理，不執行、不影響政策。
  */
-import type { Candidate, Category, Rect, TextBox } from '../types.js';
+import type { Candidate, Category, Rect, TextBox, TextSpan } from '../types.js';
 import type { PageContext } from './context.js';
 import {
   ACCOUNT_CONTEXT_CUES,
+  AVAILABLE_CREDIT_LABELS,
   BALANCE_LABELS,
   FORM_CUES,
   GENERIC_FORM_LABELS,
@@ -35,7 +36,7 @@ import {
   type PiiField,
 } from './lexicon.js';
 import { KEEP_REASONS, REASON_CODES } from './reasons.js';
-import { compact, containsEmbeddedName, containsSecret, detectPattern, looksLikeAddress, looksLikeName, findTerm, isNumericLike, lower, parseAmount, type AmountParse, type PatternHit } from './text.js';
+import { compact, containsEmbeddedName, containsSecret, detectPattern, looksLikeAddress, looksLikeName, findTerm, fuzzyFindTerm, isNumericLike, lower, parseAmount, type AmountParse, type PatternHit } from './text.js';
 
 export type AmountSemantic = 'balance' | 'other_amount' | 'unknown';
 
@@ -48,6 +49,8 @@ export type Decision = {
   confidence: number;
   /** 金額方框的語意判斷（非金額方框不填）。 */
   amount?: AmountSemantic;
+  /** contracts v0.5：只遮方框中這段文字（UTF-16 [start, end)）；沒有就遮整個框。 */
+  span?: TextSpan;
 };
 
 export type PageAnalysis = { isPiiForm: boolean; notificationBoxIds: string[] };
@@ -75,10 +78,10 @@ const PII_FIELD_CATEGORY: Record<PiiField, Category> = {
   account: 'account',
   card: 'card',
   password: 'password_field',
-  name: 'unknown_sensitive',
-  address: 'unknown_sensitive',
-  birthday: 'unknown_sensitive',
-  pii_other: 'unknown_sensitive',
+  name: 'personal_info',
+  address: 'personal_info',
+  birthday: 'personal_info',
+  pii_other: 'personal_info',
 };
 
 const PII_FIELD_REASON: Record<PiiField, string> = {
@@ -105,6 +108,8 @@ const PATTERN_CATEGORY: Record<PatternHit['kind'], Category> = {
 
 // ---------------- 標籤判斷 ----------------
 const MAX_LABEL_LEN = 28;
+/** 標籤字高上限（邏輯 px）。OCR 方框高約為字級的 0.95×（tesseract）到 1.45×（PP-OCR），28 涵蓋到約 19px 的標籤字。 */
+const MAX_LABEL_FONT = 28;
 
 function piiFieldOf(text: string): PiiField | undefined {
   for (const [field, terms] of PII_LABELS) if (findTerm(text, terms)) return field;
@@ -138,6 +143,21 @@ function inlinePiiField(text: string): PiiField | undefined {
   return undefined;
 }
 
+/**
+ * contracts v0.5：同框「標籤：值」中值的 UTF-16 範圍 [start, end)，讓核心只遮值。
+ * 只在 NFKC 正規化不改變長度時產生（index 才能對回原文）；算不出來就不給 span，核心會遮整個框。
+ */
+export function inlineValueSpan(text: string): TextSpan | undefined {
+  const t = text.normalize('NFKC');
+  if (t.length !== text.length) return undefined;
+  const end = t.trimEnd().length;
+  const colon = /^\s*\*?\s*[^:]{1,20}?\s*:\s*/.exec(t);
+  const sp = colon ?? /^\s*\S{1,12}?(?:\s+|(?<=[\u4e00-\u9fff])(?=[A-Za-z0-9*]))/.exec(t);
+  if (!sp) return undefined;
+  const start = sp[0].length;
+  return start > 0 && start < end ? { start, end } : undefined;
+}
+
 function buildInfo(b: TextBox): Info {
   const l = lower(b.text);
   const c = compact(b.text);
@@ -150,7 +170,7 @@ function buildInfo(b: TextBox): Info {
     if (m && /\d{2,}/.test(m[1] as string) && residue && findTerm(residue, BALANCE_LABELS) && !findTerm(residue, STRONG_OTHER_AMOUNT_LABELS)) amount = { amountText: m[1] as string, residue, masked: false };
   }
   const placeholder = isPlaceholder(b.text);
-  const shortLabel = !placeholder && b.fontPx <= 22 && c.length > 0 && c.length <= MAX_LABEL_LEN && !/\d{3,}/.test(c) && !pattern && !amount;
+  const shortLabel = !placeholder && b.fontPx <= MAX_LABEL_FONT && c.length > 0 && c.length <= MAX_LABEL_LEN && !/\d{3,}/.test(c) && !pattern && !amount;
   const inlinePii = inlinePiiField(b.text);
   const piiLabel = shortLabel && !inlinePii ? piiFieldOf(b.text) : undefined;
   const formLabel =
@@ -219,7 +239,7 @@ function isAnyLabel(i: Info): boolean {
 }
 
 /** 找標籤對應的值：先右側同列，再下方。 */
-function valueFor(all: Info[], label: Info): Info | undefined {
+function valueFor(all: Info[], label: Info, accept?: (v: Info) => boolean): Info | undefined {
   const fp = Math.max(label.box.fontPx, label.r.h / 1.2);
   const first = rightOf(all, label, Math.max(28 * fp, 480))[0];
   const d = below(all, label, 2.6 * label.r.h + 10)[0];
@@ -230,7 +250,10 @@ function valueFor(all: Info[], label: Info): Info | undefined {
   for (const c of order) {
     if (!c) continue;
     if (c.placeholder) return undefined;
-    if (!isAnyLabel(c)) return c;
+    if (isAnyLabel(c)) continue;
+    // 有判準時，較近的候選不像值（例如下一列的「可用餘額」）就試另一個方向
+    if (accept && !accept(c)) continue;
+    return c;
   }
   return undefined;
 }
@@ -244,7 +267,8 @@ function plausibleValue(field: PiiField, v: Info): boolean {
     case 'phone':
       return digits >= 7 || (stars && digits >= 3);
     case 'email':
-      return t.includes('@') || stars;
+      // OCR 小字常把 @ 讀成 e／©、把 . 讀成 ,：標籤已說是 email 時，像網域的值也算
+      return t.includes('@') || stars || /[a-z0-9]{2,}[.,]\s?(com|net|org|tw|edu|gov)\b/i.test(t);
     case 'id':
       return (/[A-Za-z]/.test(t) && digits >= 4) || (stars && digits >= 2) || /^[A-Za-z0-9._@-]{4,}$/.test(t.trim());
     case 'card':
@@ -300,7 +324,10 @@ function detectNotifications(all: Info[], ctx: PageContext): Map<string, 'text' 
   const seedOk = (i: Info): boolean => {
     if (!isNotifMeta(i) || i.compact.length > 24) return false;
     const domainOnly = i.lower.split(/[\s·•|]+/).filter(Boolean).every((t) => isDomain(t));
-    return domainOnly ? true : right(i) || bottom(i);
+    if (right(i) || bottom(i)) return true;
+    // 只有網域的種子可出現在其他位置，但不能是鍵值列中的值（例如 OCR 把「amy@example.com」讀成「amyeexample.com」，
+    // 左邊是「Email」標籤），否則會把整欄標籤誤判成通知內文
+    return domainOnly && leftOf(all, i, 400).length === 0;
   };
   const seeds = all.filter(seedOk);
   for (const seed of seeds) {
@@ -399,10 +426,16 @@ type AmountVerdict = { sem: AmountSemantic; reason: string; confidence: number }
 
 function baseLabelSemantic(text: string): 'balance' | 'other_amount' | 'quantity' | undefined {
   if (findTerm(text, QUANTITY_LABELS)) return 'quantity';
+  if (findTerm(text, AVAILABLE_CREDIT_LABELS)) return 'balance'; // ADR-006
   if (findTerm(text, STRONG_OTHER_AMOUNT_LABELS)) return 'other_amount';
   if (findTerm(text, BALANCE_LABELS)) return 'balance';
   if (findTerm(text, OTHER_AMOUNT_LABELS)) return 'other_amount';
   return undefined;
+}
+
+/** ADR-006：餘額判定的標籤若屬「可用額度」類，reason 改為 AVAILABLE_CREDIT */
+function balanceReason(labelText: string, fallback: string): string {
+  return findTerm(labelText, AVAILABLE_CREDIT_LABELS) ? REASON_CODES.AVAILABLE_CREDIT : fallback;
 }
 
 function isCell(i: Info): boolean {
@@ -413,6 +446,8 @@ function classifyAmount(all: Info[], a: Info, financePage: boolean, medianFont: 
   // 資產總覽頁：「金額」「保險」這類弱標籤代表的是持有部位
   const labelSemantic = (text: string): ReturnType<typeof baseLabelSemantic> => {
     const s = baseLabelSemantic(text);
+    // OCR 讀錯的餘額標籤（例如 Balanee、可用餘絡）：精確比對都沒命中時，模糊比對餘額詞彙
+    if (s === undefined && text.length <= 40 && fuzzyFindTerm(text, BALANCE_LABELS)) return 'balance';
     if (assetPage && s === 'other_amount' && WEAK_OTHER_LABELS.includes(compact(text).replace(/twd|ntd|usd|nt\$|元/g, ''))) return 'balance';
     return s;
   };
@@ -422,7 +457,7 @@ function classifyAmount(all: Info[], a: Info, financePage: boolean, medianFont: 
       return { sem: 'other_amount', reason: KEEP_REASONS.OTHER_AMOUNT_PRICE_CONTEXT, confidence: 0.7 };
     }
     const s = labelSemantic(a.amount.residue);
-    if (s === 'balance') return { sem: 'balance', reason: REASON_CODES.BALANCE_LABEL_INLINE, confidence: 0.95 };
+    if (s === 'balance') return { sem: 'balance', reason: balanceReason(a.amount.residue, REASON_CODES.BALANCE_LABEL_INLINE), confidence: 0.95 };
     if (s === 'other_amount') return { sem: 'other_amount', reason: KEEP_REASONS.OTHER_AMOUNT_LABEL_INLINE, confidence: 0.9 };
     if (s === 'quantity') return { sem: 'other_amount', reason: KEEP_REASONS.QUANTITY_NOT_AMOUNT, confidence: 0.85 };
     if (findTerm(a.amount.residue, PRICE_CONTEXT_CUES)) return { sem: 'other_amount', reason: KEEP_REASONS.OTHER_AMOUNT_PRICE_CONTEXT, confidence: 0.8 };
@@ -441,7 +476,7 @@ function classifyAmount(all: Info[], a: Info, financePage: boolean, medianFont: 
     const left = leftOf(all, a, rowHasDate ? Math.max(14 * a.box.fontPx, 260) : 600).filter((o) => !isCell(o))[0];
     if (left) {
       const s = labelSemantic(left.box.text);
-      if (s === 'balance') return { sem: 'balance', reason: REASON_CODES.BALANCE_LABEL_ADJ, confidence: 0.9 };
+      if (s === 'balance') return { sem: 'balance', reason: balanceReason(left.box.text, REASON_CODES.BALANCE_LABEL_ADJ), confidence: 0.9 };
       if (s === 'other_amount') return { sem: 'other_amount', reason: KEEP_REASONS.OTHER_AMOUNT_LABEL_ADJ, confidence: 0.9 };
       if (s === 'quantity') return { sem: 'other_amount', reason: KEEP_REASONS.QUANTITY_NOT_AMOUNT, confidence: 0.85 };
     }
@@ -449,7 +484,7 @@ function classifyAmount(all: Info[], a: Info, financePage: boolean, medianFont: 
     const up = above(all, a, 2.5 * h + 12).filter((o) => !isCell(o))[0];
     if (up) {
       const s = labelSemantic(up.box.text);
-      if (s === 'balance') return { sem: 'balance', reason: REASON_CODES.BALANCE_LABEL_ADJ, confidence: 0.88 };
+      if (s === 'balance') return { sem: 'balance', reason: balanceReason(up.box.text, REASON_CODES.BALANCE_LABEL_ADJ), confidence: 0.88 };
       if (s === 'other_amount') return { sem: 'other_amount', reason: KEEP_REASONS.OTHER_AMOUNT_LABEL_ADJ, confidence: 0.88 };
       if (s === 'quantity') return { sem: 'other_amount', reason: KEEP_REASONS.QUANTITY_NOT_AMOUNT, confidence: 0.85 };
     }
@@ -472,7 +507,7 @@ function classifyAmount(all: Info[], a: Info, financePage: boolean, medianFont: 
       lastTop = Math.min(lastTop, o.r.y);
       if (isCell(o)) continue;
       const s = labelSemantic(o.box.text);
-      if (s === 'balance') return { sem: 'balance', reason: REASON_CODES.BALANCE_COLUMN_HEADER, confidence: 0.88 };
+      if (s === 'balance') return { sem: 'balance', reason: balanceReason(o.box.text, REASON_CODES.BALANCE_COLUMN_HEADER), confidence: 0.88 };
       if (s === 'other_amount') return { sem: 'other_amount', reason: KEEP_REASONS.OTHER_AMOUNT_COLUMN_HEADER, confidence: 0.88 };
       if (s === 'quantity') return { sem: 'other_amount', reason: KEEP_REASONS.QUANTITY_NOT_AMOUNT, confidence: 0.85 };
       return undefined; // 第一個非數字方框就是欄標題；不屬於任何詞彙 → 交給上下文
@@ -484,7 +519,7 @@ function classifyAmount(all: Info[], a: Info, financePage: boolean, medianFont: 
     const hc = headerCellFor(headerRows, a);
     if (!hc) return undefined;
     const s = labelSemantic(hc.box.text);
-    if (s === 'balance') return { sem: 'balance', reason: REASON_CODES.BALANCE_COLUMN_HEADER, confidence: 0.88 };
+    if (s === 'balance') return { sem: 'balance', reason: balanceReason(hc.box.text, REASON_CODES.BALANCE_COLUMN_HEADER), confidence: 0.88 };
     if (s === 'other_amount') return { sem: 'other_amount', reason: KEEP_REASONS.OTHER_AMOUNT_COLUMN_HEADER, confidence: 0.88 };
     if (s === 'quantity') return { sem: 'other_amount', reason: KEEP_REASONS.QUANTITY_NOT_AMOUNT, confidence: 0.85 };
     return undefined;
@@ -550,14 +585,30 @@ function median(xs: number[]): number {
 }
 
 /** 逐框判定（含保留判定與理由），供評測與除錯；classify 只取其中要遮的。 */
-export function explain(boxes: readonly TextBox[], ctx: PageContext): { decisions: Decision[]; page: PageAnalysis } {
+/**
+ * 幾何正規化：policy 的距離門檻都以「邏輯 px（1pt）」為單位調校。分析影格中 1pt = ctx.dpiScale px
+ * （ADR-004：dpr × s）。這裡把方框、畫面尺寸、已知區域都除以 dpiScale，判斷完只回傳 boxId，不影響遮罩幾何。
+ */
+function normalizeGeometry(boxes: readonly TextBox[], ctx: PageContext): { boxes: readonly TextBox[]; ctx: PageContext } {
+  const k = ctx.dpiScale;
+  if (k === undefined || !Number.isFinite(k) || k <= 0 || Math.abs(k - 1) < 1e-6) return { boxes, ctx };
+  const sr = (r: Rect): Rect => ({ x: r.x / k, y: r.y / k, w: r.w / k, h: r.h / k });
+  const nctx: PageContext = { ...ctx, frameWidth: ctx.frameWidth / k, frameHeight: ctx.frameHeight / k, dpiScale: 1 };
+  if (ctx.knownInputFields) nctx.knownInputFields = ctx.knownInputFields.map(sr);
+  if (ctx.notificationRegions) nctx.notificationRegions = ctx.notificationRegions.map(sr);
+  return { boxes: boxes.map((b) => ({ ...b, rect: sr(b.rect), fontPx: b.fontPx / k })), ctx: nctx };
+}
+
+export function explain(rawBoxes: readonly TextBox[], rawCtx: PageContext): { decisions: Decision[]; page: PageAnalysis } {
+  const { boxes, ctx } = normalizeGeometry(rawBoxes, rawCtx);
   const all = boxes.map(buildInfo);
   const byId = new Map(all.map((i) => [i.box.id, i]));
   const decided = new Map<string, Decision>();
-  const mask = (i: Info, category: Category, reason: string, confidence: number, amount?: AmountSemantic): void => {
+  const mask = (i: Info, category: Category, reason: string, confidence: number, amount?: AmountSemantic, span?: TextSpan): void => {
     if (decided.get(i.box.id)?.action === 'mask') return; // 先到先贏（優先序由呼叫順序決定）
     const d: Decision = { boxId: i.box.id, action: 'mask', category, reason, confidence };
     if (amount) d.amount = amount;
+    if (span) d.span = span;
     decided.set(i.box.id, d);
   };
   const keep = (i: Info, reason: string, confidence: number, amount?: AmountSemantic): void => {
@@ -611,17 +662,18 @@ export function explain(boxes: readonly TextBox[], ctx: PageContext): { decision
   for (const i of all) {
     if (decided.has(i.box.id) || i.placeholder || i.piiLabel) continue;
     if (containsSecret(i.box.text)) mask(i, 'password_field', REASON_CODES.FREE_TEXT_SECRET, 0.8);
-    else if (looksLikeAddress(i.box.text)) mask(i, 'unknown_sensitive', REASON_CODES.ADDRESS_PATTERN, 0.75);
-    else if (!i.amount && looksLikeName(i.box.text)) mask(i, 'unknown_sensitive', REASON_CODES.NAME_PATTERN, 0.6);
-    else if (!i.amount && containsEmbeddedName(i.box.text)) mask(i, 'unknown_sensitive', REASON_CODES.NAME_EMBEDDED, 0.6);
+    else if (looksLikeAddress(i.box.text)) mask(i, 'personal_info', REASON_CODES.ADDRESS_PATTERN, 0.75, undefined, i.inlinePii ? inlineValueSpan(i.box.text) : undefined);
+    else if (!i.amount && looksLikeName(i.box.text)) mask(i, 'personal_info', REASON_CODES.NAME_PATTERN, 0.6, undefined, i.inlinePii ? inlineValueSpan(i.box.text) : undefined);
+    else if (!i.amount && containsEmbeddedName(i.box.text)) mask(i, 'personal_info', REASON_CODES.NAME_EMBEDDED, 0.6, undefined, i.inlinePii ? inlineValueSpan(i.box.text) : undefined);
   }
 
   // 3) 欄位標籤旁的值、同框「標籤：值」
   for (const i of all) {
-    if (i.inlinePii) mask(i, PII_FIELD_CATEGORY[i.inlinePii], PII_FIELD_REASON[i.inlinePii], 0.85);
+    if (i.inlinePii) mask(i, PII_FIELD_CATEGORY[i.inlinePii], PII_FIELD_REASON[i.inlinePii], 0.85, undefined, inlineValueSpan(i.box.text));
     if (!i.piiLabel) continue;
-    const v = valueFor(all, i);
-    if (!v || !plausibleValue(i.piiLabel, v)) continue;
+    const field = i.piiLabel;
+    const v = valueFor(all, i, (c) => plausibleValue(field, c));
+    if (!v) continue;
     // 表頭列的「姓名」欄：只遮看起來像人名的格子（避免把股票名稱當人名）
     if (i.piiLabel === 'name' && headerRowsEarly.some((r) => r.cells.includes(i)) && !looksLikeName(v.box.text)) continue;
     // 標籤旁是一般金額或已判為不敏感的編號時，不因標籤而遮
@@ -667,7 +719,11 @@ export function classify(boxes: readonly TextBox[], ctx: PageContext): Candidate
   const { decisions } = explain(boxes, ctx);
   const out: Candidate[] = [];
   for (const d of decisions) {
-    if (d.action === 'mask' && d.category) out.push({ boxId: d.boxId, category: d.category, reason: d.reason, confidence: d.confidence });
+    if (d.action === 'mask' && d.category) {
+      const c: Candidate = { boxId: d.boxId, category: d.category, reason: d.reason, confidence: d.confidence };
+      if (d.span) c.span = d.span;
+      out.push(c);
+    }
   }
   return out;
 }

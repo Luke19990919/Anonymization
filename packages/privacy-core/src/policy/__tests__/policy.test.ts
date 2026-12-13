@@ -2,6 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import type { TextBox } from '../../types.js';
 import { classify, explain, isUnresolved, luhnValid, twIdValid } from '../index.js';
+import { resolveSourceRegion } from '../../geometry/planMasks.js';
 
 const ctx = { frameWidth: 1920, frameHeight: 1080 };
 let n = 0;
@@ -119,5 +120,73 @@ describe('通知', () => {
     expect(ids.has(bs[3]!.id)).toBe(true);
     expect(ids.has(bs[0]!.id)).toBe(false);
     expect(ids.has(bs[1]!.id)).toBe(false);
+  });
+});
+
+describe('contracts v0.5：personal_info 與 span', () => {
+  it('姓名、地址用 personal_info', () => {
+    const bs = [box('姓名', 100, 100), box('王小明', 200, 100), box('地址', 100, 150), box('臺北市中正區和平東路一段100號', 200, 150)];
+    const cs = classify(bs, ctx);
+    expect(cs.find((c) => c.boxId === bs[1]!.id)?.category).toBe('personal_info');
+    expect(cs.find((c) => c.boxId === bs[3]!.id)?.category).toBe('personal_info');
+  });
+  it('同框「姓名：王小明」只給值的 span', () => {
+    const b = box('姓名：王小明', 100, 100);
+    const c = classify([b], ctx)[0];
+    expect(c?.category).toBe('personal_info');
+    expect(c?.span).toEqual({ start: 3, end: 6 });
+    expect(b.text.slice(c!.span!.start, c!.span!.end)).toBe('王小明');
+  });
+  it('沒有冒號：「收款人 王小明」', () => {
+    const b = box('收款人 王小明', 100, 100);
+    const c = classify([b], ctx)[0];
+    expect(b.text.slice(c!.span!.start, c!.span!.end)).toBe('王小明');
+  });
+  it('有 chars 時，planMasks 只遮值；沒有 chars 時遮整個框', () => {
+    const b = box('姓名：王小明', 100, 100);
+    const c = classify([b], ctx)[0]!;
+    expect(resolveSourceRegion(b, c.span).mode).toBe('box');
+    const withChars: TextBox = { ...b, chars: [...b.text].map((_, k) => ({ start: k, end: k + 1, rect: { x: 100 + k * 16, y: 100, w: 16, h: 19 } })) };
+    const r = resolveSourceRegion(withChars, c.span);
+    expect(r.mode).toBe('span');
+    expect(r.rect.x).toBe(148);
+  });
+});
+
+describe('ADR-006：可用額度視同餘額', () => {
+  it('可用額度、Available credit → balance / AVAILABLE_CREDIT；信用額度不遮', () => {
+    const bs = [
+      box('可用額度', 100, 100), box('NT$ 85,000', 360, 100),
+      box('Available credit', 100, 150), box('$4,210.00', 360, 150),
+      box('信用額度', 100, 200), box('NT$ 120,000', 360, 200),
+      box('可用信用額度 NT$ 35,000', 100, 250),
+    ];
+    const cs = classify(bs, ctx);
+    const by = (i: number) => cs.find((c) => c.boxId === bs[i]!.id);
+    expect(by(1)?.reason).toBe('AVAILABLE_CREDIT');
+    expect(by(1)?.category).toBe('balance');
+    expect(by(3)?.reason).toBe('AVAILABLE_CREDIT');
+    expect(by(5)).toBeUndefined();
+    expect(by(6)?.reason).toBe('AVAILABLE_CREDIT');
+  });
+  it('OCR 讀錯的餘額標籤（Balanee）仍遮', () => {
+    const bs = [box('Balanee', 100, 100), box('$558,382.58', 260, 100)];
+    expect(classify(bs, ctx).find((c) => c.boxId === bs[1]!.id)?.category).toBe('balance');
+  });
+});
+
+describe('ADR-004：dpiScale 幾何正規化', () => {
+  it('同一畫面以 2 倍像素擷取（dpiScale=2）時，判定與 1 倍相同', () => {
+    const one = [
+      box('Email', 100, 100), box('someone@example.com', 400, 100),
+      box('可用餘額', 100, 150), box('NT$ 123,456', 400, 150),
+      box('手續費', 100, 200), box('NT$ 20', 400, 200),
+      box('姓名', 100, 250), box('王小明', 400, 250),
+    ];
+    const two = one.map((b) => ({ ...b, rect: { x: b.rect.x * 2, y: b.rect.y * 2, w: b.rect.w * 2, h: b.rect.h * 2 }, fontPx: b.fontPx * 2 }));
+    const a = classify(one, ctx).map((c) => [c.boxId, c.category, c.reason]);
+    const b = classify(two, { frameWidth: 3840, frameHeight: 2160, dpiScale: 2 }).map((c) => [c.boxId, c.category, c.reason]);
+    expect(b).toEqual(a);
+    expect(a.length).toBe(3);
   });
 });

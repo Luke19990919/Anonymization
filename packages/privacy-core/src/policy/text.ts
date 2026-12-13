@@ -115,6 +115,8 @@ const PHONE_MASKED_RE = /(?<![\d*])(?:\+?886[\s-]?|0)9\d{1,2}[\s-]?[\d*]{3}[\s-]
 const DIGIT_GROUP_RE = /(?<![\d.,])\d+(?:[\s-]\d+)*(?![\d.,])/g;
 const DOTS_RE = /^[•●·∙⚫○◦*＊]{3,}$/;
 const MASKED_ACCOUNT_RE = /(?<![\d*])\*{1,}[\s-]?\d(?:\s?\d){2,4}(?!\d)|(?<!\d)\d{2,6}[\s-]?\*{3,}[\s-]?\*{0,6}\d{2,5}(?!\d)|(尾號|末四碼|末4碼|末五碼|尾碼|ending\s?in|last\s?4)\s*:?\s*\d(?:\s?\d){2,4}(?!\d)/i;
+const EMAIL_OCR_RE = /[a-z0-9._%+*-]+\s?@\s?[a-z0-9-]+(?:[.,]\s?[a-z0-9-]+)*[.,]\s?[a-z]{2,}/i;
+const ACCOUNT_OCR_RE = /(?<![\d.,])\d{2,6}(?:[-.]\d{1,8}){2,4}(?![\d.,])/g;
 const DATE_RE = /^(\d{2,4})[\/.-](\d{1,2})[\/.-](\d{1,2})$/;
 
 /** 對單一方框文字跑所有個資樣式偵測，回傳第一個命中（優先序：密碼點、email、身分證、卡號、電話、帳號）。 */
@@ -162,6 +164,18 @@ export function detectPattern(raw: string): PatternHit | undefined {
     }
   }
   if (MASKED_ACCOUNT_RE.test(t)) return { kind: 'account', reason: 'ACCOUNT_MASKED' };
+  // OCR 容錯（小字常見）：email 的「.」讀成「,」、「@」前後多出空白；帳號分隔的「-」讀成「.」（至少保留一個「-」，避免把金額當帳號）
+  if (EMAIL_OCR_RE.test(t)) return { kind: 'email', reason: 'EMAIL_PATTERN' };
+  for (const m of t.matchAll(ACCOUNT_OCR_RE)) {
+    const digits = m[0].replace(/\D/g, '');
+    // 至少一個「-」，或分隔符號 ≥3 個（金額最多 2 個「.」千分位誤讀；「436.02.763232.5」是帳號）
+    if (digits.length >= 10 && digits.length <= 16 && (m[0].includes('-') || (m[0].match(/[-.]/g)?.length ?? 0) >= 3)) {
+      return { kind: 'account', reason: 'ACCOUNT_PATTERN' };
+    }
+  }
+  // 身分證開頭字母被讀成符號（S→$、5；I→1 等）：只有換回字母後檢查碼正確才算
+  const lead = /(?<![A-Za-z0-9])[$§]\s?([12]\d{8})(?!\d)/.exec(t);
+  if (lead && twIdValid('S' + lead[1])) return { kind: 'id', reason: 'ID_TW_CHECKSUM' };
   return undefined;
 }
 
@@ -243,4 +257,43 @@ export function containsEmbeddedName(raw: string): boolean {
 export function containsSecret(raw: string): boolean {
   const t = raw.normalize('NFKC').toLowerCase();
   return /(密碼|password|passcode|pwd|pin碼|驗證碼|otp|安全碼)\s*(是|為|:|：|is)?\s*[a-z0-9!@#$%^&*._-]{4,}/.test(t);
+}
+
+function editDistance(a: string, b: string, cap: number): number {
+  if (Math.abs(a.length - b.length) > cap) return cap + 1;
+  let prev = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i++) {
+    const cur = [i];
+    let rowMin = i;
+    for (let j = 1; j <= b.length; j++) {
+      const v = Math.min(prev[j]! + 1, cur[j - 1]! + 1, prev[j - 1]! + (a[i - 1] === b[j - 1] ? 0 : 1));
+      cur.push(v);
+      rowMin = Math.min(rowMin, v);
+    }
+    if (rowMin > cap) return cap + 1;
+    prev = cur;
+  }
+  return prev[b.length]!;
+}
+
+/**
+ * OCR 容錯的詞彙比對（只用於「偏向遮蔽」的方向，例如餘額標籤）：
+ * ASCII 詞長 ≥5 容許 1 個編輯、≥8 容許 2 個；CJK 詞長 ≥3 容許 1 個替換。短詞不做模糊比對。
+ */
+export function fuzzyFindTerm(text: string, terms: readonly string[]): string | undefined {
+  const asciiText = lower(text).replace(/[^a-z]/g, '');
+  const cjkText = compact(text);
+  for (const t of terms) {
+    const ascii = ASCII_RE.test(t);
+    const term = ascii ? t.toLowerCase().replace(/[^a-z]/g, '') : t;
+    const cap = ascii ? (term.length >= 8 ? 2 : term.length >= 5 ? 1 : 0) : [...term].length >= 3 ? 1 : 0;
+    if (cap === 0) continue;
+    const hay = ascii ? asciiText : cjkText;
+    for (let len = term.length - cap; len <= term.length + cap; len++) {
+      for (let i = 0; i + len <= hay.length; i++) {
+        if (editDistance(term, hay.slice(i, i + len), cap) <= cap) return t;
+      }
+    }
+  }
+  return undefined;
 }

@@ -11,7 +11,7 @@ pnpm typecheck
 | 模組 | 擁有者 | 內容 |
 |---|---|---|
 | `src/types.ts` | 核心工程師 | contracts §2 型別、`CATEGORIES`、`FRAME_STATES`、`FrameSize` |
-| `src/geometry/` | 核心工程師 | `planMasks`、`expandRect`、`coverageBounds`、`pxPerPt` |
+| `src/geometry/` | 核心工程師 | `planMasks`、`resolveSourceRegion`、`resolveInkSourceRegion`、`refineToInk`、`resolveSpanCut`、`toLuma`、`expandRect`、`coverageBounds`、`pxPerPt` |
 | `src/gate/` | 核心工程師 | 逐幀狀態機、`releaseGate`、`sweepOverdue`、連續拒絕終止判斷 |
 | `src/recording/` | 核心工程師 | 錄影生命週期 reducer（§5.1／§5.2） |
 | `src/router/` | 核心工程師 | risk-router `triage()`（L0–L3 分流，§4.1）與 `compareTiles()`（L1 逐 tile 完整像素比對） |
@@ -34,6 +34,27 @@ pnpm typecheck
 - 先夾在影格內，丟棄面積為 0 的遮罩，再把有正面積重疊的遮罩反覆合併成外接矩形（只碰邊不合併）。
 - 輸出依 (y, x, sourceBoxId) 排序。
 - 候選找不到 box 時丟出 `UnlocatableCandidateError`，呼叫端應拒絕該影格。
+- span（contracts v0.5）：候選帶 `span`（UTF-16 `[start, end)`），而且文字框的 `chars` 完整覆蓋這段範圍時，只遮「和 span 有交集的字元框」的外接矩形；跨邊界的字素叢集會整個納入。
+  - 以下情況一律退回遮整個框，不丟錯：span 不合法、沒有 `chars`、`chars` 有不合法元素、`chars` 有缺口。可以用 `resolveSourceRegion()` 查實際遮的區域和退回原因。
+  - 性質測試的完整覆蓋與尺寸上限，都以「候選解析後的來源區域」為準。
+
+## 墨水校正（contracts v0.8、ADR-010）
+
+OCR 框可能比實際字形偏移半個字寬（tesseract 實測約 8px），所以遮罩的基準改成**實際墨水**，不是 OCR 框。管線順序：OCR → 合併行內片段 → `refineToInk` → classify → `planMasks(..., { luma })`。
+
+- `refineToInk(rect, luma, frame, opts)` → `{ rect, status: 'OK' | 'INK_UNRESOLVED' }`
+  - `luma`：分析影格的灰階（`Uint8Array`，長度 width × height）。
+  - 背景值 = 「OCR 框外擴 L 的視窗」中框外像素的灰階眾數（同票取較小值）；|luma − 背景| > 門檻就算墨水。
+  - 從整數化的 OCR 框四邊往外推，直到每一邊外側都有**連續 G 條**背景。只往外擴，不往內縮。
+  - 擴超過上限 L → `INK_UNRESOLVED`，`rect` = OCR 框加上 L（保守遮蔽，計入誤遮）。
+  - 預設值（**全部暫定**，由 AI 科學家用像素外露指標校準）：門檻 `INK_THRESHOLD_DEFAULT = 24`、L = 1 倍行高（`ceil(h)`）、G = `ceil(行高 / 4)`。
+  - **G 為什麼不是 1px**：同一個詞的字間縫隙常只有 1–2px，中文字筆畫之間也有橫向空白。G = 1 時，OCR 框邊緣只要落在字間縫隙，擴張就會停下，前一個字會整個外露（向量 `gap_1px_rule_would_stop_inside_word`）。
+- `resolveSpanCut(box, luma, frame, approxX, side)`：在校正後的框內，以 OCR 字元框推估的切點為中心、半徑 1 倍行高，找**整個框高都是背景、寬度 ≥ G** 的直條縫隙。取最寬的一條；同寬時取安全側（`start` 取最左、`end` 取最右），切點放在**縫隙靠值的那一緣**（`start` = 縫隙終點、`end` = 縫隙起點；ADR-010 補充 A）。縫隙已驗證為背景，planMasks 再外擴 1pt，所以仍完整覆蓋值，切點側相對值墨水也 < 2pt。找不到就回傳 `null`。
+- `toLuma(pixels, w, h, 'RGBA' | 'BGRA')`：產生 `luma` 的標準方法。`(77R + 150G + 29B) >> 8`（BT.601 整數係數，無條件捨去），不看 alpha；輸入必須緊密排列、長度剛好 w×h×4。TS 與 Rust 共用 `geometry/luma.json`，這份向量由獨立的 Python 實作產生。
+- `planMasks(boxes, cands, dpiScale, frame, ink?)`：
+  - 有 `ink` 時，沒有 `inkStatus` 的框會先自動校正；已有 `inkStatus` 的框直接使用 `rect`。
+  - span 只遮值，必須同時滿足：有 `ink`、校正結果 OK、字元幾何合法，而且每個需要的切點都找到縫隙。否則遮整個（校正後的）框。退回原因新增 `NO_INK_EVIDENCE`、`INK_UNRESOLVED`、`NO_BACKGROUND_GAP`，可用 `resolveInkSourceRegion()` 查詢。
+  - **行為變更**：沒有 `ink` 時，span 一律遮整個框。只靠 OCR 字元框決定切點，正是 ADR-010 的漏遮來源。
 
 ## Release gate
 
@@ -45,11 +66,13 @@ pnpm typecheck
 
 `test-vectors/` 下的 JSON 是跨語言規格：
 
-- `geometry/plan-masks.json`：期望值是手算的
+- `geometry/plan-masks.json`：期望值是手算的（v0.8 起不帶灰階影像，5 個 span 案例改為遮整框）
+- `geometry/luma.json`：toLuma，由獨立 Python 實作產生（0、255、無條件捨去邊界、alpha、RGBA／BGRA）
+- `geometry/ink-refine.json`：墨水校正，期望值是手算的（refine 21、span 切點 7、planMasks 端到端 4）。場景以「背景值 + 依序填色的矩形」描述，兩邊各自渲染
 - `gate/release-gate.json`
 - `gate/termination.json`
 - `recording/lifecycle.json`
 - `risk-router/triage.json`（46 個手寫案例）、`risk-router/tiles.json`
-- `geometry/plan-masks-random.json`、`risk-router/triage-random.json`：期望值由 TS 產生，Rust 逐筆比對，用 `pnpm vectors:update` 更新
+- `geometry/plan-masks-random.json`、`geometry/ink-refine-random.json`（refine 300、span planMasks 150）、`risk-router/triage-random.json`：期望值由 TS 產生，Rust 逐筆比對，用 `pnpm vectors:update` 更新
 
 Rust 版應該讀取同一批檔案，結果必須相同。TS 測試另外有隨機性質測試（決定性種子）和 7! 種事件交錯的競爭測試。

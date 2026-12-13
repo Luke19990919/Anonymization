@@ -1,0 +1,270 @@
+{
+ "model": "hfl/rbt3",
+ "no_rule": false,
+ "params": 38478338,
+ "train_seconds": 288,
+ "train_boxes_model_part": 28229,
+ "dev": "devset.jsonl#layout=pii_form",
+ "rule_only": {
+  "total_recall": 0.9971771347918137,
+  "per_kind": {
+   "email": 1.0,
+   "id_number": 1.0,
+   "input_value": 0.9844357976653697,
+   "notification_text": 1.0,
+   "phone": 1.0,
+   "pii_value": 1.0
+  },
+  "other_amount_retention": null,
+  "overmask": 0.0
+ },
+ "routed_fraction": 0.8685770750988142,
+ "hybrid": [
+  {
+   "threshold": 0.5,
+   "routed": false,
+   "total_recall": 0.7268877911079746,
+   "per_kind": {
+    "email": 1.0,
+    "id_number": 1.0,
+    "input_value": 0.011673151750972763,
+    "notification_text": 1.0,
+    "phone": 1.0,
+    "pii_value": 0.7461832061068703
+   },
+   "per_kind_n": {
+    "email": [
+     128,
+     128
+    ],
+    "id_number": [
+     137,
+     137
+    ],
+    "input_value": [
+     3,
+     257
+    ],
+    "notification_text": [
+     104,
+     104
+    ],
+    "phone": [
+     267,
+     267
+    ],
+    "pii_value": [
+     391,
+     524
+    ]
+   },
+   "other_amount_retention": null,
+   "overmask": 0.0
+  },
+  {
+   "threshold": 0.3,
+   "routed": false,
+   "total_recall": 0.7311220889202541,
+   "per_kind": {
+    "email": 1.0,
+    "id_number": 1.0,
+    "input_value": 0.03501945525291829,
+    "notification_text": 1.0,
+    "phone": 1.0,
+    "pii_value": 0.7461832061068703
+   },
+   "per_kind_n": {
+    "email": [
+     128,
+     128
+    ],
+    "id_number": [
+     137,
+     137
+    ],
+    "input_value": [
+     9,
+     257
+    ],
+    "notification_text": [
+     104,
+     104
+    ],
+    "phone": [
+     267,
+     267
+    ],
+    "pii_value": [
+     391,
+     524
+    ]
+   },
+   "other_amount_retention": null,
+   "overmask": 0.0
+  },
+  {
+   "threshold": 0.15,
+   "routed": false,
+   "total_recall": 0.7374735356386732,
+   "per_kind": {
+    "email": 1.0,
+    "id_number": 1.0,
+    "input_value": 0.07003891050583658,
+    "notification_text": 1.0,
+    "phone": 1.0,
+    "pii_value": 0.7461832061068703
+   },
+   "per_kind_n": {
+    "email": [
+     128,
+     128
+    ],
+    "id_number": [
+     137,
+     137
+    ],
+    "input_value": [
+     18,
+     257
+    ],
+    "notification_text": [
+     104,
+     104
+    ],
+    "phone": [
+     267,
+     267
+    ],
+    "pii_value": [
+     391,
+     524
+    ]
+   },
+   "other_amount_retention": null,
+   "overmask": 0.0
+  },
+  {
+   "threshold": 0.05,
+   "routed": false,
+   "total_recall": 0.744530698659139,
+   "per_kind": {
+    "email": 1.0,
+    "id_number": 1.0,
+    "input_value": 0.10894941634241245,
+    "notification_text": 1.0,
+    "phone": 1.0,
+    "pii_value": 0.7461832061068703
+   },
+   "per_kind_n": {
+    "email": [
+     128,
+     128
+    ],
+    "id_number": [
+     137,
+     137
+    ],
+    "input_value": [
+     28,
+     257
+    ],
+    "notification_text": [
+     104,
+     104
+    ],
+    "phone": [
+     267,
+     267
+    ],
+    "pii_value": [
+     391,
+     524
+    ]
+   },
+   "other_amount_retention": null,
+   "overmask": 0.0
+  },
+  {
+   "threshold": 0.5,
+   "routed": true,
+   "total_recall": 0.7268877911079746,
+   "per_kind": {
+    "email": 1.0,
+    "id_number": 1.0,
+    "input_value": 0.011673151750972763,
+    "notification_text": 1.0,
+    "phone": 1.0,
+    "pii_value": 0.7461832061068703
+   },
+   "per_kind_n": {
+    "email": [
+     128,
+     128
+    ],
+    "id_number": [
+     137,
+     137
+    ],
+    "input_value": [
+     3,
+     257
+    ],
+    "notification_text": [
+     104,
+     104
+    ],
+    "phone": [
+     267,
+     267
+    ],
+    "pii_value": [
+     391,
+     524
+    ]
+   },
+   "other_amount_retention": null,
+   "overmask": 0.0
+  },
+  {
+   "threshold": 0.15,
+   "routed": true,
+   "total_recall": 0.7374735356386732,
+   "per_kind": {
+    "email": 1.0,
+    "id_number": 1.0,
+    "input_value": 0.07003891050583658,
+    "notification_text": 1.0,
+    "phone": 1.0,
+    "pii_value": 0.7461832061068703
+   },
+   "per_kind_n": {
+    "email": [
+     128,
+     128
+    ],
+    "id_number": [
+     137,
+     137
+    ],
+    "input_value": [
+     18,
+     257
+    ],
+    "notification_text": [
+     104,
+     104
+    ],
+    "phone": [
+     267,
+     267
+    ],
+    "pii_value": [
+     391,
+     524
+    ]
+   },
+   "other_amount_retention": null,
+   "overmask": 0.0
+  }
+ ]
+}

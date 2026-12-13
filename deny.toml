@@ -1,0 +1,66 @@
+# cargo-deny 設定（QA／DevSecOps 維護；變更授權清單或例外需 PM 核准）
+# 本機：cargo deny --locked check advisories licenses bans sources
+# 工具版本：cargo-deny 0.22.3（與 .github/workflows/ci.yml 一致）
+
+[graph]
+# 不限定 target：macOS／Windows 原生相依也要檢查（桌面版）
+all-features = true
+
+[output]
+feature-depth = 1
+
+# ---------------------------------------------------------------------------
+# 安全公告（RustSec advisory DB）
+# 漏洞一律拒絕；unmaintained／unsound 也拒絕；被 yank 的版本拒絕。
+# 要忽略某則公告，必須寫明 ID、理由與到期檢討日，並經 PM 核准。
+# ---------------------------------------------------------------------------
+[advisories]
+unmaintained = "all"
+unsound = "all"
+yanked = "deny"
+ignore = []
+
+# ---------------------------------------------------------------------------
+# 授權：只允許 MIT、Apache-2.0、BSD-3-Clause。其他授權一律拒絕，除非 PM 核准，
+# 核准後以「單一 crate 的例外」加入 exceptions，不擴大全域 allow。
+# ---------------------------------------------------------------------------
+[licenses]
+allow = ["MIT", "Apache-2.0", "BSD-3-Clause"]
+confidence-threshold = 0.93
+exceptions = [
+  # PM 核准（2026-12-14）：unicode-ident 的授權為 "(MIT OR Apache-2.0) AND Unicode-3.0"。
+  # 由 proc-macro2／syn 帶入（serde_derive 必需），只在編譯期使用；Unicode-3.0 為 OSI 核准的寬鬆授權，
+  # 要求保留著作權聲明 → 已列入 crates/README.md 授權清單（打包聲明）。只放行此 crate，不擴大全域 allow。
+  { crate = "unicode-ident", allow = ["Unicode-3.0"] },
+]
+
+# 本 repo 自己的 crate 都是 publish = false、license = "UNLICENSED"，不檢查
+[licenses.private]
+ignore = true
+
+# ---------------------------------------------------------------------------
+# 相依禁令：同一個 crate 出現多個版本即失敗；確有必要時在 skip 列例外並寫理由。
+# ---------------------------------------------------------------------------
+[bans]
+multiple-versions = "deny"
+wildcards = "deny"
+allow-wildcard-paths = true # workspace 內 path 相依（frame-contracts = { path = ... }）
+highlight = "all"
+workspace-default-features = "allow"
+external-default-features = "allow"
+deny = []
+skip = [
+  # curve25519-dalek-derive 0.1.1（目前最新版）仍依賴 syn 2，serde_derive 已用 syn 3。
+  # 只在編譯期（proc-macro）執行，不進執行檔。PM 核准（2026-12-14）；上游升到 syn 3 後移除。
+  { crate = "syn@2.0.119", reason = "curve25519-dalek-derive 0.1.1 (latest) still depends on syn 2; proc-macro, build-time only" },
+]
+skip-tree = []
+
+# ---------------------------------------------------------------------------
+# 來源：只允許 crates.io，不允許 git 相依或其他 registry
+# ---------------------------------------------------------------------------
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+allow-git = []

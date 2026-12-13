@@ -13,6 +13,9 @@ import { $, el, formatElapsed, setStep, showScreen, type Tone } from '../shared/
 import { captureScreen, type CaptureResult } from './capture';
 import { SanitizedPipeline, runSelftest, startAnalysisWorker, type FatalReason, type PipelineStats } from './pipeline';
 import { SenderTransport } from './transport';
+import { isChromium, watchDisplay } from '../shared/zoom';
+
+const uaData = () => (navigator as Navigator & { userAgentData?: { brands?: Array<{ brand: string }> } }).userAgentData;
 
 type EndKind =
   | { kind: 'user' }
@@ -37,6 +40,8 @@ let hbTimer: number | undefined;
 let uiTimer: number | undefined;
 let viewerHintTimer: number | undefined;
 let releaseStatus: ReleaseStatus | null = null;
+/** 分享中監看頁面縮放、dpr、螢幕尺寸（ADR-004 補充 A） */
+let stopDisplayWatch: (() => void) | null = null;
 
 // ───────────── 初始化 ─────────────
 applyCopy();
@@ -103,26 +108,44 @@ async function goSelfcheck(): Promise<void> {
     retry.focus();
   };
 
+  $('#selfcheck-alert-slot').replaceChildren();
   setCheck('browser', 'running', t('sender.selfcheck.status.running'));
   if (missingApis()) return fail('browser', 'sender.selfcheck.browser.fail');
+  // ADR-004 補充 A／ADR-011 §5：縮放與螢幕檢查只在 Chromium 驗證過；其他瀏覽器在這裡就擋下。
+  // 重試結果不會改變，所以不顯示重試按鈕（ui-spec S2：browser_unverified）
+  if (!isChromium(uaData())) {
+    setCheck('browser', 'fail', t('sender.selfcheck.browser.fail.unverified'));
+    return;
+  }
   setCheck('browser', 'pass', t('sender.selfcheck.browser.pass'));
 
-  // 第一版只用 WASM（CPU）；WebGPU 列為實驗項目（ADR-001）
+  // ADR-013 §2：PP-OCRv5 只走 WebGPU。沒有 WebGPU → 擋下且不可重試；啟動失敗 → 可重試
   setCheck('compute', 'running', t('sender.selfcheck.status.running'));
   if (typeof WebAssembly === 'undefined') return fail('compute', 'sender.selfcheck.compute.fail');
-  setCheck('compute', 'pass', t('sender.selfcheck.compute.pass.cpu'));
+  if (!(await hasWebGpu())) return blockNoGpu();
+  setCheck('compute', 'pass', t('sender.selfcheck.compute.pass.gpu'));
 
+  // 載入模型並暖機（det 自檢尺寸＋所有 rec 分桶）；暖機時間算在 S2 自檢裡
   setCheck('model', 'running', t('sender.selfcheck.model.running'));
   try {
-    worker = await startAnalysisWorker(CONFIG.ocrLangs);
-  } catch {
+    const started = await startAnalysisWorker(SELFTEST_W, SELFTEST_H);
+    worker = started.worker;
+    if (import.meta.env.VITE_PERF_PROBE === '1') (globalThis as { __anonWarmupMs?: number }).__anonWarmupMs = started.warmupMs;
+  } catch (e) {
+    const code = e instanceof Error ? e.message : '';
+    if (code === 'no_webgpu') return blockNoGpu();
+    setCheck('compute', 'fail', t('sender.selfcheck.compute.fail'));
     return fail('model', 'sender.selfcheck.model.fail');
   }
   setCheck('model', 'pass', t('sender.selfcheck.model.pass'));
 
   setCheck('perf', 'running', t('sender.selfcheck.perf.running'));
+  // ADR-005 §5：1080p 約 400 字的合成畫面，p95 < 1000 ms 才能開始分享
   const r = await runSelftest(worker, 1);
-  if (!r.ok || r.ms > CONFIG.selftestMaxMs) return fail('perf', 'sender.selfcheck.perf.fail');
+  if (import.meta.env.VITE_PERF_PROBE === '1') (globalThis as { __anonSelftest?: unknown }).__anonSelftest = r;
+  // 量測建置（VITE_PERF_PROBE=1 且 VITE_PERF_SKIP_GATE=1）才可略過速度門檻，以量測分享中的延遲；正式建置不可能略過
+  const skipGate = import.meta.env.VITE_PERF_PROBE === '1' && import.meta.env.VITE_PERF_SKIP_GATE === '1';
+  if (!r.ok || (!(r.ms < CONFIG.selftestP95MaxMs) && !skipGate)) return fail('perf', 'sender.selfcheck.perf.fail');
   setCheck('perf', 'pass', t('sender.selfcheck.perf.pass', { seconds: (r.ms / 1000).toFixed(1) }));
 
   setCheck('network', 'running', t('sender.selfcheck.network.running'));
@@ -133,6 +156,36 @@ async function goSelfcheck(): Promise<void> {
 
   next.hidden = false;
   next.focus();
+}
+
+const SELFTEST_W = 1920;
+const SELFTEST_H = 1080;
+
+async function hasWebGpu(): Promise<boolean> {
+  const gpu = (navigator as Navigator & { gpu?: { requestAdapter(): Promise<unknown> } }).gpu;
+  if (!gpu) return false;
+  try {
+    return (await gpu.requestAdapter()) != null;
+  } catch {
+    return false;
+  }
+}
+
+/** ui-spec S2 gpu_unavailable：compute 列失敗＋說明，不顯示重試（重試結果不會改變）。 */
+function blockNoGpu(): void {
+  setCheck('compute', 'fail', t('sender.selfcheck.gpu.fail'));
+  const base = 'sender.selfcheck.gpu.fail';
+  const box = el('div', { class: 'alert', 'data-tone': 'danger', role: 'alert' });
+  const title = el('p', { class: 'alert__title' });
+  setCopy(title, `${base}.title`);
+  const body = el('div', { class: 'alert__body stack' });
+  const fix = el('p');
+  fix.append(el('strong', {}, t(`${base}.fix`)));
+  const ol = el('ol');
+  ol.append(el('li', {}, t(`${base}.fix.1`)), el('li', {}, t(`${base}.fix.2`)), el('li', {}, t(`${base}.fix.3`)));
+  body.append(el('p', {}, t(`${base}.body`)), fix, ol, el('p', { class: 'fine-print' }, t(`${base}.note`)));
+  box.append(title, body);
+  $('#selfcheck-alert-slot').replaceChildren(box);
 }
 
 // ───────────── S3 選擇螢幕 ─────────────
@@ -168,6 +221,20 @@ function detectOs(): 'windows' | 'mac' | null {
 
 /** 螢幕規格錯誤的版面（ui-spec S3）：title、body、粗體 fix、<ol> fix.1/2、howto、detail。 */
 function renderSelectError(r: Exclude<CaptureResult, { ok: true }>): HTMLElement {
+  if (r.code === 'page_zoom') {
+    const base = 'sender.select.error.pageZoom';
+    const box = el('div', { class: 'alert', 'data-tone': 'warning', role: 'alert' });
+    const title = el('p', { class: 'alert__title' });
+    setCopy(title, `${base}.title`);
+    const body = el('div', { class: 'alert__body stack' });
+    const fix = el('p');
+    fix.append(el('strong', {}, t(`${base}.fix`)));
+    const ol = el('ol');
+    ol.append(el('li', {}, t(`${base}.fix.1`)), el('li', {}, t(`${base}.fix.2`)));
+    body.append(el('p', {}, t(`${base}.body`)), fix, ol, el('p', { class: 'fine-print' }, t(`${base}.note`)));
+    box.append(title, body);
+    return box;
+  }
   if (r.code === 'cancelled' || r.code === 'wrong_surface') {
     const tone = r.code === 'cancelled' ? 'info' : 'warning';
     const box = el('div', { class: 'alert', 'data-tone': tone, role: tone === 'info' ? 'status' : 'alert' });
@@ -216,7 +283,7 @@ async function startPreparing(r: Extract<CaptureResult, { ok: true }>): Promise<
   active = true;
   showScreen('preparing');
   setStep(4);
-  setCheck('warmup', 'running', t('sender.preparing.warmup.note'));
+  setCheck('warmup', 'running', t('sender.preparing.warmup.running'));
   setCheck('viewer', 'running', '');
   setCheck('connect', 'pending', '');
   $('#viewer-timeout').hidden = true;
@@ -232,6 +299,8 @@ async function startPreparing(r: Extract<CaptureResult, { ok: true }>): Promise<
     onSourceEnded: () => endSession({ kind: 'browser' }),
   });
   worker = null; // 由 pipeline 負責結束
+  // 分享中縮放或螢幕改變 → 依 release gate 終止（terminate privacy_failure → S7 displayChanged）
+  stopDisplayWatch = watchDisplay(r.snapshot, () => endSession({ kind: 'privacy', reason: 'displayChanged' }));
   try {
     await pipeline.start();
   } catch {
@@ -316,7 +385,7 @@ async function cancelPreparing(): Promise<void> {
   roomId = newRoomId();
   goSelect();
   try {
-    worker = await startAnalysisWorker(CONFIG.ocrLangs);
+    worker = (await startAnalysisWorker(SELFTEST_W, SELFTEST_H)).worker;
   } catch {
     void goSelfcheck();
   } finally {
@@ -369,6 +438,8 @@ function renderStats(s: PipelineStats): void {
  * 清除畫布要在送出 track 停止之後，避免把清除動作當成一張新影格送出。
  */
 function stopAll(reason: TerminateReason | null): void {
+  stopDisplayWatch?.();
+  stopDisplayWatch = null;
   active = false;
   pipeline?.stop();
   if (reason) sig?.send({ type: 'terminate', reason });
@@ -392,7 +463,16 @@ function stopAll(reason: TerminateReason | null): void {
 
 function endSession(e: EndKind): void {
   if (!active) return;
-  stopAll(e.kind === 'privacy' ? 'privacy_failure' : e.kind === 'lost' ? null : 'user_stop');
+  // contracts v0.9：還沒送出任何畫面就因速度不足結束 → performance_insufficient；送出過任何一幀 → privacy_failure
+  stopAll(
+    e.kind === 'privacy'
+      ? e.reason === 'firstFrameTimeout'
+        ? 'performance_insufficient'
+        : 'privacy_failure'
+      : e.kind === 'lost'
+        ? null
+        : 'user_stop',
+  );
   setStep(0);
   switch (e.kind) {
     case 'user':
@@ -410,6 +490,14 @@ function endSession(e: EndKind): void {
       return;
     }
     case 'privacy':
+      {
+        // 有專屬 lead／tip 的原因（ui-spec S7）；其他用預設
+        const r = e.reason;
+        const ownLead = r === 'displayChanged' || r === 'firstFrameTimeout' || r === 'smallText';
+        const ownTip = r === 'displayChanged' || r === 'smallText';
+        setCopy($('#terminated-lead'), ownLead ? `sender.terminated.lead.${r}` : 'sender.terminated.lead');
+        setCopy($('#terminated-tip'), ownTip ? `sender.terminated.tip.${r}` : 'sender.terminated.tip');
+      }
       $('#terminated-reason').textContent = `${t('sender.terminated.reason.label')}：${t(`sender.terminated.reason.${e.reason}`)}`;
       showScreen('terminated');
       setTitle('title.sender.terminated');

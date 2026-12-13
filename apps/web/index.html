@@ -126,6 +126,7 @@
           <li class="checklist__item" data-check="perf" data-state="pending"><span class="checklist__label" data-copy="sender.selfcheck.perf" data-copy-en="none"></span><span class="checklist__detail"></span></li>
           <li class="checklist__item" data-check="network" data-state="pending"><span class="checklist__label" data-copy="sender.selfcheck.network" data-copy-en="none"></span><span class="checklist__detail"></span></li>
         </ul>
+        <div id="selfcheck-alert-slot"></div>
         <div class="screen__actions">
           <button class="btn btn--primary" type="button" id="btn-next" hidden data-copy="sender.selfcheck.next" data-copy-en="inline"></button>
           <button class="btn btn--secondary" type="button" id="btn-retry" hidden data-copy="sender.selfcheck.retry" data-copy-en="inline"></button>
@@ -208,6 +209,7 @@
           <button class="btn btn--stop btn--block" type="button" id="btn-stop"><svg class="icon" aria-hidden="true"><use href="#i-stop" /></svg><span data-copy="sender.sharing.stop" data-copy-en="inline"></span></button>
         </div>
         <p class="fine-print" data-copy="sender.sharing.keepOpen"></p>
+        <p class="fine-print" data-copy="sender.sharing.keepZoom"></p>
       </section>
 
       <!-- S6 已停止 -->
@@ -237,13 +239,13 @@
       <section class="screen" data-screen="terminated" aria-labelledby="s7-title" role="alert" hidden>
         <header class="screen__header">
           <h1 class="screen__title" id="s7-title" tabindex="-1" data-copy="sender.terminated.title"></h1>
-          <p class="screen__lead" data-copy="sender.terminated.lead"></p>
+          <p class="screen__lead" id="terminated-lead" data-copy="sender.terminated.lead"></p>
         </header>
         <div class="screen__body stack">
           <div class="alert" data-tone="warning">
             <svg class="icon" aria-hidden="true"><use href="#i-info" /></svg>
             <p class="alert__title" id="terminated-reason"></p>
-            <p class="alert__body" data-copy="sender.terminated.tip"></p>
+            <p class="alert__body" id="terminated-tip" data-copy="sender.terminated.tip"></p>
           </div>
           <div class="card card--emphasis">
             <h2 class="card__title" data-copy="sender.stopped.summary.title"></h2>

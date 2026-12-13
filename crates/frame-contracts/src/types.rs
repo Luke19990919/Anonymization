@@ -31,7 +31,23 @@ impl Rect {
     }
 }
 
-/// OCR／偵測得到的文字框。
+/// 字元（或字素叢集）的實體像素框。`[start, end)` 是它在 `TextBox::text` 中的 UTF-16 範圍
+/// （emoji、代理對、組合字元可合成一個元素）。由 OCR adapter 提供。（contracts v0.5）
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct CharBox {
+    pub start: u32,
+    pub end: u32,
+    pub rect: Rect,
+}
+
+/// 文字框內的字元範圍，UTF-16 index，半開區間 `[start, end)`（同 JS `text.slice`）。（contracts v0.5）
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct TextSpan {
+    pub start: u32,
+    pub end: u32,
+}
+
+/// OCR／偵測得到的文字框。`chars` 是可選的字元級幾何；沒有時，帶 span 的候選會退回遮整個框。
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TextBox {
@@ -40,6 +56,28 @@ pub struct TextBox {
     pub rect: Rect,
     pub confidence: f64,
     pub font_px: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chars: Option<Vec<CharBox>>,
+    /// rect 已經過 refineToInk 時填入（contracts v0.8）；rect 必須是 refineToInk 回傳的 rect。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ink_status: Option<InkStatus>,
+}
+
+/// 墨水校正結果（contracts v0.8、ADR-010）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum InkStatus {
+    /// 四邊都找到背景縫隙；rect 是墨水外接框（只外擴、不內縮）。
+    Ok,
+    /// 擴到上限仍找不到背景；rect 是「OCR 框加上擴張上限」（保守遮蔽）。
+    InkUnresolved,
+}
+
+impl TextBox {
+    /// 文字長度（UTF-16 code units，與 JS `text.length` 相同）。
+    pub fn utf16_len(&self) -> usize {
+        self.text.encode_utf16().count()
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
@@ -54,11 +92,12 @@ pub enum Category {
     InputField,
     Balance,
     NotificationText,
+    PersonalInfo,
     UnknownSensitive,
 }
 
 /// 與 TS `CATEGORIES` 相同順序；`Category` 的 `Ord` 即依此順序。
-pub const CATEGORIES: [Category; 10] = [
+pub const CATEGORIES: [Category; 11] = [
     Category::IdNumber,
     Category::Phone,
     Category::Email,
@@ -68,6 +107,7 @@ pub const CATEGORIES: [Category; 10] = [
     Category::InputField,
     Category::Balance,
     Category::NotificationText,
+    Category::PersonalInfo,
     Category::UnknownSensitive,
 ];
 
@@ -78,6 +118,9 @@ pub struct Candidate {
     pub category: Category,
     pub reason: String,
     pub confidence: f64,
+    /// 只遮文字框中的這段字元；拿不到字元幾何時退回遮整個框。（contracts v0.5）
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub span: Option<TextSpan>,
 }
 
 /// 遮罩矩形（整數實體像素，已夾在影格內）。合併後的遮罩以 `source_box_ids`／`categories` 列出全部來源。

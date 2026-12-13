@@ -39,6 +39,14 @@ export const PLACEHOLDER_CUES = ['請輸入', '請填寫', '請選擇', '例：'
 /**
  * 「強」一般金額標籤：即使字面上含有餘額類詞彙也算一般金額（例如「基金淨值」是單位價格）。
  */
+/**
+ * ADR-006：「可用額度」視同餘額（目前還能使用多少錢）。比對優先於 STRONG_OTHER_AMOUNT_LABELS，
+ * 因為「可用信用額度」包含「信用額度」（總額度仍是一般金額）。
+ */
+export const AVAILABLE_CREDIT_LABELS = [
+  '可用額度', '剩餘額度', '可動用額度', '可用信用額度', '可用信用', '尚可使用額度', '可使用額度', '可刷額度', '剩餘可用額度', '剩餘轉帳額度', '可借額度', '可動用',
+  'availablecredit', 'creditavailable', 'remainingcredit', 'availablelimit', 'remaininglimit', 'opentobuy', 'availabletospend',
+];
 export const STRONG_OTHER_AMOUNT_LABELS = ['單位淨值', '基金淨值', '參考淨值', '淨值日期', 'nav', '市價', '信用額度', '總額度', 'creditlimit', 'creditline'];
 
 /** 餘額類標籤：使用者自己的餘額、持有、資產、額度。 */

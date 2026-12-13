@@ -1,4 +1,11 @@
-import type { MaskRect } from '@anon/privacy-core';
+import type { MaskRect, PageContext } from '@anon/privacy-core';
+
+/**
+ * classify 的頁面上下文。dpiScale 必須和 planMasks 用同一個值：分析影格中 1pt 的像素數 = dpr × s（ADR-004、contracts v0.7）。
+ */
+export function analysisContext(frameWidth: number, frameHeight: number, dpiScale: number): PageContext {
+  return { frameWidth, frameHeight, dpiScale, locale: 'zh-TW' };
+}
 
 type Ctx = OffscreenCanvasRenderingContext2D;
 

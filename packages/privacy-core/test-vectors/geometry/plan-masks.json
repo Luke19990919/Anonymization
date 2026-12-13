@@ -1,161 +1,730 @@
 {
-  "spec": "planMasks v1 — pad = dpiScale*96/72 px per side; x0=floor(x-pad), y0=floor(y-pad), x1=ceil(x+w+pad), y1=ceil(y+h+pad) after snapping values within 1e-9 of an integer; clamp to [0,width)x[0,height), drop empty; merge masks with positive-area overlap into bounding box until fixed point; sort by (y,x,sourceBoxId). sourceBoxIds sorted lexicographically; categories in CATEGORIES order. dpiScale must be in [0.75, 8].",
-  "notes": "boxes omit text/confidence/fontPx; loaders fill text=\"\", confidence=1, fontPx=rect.h. Expected values were computed by hand.",
+  "spec": "planMasks v1 — pad = dpiScale*96/72 px per side; x0=floor(x-pad), y0=floor(y-pad), x1=ceil(x+w+pad), y1=ceil(y+h+pad) after snapping values within 1e-9 of an integer; clamp to [0,width)x[0,height), drop empty; merge masks with positive-area overlap into bounding box until fixed point; sort by (y,x,sourceBoxId). sourceBoxIds sorted lexicographically; categories in CATEGORIES order. dpiScale must be in [0.75, 8]. v0.5 spans: a candidate with span [start,end) (UTF-16) uses the bounding box of every char box intersecting the span, if the box's chars continuously cover the span; otherwise (invalid span, no chars, invalid char geometry, gap) it falls back to the whole box. Candidates on the same box with the same resolved char range share one draft. v0.8: these vectors pass no luma (ink), so every span falls back to the whole box (NO_INK_EVIDENCE); span cuts that need a verified background gap are covered by ink-refine.json.",
+  "notes": "boxes omit text/confidence/fontPx unless given; loaders fill text=\"\", confidence=1, fontPx=rect.h. chars and span are optional. Expected values were computed by hand; the five v0.8 span cases were recomputed and checked to equal the whole-box expansion.",
   "cases": [
     {
       "name": "dpi1_basic",
       "dpiScale": 1,
-      "frame": { "width": 1920, "height": 1080 },
-      "boxes": [{ "id": "a", "rect": { "x": 100, "y": 50, "w": 40, "h": 12 } }],
-      "candidates": [{ "boxId": "a", "category": "phone" }],
-      "expect": { "masks": [{ "rect": { "x": 98, "y": 48, "w": 44, "h": 16 }, "sourceBoxIds": ["a"], "categories": ["phone"] }] }
+      "frame": {
+        "width": 1920,
+        "height": 1080
+      },
+      "boxes": [
+        {
+          "id": "a",
+          "rect": {
+            "x": 100,
+            "y": 50,
+            "w": 40,
+            "h": 12
+          }
+        }
+      ],
+      "candidates": [
+        {
+          "boxId": "a",
+          "category": "phone"
+        }
+      ],
+      "expect": {
+        "masks": [
+          {
+            "rect": {
+              "x": 98,
+              "y": 48,
+              "w": 44,
+              "h": 16
+            },
+            "sourceBoxIds": [
+              "a"
+            ],
+            "categories": [
+              "phone"
+            ]
+          }
+        ]
+      }
     },
     {
       "name": "dpi1_5_exact_integer_pad",
       "dpiScale": 1.5,
-      "frame": { "width": 1920, "height": 1080 },
-      "boxes": [{ "id": "a", "rect": { "x": 100, "y": 50, "w": 40, "h": 12 } }],
-      "candidates": [{ "boxId": "a", "category": "email" }],
-      "expect": { "masks": [{ "rect": { "x": 98, "y": 48, "w": 44, "h": 16 }, "sourceBoxIds": ["a"], "categories": ["email"] }] }
+      "frame": {
+        "width": 1920,
+        "height": 1080
+      },
+      "boxes": [
+        {
+          "id": "a",
+          "rect": {
+            "x": 100,
+            "y": 50,
+            "w": 40,
+            "h": 12
+          }
+        }
+      ],
+      "candidates": [
+        {
+          "boxId": "a",
+          "category": "email"
+        }
+      ],
+      "expect": {
+        "masks": [
+          {
+            "rect": {
+              "x": 98,
+              "y": 48,
+              "w": 44,
+              "h": 16
+            },
+            "sourceBoxIds": [
+              "a"
+            ],
+            "categories": [
+              "email"
+            ]
+          }
+        ]
+      }
     },
     {
       "name": "dpi2_retina",
       "dpiScale": 2,
-      "frame": { "width": 2880, "height": 1800 },
-      "boxes": [{ "id": "a", "rect": { "x": 100, "y": 50, "w": 40, "h": 12 } }],
-      "candidates": [{ "boxId": "a", "category": "balance" }],
-      "expect": { "masks": [{ "rect": { "x": 97, "y": 47, "w": 46, "h": 18 }, "sourceBoxIds": ["a"], "categories": ["balance"] }] }
+      "frame": {
+        "width": 2880,
+        "height": 1800
+      },
+      "boxes": [
+        {
+          "id": "a",
+          "rect": {
+            "x": 100,
+            "y": 50,
+            "w": 40,
+            "h": 12
+          }
+        }
+      ],
+      "candidates": [
+        {
+          "boxId": "a",
+          "category": "balance"
+        }
+      ],
+      "expect": {
+        "masks": [
+          {
+            "rect": {
+              "x": 97,
+              "y": 47,
+              "w": 46,
+              "h": 18
+            },
+            "sourceBoxIds": [
+              "a"
+            ],
+            "categories": [
+              "balance"
+            ]
+          }
+        ]
+      }
     },
     {
       "name": "dpi1_25_fractional_box",
       "dpiScale": 1.25,
-      "frame": { "width": 2400, "height": 1350 },
-      "boxes": [{ "id": "a", "rect": { "x": 10.5, "y": 20.25, "w": 30, "h": 10 } }],
-      "candidates": [{ "boxId": "a", "category": "card" }],
-      "expect": { "masks": [{ "rect": { "x": 8, "y": 18, "w": 35, "h": 14 }, "sourceBoxIds": ["a"], "categories": ["card"] }] }
+      "frame": {
+        "width": 2400,
+        "height": 1350
+      },
+      "boxes": [
+        {
+          "id": "a",
+          "rect": {
+            "x": 10.5,
+            "y": 20.25,
+            "w": 30,
+            "h": 10
+          }
+        }
+      ],
+      "candidates": [
+        {
+          "boxId": "a",
+          "category": "card"
+        }
+      ],
+      "expect": {
+        "masks": [
+          {
+            "rect": {
+              "x": 8,
+              "y": 18,
+              "w": 35,
+              "h": 14
+            },
+            "sourceBoxIds": [
+              "a"
+            ],
+            "categories": [
+              "card"
+            ]
+          }
+        ]
+      }
     },
     {
       "name": "dpi0_75_min_scale_pad_1px",
       "dpiScale": 0.75,
-      "frame": { "width": 1440, "height": 810 },
-      "boxes": [{ "id": "a", "rect": { "x": 10, "y": 10, "w": 5, "h": 5 } }],
-      "candidates": [{ "boxId": "a", "category": "account" }],
-      "expect": { "masks": [{ "rect": { "x": 9, "y": 9, "w": 7, "h": 7 }, "sourceBoxIds": ["a"], "categories": ["account"] }] }
+      "frame": {
+        "width": 1440,
+        "height": 810
+      },
+      "boxes": [
+        {
+          "id": "a",
+          "rect": {
+            "x": 10,
+            "y": 10,
+            "w": 5,
+            "h": 5
+          }
+        }
+      ],
+      "candidates": [
+        {
+          "boxId": "a",
+          "category": "account"
+        }
+      ],
+      "expect": {
+        "masks": [
+          {
+            "rect": {
+              "x": 9,
+              "y": 9,
+              "w": 7,
+              "h": 7
+            },
+            "sourceBoxIds": [
+              "a"
+            ],
+            "categories": [
+              "account"
+            ]
+          }
+        ]
+      }
     },
     {
       "name": "clamp_top_left",
       "dpiScale": 1,
-      "frame": { "width": 200, "height": 100 },
-      "boxes": [{ "id": "a", "rect": { "x": 0, "y": 0, "w": 10, "h": 10 } }],
-      "candidates": [{ "boxId": "a", "category": "unknown_sensitive" }],
-      "expect": { "masks": [{ "rect": { "x": 0, "y": 0, "w": 12, "h": 12 }, "sourceBoxIds": ["a"], "categories": ["unknown_sensitive"] }] }
+      "frame": {
+        "width": 200,
+        "height": 100
+      },
+      "boxes": [
+        {
+          "id": "a",
+          "rect": {
+            "x": 0,
+            "y": 0,
+            "w": 10,
+            "h": 10
+          }
+        }
+      ],
+      "candidates": [
+        {
+          "boxId": "a",
+          "category": "unknown_sensitive"
+        }
+      ],
+      "expect": {
+        "masks": [
+          {
+            "rect": {
+              "x": 0,
+              "y": 0,
+              "w": 12,
+              "h": 12
+            },
+            "sourceBoxIds": [
+              "a"
+            ],
+            "categories": [
+              "unknown_sensitive"
+            ]
+          }
+        ]
+      }
     },
     {
       "name": "clamp_bottom_right",
       "dpiScale": 1,
-      "frame": { "width": 200, "height": 100 },
-      "boxes": [{ "id": "a", "rect": { "x": 195, "y": 95, "w": 5, "h": 5 } }],
-      "candidates": [{ "boxId": "a", "category": "unknown_sensitive" }],
-      "expect": { "masks": [{ "rect": { "x": 193, "y": 93, "w": 7, "h": 7 }, "sourceBoxIds": ["a"], "categories": ["unknown_sensitive"] }] }
+      "frame": {
+        "width": 200,
+        "height": 100
+      },
+      "boxes": [
+        {
+          "id": "a",
+          "rect": {
+            "x": 195,
+            "y": 95,
+            "w": 5,
+            "h": 5
+          }
+        }
+      ],
+      "candidates": [
+        {
+          "boxId": "a",
+          "category": "unknown_sensitive"
+        }
+      ],
+      "expect": {
+        "masks": [
+          {
+            "rect": {
+              "x": 193,
+              "y": 93,
+              "w": 7,
+              "h": 7
+            },
+            "sourceBoxIds": [
+              "a"
+            ],
+            "categories": [
+              "unknown_sensitive"
+            ]
+          }
+        ]
+      }
     },
     {
       "name": "fully_outside_frame_dropped",
       "dpiScale": 1,
-      "frame": { "width": 200, "height": 100 },
-      "boxes": [{ "id": "a", "rect": { "x": 300, "y": 10, "w": 5, "h": 5 } }],
-      "candidates": [{ "boxId": "a", "category": "phone" }],
-      "expect": { "masks": [] }
+      "frame": {
+        "width": 200,
+        "height": 100
+      },
+      "boxes": [
+        {
+          "id": "a",
+          "rect": {
+            "x": 300,
+            "y": 10,
+            "w": 5,
+            "h": 5
+          }
+        }
+      ],
+      "candidates": [
+        {
+          "boxId": "a",
+          "category": "phone"
+        }
+      ],
+      "expect": {
+        "masks": []
+      }
     },
     {
       "name": "overlap_merged_bbox",
       "dpiScale": 1,
-      "frame": { "width": 1920, "height": 1080 },
+      "frame": {
+        "width": 1920,
+        "height": 1080
+      },
       "boxes": [
-        { "id": "b", "rect": { "x": 28, "y": 10, "w": 20, "h": 10 } },
-        { "id": "a", "rect": { "x": 10, "y": 10, "w": 20, "h": 10 } }
+        {
+          "id": "b",
+          "rect": {
+            "x": 28,
+            "y": 10,
+            "w": 20,
+            "h": 10
+          }
+        },
+        {
+          "id": "a",
+          "rect": {
+            "x": 10,
+            "y": 10,
+            "w": 20,
+            "h": 10
+          }
+        }
       ],
       "candidates": [
-        { "boxId": "b", "category": "email" },
-        { "boxId": "a", "category": "phone" }
+        {
+          "boxId": "b",
+          "category": "email"
+        },
+        {
+          "boxId": "a",
+          "category": "phone"
+        }
       ],
-      "expect": { "masks": [{ "rect": { "x": 8, "y": 8, "w": 42, "h": 14 }, "sourceBoxIds": ["a", "b"], "categories": ["phone", "email"] }] }
+      "expect": {
+        "masks": [
+          {
+            "rect": {
+              "x": 8,
+              "y": 8,
+              "w": 42,
+              "h": 14
+            },
+            "sourceBoxIds": [
+              "a",
+              "b"
+            ],
+            "categories": [
+              "phone",
+              "email"
+            ]
+          }
+        ]
+      }
     },
     {
       "name": "touching_edges_not_merged",
       "dpiScale": 1,
-      "frame": { "width": 1920, "height": 1080 },
+      "frame": {
+        "width": 1920,
+        "height": 1080
+      },
       "boxes": [
-        { "id": "a", "rect": { "x": 10, "y": 10, "w": 20, "h": 10 } },
-        { "id": "b", "rect": { "x": 34, "y": 10, "w": 20, "h": 10 } }
+        {
+          "id": "a",
+          "rect": {
+            "x": 10,
+            "y": 10,
+            "w": 20,
+            "h": 10
+          }
+        },
+        {
+          "id": "b",
+          "rect": {
+            "x": 34,
+            "y": 10,
+            "w": 20,
+            "h": 10
+          }
+        }
       ],
       "candidates": [
-        { "boxId": "a", "category": "phone" },
-        { "boxId": "b", "category": "phone" }
+        {
+          "boxId": "a",
+          "category": "phone"
+        },
+        {
+          "boxId": "b",
+          "category": "phone"
+        }
       ],
       "expect": {
         "masks": [
-          { "rect": { "x": 8, "y": 8, "w": 24, "h": 14 }, "sourceBoxIds": ["a"], "categories": ["phone"] },
-          { "rect": { "x": 32, "y": 8, "w": 24, "h": 14 }, "sourceBoxIds": ["b"], "categories": ["phone"] }
+          {
+            "rect": {
+              "x": 8,
+              "y": 8,
+              "w": 24,
+              "h": 14
+            },
+            "sourceBoxIds": [
+              "a"
+            ],
+            "categories": [
+              "phone"
+            ]
+          },
+          {
+            "rect": {
+              "x": 32,
+              "y": 8,
+              "w": 24,
+              "h": 14
+            },
+            "sourceBoxIds": [
+              "b"
+            ],
+            "categories": [
+              "phone"
+            ]
+          }
         ]
       }
     },
     {
       "name": "chain_merge_three",
       "dpiScale": 1,
-      "frame": { "width": 1920, "height": 1080 },
+      "frame": {
+        "width": 1920,
+        "height": 1080
+      },
       "boxes": [
-        { "id": "a", "rect": { "x": 10, "y": 10, "w": 10, "h": 10 } },
-        { "id": "b", "rect": { "x": 30, "y": 10, "w": 10, "h": 10 } },
-        { "id": "c", "rect": { "x": 18, "y": 10, "w": 14, "h": 10 } }
+        {
+          "id": "a",
+          "rect": {
+            "x": 10,
+            "y": 10,
+            "w": 10,
+            "h": 10
+          }
+        },
+        {
+          "id": "b",
+          "rect": {
+            "x": 30,
+            "y": 10,
+            "w": 10,
+            "h": 10
+          }
+        },
+        {
+          "id": "c",
+          "rect": {
+            "x": 18,
+            "y": 10,
+            "w": 14,
+            "h": 10
+          }
+        }
       ],
       "candidates": [
-        { "boxId": "a", "category": "account" },
-        { "boxId": "b", "category": "account" },
-        { "boxId": "c", "category": "id_number" }
+        {
+          "boxId": "a",
+          "category": "account"
+        },
+        {
+          "boxId": "b",
+          "category": "account"
+        },
+        {
+          "boxId": "c",
+          "category": "id_number"
+        }
       ],
-      "expect": { "masks": [{ "rect": { "x": 8, "y": 8, "w": 34, "h": 14 }, "sourceBoxIds": ["a", "b", "c"], "categories": ["id_number", "account"] }] }
+      "expect": {
+        "masks": [
+          {
+            "rect": {
+              "x": 8,
+              "y": 8,
+              "w": 34,
+              "h": 14
+            },
+            "sourceBoxIds": [
+              "a",
+              "b",
+              "c"
+            ],
+            "categories": [
+              "id_number",
+              "account"
+            ]
+          }
+        ]
+      }
     },
     {
       "name": "multiple_candidates_same_box",
       "dpiScale": 1,
-      "frame": { "width": 1920, "height": 1080 },
-      "boxes": [{ "id": "p", "rect": { "x": 100, "y": 50, "w": 40, "h": 12 } }],
-      "candidates": [
-        { "boxId": "p", "category": "unknown_sensitive" },
-        { "boxId": "p", "category": "phone" }
+      "frame": {
+        "width": 1920,
+        "height": 1080
+      },
+      "boxes": [
+        {
+          "id": "p",
+          "rect": {
+            "x": 100,
+            "y": 50,
+            "w": 40,
+            "h": 12
+          }
+        }
       ],
-      "expect": { "masks": [{ "rect": { "x": 98, "y": 48, "w": 44, "h": 16 }, "sourceBoxIds": ["p"], "categories": ["phone", "unknown_sensitive"] }] }
+      "candidates": [
+        {
+          "boxId": "p",
+          "category": "unknown_sensitive"
+        },
+        {
+          "boxId": "p",
+          "category": "phone"
+        }
+      ],
+      "expect": {
+        "masks": [
+          {
+            "rect": {
+              "x": 98,
+              "y": 48,
+              "w": 44,
+              "h": 16
+            },
+            "sourceBoxIds": [
+              "p"
+            ],
+            "categories": [
+              "phone",
+              "unknown_sensitive"
+            ]
+          }
+        ]
+      }
     },
     {
       "name": "box_without_candidate_not_masked",
       "dpiScale": 1,
-      "frame": { "width": 1920, "height": 1080 },
+      "frame": {
+        "width": 1920,
+        "height": 1080
+      },
       "boxes": [
-        { "id": "a", "rect": { "x": 100, "y": 50, "w": 40, "h": 12 } },
-        { "id": "price", "rect": { "x": 300, "y": 50, "w": 40, "h": 12 } }
+        {
+          "id": "a",
+          "rect": {
+            "x": 100,
+            "y": 50,
+            "w": 40,
+            "h": 12
+          }
+        },
+        {
+          "id": "price",
+          "rect": {
+            "x": 300,
+            "y": 50,
+            "w": 40,
+            "h": 12
+          }
+        }
       ],
-      "candidates": [{ "boxId": "a", "category": "balance" }],
-      "expect": { "masks": [{ "rect": { "x": 98, "y": 48, "w": 44, "h": 16 }, "sourceBoxIds": ["a"], "categories": ["balance"] }] }
+      "candidates": [
+        {
+          "boxId": "a",
+          "category": "balance"
+        }
+      ],
+      "expect": {
+        "masks": [
+          {
+            "rect": {
+              "x": 98,
+              "y": 48,
+              "w": 44,
+              "h": 16
+            },
+            "sourceBoxIds": [
+              "a"
+            ],
+            "categories": [
+              "balance"
+            ]
+          }
+        ]
+      }
     },
     {
       "name": "sorted_output",
       "dpiScale": 1,
-      "frame": { "width": 1920, "height": 1080 },
+      "frame": {
+        "width": 1920,
+        "height": 1080
+      },
       "boxes": [
-        { "id": "low", "rect": { "x": 10, "y": 200, "w": 10, "h": 10 } },
-        { "id": "right", "rect": { "x": 300, "y": 10, "w": 10, "h": 10 } },
-        { "id": "left", "rect": { "x": 10, "y": 10, "w": 10, "h": 10 } }
+        {
+          "id": "low",
+          "rect": {
+            "x": 10,
+            "y": 200,
+            "w": 10,
+            "h": 10
+          }
+        },
+        {
+          "id": "right",
+          "rect": {
+            "x": 300,
+            "y": 10,
+            "w": 10,
+            "h": 10
+          }
+        },
+        {
+          "id": "left",
+          "rect": {
+            "x": 10,
+            "y": 10,
+            "w": 10,
+            "h": 10
+          }
+        }
       ],
       "candidates": [
-        { "boxId": "low", "category": "phone" },
-        { "boxId": "right", "category": "phone" },
-        { "boxId": "left", "category": "phone" }
+        {
+          "boxId": "low",
+          "category": "phone"
+        },
+        {
+          "boxId": "right",
+          "category": "phone"
+        },
+        {
+          "boxId": "left",
+          "category": "phone"
+        }
       ],
       "expect": {
         "masks": [
-          { "rect": { "x": 8, "y": 8, "w": 14, "h": 14 }, "sourceBoxIds": ["left"], "categories": ["phone"] },
-          { "rect": { "x": 298, "y": 8, "w": 14, "h": 14 }, "sourceBoxIds": ["right"], "categories": ["phone"] },
-          { "rect": { "x": 8, "y": 198, "w": 14, "h": 14 }, "sourceBoxIds": ["low"], "categories": ["phone"] }
+          {
+            "rect": {
+              "x": 8,
+              "y": 8,
+              "w": 14,
+              "h": 14
+            },
+            "sourceBoxIds": [
+              "left"
+            ],
+            "categories": [
+              "phone"
+            ]
+          },
+          {
+            "rect": {
+              "x": 298,
+              "y": 8,
+              "w": 14,
+              "h": 14
+            },
+            "sourceBoxIds": [
+              "right"
+            ],
+            "categories": [
+              "phone"
+            ]
+          },
+          {
+            "rect": {
+              "x": 8,
+              "y": 198,
+              "w": 14,
+              "h": 14
+            },
+            "sourceBoxIds": [
+              "low"
+            ],
+            "categories": [
+              "phone"
+            ]
+          }
         ]
       }
     },
@@ -163,62 +732,1375 @@
       "name": "float_noise_above_integer_snapped",
       "comment": "1/3-px coordinates: x+w+pad = 14.000000000000002 (float noise); without snapping ceil would give 15 and grow 1px",
       "dpiScale": 1,
-      "frame": { "width": 400, "height": 100 },
-      "boxes": [{ "id": "a", "rect": { "x": 10.333333333333334, "y": 10, "w": 2.3333333333333335, "h": 4 } }],
-      "candidates": [{ "boxId": "a", "category": "phone" }],
-      "expect": { "masks": [{ "rect": { "x": 9, "y": 8, "w": 5, "h": 8 }, "sourceBoxIds": ["a"], "categories": ["phone"] }] }
+      "frame": {
+        "width": 400,
+        "height": 100
+      },
+      "boxes": [
+        {
+          "id": "a",
+          "rect": {
+            "x": 10.333333333333334,
+            "y": 10,
+            "w": 2.3333333333333335,
+            "h": 4
+          }
+        }
+      ],
+      "candidates": [
+        {
+          "boxId": "a",
+          "category": "phone"
+        }
+      ],
+      "expect": {
+        "masks": [
+          {
+            "rect": {
+              "x": 9,
+              "y": 8,
+              "w": 5,
+              "h": 8
+            },
+            "sourceBoxIds": [
+              "a"
+            ],
+            "categories": [
+              "phone"
+            ]
+          }
+        ]
+      }
     },
     {
       "name": "float_noise_below_integer_snapped",
       "comment": "x-pad = 0.9999999999999999 (float noise); without snapping floor would give 0 and grow 1px",
       "dpiScale": 1.5,
-      "frame": { "width": 100, "height": 100 },
-      "boxes": [{ "id": "a", "rect": { "x": 2.9999999999999996, "y": 3, "w": 4, "h": 2 } }],
-      "candidates": [{ "boxId": "a", "category": "phone" }],
-      "expect": { "masks": [{ "rect": { "x": 1, "y": 1, "w": 8, "h": 6 }, "sourceBoxIds": ["a"], "categories": ["phone"] }] }
+      "frame": {
+        "width": 100,
+        "height": 100
+      },
+      "boxes": [
+        {
+          "id": "a",
+          "rect": {
+            "x": 2.9999999999999996,
+            "y": 3,
+            "w": 4,
+            "h": 2
+          }
+        }
+      ],
+      "candidates": [
+        {
+          "boxId": "a",
+          "category": "phone"
+        }
+      ],
+      "expect": {
+        "masks": [
+          {
+            "rect": {
+              "x": 1,
+              "y": 1,
+              "w": 8,
+              "h": 6
+            },
+            "sourceBoxIds": [
+              "a"
+            ],
+            "categories": [
+              "phone"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "span_label_value_without_ink_masks_whole_box",
+      "comment": "姓名：王小明 with char geometry: only 王小明 (UTF-16 [3,6)) is masked",
+      "dpiScale": 1,
+      "frame": {
+        "width": 1920,
+        "height": 1080
+      },
+      "boxes": [
+        {
+          "id": "n",
+          "text": "姓名：王小明",
+          "rect": {
+            "x": 100,
+            "y": 50,
+            "w": 72,
+            "h": 12
+          },
+          "chars": [
+            {
+              "start": 0,
+              "end": 1,
+              "rect": {
+                "x": 100,
+                "y": 50,
+                "w": 12,
+                "h": 12
+              }
+            },
+            {
+              "start": 1,
+              "end": 2,
+              "rect": {
+                "x": 112,
+                "y": 50,
+                "w": 12,
+                "h": 12
+              }
+            },
+            {
+              "start": 2,
+              "end": 3,
+              "rect": {
+                "x": 124,
+                "y": 50,
+                "w": 12,
+                "h": 12
+              }
+            },
+            {
+              "start": 3,
+              "end": 4,
+              "rect": {
+                "x": 136,
+                "y": 50,
+                "w": 12,
+                "h": 12
+              }
+            },
+            {
+              "start": 4,
+              "end": 5,
+              "rect": {
+                "x": 148,
+                "y": 50,
+                "w": 12,
+                "h": 12
+              }
+            },
+            {
+              "start": 5,
+              "end": 6,
+              "rect": {
+                "x": 160,
+                "y": 50,
+                "w": 12,
+                "h": 12
+              }
+            }
+          ]
+        }
+      ],
+      "candidates": [
+        {
+          "boxId": "n",
+          "category": "personal_info",
+          "span": {
+            "start": 3,
+            "end": 6
+          }
+        }
+      ],
+      "expect": {
+        "masks": [
+          {
+            "rect": {
+              "x": 98,
+              "y": 48,
+              "w": 76,
+              "h": 16
+            },
+            "sourceBoxIds": [
+              "n"
+            ],
+            "categories": [
+              "personal_info"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "span_without_chars_masks_whole_box",
+      "comment": "姓名：王小明 without char geometry falls back to the whole box",
+      "dpiScale": 1,
+      "frame": {
+        "width": 1920,
+        "height": 1080
+      },
+      "boxes": [
+        {
+          "id": "n",
+          "text": "姓名：王小明",
+          "rect": {
+            "x": 100,
+            "y": 50,
+            "w": 72,
+            "h": 12
+          }
+        }
+      ],
+      "candidates": [
+        {
+          "boxId": "n",
+          "category": "personal_info",
+          "span": {
+            "start": 3,
+            "end": 6
+          }
+        }
+      ],
+      "expect": {
+        "masks": [
+          {
+            "rect": {
+              "x": 98,
+              "y": 48,
+              "w": 76,
+              "h": 16
+            },
+            "sourceBoxIds": [
+              "n"
+            ],
+            "categories": [
+              "personal_info"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "span_with_char_gap_masks_whole_box",
+      "dpiScale": 1,
+      "frame": {
+        "width": 1920,
+        "height": 1080
+      },
+      "boxes": [
+        {
+          "id": "n",
+          "text": "姓名：王小明",
+          "rect": {
+            "x": 100,
+            "y": 50,
+            "w": 72,
+            "h": 12
+          },
+          "chars": [
+            {
+              "start": 0,
+              "end": 1,
+              "rect": {
+                "x": 100,
+                "y": 50,
+                "w": 12,
+                "h": 12
+              }
+            },
+            {
+              "start": 1,
+              "end": 2,
+              "rect": {
+                "x": 112,
+                "y": 50,
+                "w": 12,
+                "h": 12
+              }
+            },
+            {
+              "start": 2,
+              "end": 3,
+              "rect": {
+                "x": 124,
+                "y": 50,
+                "w": 12,
+                "h": 12
+              }
+            },
+            {
+              "start": 3,
+              "end": 4,
+              "rect": {
+                "x": 136,
+                "y": 50,
+                "w": 12,
+                "h": 12
+              }
+            },
+            {
+              "start": 5,
+              "end": 6,
+              "rect": {
+                "x": 160,
+                "y": 50,
+                "w": 12,
+                "h": 12
+              }
+            }
+          ]
+        }
+      ],
+      "candidates": [
+        {
+          "boxId": "n",
+          "category": "personal_info",
+          "span": {
+            "start": 3,
+            "end": 6
+          }
+        }
+      ],
+      "expect": {
+        "masks": [
+          {
+            "rect": {
+              "x": 98,
+              "y": 48,
+              "w": 76,
+              "h": 16
+            },
+            "sourceBoxIds": [
+              "n"
+            ],
+            "categories": [
+              "personal_info"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "span_end_beyond_text_masks_whole_box",
+      "dpiScale": 1,
+      "frame": {
+        "width": 1920,
+        "height": 1080
+      },
+      "boxes": [
+        {
+          "id": "n",
+          "text": "姓名：王小明",
+          "rect": {
+            "x": 100,
+            "y": 50,
+            "w": 72,
+            "h": 12
+          },
+          "chars": [
+            {
+              "start": 0,
+              "end": 1,
+              "rect": {
+                "x": 100,
+                "y": 50,
+                "w": 12,
+                "h": 12
+              }
+            },
+            {
+              "start": 1,
+              "end": 2,
+              "rect": {
+                "x": 112,
+                "y": 50,
+                "w": 12,
+                "h": 12
+              }
+            },
+            {
+              "start": 2,
+              "end": 3,
+              "rect": {
+                "x": 124,
+                "y": 50,
+                "w": 12,
+                "h": 12
+              }
+            },
+            {
+              "start": 3,
+              "end": 4,
+              "rect": {
+                "x": 136,
+                "y": 50,
+                "w": 12,
+                "h": 12
+              }
+            },
+            {
+              "start": 4,
+              "end": 5,
+              "rect": {
+                "x": 148,
+                "y": 50,
+                "w": 12,
+                "h": 12
+              }
+            },
+            {
+              "start": 5,
+              "end": 6,
+              "rect": {
+                "x": 160,
+                "y": 50,
+                "w": 12,
+                "h": 12
+              }
+            }
+          ]
+        }
+      ],
+      "candidates": [
+        {
+          "boxId": "n",
+          "category": "personal_info",
+          "span": {
+            "start": 3,
+            "end": 7
+          }
+        }
+      ],
+      "expect": {
+        "masks": [
+          {
+            "rect": {
+              "x": 98,
+              "y": 48,
+              "w": 76,
+              "h": 16
+            },
+            "sourceBoxIds": [
+              "n"
+            ],
+            "categories": [
+              "personal_info"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "empty_span_masks_whole_box",
+      "dpiScale": 1,
+      "frame": {
+        "width": 1920,
+        "height": 1080
+      },
+      "boxes": [
+        {
+          "id": "n",
+          "text": "姓名：王小明",
+          "rect": {
+            "x": 100,
+            "y": 50,
+            "w": 72,
+            "h": 12
+          },
+          "chars": [
+            {
+              "start": 0,
+              "end": 1,
+              "rect": {
+                "x": 100,
+                "y": 50,
+                "w": 12,
+                "h": 12
+              }
+            },
+            {
+              "start": 1,
+              "end": 2,
+              "rect": {
+                "x": 112,
+                "y": 50,
+                "w": 12,
+                "h": 12
+              }
+            },
+            {
+              "start": 2,
+              "end": 3,
+              "rect": {
+                "x": 124,
+                "y": 50,
+                "w": 12,
+                "h": 12
+              }
+            },
+            {
+              "start": 3,
+              "end": 4,
+              "rect": {
+                "x": 136,
+                "y": 50,
+                "w": 12,
+                "h": 12
+              }
+            },
+            {
+              "start": 4,
+              "end": 5,
+              "rect": {
+                "x": 148,
+                "y": 50,
+                "w": 12,
+                "h": 12
+              }
+            },
+            {
+              "start": 5,
+              "end": 6,
+              "rect": {
+                "x": 160,
+                "y": 50,
+                "w": 12,
+                "h": 12
+              }
+            }
+          ]
+        }
+      ],
+      "candidates": [
+        {
+          "boxId": "n",
+          "category": "personal_info",
+          "span": {
+            "start": 4,
+            "end": 4
+          }
+        }
+      ],
+      "expect": {
+        "masks": [
+          {
+            "rect": {
+              "x": 98,
+              "y": 48,
+              "w": 76,
+              "h": 16
+            },
+            "sourceBoxIds": [
+              "n"
+            ],
+            "categories": [
+              "personal_info"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "invalid_char_rect_masks_whole_box",
+      "dpiScale": 1,
+      "frame": {
+        "width": 1920,
+        "height": 1080
+      },
+      "boxes": [
+        {
+          "id": "n",
+          "text": "姓名：王小明",
+          "rect": {
+            "x": 100,
+            "y": 50,
+            "w": 72,
+            "h": 12
+          },
+          "chars": [
+            {
+              "start": 0,
+              "end": 1,
+              "rect": {
+                "x": 100,
+                "y": 50,
+                "w": 12,
+                "h": 12
+              }
+            },
+            {
+              "start": 1,
+              "end": 2,
+              "rect": {
+                "x": 112,
+                "y": 50,
+                "w": 12,
+                "h": 12
+              }
+            },
+            {
+              "start": 2,
+              "end": 3,
+              "rect": {
+                "x": 124,
+                "y": 50,
+                "w": 12,
+                "h": 12
+              }
+            },
+            {
+              "start": 3,
+              "end": 4,
+              "rect": {
+                "x": 136,
+                "y": 50,
+                "w": 12,
+                "h": 12
+              }
+            },
+            {
+              "start": 4,
+              "end": 5,
+              "rect": {
+                "x": 148,
+                "y": 50,
+                "w": 12,
+                "h": 12
+              }
+            },
+            {
+              "start": 5,
+              "end": 6,
+              "rect": {
+                "x": 160,
+                "y": 50,
+                "w": -1,
+                "h": 12
+              }
+            }
+          ]
+        }
+      ],
+      "candidates": [
+        {
+          "boxId": "n",
+          "category": "personal_info",
+          "span": {
+            "start": 3,
+            "end": 6
+          }
+        }
+      ],
+      "expect": {
+        "masks": [
+          {
+            "rect": {
+              "x": 98,
+              "y": 48,
+              "w": 76,
+              "h": 16
+            },
+            "sourceBoxIds": [
+              "n"
+            ],
+            "categories": [
+              "personal_info"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "span_inside_surrogate_pair_without_ink_masks_whole_box",
+      "comment": "ID:😀12, span [4,7) starts inside the emoji's surrogate pair → emoji cluster [3,5) is included",
+      "dpiScale": 1,
+      "frame": {
+        "width": 1920,
+        "height": 1080
+      },
+      "boxes": [
+        {
+          "id": "e",
+          "text": "ID:😀12",
+          "rect": {
+            "x": 200,
+            "y": 80,
+            "w": 64,
+            "h": 10
+          },
+          "chars": [
+            {
+              "start": 0,
+              "end": 1,
+              "rect": {
+                "x": 200,
+                "y": 80,
+                "w": 10,
+                "h": 10
+              }
+            },
+            {
+              "start": 1,
+              "end": 2,
+              "rect": {
+                "x": 210,
+                "y": 80,
+                "w": 10,
+                "h": 10
+              }
+            },
+            {
+              "start": 2,
+              "end": 3,
+              "rect": {
+                "x": 220,
+                "y": 80,
+                "w": 10,
+                "h": 10
+              }
+            },
+            {
+              "start": 3,
+              "end": 5,
+              "rect": {
+                "x": 230,
+                "y": 80,
+                "w": 14,
+                "h": 10
+              }
+            },
+            {
+              "start": 5,
+              "end": 6,
+              "rect": {
+                "x": 244,
+                "y": 80,
+                "w": 10,
+                "h": 10
+              }
+            },
+            {
+              "start": 6,
+              "end": 7,
+              "rect": {
+                "x": 254,
+                "y": 80,
+                "w": 10,
+                "h": 10
+              }
+            }
+          ]
+        }
+      ],
+      "candidates": [
+        {
+          "boxId": "e",
+          "category": "id_number",
+          "span": {
+            "start": 4,
+            "end": 7
+          }
+        }
+      ],
+      "expect": {
+        "masks": [
+          {
+            "rect": {
+              "x": 198,
+              "y": 78,
+              "w": 68,
+              "h": 14
+            },
+            "sourceBoxIds": [
+              "e"
+            ],
+            "categories": [
+              "id_number"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "two_disjoint_spans_without_ink_merge_to_whole_box",
+      "dpiScale": 1,
+      "frame": {
+        "width": 1920,
+        "height": 1080
+      },
+      "boxes": [
+        {
+          "id": "n",
+          "text": "姓名：王小明",
+          "rect": {
+            "x": 100,
+            "y": 50,
+            "w": 72,
+            "h": 12
+          },
+          "chars": [
+            {
+              "start": 0,
+              "end": 1,
+              "rect": {
+                "x": 100,
+                "y": 50,
+                "w": 12,
+                "h": 12
+              }
+            },
+            {
+              "start": 1,
+              "end": 2,
+              "rect": {
+                "x": 112,
+                "y": 50,
+                "w": 12,
+                "h": 12
+              }
+            },
+            {
+              "start": 2,
+              "end": 3,
+              "rect": {
+                "x": 124,
+                "y": 50,
+                "w": 12,
+                "h": 12
+              }
+            },
+            {
+              "start": 3,
+              "end": 4,
+              "rect": {
+                "x": 136,
+                "y": 50,
+                "w": 12,
+                "h": 12
+              }
+            },
+            {
+              "start": 4,
+              "end": 5,
+              "rect": {
+                "x": 148,
+                "y": 50,
+                "w": 12,
+                "h": 12
+              }
+            },
+            {
+              "start": 5,
+              "end": 6,
+              "rect": {
+                "x": 160,
+                "y": 50,
+                "w": 12,
+                "h": 12
+              }
+            }
+          ]
+        }
+      ],
+      "candidates": [
+        {
+          "boxId": "n",
+          "category": "personal_info",
+          "span": {
+            "start": 3,
+            "end": 6
+          }
+        },
+        {
+          "boxId": "n",
+          "category": "unknown_sensitive",
+          "span": {
+            "start": 0,
+            "end": 2
+          }
+        }
+      ],
+      "expect": {
+        "masks": [
+          {
+            "rect": {
+              "x": 98,
+              "y": 48,
+              "w": 76,
+              "h": 16
+            },
+            "sourceBoxIds": [
+              "n"
+            ],
+            "categories": [
+              "personal_info",
+              "unknown_sensitive"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "span_and_whole_box_candidate_merge",
+      "dpiScale": 1,
+      "frame": {
+        "width": 1920,
+        "height": 1080
+      },
+      "boxes": [
+        {
+          "id": "n",
+          "text": "姓名：王小明",
+          "rect": {
+            "x": 100,
+            "y": 50,
+            "w": 72,
+            "h": 12
+          },
+          "chars": [
+            {
+              "start": 0,
+              "end": 1,
+              "rect": {
+                "x": 100,
+                "y": 50,
+                "w": 12,
+                "h": 12
+              }
+            },
+            {
+              "start": 1,
+              "end": 2,
+              "rect": {
+                "x": 112,
+                "y": 50,
+                "w": 12,
+                "h": 12
+              }
+            },
+            {
+              "start": 2,
+              "end": 3,
+              "rect": {
+                "x": 124,
+                "y": 50,
+                "w": 12,
+                "h": 12
+              }
+            },
+            {
+              "start": 3,
+              "end": 4,
+              "rect": {
+                "x": 136,
+                "y": 50,
+                "w": 12,
+                "h": 12
+              }
+            },
+            {
+              "start": 4,
+              "end": 5,
+              "rect": {
+                "x": 148,
+                "y": 50,
+                "w": 12,
+                "h": 12
+              }
+            },
+            {
+              "start": 5,
+              "end": 6,
+              "rect": {
+                "x": 160,
+                "y": 50,
+                "w": 12,
+                "h": 12
+              }
+            }
+          ]
+        }
+      ],
+      "candidates": [
+        {
+          "boxId": "n",
+          "category": "personal_info",
+          "span": {
+            "start": 3,
+            "end": 6
+          }
+        },
+        {
+          "boxId": "n",
+          "category": "unknown_sensitive"
+        }
+      ],
+      "expect": {
+        "masks": [
+          {
+            "rect": {
+              "x": 98,
+              "y": 48,
+              "w": 76,
+              "h": 16
+            },
+            "sourceBoxIds": [
+              "n"
+            ],
+            "categories": [
+              "personal_info",
+              "unknown_sensitive"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "same_span_without_ink_categories_union_on_whole_box",
+      "dpiScale": 1,
+      "frame": {
+        "width": 1920,
+        "height": 1080
+      },
+      "boxes": [
+        {
+          "id": "n",
+          "text": "姓名：王小明",
+          "rect": {
+            "x": 100,
+            "y": 50,
+            "w": 72,
+            "h": 12
+          },
+          "chars": [
+            {
+              "start": 0,
+              "end": 1,
+              "rect": {
+                "x": 100,
+                "y": 50,
+                "w": 12,
+                "h": 12
+              }
+            },
+            {
+              "start": 1,
+              "end": 2,
+              "rect": {
+                "x": 112,
+                "y": 50,
+                "w": 12,
+                "h": 12
+              }
+            },
+            {
+              "start": 2,
+              "end": 3,
+              "rect": {
+                "x": 124,
+                "y": 50,
+                "w": 12,
+                "h": 12
+              }
+            },
+            {
+              "start": 3,
+              "end": 4,
+              "rect": {
+                "x": 136,
+                "y": 50,
+                "w": 12,
+                "h": 12
+              }
+            },
+            {
+              "start": 4,
+              "end": 5,
+              "rect": {
+                "x": 148,
+                "y": 50,
+                "w": 12,
+                "h": 12
+              }
+            },
+            {
+              "start": 5,
+              "end": 6,
+              "rect": {
+                "x": 160,
+                "y": 50,
+                "w": 12,
+                "h": 12
+              }
+            }
+          ]
+        }
+      ],
+      "candidates": [
+        {
+          "boxId": "n",
+          "category": "personal_info",
+          "span": {
+            "start": 3,
+            "end": 6
+          }
+        },
+        {
+          "boxId": "n",
+          "category": "account",
+          "span": {
+            "start": 3,
+            "end": 6
+          }
+        }
+      ],
+      "expect": {
+        "masks": [
+          {
+            "rect": {
+              "x": 98,
+              "y": 48,
+              "w": 76,
+              "h": 16
+            },
+            "sourceBoxIds": [
+              "n"
+            ],
+            "categories": [
+              "account",
+              "personal_info"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "adjacent_spans_without_ink_mask_whole_box",
+      "dpiScale": 1,
+      "frame": {
+        "width": 1920,
+        "height": 1080
+      },
+      "boxes": [
+        {
+          "id": "n",
+          "text": "姓名：王小明",
+          "rect": {
+            "x": 100,
+            "y": 50,
+            "w": 72,
+            "h": 12
+          },
+          "chars": [
+            {
+              "start": 0,
+              "end": 1,
+              "rect": {
+                "x": 100,
+                "y": 50,
+                "w": 12,
+                "h": 12
+              }
+            },
+            {
+              "start": 1,
+              "end": 2,
+              "rect": {
+                "x": 112,
+                "y": 50,
+                "w": 12,
+                "h": 12
+              }
+            },
+            {
+              "start": 2,
+              "end": 3,
+              "rect": {
+                "x": 124,
+                "y": 50,
+                "w": 12,
+                "h": 12
+              }
+            },
+            {
+              "start": 3,
+              "end": 4,
+              "rect": {
+                "x": 136,
+                "y": 50,
+                "w": 12,
+                "h": 12
+              }
+            },
+            {
+              "start": 4,
+              "end": 5,
+              "rect": {
+                "x": 148,
+                "y": 50,
+                "w": 12,
+                "h": 12
+              }
+            },
+            {
+              "start": 5,
+              "end": 6,
+              "rect": {
+                "x": 160,
+                "y": 50,
+                "w": 12,
+                "h": 12
+              }
+            }
+          ]
+        }
+      ],
+      "candidates": [
+        {
+          "boxId": "n",
+          "category": "personal_info",
+          "span": {
+            "start": 3,
+            "end": 4
+          }
+        },
+        {
+          "boxId": "n",
+          "category": "personal_info",
+          "span": {
+            "start": 4,
+            "end": 6
+          }
+        }
+      ],
+      "expect": {
+        "masks": [
+          {
+            "rect": {
+              "x": 98,
+              "y": 48,
+              "w": 76,
+              "h": 16
+            },
+            "sourceBoxIds": [
+              "n"
+            ],
+            "categories": [
+              "personal_info"
+            ]
+          }
+        ]
+      }
     },
     {
       "name": "error_unlocatable_candidate",
       "dpiScale": 1,
-      "frame": { "width": 1920, "height": 1080 },
-      "boxes": [{ "id": "a", "rect": { "x": 100, "y": 50, "w": 40, "h": 12 } }],
-      "candidates": [{ "boxId": "zz", "category": "phone" }],
-      "expect": { "error": "UNLOCATABLE_CANDIDATE" }
+      "frame": {
+        "width": 1920,
+        "height": 1080
+      },
+      "boxes": [
+        {
+          "id": "a",
+          "rect": {
+            "x": 100,
+            "y": 50,
+            "w": 40,
+            "h": 12
+          }
+        }
+      ],
+      "candidates": [
+        {
+          "boxId": "zz",
+          "category": "phone"
+        }
+      ],
+      "expect": {
+        "error": "UNLOCATABLE_CANDIDATE"
+      }
     },
     {
       "name": "error_dpi_too_small",
       "dpiScale": 0.5,
-      "frame": { "width": 1920, "height": 1080 },
+      "frame": {
+        "width": 1920,
+        "height": 1080
+      },
       "boxes": [],
       "candidates": [],
-      "expect": { "error": "INVALID_DPI" }
+      "expect": {
+        "error": "INVALID_DPI"
+      }
     },
     {
       "name": "error_duplicate_box_id",
       "dpiScale": 1,
-      "frame": { "width": 1920, "height": 1080 },
+      "frame": {
+        "width": 1920,
+        "height": 1080
+      },
       "boxes": [
-        { "id": "a", "rect": { "x": 1, "y": 1, "w": 1, "h": 1 } },
-        { "id": "a", "rect": { "x": 5, "y": 5, "w": 1, "h": 1 } }
+        {
+          "id": "a",
+          "rect": {
+            "x": 1,
+            "y": 1,
+            "w": 1,
+            "h": 1
+          }
+        },
+        {
+          "id": "a",
+          "rect": {
+            "x": 5,
+            "y": 5,
+            "w": 1,
+            "h": 1
+          }
+        }
       ],
       "candidates": [],
-      "expect": { "error": "DUPLICATE_BOX_ID" }
+      "expect": {
+        "error": "DUPLICATE_BOX_ID"
+      }
     },
     {
       "name": "error_negative_width",
       "dpiScale": 1,
-      "frame": { "width": 1920, "height": 1080 },
-      "boxes": [{ "id": "a", "rect": { "x": 1, "y": 1, "w": -3, "h": 1 } }],
-      "candidates": [{ "boxId": "a", "category": "phone" }],
-      "expect": { "error": "INVALID_RECT" }
+      "frame": {
+        "width": 1920,
+        "height": 1080
+      },
+      "boxes": [
+        {
+          "id": "a",
+          "rect": {
+            "x": 1,
+            "y": 1,
+            "w": -3,
+            "h": 1
+          }
+        }
+      ],
+      "candidates": [
+        {
+          "boxId": "a",
+          "category": "phone"
+        }
+      ],
+      "expect": {
+        "error": "INVALID_RECT"
+      }
     },
     {
       "name": "error_invalid_frame",
       "dpiScale": 1,
-      "frame": { "width": 0, "height": 1080 },
+      "frame": {
+        "width": 0,
+        "height": 1080
+      },
       "boxes": [],
       "candidates": [],
-      "expect": { "error": "INVALID_FRAME" }
+      "expect": {
+        "error": "INVALID_FRAME"
+      }
     }
   ]
 }

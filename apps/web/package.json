@@ -4,22 +4,25 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "assets": "node scripts/copy-ocr-assets.mjs",
-    "dev": "node scripts/copy-ocr-assets.mjs && vite",
-    "build": "node scripts/copy-ocr-assets.mjs && tsc --noEmit && vite build",
+    "assets": "node scripts/fetch-ocr-models.mjs",
+    "dev": "node scripts/fetch-ocr-models.mjs && vite",
+    "build": "node scripts/fetch-ocr-models.mjs && tsc --noEmit && vite build && node scripts/check-asset-sizes.mjs dist",
     "preview": "vite preview",
     "test": "vitest run",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
     "@anon/privacy-core": "workspace:*",
+    "onnxruntime-web": "1.31.1",
     "tesseract.js": "^7.0.0",
     "tesseract.js-core": "^7.0.0"
   },
   "devDependencies": {
     "@tesseract.js-data/chi_tra": "^1.0.0",
     "@tesseract.js-data/eng": "^1.0.0",
+    "@types/js-yaml": "^4.0.9",
     "happy-dom": "^21.0.4",
+    "js-yaml": "^5.6.0",
     "typescript": "^7.0.2",
     "vite": "^8.4.2",
     "vitest": "^5.1.2",

@@ -9,12 +9,14 @@ import { applyCopy, setTitle, t } from '../shared/i18n';
 import { candidateJson, type SignalMsg } from '../shared/protocol';
 import { parseRoomFromHash } from '../shared/room';
 import { SignalingError, connectSignaling, fetchIceServers, type Signaling } from '../shared/signaling';
+import { StaleTracker } from '../shared/stale';
 import { formatElapsed } from '../shared/ui';
 import {
   attachStream,
   endKindForSignal,
   getView,
-  setSlow,
+  setStale,
+  showPreparing,
   showEnd,
   showError,
   showWaiting,
@@ -28,6 +30,7 @@ const view = getView();
 const meta = document.getElementById('viewer-meta')!;
 const guide = document.getElementById('viewer-guide') as HTMLDetailsElement;
 const monitor = new HeartbeatMonitor(CONFIG.heartbeatTimeoutMs);
+const staleTracker = new StaleTracker();
 
 let sig: Signaling | null = null;
 let pc: RTCPeerConnection | null = null;
@@ -100,7 +103,8 @@ async function onSignal(m: SignalMsg): Promise<void> {
     case 'heartbeat': {
       const now = performance.now();
       monitor.beat(now);
-      setSlow(view, m.lastReleaseAgeMs < 0 || m.lastReleaseAgeMs > CONFIG.viewerSlowAfterMs);
+      staleTracker.beat(now, m.lastReleaseAgeMs);
+      if (m.lastReleaseAgeMs < 0) showPreparing(view);
       return;
     }
     case 'join':
@@ -134,6 +138,8 @@ async function main(): Promise<void> {
       finish('lost');
       return;
     }
+    // 每 250 ms 推算延遲（兩次心跳之間也會累加），只在 live／stale 時生效
+    setStale(view, staleTracker.update(now));
     if (liveSince) {
       document.getElementById('viewer-elapsed')!.textContent = t('viewer.live.elapsed', {
         elapsed: formatElapsed(now - liveSince),

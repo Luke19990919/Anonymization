@@ -6,6 +6,7 @@ members = [
   "crates/release-gate",
   "crates/recording-lifecycle",
   "crates/risk-router",
+  "crates/egress-contracts",
 ]
 
 [workspace.package]

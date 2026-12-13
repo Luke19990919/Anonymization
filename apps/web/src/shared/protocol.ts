@@ -1,6 +1,6 @@
 // 與 services/signaling/src/protocol.ts 相同的信令訊息（contracts.md §3 + heartbeat，ADR-002 §7）
 export type Role = 'sender' | 'viewer';
-export type TerminateReason = 'privacy_failure' | 'user_stop';
+export type TerminateReason = 'privacy_failure' | 'user_stop' | 'performance_insufficient';
 export type IceCandidateJson = {
   candidate: string;
   sdpMid?: string | null;
@@ -46,7 +46,9 @@ export function parseSignalMsg(raw: unknown): SignalMsg | null {
         ? { type: 'ice', candidate: o.candidate as IceCandidateJson | null }
         : null;
     case 'terminate':
-      return o.reason === 'privacy_failure' || o.reason === 'user_stop' ? { type: 'terminate', reason: o.reason } : null;
+      return o.reason === 'privacy_failure' || o.reason === 'user_stop' || o.reason === 'performance_insufficient'
+        ? { type: 'terminate', reason: o.reason }
+        : null;
     case 'heartbeat':
       return Number.isInteger(o.seq) && typeof o.lastReleaseAgeMs === 'number'
         ? { type: 'heartbeat', seq: o.seq as number, lastReleaseAgeMs: o.lastReleaseAgeMs }

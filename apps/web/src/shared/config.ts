@@ -6,15 +6,17 @@ export const CONFIG = {
   frameDeadlineMs: DEFAULT_DEADLINE_MS,
   /** 連續拒絕達此數即終止分享（privacy_failure）。 */
   consecutiveRejectThreshold: DEFAULT_CONSECUTIVE_REJECT_THRESHOLD,
-  /** 單幀分析硬性逾時：worker 卡住 → fatal。 */
-  analysisTimeoutMs: 5000,
-  /** 自檢的合成畫面處理時間上限。 */
-  selftestMaxMs: DEFAULT_DEADLINE_MS,
+  /**
+   * 單幀分析硬性逾時：只用來偵測 worker 卡住 → fatal。
+   * 「慢」的影格由 release gate 的 deadline 拒絕（不放行），不靠這個值；
+   * 密集畫面的整頁 OCR（場景切換）可能需要數秒，設太短會把「慢」誤判成「卡住」（ADR-005 §6）。
+   */
+  analysisTimeoutMs: 15000,
+  /** 自檢：1080p 約 400 字合成畫面的整頁處理 p95 必須小於此值（ADR-005 §5）。 */
+  selftestP95MaxMs: 1000,
   /** 心跳（走信令 WebSocket，ADR-002 §7）。 */
   heartbeatIntervalMs: 1000,
   heartbeatTimeoutMs: 5000,
-  /** 觀看端：超過這段時間沒有新影格才顯示 slow（ui-spec：2 秒）。 */
-  viewerSlowAfterMs: 2000,
   /** 等待管理者加入多久後顯示提示。 */
   viewerJoinHintMs: 60_000,
   ocrLangs: 'chi_tra+eng',

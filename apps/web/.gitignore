@@ -5,3 +5,4 @@ public/ocr/
 .env
 .env.*
 !.env.example
+.cache/

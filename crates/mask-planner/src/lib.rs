@@ -5,14 +5,26 @@
 //!    與整數相差 ≤ [`SNAP_EPSILON`] 的值先吸附到該整數。每側實際外擴 e 滿足 pad ≤ e < pad + 1px。
 //! 3. dpiScale ∈ [0.75, 8]，因此 pad ≥ 1px，e < 2pt（不會變成每側 2pt）。
 //! 4. 夾在影格內，空遮罩丟棄；正面積重疊者反覆合併為外接矩形；依 (y, x, sourceBoxId) 排序。
+//! 5. span（contracts v0.5）：見 [`resolve_source_region`]。拿不到完整字元幾何時退回整個框（不丟錯）。
+//! 6. 墨水校正（contracts v0.8）：見 [`ink`] 與 [`plan_masks_with_ink`]。span 只遮值必須有灰階影像、
+//!    校正 OK，且切點在已驗證的背景縫隙上；否則遮整個（校正後的）框。沒有灰階影像時 span 一律遮整框。
 
 #![forbid(unsafe_code)]
+
+pub mod ink;
+pub mod luma;
 
 use std::cmp::Ordering;
 use std::collections::HashMap;
 use std::fmt;
 
-use frame_contracts::{Candidate, Category, FrameSize, MaskRect, Rect, TextBox, js_str_cmp};
+use frame_contracts::{Candidate, Category, FrameSize, InkStatus, MaskRect, Rect, TextBox, TextSpan, js_str_cmp};
+
+pub use ink::{
+    INK_THRESHOLD_DEFAULT, InkError, InkOptions, InkResult, SpanCut, SpanCutOptions, SpanCutSide,
+    default_max_expand_px, default_min_gap_px, refine_to_ink, resolve_span_cut,
+};
+pub use luma::{LumaError, PixelFormat, to_luma};
 
 pub const SNAP_EPSILON: f64 = 1e-9;
 pub const MIN_DPI_SCALE: f64 = 0.75;
@@ -25,6 +37,8 @@ pub enum MaskPlanningError {
     InvalidRect {
         label: String,
     },
+    /// 灰階影像或門檻不合法（contracts v0.8）。
+    InvalidInk,
     DuplicateBoxId {
         box_id: String,
     },
@@ -41,6 +55,7 @@ impl MaskPlanningError {
             Self::InvalidDpi => "INVALID_DPI",
             Self::InvalidFrame => "INVALID_FRAME",
             Self::InvalidRect { .. } => "INVALID_RECT",
+            Self::InvalidInk => "INVALID_INK",
             Self::DuplicateBoxId { .. } => "DUPLICATE_BOX_ID",
             Self::UnlocatableCandidate { .. } => "UNLOCATABLE_CANDIDATE",
         }
@@ -81,6 +96,142 @@ fn snap(v: f64) -> f64 {
 
 fn check_rect(r: &Rect, label: &str) -> Result<(), MaskPlanningError> {
     if r.is_valid() { Ok(()) } else { Err(MaskPlanningError::InvalidRect { label: label.to_owned() }) }
+}
+
+/// 帶 span 卻退回整個框的原因。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum SpanFallback {
+    /// start ≥ end 或超出 text 的 UTF-16 長度。
+    InvalidSpan,
+    /// 文字框沒有字元幾何。
+    NoCharGeometry,
+    /// 字元幾何有不合法元素（範圍或矩形）。
+    InvalidCharGeometry,
+    /// 字元幾何沒有連續覆蓋整個 span。
+    SpanNotCovered,
+    /// 沒有灰階影像，無法驗證切點（v0.8）。
+    NoInkEvidence,
+    /// 文字框墨水校正失敗（v0.8）。
+    InkUnresolved,
+    /// 標籤與值之間找不到可驗證的背景縫隙（v0.8）。
+    NoBackgroundGap,
+}
+
+/// plan_masks 的墨水校正輸入（contracts v0.8）。`luma.len()` 必須等於 width × height。
+#[derive(Debug, Clone, Copy)]
+pub struct InkContext<'a> {
+    pub luma: &'a [u8],
+    pub threshold: Option<u8>,
+}
+
+/// 校正後的文字框。
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct RefinedBox {
+    pub rect: Rect,
+    pub status: Option<InkStatus>,
+}
+
+/// 依墨水證據決定候選的來源區域（與 TS `resolveInkSourceRegion` 相同）。rect 一律以校正後的框為準。
+pub fn resolve_ink_source_region(
+    b: &TextBox,
+    refined: &RefinedBox,
+    span: Option<TextSpan>,
+    ink: Option<&InkContext<'_>>,
+    frame: FrameSize,
+) -> SourceRegion {
+    let whole = |fallback| SourceRegion { rect: refined.rect, range: None, fallback };
+    if span.is_none() {
+        return whole(None);
+    }
+    let est = resolve_source_region(b, span);
+    let Some(range) = est.range else { return whole(est.fallback) };
+    let Some(ink) = ink else { return whole(Some(SpanFallback::NoInkEvidence)) };
+    if refined.status != Some(InkStatus::Ok) {
+        return whole(Some(SpanFallback::InkUnresolved));
+    }
+    let len = u32::try_from(b.utf16_len()).unwrap_or(u32::MAX);
+    if range.start == 0 && range.end == len {
+        return whole(None);
+    }
+    let chars: &[frame_contracts::CharBox] = b.chars.as_deref().unwrap_or(&[]);
+    let span_l = est.rect.x;
+    let span_r = est.rect.x + est.rect.w;
+    let opts = SpanCutOptions { threshold: ink.threshold, ..SpanCutOptions::default() };
+    let r = refined.rect;
+    let mut x0 = r.x;
+    let mut x1 = r.x + r.w;
+    #[allow(clippy::cast_precision_loss)]
+    let cut_at = |approx: f64, side| -> Option<f64> {
+        resolve_span_cut(&r, ink.luma, frame, approx, side, opts).ok().flatten().map(|c| c.x as f64)
+    };
+    if range.start > 0 {
+        let prev = chars.iter().filter(|c| c.end <= range.start).map(|c| c.rect.x + c.rect.w);
+        let approx = prev.reduce(f64::max).map_or(span_l, |m| (m + span_l) / 2.0);
+        match cut_at(approx, SpanCutSide::Start) {
+            Some(x) => x0 = x,
+            None => return whole(Some(SpanFallback::NoBackgroundGap)),
+        }
+    }
+    if range.end < len {
+        let next = chars.iter().filter(|c| c.start >= range.end).map(|c| c.rect.x);
+        let approx = next.reduce(f64::min).map_or(span_r, |m| (span_r + m) / 2.0);
+        match cut_at(approx, SpanCutSide::End) {
+            Some(x) => x1 = x,
+            None => return whole(Some(SpanFallback::NoBackgroundGap)),
+        }
+    }
+    if x1 <= x0 {
+        return whole(Some(SpanFallback::NoBackgroundGap));
+    }
+    SourceRegion { rect: Rect::new(x0, r.y, x1 - x0, r.h), range: Some(range), fallback: None }
+}
+
+/// 候選實際要遮的來源區域（未外擴）。
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SourceRegion {
+    /// 整個文字框，或 span 的字元外接矩形。
+    pub rect: Rect,
+    /// 只遮 span 時，實際納入的字元範圍（已擴到完整字素叢集）；遮整個框時為 `None`。
+    pub range: Option<TextSpan>,
+    /// 有 span 但退回整個框的原因。
+    pub fallback: Option<SpanFallback>,
+}
+
+/// 決定候選要遮的來源矩形（與 TS `resolveSourceRegion` 相同）。
+///
+/// 和 span 有交集的字元框整個納入（跨邊界的字素叢集也會遮），取外接矩形；
+/// 任何不確定都退回整個框（保守：多遮不漏遮）。
+pub fn resolve_source_region(b: &TextBox, span: Option<TextSpan>) -> SourceRegion {
+    let whole = |fallback| SourceRegion { rect: b.rect, range: None, fallback };
+    let Some(span) = span else { return whole(None) };
+    let len = b.utf16_len();
+    if span.start >= span.end || span.end as usize > len {
+        return whole(Some(SpanFallback::InvalidSpan));
+    }
+    let chars = match &b.chars {
+        Some(c) if !c.is_empty() => c,
+        _ => return whole(Some(SpanFallback::NoCharGeometry)),
+    };
+    if chars.iter().any(|c| c.start >= c.end || c.end as usize > len || !c.rect.is_valid()) {
+        return whole(Some(SpanFallback::InvalidCharGeometry));
+    }
+    let mut hits: Vec<_> = chars.iter().filter(|c| c.start < span.end && span.start < c.end).collect();
+    hits.sort_by_key(|c| (c.start, c.end));
+    let mut covered = span.start;
+    for c in &hits {
+        if c.start > covered {
+            break;
+        }
+        covered = covered.max(c.end);
+    }
+    let Some(first) = hits.first() else { return whole(Some(SpanFallback::SpanNotCovered)) };
+    if first.start > span.start || covered < span.end {
+        return whole(Some(SpanFallback::SpanNotCovered));
+    }
+    let rect = hits[1..].iter().fold(first.rect, |u, c| union_rect(&u, &c.rect));
+    let start = hits.iter().map(|c| c.start).min().unwrap_or(span.start);
+    let end = hits.iter().map(|c| c.end).max().unwrap_or(span.end);
+    SourceRegion { rect, range: Some(TextSpan { start, end }), fallback: None }
 }
 
 /// 單一文字框外擴後的遮罩（未夾邊界）。
@@ -130,6 +281,9 @@ pub fn union_rect(a: &Rect, b: &Rect) -> Rect {
     Rect::new(x0, y0, x1 - x0, y1 - y0)
 }
 
+/// (box id, 實際納入的字元範圍；`None` 代表整個框)
+type DraftKey<'a> = (&'a str, Option<(u32, u32)>);
+
 #[derive(Debug)]
 struct Draft {
     rect: Rect,
@@ -167,15 +321,32 @@ fn merge_drafts(mut out: Vec<Draft>) -> Vec<Draft> {
 }
 
 /// 依候選產生遮罩。所有候選一律遮蔽；找不到對應文字框時回傳 `UnlocatableCandidate`。
+/// 沒有灰階影像（帶 span 的候選遮整個框）；需要墨水校正時用 [`plan_masks_with_ink`]。
 pub fn plan_masks(
     boxes: &[TextBox],
     cands: &[Candidate],
     dpi_scale: f64,
     frame: FrameSize,
 ) -> Result<Vec<MaskRect>, MaskPlanningError> {
+    plan_masks_with_ink(boxes, cands, dpi_scale, frame, None)
+}
+
+/// 與 TS `planMasks(boxes, cands, dpiScale, frame, ink)` 相同。沒有 `ink_status` 的文字框會先以
+/// [`refine_to_ink`] 校正；已有 `ink_status` 者直接使用 `rect`。
+pub fn plan_masks_with_ink(
+    boxes: &[TextBox],
+    cands: &[Candidate],
+    dpi_scale: f64,
+    frame: FrameSize,
+    ink: Option<InkContext<'_>>,
+) -> Result<Vec<MaskRect>, MaskPlanningError> {
     check_dpi(dpi_scale)?;
     if frame.width == 0 || frame.height == 0 {
         return Err(MaskPlanningError::InvalidFrame);
+    }
+    if let Some(i) = &ink {
+        ink::validate_luma(i.luma, frame).map_err(|_| MaskPlanningError::InvalidInk)?;
+        ink::resolve_threshold(i.threshold).map_err(|_| MaskPlanningError::InvalidInk)?;
     }
 
     let mut by_id: HashMap<&str, &TextBox> = HashMap::with_capacity(boxes.len());
@@ -187,28 +358,47 @@ pub fn plan_masks(
         by_id.insert(&b.id, b);
     }
 
-    // 依候選首次出現的順序保存（對應 TS Map 的插入順序）。
+    // 依（box, 來源區域）首次出現的順序保存（對應 TS Map 的插入順序）；
+    // 同一 box、同一字元範圍（或整框）的候選合成一個 draft，類別取聯集。
+    let mut refined_by_id: HashMap<&str, RefinedBox> = HashMap::new();
     let mut drafts: Vec<Draft> = Vec::new();
-    let mut draft_index: HashMap<&str, Option<usize>> = HashMap::new();
+    let mut draft_index: HashMap<DraftKey<'_>, Option<usize>> = HashMap::new();
     for c in cands {
         let Some(b) = by_id.get(c.box_id.as_str()) else {
             return Err(MaskPlanningError::UnlocatableCandidate { box_id: c.box_id.clone() });
         };
-        match draft_index.get(c.box_id.as_str()) {
+        let refined = match refined_by_id.get(b.id.as_str()) {
+            Some(r) => *r,
+            None => {
+                let r = match (&ink, b.ink_status) {
+                    (Some(i), None) => {
+                        let opts = InkOptions { threshold: i.threshold, ..InkOptions::default() };
+                        // 輸入已驗證（rect、luma、門檻），不會失敗；保險起見失敗就保守用原框並標為未解決
+                        refine_to_ink(&b.rect, i.luma, frame, opts)
+                            .map_or(RefinedBox { rect: b.rect, status: Some(InkStatus::InkUnresolved) }, |res| {
+                                RefinedBox { rect: res.rect, status: Some(res.status) }
+                            })
+                    }
+                    _ => RefinedBox { rect: b.rect, status: b.ink_status },
+                };
+                refined_by_id.insert(&b.id, r);
+                r
+            }
+        };
+        let region = resolve_ink_source_region(b, &refined, c.span, ink.as_ref(), frame);
+        let key = (c.box_id.as_str(), region.range.map(|r| (r.start, r.end)));
+        match draft_index.get(&key) {
             Some(Some(i)) => push_unique(&mut drafts[*i].cats, c.category),
             Some(None) => {} // 已知完全在影格外
-            None => {
-                let clamped = clamp_rect(&expand_rect(&b.rect, dpi_scale)?, frame);
-                match clamped {
-                    Some(rect) => {
-                        draft_index.insert(&c.box_id, Some(drafts.len()));
-                        drafts.push(Draft { rect, ids: vec![c.box_id.clone()], cats: vec![c.category] });
-                    }
-                    None => {
-                        draft_index.insert(&c.box_id, None);
-                    }
+            None => match clamp_rect(&expand_rect(&region.rect, dpi_scale)?, frame) {
+                Some(rect) => {
+                    draft_index.insert(key, Some(drafts.len()));
+                    drafts.push(Draft { rect, ids: vec![c.box_id.clone()], cats: vec![c.category] });
                 }
-            }
+                None => {
+                    draft_index.insert(key, None);
+                }
+            },
         }
     }
 

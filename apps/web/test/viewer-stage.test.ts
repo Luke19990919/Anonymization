@@ -2,7 +2,8 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { attachStream, endKindForSignal, getView, removeVideo, setSlow, showEnd, showWaiting } from '../src/viewer/stage';
+import { t } from '../src/shared/i18n';
+import { attachStream, endKindForSignal, getView, removeVideo, setStale, showEnd, showPreparing, showWaiting } from '../src/viewer/stage';
 
 const html = readFileSync(resolve(import.meta.dirname, '../view.html'), 'utf8');
 
@@ -27,8 +28,9 @@ describe('viewer stage', () => {
     expect(v.className).toBe('stage__video');
     expect(v.srcObject).toBe(stream);
     expect(view.stage.dataset.state).toBe('live');
-    setSlow(view, true);
-    expect(view.stage.dataset.state).toBe('slow');
+    setStale(view, { stale: true, ageMs: 2000, showDetail: false, announce: null });
+    expect(view.stage.dataset.state).toBe('stale');
+    expect(view.stage.querySelector('video')).toBe(v); // stale 時 video 保留
   });
 
   it('terminate(privacy_failure) removes the video and its last frame before showing the message', () => {
@@ -57,6 +59,33 @@ describe('viewer stage', () => {
       expect(showEnd(view, endKindForSignal(msg)!)).toBe(state);
       expect(document.querySelectorAll('video')).toHaveLength(0);
     }
+  });
+
+  it('performance_insufficient → terminated alert with performance copy, no screenshot reminder', () => {
+    const view = getView();
+    attachStream(view, fakeStream().stream);
+    expect(endKindForSignal({ type: 'terminate', reason: 'performance_insufficient' })).toBe('performance_insufficient');
+    expect(showEnd(view, 'performance_insufficient')).toBe('terminated');
+    expect(view.stage.querySelectorAll('video')).toHaveLength(0);
+    expect(view.overlay.getAttribute('role')).toBe('alert');
+    expect(view.overlayTitle.textContent).toContain('未送出任何畫面');
+    const text = view.result.textContent ?? '';
+    expect(text).toContain('不會自動重新連線');
+    expect(text).not.toContain(t('viewer.terminated.copies'));
+    expect(text).toContain(t('viewer.recording.none'));
+  });
+
+  it('S4 first-frame grace: heartbeat with lastReleaseAgeMs −1 shows the preparing overlay while waiting', () => {
+    const view = getView();
+    showWaiting(view, false);
+    showPreparing(view);
+    expect(view.stage.dataset.state).toBe('waiting');
+    expect(view.spinner.hidden).toBe(false);
+    expect(view.overlayTitle.textContent).toBe(t('viewer.preparing.title'));
+    // 已有畫面或已結束時不覆蓋
+    attachStream(view, fakeStream().stream);
+    showPreparing(view);
+    expect(view.stage.dataset.state).toBe('live');
   });
 
   it('non-ending messages do not end the session', () => {
