@@ -1,0 +1,6 @@
+{
+  "name": "routing-recall-eval",
+  "private": true,
+  "type": "module",
+  "description": "召回率評測（合成資料）。用法見 README.md。不屬於 pnpm workspace。"
+}

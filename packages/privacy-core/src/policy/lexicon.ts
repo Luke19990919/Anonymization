@@ -1,0 +1,109 @@
+// 擁有者：AI 科學家（src/policy/）。
+/**
+ * 詞彙表：欄位標籤、餘額、一般金額、通知線索。
+ * 比對前文字會先經過 normalize()（NFKC、轉小寫、去掉空白與冒號）。
+ * 這裡只放規則詞彙，不含任何個人資料。
+ */
+
+export type PiiField = 'id' | 'phone' | 'email' | 'account' | 'card' | 'password' | 'name' | 'address' | 'birthday' | 'pii_other';
+
+/** 個資欄位標籤：依序比對，先命中者勝（較長、較特定的詞放前面）。 */
+export const PII_LABELS: ReadonlyArray<readonly [PiiField, readonly string[]]> = [
+  ['password', ['安全碼', 'cvc', 'cvv', 'securitycode', '交易密碼', '網銀密碼', '確認密碼', '新密碼', '舊密碼', '登入密碼', '密碼', '簡訊驗證碼', 'otp', '動態密碼', '驗證碼', 'password', 'passcode', 'pin碼', 'pin']],
+  ['id', ['身分證字號', '身份證字號', '身分證號', '身份證號', '身分證', '身份證', '統一證號', '居留證號', '居留證', '證號', 'nationalid', 'idno', 'idnumber', 'id號碼', '護照號碼', 'passportno']],
+  ['card', ['信用卡號', '金融卡號', '卡號', '卡片號碼', 'cardnumber', 'cardno']],
+  ['account', ['保單號碼', '保單號', '用戶編號', '客戶編號', '會員編號', '電號', '水號', 'policyno', 'policynumber', 'customerno', 'customernumber', 'memberid', '存款帳號', '轉入帳號', '轉出帳號', '銀行帳號', '證券帳號', '交割帳號', '帳戶號碼', '帳號', '使用者代號', '使用者名稱', '用戶代號', '用戶名稱', '會員帳號', '登入帳號', '網銀代號', 'accountnumber', 'accountno', 'acctno', 'acct', 'userid', 'username', 'loginid']],
+  ['phone', ['行動電話', '手機號碼', '手機', '聯絡電話', '市話', '電話號碼', '電話', 'mobile', 'phone', 'tel', 'cellphone']],
+  ['email', ['電子郵件', '電子信箱', '郵件地址', 'email', 'e-mail', '信箱']],
+  ['birthday', ['出生年月日', '出生日期', '生日', 'dateofbirth', 'birthday', 'birthdate', 'dob']],
+  ['address', ['戶籍地址', '通訊地址', '居住地址', '收件地址', '寄送地址', '帳單地址', '住址', '地址', 'address']],
+  ['name', ['中文姓名', '英文姓名', '持卡人姓名', '持卡人', '名字', '姓氏', '付款人', '收款人', '受款人', '轉帳給', '寄件人', '寄件者', '收件者', '發信人', '收件人', '戶名', '姓名', '聯絡人', '受益人', '要保人', '被保險人', 'fullname', 'nameoncard', 'cardholder', 'payee', 'recipient', 'sender', 'attendee', 'accountholder', 'firstname', 'lastname', 'name']],
+  ['pii_other', ['配偶', '緊急聯絡', '護照號碼', 'passport', '健保卡號', '車牌']],
+];
+
+/** 個資填寫頁上常見的「非個資」輸入欄位標籤；頁面被判為填寫頁時其值也要預遮。 */
+export const GENERIC_FORM_LABELS = [
+  '職業', '職稱', '公司名稱', '服務單位', '年收入', '收入', '學歷', '婚姻', '婚姻狀況', '國籍', '性別', '血型', '推薦人',
+  '推薦碼', '投資經驗', '資金來源', '用途', '開戶目的', '教育程度', '產業', '行業', '郵遞區號', '區域', '縣市',
+  'reason', '原因', '事由', '申請原因', 'captcha', '驗證', '國家', '地區', 'country', 'region', '抵達', 'arrival', 'request', 'requests', '需求', '備註', 'note', 'notes', 'remark', 'remarks', 'expiry', 'expiration', '有效期限', '有效月年', 'relationship', '關係', '稱謂', 'purpose', 'title', '職務', 'department', '部門', 'occupation', 'jobtitle', 'company', 'employer', 'income', 'annualincome', 'education', 'nationality', 'gender', 'maritalstatus', 'zip', 'postalcode', 'city',
+];
+
+/** 頁面是個資填寫頁的線索（按鈕、提示）。 */
+export const FORM_CUES = [
+  '請輸入', '請填寫', '必填', '送出', '下一步', '確認送出', '提交', '註冊', '資料填寫', '請選擇', '確認訂房', '完成預訂', '立即付款', '確認付款',
+  'submit', 'next', 'register', 'signup', 'required', 'enteryour', 'continue', 'book', 'confirmbooking', 'guestdetails', 'passengerdetails', 'billingdetails', 'contactdetails', 'yourdetails', '旅客資料', '聯絡資料', '訂購人資料', '收件人資料', '申請人資料', 'booknow', 'completebooking', 'paynow', 'confirmandpay',
+];
+
+export const PLACEHOLDER_CUES = ['請輸入', '請填寫', '請選擇', '例：', '例:', '例如', 'e.g.', 'enter', 'select', 'choose', 'yyyy', 'mm/dd'];
+
+/**
+ * 「強」一般金額標籤：即使字面上含有餘額類詞彙也算一般金額（例如「基金淨值」是單位價格）。
+ */
+export const STRONG_OTHER_AMOUNT_LABELS = ['單位淨值', '基金淨值', '參考淨值', '淨值日期', 'nav', '市價', '信用額度', '總額度', 'creditlimit', 'creditline'];
+
+/** 餘額類標籤：使用者自己的餘額、持有、資產、額度。 */
+export const BALANCE_LABELS = [
+  '餘額', '結餘', '可用額度', '剩餘額度', '可用信用', '額度', '可用', '可折抵', '只剩', '剩下', '還剩', '紅利點數', '點數', '積分', '購物金', '儲值餘額', '庫存市值', '市值', '現值', '參考現值', '總資產', '資產總值', '資產',
+  '淨值', '帳戶總值', '存款', '活存', '定存', '本金', '交割款', '可交割', '交割帳戶', '可用資金', '可動用', '購買力', '持有', '庫存', '投資現值', '可提領', '可出金', '儲值金', '錢包', '帳戶總覽',
+  'balance', 'available', 'avbl', 'avail', 'availablecredit', 'points', 'pts', 'rewards', 'totalassets', 'assets', 'networth', 'netasset', 'marketvalue', 'portfoliovalue',
+  'holdingsvalue', 'buyingpower', 'storecredit', 'surrendervalue', 'cashvalue', 'policyvalue', 'accountvalue', 'accumulated', 'worth', '累積', '專戶', '價值', '約當', '折合', 'settledcash', 'availablecash', 'cashbalance', '帳戶價值', '保單價值', '解約金', '現金價值', 'settlement', 'withdrawable', 'equity', 'accountvalue', 'totalvalue',
+];
+
+/** 一般金額標籤：價格、費用、交易金額……，保持可讀。 */
+export const OTHER_AMOUNT_LABELS = [
+  '委託價', '成交價', '現價', '參考價', '開盤', '最高', '最低', '收盤', '昨收', '漲跌', '漲幅', '跌幅', '均價', '成本', '價格', '售價', '定價', '原價',
+  '特價', '優惠價', '單價', '價', '手續費', '交易稅', '證交稅', '稅金', '稅', '運費', '折扣', '折抵', '優惠', '小計', '合計', '總計', '總額', '應付',
+  '實付', '付款金額', '金額', '支出', '存入', '提款', '轉帳金額', '交易金額', '消費', '刷卡', '保費', '費用', '月費', '年費', '費', '租金', '應繳', '帳單',
+  '未實現損益', '已實現損益', '損益', '未實現', '報酬', 'p/l', 'p&l', 'pnl', 'profit', 'loss', 'gain', 'unrealized', 'realized', 'return', '最低應繳', '本期', '薪資', '薪水', '實領', '應發', '獎金', '扣款', '退款', '回饋', '每股', '每單位', '起',
+  'price', 'last', 'open', 'high', 'low', 'close', 'change', 'bid', 'ask', 'fee', 'fees', 'commission', 'tax', 'shipping', 'discount', 'subtotal',
+  'total', 'amount', 'payment', 'buy', 'sell', 'spot', 'rate', 'exchangerate', 'insurance', 'suminsured', 'coverage', 'welfare', 'overtime', 'tax', 'debit', 'credit', 'withdrawal', 'chg', 'chg%', 'turnover', 'taiex', 'index', 'gross', 'net pay', 'netpay', 'deduction', 'allowance', 'bonus', 'wage', 'hourly', 'interest', 'principal', 'loan', '買入', '賣出', '匯率', '即期', '現金買入', '現金賣出', '保額', '保險金額', '身故', '理賠', '福利金', '加班', '指數', '加權', '成交值', '成交金額', '利息', '貸款', '本息', '扣除', '津貼', '加給', '代扣', '勞保', '健保', '所得稅', '自付', 'paid', 'due', 'premium', 'cost', 'avgcost', 'limitprice', 'charge', 'refund', 'rent', 'salary', 'per',
+];
+
+/** 帳戶卡片線索：附近出現這些詞時，無標籤金額傾向是餘額。 */
+export const ACCOUNT_CONTEXT_CUES = [
+  '帳戶', '帳號', '活存', '活儲', '存款', '定存', '台幣', '臺幣', '外幣', '證券戶', '數位帳戶', '薪轉', '我的資產', '資產總覽', '總覽', '錢包', '儲值',
+  '交割', '庫存', '投資組合', '我的帳戶', '持有', '戶名',
+  'account', 'savings', 'checking', 'wallet', 'portfolio', 'myassets', 'overview', 'holdings', 'deposit', 'deposits', 'wealth', 'mywealth', 'investments', 'savingsaccount', 'timedeposit',
+];
+
+/** 價格情境線索：附近出現這些詞時，無標籤金額傾向是一般金額。 */
+export const PRICE_CONTEXT_CUES = [
+  '加入購物車', '購物車', '立即購買', '購買', '結帳', '下單', '買進', '賣出', '委託', '特價', '原價', '優惠', '折', '免運', '運費', '/月', '/年', '/股', '每月',
+  '每股', '起', '方案', '商品', '訂單', '數量', '庫存剩', '報價', '行情', '漲跌', '成交', '月繳', '年繳', '保障', '房型', '每晚', '/晚', '票價',
+  '/hour', 'perhour', '/month', 'permonth', 'perperson', 'bill', 'bills', 'debits', 'upcoming', 'due', '帳單', '待扣', '預約扣款', 'installment', '每人', '每期', '分期', '利率', '時薪', '月薪', '年薪', '二手', '可以嗎', '划算', 'addtocart', 'buy', 'sell', 'checkout', 'order', 'sale', 'plan', 'permonth', '/mo', '/night', 'pernight', 'quote', 'qty', 'quantity', 'item',
+];
+
+/** 數字旁出現這些標籤時，長數字不是帳號（訂單編號等），不遮。 */
+export const NON_SENSITIVE_NUMBER_LABELS = [
+  '訂位代號', '訂房代號', '預約代號', '訂單編號', '訂單號碼', '訂單', '發票號碼', '發票', '交易序號', '序號', '單號', '編號', '追蹤碼', '物流', '貨運', '案件編號', '受理編號', '流水號',
+  '股票代號', '代號', '代碼', '商品代碼', '合約編號', '統一編號', '統編',
+  'order', 'invoice', 'tracking', 'ref', 'reference', 'booking', 'confirmation', 'transactionid', 'txid', 'ticket', 'case', 'caseno', 'sku', 'symbol', 'ticker', 'employeeid', '員工編號', '工號', '客服', 'hotline', '專線', '免付費',
+];
+
+/** 通知卡片：時間線索（正規表示式，對 normalize 後的小寫文字）。 */
+export const NOTIF_TIME_RE = /^(現在|剛剛|now|justnow|\d{1,2}(分鐘|分|min|mins|m|小時|h|hr)(前|ago)?|(上午|下午|am|pm)?\d{1,2}:\d{2}(am|pm)?|昨天|yesterday)$/;
+
+/** 通知卡片：常見 App 名稱（泛用名稱；不含任何個人資料）。 */
+export const NOTIF_APP_NAMES = [
+  '訊息', '郵件', '信件', '行事曆', '提醒事項', '聊天', 'messages', 'message', 'mail', 'email', 'calendar', 'chat', 'reminders', 'slack', 'teams',
+  'line', 'messenger', 'telegram', 'whatsapp', 'discord', 'instagram', 'facebook', 'outlook', 'gmail', 'wechat', 'signal', 'chrome', 'edge', 'safari',
+  'firefox', 'shopping', 'news', 'delivery', 'photos', 'weather', 'music', 'system', 'security', 'store', '購物', '新聞', '外送', '物流', '相片', '天氣', '系統', '安全性', '通知', 'notification', '銀行', 'bank', 'pay', '錢包', 'wallet', '購物', 'shop',
+];
+
+/** 數量欄位（股數、張數）：不是金額，保持可讀。 */
+export const QUANTITY_LABELS = ['股數', '數量', '張數', '單位數', '持有股數', '庫存股數', '口數', '成交量', '總量', '單量', 'qty', 'quantity', 'shares', 'units', 'lots', 'vol', 'volume', 'kwh', '度數', '用量'];
+
+/** 整頁購物／報價情境線索（需至少兩個方框命中）。 */
+export const COMMERCE_PAGE_CUES = [
+  '購物車', '加入購物車', '商城', '結帳', '已售', '熱銷', '特價', '免運', '評價', '商品', '禮物卡', '行情', '報價', '自選股', '漲跌', '成交量', '下單',
+  'cart', 'addtocart', 'shop', 'store', 'checkout', 'sold', 'bestseller', 'reviews', 'freeshipping', 'quotes', 'livequotes', 'watchlist', 'market', 'orderbook',
+];
+
+/** 促銷文案（「儲值滿 500 送 25 點」「Top up NT$500, get 25 pts」）：其中的金額與點數是一般金額。 */
+export const PROMO_CUES = ['儲值滿', '滿', '送', '加碼', '回饋', '優惠券', '折價券', '首購', '限時', 'topup', 'get', 'earn', 'cashback', 'coupon', 'bonus', 'offer', 'promo'];
+
+/** 資產總覽頁：此類頁面上標籤旁的金額多半是資產配置，不套用「非餘額標籤 → 一般金額」。 */
+export const ASSET_PAGE_CUES = ['我的資產', '資產總覽', '總資產', '資產配置', '財富', 'mywealth', 'wealth', 'myassets', 'totalassets', 'portfolio', 'allocation', 'networth'];
+
+/** 資產總覽頁上不構成「一般金額」證據的弱標籤（欄名「金額」、類別「保險」等）。 */
+export const WEAK_OTHER_LABELS = ['金額', '總計', '合計', '保險', 'amount', 'total', 'insurance', 'value', 'subtotal'];

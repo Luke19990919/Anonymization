@@ -1,0 +1,422 @@
+/**
+ * 受測者頁流程（ui-spec §3：S1–S8）。
+ * 擷取在 capture.ts、遮蔽在 pipeline.ts、傳輸在 transport.ts；本檔只負責流程與 UI。
+ */
+import { CONFIG } from '../shared/config';
+import { requiredScalePercent } from '../shared/display';
+import { applyCopy, setCopy, setTitle, t } from '../shared/i18n';
+import type { SignalMsg, TerminateReason } from '../shared/protocol';
+import type { ReleaseStatus } from '../shared/release-status';
+import { newRoomId, viewerLink } from '../shared/room';
+import { checkSignalingHealth, connectSignaling, fetchIceServers, type Signaling } from '../shared/signaling';
+import { $, el, formatElapsed, setStep, showScreen, type Tone } from '../shared/ui';
+import { captureScreen, type CaptureResult } from './capture';
+import { SanitizedPipeline, runSelftest, startAnalysisWorker, type FatalReason, type PipelineStats } from './pipeline';
+import { SenderTransport } from './transport';
+
+type EndKind =
+  | { kind: 'user' }
+  | { kind: 'browser' }
+  | { kind: 'peerLeft' }
+  | { kind: 'privacy'; reason: FatalReason }
+  | { kind: 'lost' };
+
+type CheckState = 'pending' | 'running' | 'pass' | 'fail';
+
+let roomId = '';
+let worker: Worker | null = null;
+let pipeline: SanitizedPipeline | null = null;
+let transport: SenderTransport | null = null;
+let sig: Signaling | null = null;
+let active = false; // S4／S5 期間
+let firstReleased = false;
+let viewerJoined = false;
+let sharingSince = 0;
+let hbSeq = 0;
+let hbTimer: number | undefined;
+let uiTimer: number | undefined;
+let viewerHintTimer: number | undefined;
+let releaseStatus: ReleaseStatus | null = null;
+
+// ───────────── 初始化 ─────────────
+applyCopy();
+setTitle('title.sender.idle');
+setStep(1);
+
+const consent = $<HTMLInputElement>('#consent');
+consent.addEventListener('change', () => {
+  $<HTMLButtonElement>('#btn-start').disabled = !consent.checked;
+});
+$('#btn-start').addEventListener('click', () => void goSelfcheck());
+$('#btn-retry').addEventListener('click', () => void goSelfcheck());
+$('#btn-next').addEventListener('click', goSelect);
+$('#btn-copy').addEventListener('click', () => void copyLink());
+$('#btn-pick').addEventListener('click', () => void pickScreen());
+$('#btn-cancel').addEventListener('click', () => void cancelPreparing());
+$('#btn-stop').addEventListener('click', () => endSession({ kind: 'user' }));
+$('#btn-close').addEventListener('click', () => {
+  window.close();
+  window.setTimeout(() => {
+    $('#close-fallback').hidden = false;
+  }, 300);
+});
+for (const b of document.querySelectorAll<HTMLButtonElement>('[data-action="restart"]')) {
+  b.addEventListener('click', () => void goSelfcheck());
+}
+window.addEventListener('pagehide', () => {
+  if (active) endSession({ kind: 'user' });
+});
+
+// ───────────── S2 環境自檢 ─────────────
+function setCheck(id: string, state: CheckState, detail = ''): void {
+  const li = $(`[data-check="${id}"]`);
+  li.dataset.state = state;
+  $('.checklist__detail', li).textContent = detail;
+}
+
+function missingApis(): boolean {
+  return (
+    !navigator.mediaDevices?.getDisplayMedia ||
+    typeof OffscreenCanvas === 'undefined' ||
+    typeof Worker === 'undefined' ||
+    typeof RTCPeerConnection === 'undefined' ||
+    typeof createImageBitmap === 'undefined' ||
+    typeof HTMLCanvasElement.prototype.captureStream !== 'function'
+  );
+}
+
+async function goSelfcheck(): Promise<void> {
+  stopAll(null);
+  showScreen('selfcheck');
+  setStep(2);
+  setTitle('title.sender.idle');
+  const next = $<HTMLButtonElement>('#btn-next');
+  const retry = $<HTMLButtonElement>('#btn-retry');
+  next.hidden = true;
+  retry.hidden = true;
+  for (const id of ['browser', 'compute', 'model', 'perf', 'network']) {
+    setCheck(id, 'pending', t('sender.selfcheck.status.pending'));
+  }
+  const fail = (id: string, key: string): void => {
+    setCheck(id, 'fail', t(key));
+    retry.hidden = false;
+    retry.focus();
+  };
+
+  setCheck('browser', 'running', t('sender.selfcheck.status.running'));
+  if (missingApis()) return fail('browser', 'sender.selfcheck.browser.fail');
+  setCheck('browser', 'pass', t('sender.selfcheck.browser.pass'));
+
+  // 第一版只用 WASM（CPU）；WebGPU 列為實驗項目（ADR-001）
+  setCheck('compute', 'running', t('sender.selfcheck.status.running'));
+  if (typeof WebAssembly === 'undefined') return fail('compute', 'sender.selfcheck.compute.fail');
+  setCheck('compute', 'pass', t('sender.selfcheck.compute.pass.cpu'));
+
+  setCheck('model', 'running', t('sender.selfcheck.model.running'));
+  try {
+    worker = await startAnalysisWorker(CONFIG.ocrLangs);
+  } catch {
+    return fail('model', 'sender.selfcheck.model.fail');
+  }
+  setCheck('model', 'pass', t('sender.selfcheck.model.pass'));
+
+  setCheck('perf', 'running', t('sender.selfcheck.perf.running'));
+  const r = await runSelftest(worker, 1);
+  if (!r.ok || r.ms > CONFIG.selftestMaxMs) return fail('perf', 'sender.selfcheck.perf.fail');
+  setCheck('perf', 'pass', t('sender.selfcheck.perf.pass', { seconds: (r.ms / 1000).toFixed(1) }));
+
+  setCheck('network', 'running', t('sender.selfcheck.network.running'));
+  roomId = newRoomId();
+  const [healthy, ice] = await Promise.all([checkSignalingHealth(), fetchIceServers(roomId)]);
+  if (!healthy || !ice.ok) return fail('network', 'sender.selfcheck.network.fail');
+  setCheck('network', 'pass', t('sender.selfcheck.network.pass'));
+
+  next.hidden = false;
+  next.focus();
+}
+
+// ───────────── S3 選擇螢幕 ─────────────
+function goSelect(): void {
+  const link = viewerLink(location.origin, roomId);
+  $<HTMLInputElement>('#room-link').value = link;
+  $<HTMLInputElement>('#room-link-2').value = link;
+  $('#select-alert-slot').replaceChildren();
+  showScreen('select');
+  setStep(3);
+}
+
+async function copyLink(): Promise<void> {
+  const input = $<HTMLInputElement>('#room-link');
+  const btn = $('#btn-copy');
+  try {
+    await navigator.clipboard.writeText(input.value);
+  } catch {
+    input.select();
+    return;
+  }
+  setCopy(btn, 'sender.select.copied', undefined, 'none');
+  $('#copy-announce').textContent = t('sender.select.copied.announce');
+  window.setTimeout(() => setCopy(btn, 'sender.select.copy', undefined, 'none'), 2000);
+}
+
+function detectOs(): 'windows' | 'mac' | null {
+  const ua = navigator.userAgent;
+  if (/Windows/i.test(ua)) return 'windows';
+  if (/Mac OS X|Macintosh/i.test(ua)) return 'mac';
+  return null;
+}
+
+/** 螢幕規格錯誤的版面（ui-spec S3）：title、body、粗體 fix、<ol> fix.1/2、howto、detail。 */
+function renderSelectError(r: Exclude<CaptureResult, { ok: true }>): HTMLElement {
+  if (r.code === 'cancelled' || r.code === 'wrong_surface') {
+    const tone = r.code === 'cancelled' ? 'info' : 'warning';
+    const box = el('div', { class: 'alert', 'data-tone': tone, role: tone === 'info' ? 'status' : 'alert' });
+    const body = el('p', { class: 'alert__body' });
+    setCopy(body, r.code === 'cancelled' ? 'sender.select.error.cancelled' : 'sender.select.error.wrongSurface');
+    box.append(body);
+    return box;
+  }
+  const d = r as Extract<CaptureResult, { scale: number }>;
+  const base = d.code === 'display_too_small' ? 'sender.select.error.display' : 'sender.select.error.multiDisplay';
+  const box = el('div', { class: 'alert', 'data-tone': 'warning', role: 'alert' });
+  const title = el('p', { class: 'alert__title' });
+  setCopy(title, `${base}.title`);
+  const body = el('div', { class: 'alert__body stack' });
+  const fix = el('p');
+  fix.append(el('strong', {}, t(`${base}.fix`)));
+  const ol = el('ol');
+  ol.append(el('li', {}, t(`${base}.fix.1`, { requiredScale: requiredScalePercent(d.scale) })), el('li', {}, t(`${base}.fix.2`)));
+  body.append(el('p', {}, t(`${base}.body`)), fix, ol);
+  if (d.code === 'display_too_small') {
+    const os = detectOs();
+    for (const o of os ? [os] : (['windows', 'mac'] as const)) body.append(el('p', { class: 'muted' }, t(`${base}.howto.${o}`)));
+    body.append(
+      el('p', { class: 'fine-print' }, t(`${base}.detail`, { width: d.width, height: d.height, scale: Math.round(d.dpr * 100) })),
+    );
+  }
+  box.append(title, body);
+  return box;
+}
+
+async function pickScreen(): Promise<void> {
+  if (!worker) return;
+  const slot = $('#select-alert-slot');
+  slot.replaceChildren();
+  const r = await captureScreen();
+  if (!r.ok) {
+    slot.replaceChildren(renderSelectError(r));
+    return;
+  }
+  await startPreparing(r);
+}
+
+// ───────────── S4 本機準備 ─────────────
+async function startPreparing(r: Extract<CaptureResult, { ok: true }>): Promise<void> {
+  if (!worker) return;
+  active = true;
+  showScreen('preparing');
+  setStep(4);
+  setCheck('warmup', 'running', t('sender.preparing.warmup.note'));
+  setCheck('viewer', 'running', '');
+  setCheck('connect', 'pending', '');
+  $('#viewer-timeout').hidden = true;
+
+  pipeline = new SanitizedPipeline(r.stream, worker, r.plan, {
+    onStats: renderStats,
+    onFirstRelease: () => {
+      firstReleased = true;
+      setCheck('warmup', 'pass', t('sender.preparing.warmup.pass'));
+      void maybeConnect();
+    },
+    onFatal: (reason) => endSession({ kind: 'privacy', reason }),
+    onSourceEnded: () => endSession({ kind: 'browser' }),
+  });
+  worker = null; // 由 pipeline 負責結束
+  try {
+    await pipeline.start();
+  } catch {
+    endSession({ kind: 'privacy', reason: 'capture' });
+    return;
+  }
+
+  try {
+    sig = await connectSignaling(roomId, 'sender', {
+      onMessage: (m) => void onSignal(m),
+      onClose: () => {
+        if (active) endSession({ kind: 'lost' });
+      },
+    });
+  } catch {
+    endSession({ kind: 'lost' });
+    return;
+  }
+  hbTimer = window.setInterval(() => {
+    if (pipeline?.isRunning && viewerJoined) {
+      sig?.send({ type: 'heartbeat', seq: ++hbSeq, lastReleaseAgeMs: pipeline.lastReleaseAgeMs() });
+    }
+  }, CONFIG.heartbeatIntervalMs);
+  viewerHintTimer = window.setTimeout(() => {
+    if (active && !viewerJoined) $('#viewer-timeout').hidden = false;
+  }, CONFIG.viewerJoinHintMs);
+}
+
+async function onSignal(m: SignalMsg): Promise<void> {
+  if (!active) return;
+  switch (m.type) {
+    case 'join':
+      if (m.role !== 'viewer' || viewerJoined) return;
+      viewerJoined = true;
+      $('#viewer-timeout').hidden = true;
+      setCheck('viewer', 'pass', t('sender.preparing.viewer.pass'));
+      await maybeConnect();
+      return;
+    case 'answer':
+      await transport?.answer(m.sdp).catch(() => endSession({ kind: 'lost' }));
+      return;
+    case 'ice':
+      await transport?.ice(m.candidate);
+      return;
+    case 'terminate':
+    case 'peer-left':
+      // ADR-003 §3：管理者離開 → 立即結束，不等待、不自動重連
+      if (viewerJoined) endSession({ kind: 'peerLeft' });
+      return;
+    case 'offer':
+    case 'heartbeat':
+      return;
+  }
+}
+
+/** 第一個影格放行且管理者已加入後才建立 WebRTC 連線（準備完成前不送任何畫面）。 */
+async function maybeConnect(): Promise<void> {
+  if (!active || !firstReleased || !viewerJoined || transport || !pipeline) return;
+  setCheck('connect', 'running', '');
+  const p = pipeline;
+  const { iceServers } = await fetchIceServers(roomId);
+  if (!active || pipeline !== p || transport) return;
+  transport = new SenderTransport(p.maskedCanvas, iceServers, {
+    send: (msg) => sig?.send(msg),
+    onState: (s) => {
+      if (!active) return;
+      if (s === 'connected' && !sharingSince) {
+        setCheck('connect', 'pass', t('sender.preparing.connect.pass'));
+        enterSharing();
+      } else if (s === 'failed') endSession({ kind: 'lost' });
+    },
+  });
+  await transport.start().catch(() => endSession({ kind: 'lost' }));
+}
+
+async function cancelPreparing(): Promise<void> {
+  // 停止擷取，回到 S3；舊連結作廢，換一個新房間
+  stopAll(viewerJoined ? 'user_stop' : null);
+  const btn = $<HTMLButtonElement>('#btn-pick');
+  btn.setAttribute('aria-busy', 'true');
+  btn.disabled = true;
+  roomId = newRoomId();
+  goSelect();
+  try {
+    worker = await startAnalysisWorker(CONFIG.ocrLangs);
+  } catch {
+    void goSelfcheck();
+  } finally {
+    btn.removeAttribute('aria-busy');
+    btn.disabled = false;
+  }
+}
+
+// ───────────── S5 分享中 ─────────────
+function enterSharing(): void {
+  sharingSince = performance.now();
+  showScreen('sharing');
+  setStep(4);
+  setCopy($('#share-status-text'), 'sender.sharing.title', undefined, 'none');
+  setTitle('title.sender.sharing');
+  $('#hud-elapsed').textContent = formatElapsed(0);
+  uiTimer = window.setInterval(() => {
+    $('#hud-elapsed').textContent = formatElapsed(performance.now() - sharingSince);
+  }, 1000);
+}
+
+const RELEASE_TONE: Record<ReleaseStatus, Tone> = { normal: 'success', slow: 'warning', critical: 'danger' };
+
+function renderStats(s: PipelineStats): void {
+  if (!sharingSince) return;
+  const tone = RELEASE_TONE[s.status];
+  const meter = $('#hud-meter');
+  if (s.lastLatencyMs !== null) {
+    const sec = s.lastLatencyMs / 1000;
+    const text = t('sender.sharing.hud.latency.value', { seconds: sec.toFixed(1) });
+    $('#hud-latency').textContent = text;
+    meter.style.setProperty('--value', Math.min(1, sec / 2).toFixed(2));
+    meter.setAttribute('aria-valuenow', sec.toFixed(1));
+    meter.setAttribute('aria-valuetext', text);
+  }
+  meter.dataset.tone = tone;
+  if (s.status !== releaseStatus) {
+    releaseStatus = s.status;
+    $('#hud-release').dataset.tone = tone;
+    $('#hud-release-short').textContent = t(`sender.sharing.releaseShort.${s.status}`);
+    $('#hud-release-long').textContent = t(`sender.sharing.release.${s.status}`);
+    $('#share-status').dataset.tone = tone;
+    setTitle(s.status === 'normal' ? 'title.sender.sharing' : 'title.sender.slow');
+  }
+}
+
+// ───────────── 結束（S6／S7／S8） ─────────────
+/**
+ * 停止順序：關 gate、停原始擷取（pipeline.stop）→ 通知對方 → 停止送出的 track 並關閉連線 → 清除遮蔽畫布。
+ * 清除畫布要在送出 track 停止之後，避免把清除動作當成一張新影格送出。
+ */
+function stopAll(reason: TerminateReason | null): void {
+  active = false;
+  pipeline?.stop();
+  if (reason) sig?.send({ type: 'terminate', reason });
+  transport?.close();
+  pipeline?.wipe();
+  window.clearInterval(hbTimer);
+  window.clearInterval(uiTimer);
+  window.clearTimeout(viewerHintTimer);
+  const s = sig;
+  window.setTimeout(() => s?.close(), 200); // 讓 terminate 先送出
+  worker?.terminate();
+  pipeline = null;
+  transport = null;
+  sig = null;
+  worker = null;
+  firstReleased = false;
+  viewerJoined = false;
+  sharingSince = 0;
+  releaseStatus = null;
+}
+
+function endSession(e: EndKind): void {
+  if (!active) return;
+  stopAll(e.kind === 'privacy' ? 'privacy_failure' : e.kind === 'lost' ? null : 'user_stop');
+  setStep(0);
+  switch (e.kind) {
+    case 'user':
+    case 'browser':
+    case 'peerLeft': {
+      const lead = {
+        user: 'sender.stopped.lead.user',
+        browser: 'sender.stopped.lead.browser',
+        peerLeft: 'sender.stopped.lead.peerLeft',
+      }[e.kind];
+      setCopy($('#stopped-lead'), lead);
+      $('#close-fallback').hidden = true;
+      showScreen('stopped');
+      setTitle('title.sender.stopped');
+      return;
+    }
+    case 'privacy':
+      $('#terminated-reason').textContent = `${t('sender.terminated.reason.label')}：${t(`sender.terminated.reason.${e.reason}`)}`;
+      showScreen('terminated');
+      setTitle('title.sender.terminated');
+      return;
+    case 'lost':
+      showScreen('lost');
+      setTitle('title.sender.stopped');
+      return;
+  }
+}

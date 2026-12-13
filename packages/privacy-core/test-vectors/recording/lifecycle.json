@@ -1,0 +1,130 @@
+{
+  "spec": "recording lifecycle v1 (architecture-v0.2 §5.1/§5.2). Initial state RECORDING, version 0. Events default to the recording's own recordingId/epoch unless given. expect after each event: state, accepted, changed, and optional reason. final lists derived flags: canAccess (only COMMITTED), canWriteSegments (only RECORDING), canReportDestroyed (only DESTROYED), adminStatus.",
+  "cases": [
+    {
+      "name": "normal_stop_committed",
+      "recording": { "recordingId": "rec-1", "epoch": 1 },
+      "events": [
+        { "type": "STOP_REQUESTED", "expect": { "state": "FINALIZING", "accepted": true, "changed": true } },
+        { "type": "STOP_CONFIRMED", "expect": { "state": "COMMITTED", "accepted": true, "changed": true } }
+      ],
+      "final": { "canAccess": true, "canWriteSegments": false, "canReportDestroyed": false, "adminStatus": "saved" }
+    },
+    {
+      "name": "fault_while_recording_destroyed",
+      "recording": { "recordingId": "rec-1", "epoch": 1 },
+      "events": [
+        { "type": "FAULT", "expect": { "state": "ABORTING", "accepted": true, "changed": true } },
+        { "type": "DESTROY_SUCCEEDED", "expect": { "state": "DESTROYED", "accepted": true, "changed": true } }
+      ],
+      "final": { "canAccess": false, "canWriteSegments": false, "canReportDestroyed": true, "adminStatus": "destroyed" }
+    },
+    {
+      "name": "race_fault_before_confirm_never_commits",
+      "recording": { "recordingId": "rec-1", "epoch": 1 },
+      "events": [
+        { "type": "STOP_REQUESTED", "expect": { "state": "FINALIZING", "accepted": true, "changed": true } },
+        { "type": "FAULT", "expect": { "state": "ABORTING", "accepted": true, "changed": true } },
+        { "type": "STOP_CONFIRMED", "expect": { "state": "ABORTING", "accepted": false, "changed": false, "reason": "ABORTED_CANNOT_COMMIT" } }
+      ],
+      "final": { "canAccess": false, "canWriteSegments": false, "canReportDestroyed": false, "adminStatus": "destroying" }
+    },
+    {
+      "name": "race_confirm_before_fault_keeps_commit",
+      "recording": { "recordingId": "rec-1", "epoch": 1 },
+      "events": [
+        { "type": "STOP_REQUESTED", "expect": { "state": "FINALIZING", "accepted": true, "changed": true } },
+        { "type": "STOP_CONFIRMED", "expect": { "state": "COMMITTED", "accepted": true, "changed": true } },
+        { "type": "FAULT", "expect": { "state": "COMMITTED", "accepted": false, "changed": false, "reason": "ALREADY_COMMITTED" } }
+      ],
+      "final": { "canAccess": true, "canWriteSegments": false, "canReportDestroyed": false, "adminStatus": "saved" }
+    },
+    {
+      "name": "disconnect_before_stop_confirmed_is_abnormal",
+      "recording": { "recordingId": "rec-1", "epoch": 1 },
+      "events": [
+        { "type": "STOP_REQUESTED", "expect": { "state": "FINALIZING", "accepted": true, "changed": true } },
+        { "type": "DISCONNECTED", "expect": { "state": "ABORTING", "accepted": true, "changed": true } }
+      ],
+      "final": { "canAccess": false, "canWriteSegments": false, "canReportDestroyed": false, "adminStatus": "destroying" }
+    },
+    {
+      "name": "lease_expired_aborts",
+      "recording": { "recordingId": "rec-1", "epoch": 1 },
+      "events": [
+        { "type": "LEASE_EXPIRED", "expect": { "state": "ABORTING", "accepted": true, "changed": true } },
+        { "type": "STOP_REQUESTED", "expect": { "state": "ABORTING", "accepted": false, "changed": false, "reason": "ABORTED_CANNOT_COMMIT" } }
+      ],
+      "final": { "canAccess": false, "canWriteSegments": false, "canReportDestroyed": false, "adminStatus": "destroying" }
+    },
+    {
+      "name": "repeated_abort_idempotent",
+      "recording": { "recordingId": "rec-1", "epoch": 1 },
+      "events": [
+        { "type": "ABORT", "expect": { "state": "ABORTING", "accepted": true, "changed": true } },
+        { "type": "ABORT", "expect": { "state": "ABORTING", "accepted": true, "changed": false, "reason": "IDEMPOTENT" } },
+        { "type": "FAULT", "expect": { "state": "ABORTING", "accepted": true, "changed": false, "reason": "IDEMPOTENT" } },
+        { "type": "DESTROY_SUCCEEDED", "expect": { "state": "DESTROYED", "accepted": true, "changed": true } },
+        { "type": "ABORT", "expect": { "state": "DESTROYED", "accepted": true, "changed": false, "reason": "IDEMPOTENT" } },
+        { "type": "DESTROY_SUCCEEDED", "expect": { "state": "DESTROYED", "accepted": true, "changed": false, "reason": "IDEMPOTENT" } }
+      ],
+      "final": { "canAccess": false, "canWriteSegments": false, "canReportDestroyed": true, "adminStatus": "destroyed" }
+    },
+    {
+      "name": "destruction_pending_retry_then_destroyed",
+      "recording": { "recordingId": "rec-1", "epoch": 1 },
+      "events": [
+        { "type": "FAULT", "expect": { "state": "ABORTING", "accepted": true, "changed": true } },
+        { "type": "DESTROY_FAILED", "expect": { "state": "DESTRUCTION_PENDING", "accepted": true, "changed": true } },
+        { "type": "DESTROY_FAILED", "expect": { "state": "DESTRUCTION_PENDING", "accepted": true, "changed": false } },
+        { "type": "ABORT", "expect": { "state": "DESTRUCTION_PENDING", "accepted": true, "changed": false, "reason": "IDEMPOTENT" } },
+        { "type": "STOP_CONFIRMED", "expect": { "state": "DESTRUCTION_PENDING", "accepted": false, "changed": false, "reason": "ABORTED_CANNOT_COMMIT" } },
+        { "type": "DESTROY_SUCCEEDED", "expect": { "state": "DESTROYED", "accepted": true, "changed": true } }
+      ],
+      "final": { "canAccess": false, "canWriteSegments": false, "canReportDestroyed": true, "adminStatus": "destroyed" }
+    },
+    {
+      "name": "destruction_pending_never_reports_destroyed",
+      "recording": { "recordingId": "rec-1", "epoch": 1 },
+      "events": [
+        { "type": "FAULT", "expect": { "state": "ABORTING", "accepted": true, "changed": true } },
+        { "type": "DESTROY_FAILED", "expect": { "state": "DESTRUCTION_PENDING", "accepted": true, "changed": true } }
+      ],
+      "final": { "canAccess": false, "canWriteSegments": false, "canReportDestroyed": false, "adminStatus": "destroying" }
+    },
+    {
+      "name": "stale_epoch_and_wrong_id_ignored",
+      "recording": { "recordingId": "rec-2", "epoch": 5 },
+      "events": [
+        { "type": "FAULT", "epoch": 4, "expect": { "state": "RECORDING", "accepted": false, "changed": false, "reason": "STALE_EPOCH" } },
+        { "type": "FAULT", "recordingId": "rec-1", "expect": { "state": "RECORDING", "accepted": false, "changed": false, "reason": "WRONG_RECORDING" } },
+        { "type": "STOP_REQUESTED", "expect": { "state": "FINALIZING", "accepted": true, "changed": true } },
+        { "type": "STOP_CONFIRMED", "epoch": 6, "expect": { "state": "FINALIZING", "accepted": false, "changed": false, "reason": "STALE_EPOCH" } },
+        { "type": "STOP_CONFIRMED", "expect": { "state": "COMMITTED", "accepted": true, "changed": true } }
+      ],
+      "final": { "canAccess": true, "canWriteSegments": false, "canReportDestroyed": false, "adminStatus": "saved" }
+    },
+    {
+      "name": "confirm_without_stop_request_refused",
+      "recording": { "recordingId": "rec-1", "epoch": 1 },
+      "events": [
+        { "type": "STOP_CONFIRMED", "expect": { "state": "RECORDING", "accepted": false, "changed": false, "reason": "NOT_FINALIZING" } },
+        { "type": "DESTROY_SUCCEEDED", "expect": { "state": "RECORDING", "accepted": false, "changed": false, "reason": "NOT_ABORTING" } },
+        { "type": "DESTROY_FAILED", "expect": { "state": "RECORDING", "accepted": false, "changed": false, "reason": "NOT_ABORTING" } }
+      ],
+      "final": { "canAccess": false, "canWriteSegments": true, "canReportDestroyed": false, "adminStatus": "recording" }
+    },
+    {
+      "name": "committed_ignores_destroy_events",
+      "recording": { "recordingId": "rec-1", "epoch": 1 },
+      "events": [
+        { "type": "STOP_REQUESTED", "expect": { "state": "FINALIZING", "accepted": true, "changed": true } },
+        { "type": "STOP_REQUESTED", "expect": { "state": "FINALIZING", "accepted": true, "changed": false, "reason": "IDEMPOTENT" } },
+        { "type": "STOP_CONFIRMED", "expect": { "state": "COMMITTED", "accepted": true, "changed": true } },
+        { "type": "DESTROY_SUCCEEDED", "expect": { "state": "COMMITTED", "accepted": false, "changed": false, "reason": "NOT_ABORTING" } },
+        { "type": "LEASE_EXPIRED", "expect": { "state": "COMMITTED", "accepted": false, "changed": false, "reason": "ALREADY_COMMITTED" } }
+      ],
+      "final": { "canAccess": true, "canWriteSegments": false, "canReportDestroyed": false, "adminStatus": "saved" }
+    }
+  ]
+}

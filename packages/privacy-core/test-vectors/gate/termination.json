@@ -1,0 +1,40 @@
+{
+  "spec": "termination tracker v1. Outcome codes: R=RELEASED (resets counter), J=REJECTED (counter+1; terminate when counter >= threshold), F=REJECTED with fatal=true (terminate immediately). Once terminated it stays terminated. Default threshold = 30. expect lists, after each outcome, [consecutiveRejects, terminated].",
+  "cases": [
+    {
+      "name": "reset_then_reach_threshold",
+      "threshold": 3,
+      "outcomes": "JJRJJJ",
+      "expect": [[1, false], [2, false], [0, false], [1, false], [2, false], [3, true]],
+      "cause": "CONSECUTIVE_REJECTS"
+    },
+    {
+      "name": "sticky_after_termination",
+      "threshold": 2,
+      "outcomes": "JJRJ",
+      "expect": [[1, false], [2, true], [2, true], [2, true]],
+      "cause": "CONSECUTIVE_REJECTS"
+    },
+    {
+      "name": "fatal_terminates_immediately",
+      "threshold": 30,
+      "outcomes": "RF",
+      "expect": [[0, false], [1, true]],
+      "cause": "FATAL_FAULT"
+    },
+    {
+      "name": "threshold_one",
+      "threshold": 1,
+      "outcomes": "RJ",
+      "expect": [[0, false], [1, true]],
+      "cause": "CONSECUTIVE_REJECTS"
+    },
+    {
+      "name": "released_only_never_terminates",
+      "threshold": 2,
+      "outcomes": "RRRR",
+      "expect": [[0, false], [0, false], [0, false], [0, false]],
+      "cause": null
+    }
+  ]
+}

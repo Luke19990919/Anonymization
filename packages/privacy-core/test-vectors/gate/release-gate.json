@@ -1,0 +1,172 @@
+{
+  "spec": "frame state machine + release gate v1. States: CAPTURED→TRIAGED→(CACHE_VALID|SAFE|FULL_ANALYSIS)→MASK_READY→SANITIZED→RELEASED; any non-terminal→REJECTED. RELEASED only via release(). release() check order: CLOCK_ANOMALY (now<capturedAt) → DEADLINE_EXCEEDED (now-capturedAt > deadlineMs) → STALE_VERSION (currentGeometryVersion given and differs) → INCOMPLETE (state != SANITIZED). Default deadlineMs = 1500. Releasing an already RELEASED frame is an error ALREADY_RELEASED; releasing a REJECTED frame returns REJECTED with its original reason.",
+  "steps_format": "op=transition{to} | reject{reason} | release{nowMs, currentGeometryVersion?}. expect: {state} plus {decision, reason} for release, or {error} (frame unchanged).",
+  "triageRouting": { "CACHE_VALID": "CACHE_VALID", "SAFE": "SAFE", "RISK": "FULL_ANALYSIS", "UNKNOWN": "FULL_ANALYSIS" },
+  "cases": [
+    {
+      "name": "full_analysis_released_in_time",
+      "frame": { "capturedAtMs": 1000, "geometryVersion": 1 },
+      "config": {},
+      "steps": [
+        { "op": "transition", "to": "TRIAGED", "expect": { "state": "TRIAGED" } },
+        { "op": "transition", "to": "FULL_ANALYSIS", "expect": { "state": "FULL_ANALYSIS" } },
+        { "op": "transition", "to": "MASK_READY", "expect": { "state": "MASK_READY" } },
+        { "op": "transition", "to": "SANITIZED", "expect": { "state": "SANITIZED" } },
+        { "op": "release", "nowMs": 2000, "expect": { "state": "RELEASED", "decision": "RELEASED" } }
+      ]
+    },
+    {
+      "name": "safe_path_released_exactly_at_deadline",
+      "frame": { "capturedAtMs": 0, "geometryVersion": 1 },
+      "config": {},
+      "steps": [
+        { "op": "transition", "to": "TRIAGED", "expect": { "state": "TRIAGED" } },
+        { "op": "transition", "to": "SAFE", "expect": { "state": "SAFE" } },
+        { "op": "transition", "to": "MASK_READY", "expect": { "state": "MASK_READY" } },
+        { "op": "transition", "to": "SANITIZED", "expect": { "state": "SANITIZED" } },
+        { "op": "release", "nowMs": 1500, "expect": { "state": "RELEASED", "decision": "RELEASED" } }
+      ]
+    },
+    {
+      "name": "cache_valid_path_released",
+      "frame": { "capturedAtMs": 0, "geometryVersion": 7 },
+      "config": {},
+      "steps": [
+        { "op": "transition", "to": "TRIAGED", "expect": { "state": "TRIAGED" } },
+        { "op": "transition", "to": "CACHE_VALID", "expect": { "state": "CACHE_VALID" } },
+        { "op": "transition", "to": "MASK_READY", "expect": { "state": "MASK_READY" } },
+        { "op": "transition", "to": "SANITIZED", "expect": { "state": "SANITIZED" } },
+        { "op": "release", "nowMs": 10, "currentGeometryVersion": 7, "expect": { "state": "RELEASED", "decision": "RELEASED" } }
+      ]
+    },
+    {
+      "name": "complete_but_one_ms_late",
+      "frame": { "capturedAtMs": 0, "geometryVersion": 1 },
+      "config": {},
+      "steps": [
+        { "op": "transition", "to": "TRIAGED", "expect": { "state": "TRIAGED" } },
+        { "op": "transition", "to": "SAFE", "expect": { "state": "SAFE" } },
+        { "op": "transition", "to": "MASK_READY", "expect": { "state": "MASK_READY" } },
+        { "op": "transition", "to": "SANITIZED", "expect": { "state": "SANITIZED" } },
+        { "op": "release", "nowMs": 1501, "expect": { "state": "REJECTED", "decision": "REJECTED", "reason": "DEADLINE_EXCEEDED" } }
+      ]
+    },
+    {
+      "name": "custom_deadline_500",
+      "frame": { "capturedAtMs": 100, "geometryVersion": 1 },
+      "config": { "deadlineMs": 500 },
+      "steps": [
+        { "op": "transition", "to": "TRIAGED", "expect": { "state": "TRIAGED" } },
+        { "op": "transition", "to": "FULL_ANALYSIS", "expect": { "state": "FULL_ANALYSIS" } },
+        { "op": "transition", "to": "MASK_READY", "expect": { "state": "MASK_READY" } },
+        { "op": "transition", "to": "SANITIZED", "expect": { "state": "SANITIZED" } },
+        { "op": "release", "nowMs": 700, "expect": { "state": "REJECTED", "decision": "REJECTED", "reason": "DEADLINE_EXCEEDED" } }
+      ]
+    },
+    {
+      "name": "incomplete_mask_ready_rejected",
+      "frame": { "capturedAtMs": 0, "geometryVersion": 1 },
+      "config": {},
+      "steps": [
+        { "op": "transition", "to": "TRIAGED", "expect": { "state": "TRIAGED" } },
+        { "op": "transition", "to": "FULL_ANALYSIS", "expect": { "state": "FULL_ANALYSIS" } },
+        { "op": "transition", "to": "MASK_READY", "expect": { "state": "MASK_READY" } },
+        { "op": "release", "nowMs": 100, "expect": { "state": "REJECTED", "decision": "REJECTED", "reason": "INCOMPLETE" } }
+      ]
+    },
+    {
+      "name": "captured_frame_cannot_be_released",
+      "frame": { "capturedAtMs": 0, "geometryVersion": 1 },
+      "config": {},
+      "steps": [
+        { "op": "release", "nowMs": 1, "expect": { "state": "REJECTED", "decision": "REJECTED", "reason": "INCOMPLETE" } }
+      ]
+    },
+    {
+      "name": "overdue_and_incomplete_reports_deadline",
+      "frame": { "capturedAtMs": 0, "geometryVersion": 1 },
+      "config": {},
+      "steps": [
+        { "op": "transition", "to": "TRIAGED", "expect": { "state": "TRIAGED" } },
+        { "op": "release", "nowMs": 5000, "expect": { "state": "REJECTED", "decision": "REJECTED", "reason": "DEADLINE_EXCEEDED" } }
+      ]
+    },
+    {
+      "name": "stale_geometry_version",
+      "frame": { "capturedAtMs": 0, "geometryVersion": 3 },
+      "config": {},
+      "steps": [
+        { "op": "transition", "to": "TRIAGED", "expect": { "state": "TRIAGED" } },
+        { "op": "transition", "to": "SAFE", "expect": { "state": "SAFE" } },
+        { "op": "transition", "to": "MASK_READY", "expect": { "state": "MASK_READY" } },
+        { "op": "transition", "to": "SANITIZED", "expect": { "state": "SANITIZED" } },
+        { "op": "release", "nowMs": 100, "currentGeometryVersion": 4, "expect": { "state": "REJECTED", "decision": "REJECTED", "reason": "STALE_VERSION" } }
+      ]
+    },
+    {
+      "name": "clock_anomaly",
+      "frame": { "capturedAtMs": 1000, "geometryVersion": 1 },
+      "config": {},
+      "steps": [
+        { "op": "transition", "to": "TRIAGED", "expect": { "state": "TRIAGED" } },
+        { "op": "transition", "to": "SAFE", "expect": { "state": "SAFE" } },
+        { "op": "transition", "to": "MASK_READY", "expect": { "state": "MASK_READY" } },
+        { "op": "transition", "to": "SANITIZED", "expect": { "state": "SANITIZED" } },
+        { "op": "release", "nowMs": 999, "expect": { "state": "REJECTED", "decision": "REJECTED", "reason": "CLOCK_ANOMALY" } }
+      ]
+    },
+    {
+      "name": "illegal_skip_triage",
+      "frame": { "capturedAtMs": 0, "geometryVersion": 1 },
+      "config": {},
+      "steps": [
+        { "op": "transition", "to": "MASK_READY", "expect": { "state": "CAPTURED", "error": "INVALID_TRANSITION" } }
+      ]
+    },
+    {
+      "name": "illegal_skip_mask",
+      "frame": { "capturedAtMs": 0, "geometryVersion": 1 },
+      "config": {},
+      "steps": [
+        { "op": "transition", "to": "TRIAGED", "expect": { "state": "TRIAGED" } },
+        { "op": "transition", "to": "SANITIZED", "expect": { "state": "TRIAGED", "error": "INVALID_TRANSITION" } }
+      ]
+    },
+    {
+      "name": "illegal_route_switch",
+      "frame": { "capturedAtMs": 0, "geometryVersion": 1 },
+      "config": {},
+      "steps": [
+        { "op": "transition", "to": "TRIAGED", "expect": { "state": "TRIAGED" } },
+        { "op": "transition", "to": "SAFE", "expect": { "state": "SAFE" } },
+        { "op": "transition", "to": "FULL_ANALYSIS", "expect": { "state": "SAFE", "error": "INVALID_TRANSITION" } }
+      ]
+    },
+    {
+      "name": "double_release_is_error",
+      "frame": { "capturedAtMs": 0, "geometryVersion": 1 },
+      "config": {},
+      "steps": [
+        { "op": "transition", "to": "TRIAGED", "expect": { "state": "TRIAGED" } },
+        { "op": "transition", "to": "SAFE", "expect": { "state": "SAFE" } },
+        { "op": "transition", "to": "MASK_READY", "expect": { "state": "MASK_READY" } },
+        { "op": "transition", "to": "SANITIZED", "expect": { "state": "SANITIZED" } },
+        { "op": "release", "nowMs": 10, "expect": { "state": "RELEASED", "decision": "RELEASED" } },
+        { "op": "release", "nowMs": 11, "expect": { "state": "RELEASED", "error": "ALREADY_RELEASED" } },
+        { "op": "reject", "reason": "PIPELINE_FAULT", "expect": { "state": "RELEASED", "error": "INVALID_TRANSITION" } }
+      ]
+    },
+    {
+      "name": "rejected_is_terminal_and_idempotent",
+      "frame": { "capturedAtMs": 0, "geometryVersion": 1 },
+      "config": {},
+      "steps": [
+        { "op": "transition", "to": "TRIAGED", "expect": { "state": "TRIAGED" } },
+        { "op": "reject", "reason": "ANALYSIS_FAILED", "expect": { "state": "REJECTED" } },
+        { "op": "reject", "reason": "PIPELINE_FAULT", "expect": { "state": "REJECTED" } },
+        { "op": "transition", "to": "FULL_ANALYSIS", "expect": { "state": "REJECTED", "error": "INVALID_TRANSITION" } },
+        { "op": "release", "nowMs": 10, "expect": { "state": "REJECTED", "decision": "REJECTED", "reason": "ANALYSIS_FAILED" } }
+      ]
+    }
+  ]
+}

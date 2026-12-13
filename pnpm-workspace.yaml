@@ -1,0 +1,11 @@
+packages:
+  - "apps/*"
+  - "packages/*"
+  - "services/*"
+  - "tests/*"
+
+# esbuild/workerd 需下載平台二進位檔；tesseract.js 的 postinstall 非必要，不執行
+allowBuilds:
+  esbuild: true
+  workerd: true
+  tesseract.js: false

@@ -1,0 +1,234 @@
+/*
+ * Design tokens — Anonymization 網頁版（試用版）
+ * Owner: UI/UX（docs/design/ui-spec.md 為說明文件）
+ *
+ * 規則
+ * - 頁面程式只使用語意 token（--color-*、--space-* …），不要直接寫色碼。
+ * - 文字對比 ≥ 4.5:1、大字與 UI 元件邊界 ≥ 3:1（WCAG 2.2 AA）。
+ *   驗證腳本與結果見 docs/design/contrast-report.md。
+ * - 主題：預設跟隨系統（prefers-color-scheme）；
+ *   <html data-theme="light|dark"> 可強制指定。
+ */
+
+/* ---------- 不隨主題變動 ---------- */
+:root {
+  /* 字體：Latin 先用系統字，CJK 依序 fallback 到繁中字型（避免落到簡中字型） */
+  --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang TC",
+    "Noto Sans TC", "Microsoft JhengHei", "Heiti TC", system-ui, sans-serif;
+  --font-mono: ui-monospace, "SF Mono", "Cascadia Mono", Consolas, "Noto Sans Mono",
+    monospace;
+
+  /* 字級（CJK 內文不低於 14px） */
+  --text-xs: 0.8125rem;  /* 13px：僅限英文輔助行 */
+  --text-sm: 0.875rem;   /* 14px */
+  --text-md: 1rem;       /* 16px：內文 */
+  --text-lg: 1.125rem;   /* 18px */
+  --text-xl: 1.375rem;   /* 22px */
+  --text-2xl: 1.75rem;   /* 28px：畫面標題 */
+  --text-3xl: 2.25rem;   /* 36px：狀態大字 */
+
+  --leading-tight: 1.3;
+  --leading-body: 1.65;  /* 中文內文需要較寬行高 */
+  --weight-regular: 400;
+  --weight-medium: 500;
+  --weight-bold: 650;
+
+  /* 間距：4px 基準 */
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 0.75rem;
+  --space-4: 1rem;
+  --space-5: 1.5rem;
+  --space-6: 2rem;
+  --space-7: 3rem;
+  --space-8: 4rem;
+
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 16px;
+  --radius-pill: 999px;
+
+  --border-width: 1px;
+  --focus-width: 3px;
+  --focus-offset: 2px;
+
+  --target-min: 44px;          /* 最小點擊尺寸 */
+  --content-max: 46rem;        /* 受測者頁內容寬度 */
+  --stage-max: 120rem;         /* 管理者觀看區最大寬度 */
+
+  --duration-fast: 120ms;
+  --duration-base: 200ms;
+  --ease-standard: cubic-bezier(0.2, 0, 0, 1);
+
+  --z-topbar: 10;
+  --z-overlay: 20;
+
+  /*
+   * 觀看區（管理者）與主題無關，一律深色底，讓影片邊界清楚、
+   * 並避免淺色模式下大面積白框干擾判讀。
+   */
+  --stage-bg: #0b0d10;
+  --stage-text: #e7ebf0;
+  --stage-text-muted: #a4aebb;
+  --stage-badge-bg: rgba(11, 13, 16, 0.82);
+  --stage-badge-border: #4a5361;
+
+  /*
+   * 遮罩色（建議值，供 privacy-core／前端在 canvas 上合成時參考）。
+   * 必須是不透明、單色、無紋理；與主題無關，因為遮罩是燒進影格的。
+   * 示意圖 .mask-chip 用 --color-mask-chip：淺色主題等於此色；深色主題調亮以維持 3:1。
+   */
+  --mask-fill: #3d434c;
+}
+
+/* ---------- 淺色主題（預設） ---------- */
+:root,
+:root[data-theme="light"] {
+  color-scheme: light;
+
+  --color-bg: #f6f7f9;
+  --color-surface: #ffffff;
+  --color-surface-2: #eef1f4;
+  --color-text: #161a20;
+  --color-text-muted: #4b5563;
+  --color-border: #d5dae1;          /* 裝飾性分隔線，不承載資訊 */
+  --color-border-strong: #737d8a;   /* 輸入框、checkbox 等 UI 邊界 ≥3:1 */
+
+  --color-primary: #0a6b66;         /* 主要行動、「本機保護」語意 */
+  --color-primary-hover: #08524e;
+  --color-on-primary: #ffffff;
+  --color-primary-soft: #e3f3f1;
+  --color-on-primary-soft: #064541;
+
+  --color-focus: #1f5fd1;
+
+  --color-success: #1c7a3e;
+  --color-success-soft: #e6f4ea;
+  --color-on-success-soft: #145c2e;
+
+  --color-warning: #8a5a00;         /* 琥珀色當文字時必須夠深 */
+  --color-warning-soft: #fff4d6;
+  --color-on-warning-soft: #6b4500;
+
+  --color-danger: #b42318;
+  --color-danger-soft: #fdecea;
+  --color-on-danger-soft: #8e1b12;
+
+  --color-info: #1f5fb8;
+  --color-info-soft: #e7f0fc;
+  --color-on-info-soft: #174a8f;
+
+  --color-stop: #b42318;            /* 停止分享按鈕 */
+  --color-stop-hover: #8e1b12;
+  --color-on-stop: #ffffff;
+
+  --color-skeleton: #c3cad3;        /* 示意圖中代表「一般文字」的灰條 */
+  --color-mask-chip: #3d434c;        /* 示意圖遮罩塊（淺色時等於 --mask-fill） */
+
+  --shadow-1: 0 1px 2px rgba(16, 24, 40, 0.06), 0 1px 3px rgba(16, 24, 40, 0.1);
+  --shadow-2: 0 4px 12px rgba(16, 24, 40, 0.1);
+}
+
+/* ---------- 深色主題 ---------- */
+:root[data-theme="dark"] {
+  color-scheme: dark;
+
+  --color-bg: #0e1116;
+  --color-surface: #171b21;
+  --color-surface-2: #1f252d;
+  --color-text: #e7ebf0;
+  --color-text-muted: #a4aebb;
+  --color-border: #323a45;
+  --color-border-strong: #6f7a88;
+
+  --color-primary: #4fc3b8;
+  --color-primary-hover: #6ed3c9;
+  --color-on-primary: #04201e;
+  --color-primary-soft: #10302e;
+  --color-on-primary-soft: #9fe6de;
+
+  --color-focus: #7fb0ff;
+
+  --color-success: #5cc98a;
+  --color-success-soft: #12291c;
+  --color-on-success-soft: #a6e8c0;
+
+  --color-warning: #f2b84b;
+  --color-warning-soft: #2e2410;
+  --color-on-warning-soft: #f7d48c;
+
+  --color-danger: #ff7a6e;
+  --color-danger-soft: #33150f;
+  --color-on-danger-soft: #ffb4ab;
+
+  --color-info: #79a8f5;
+  --color-info-soft: #13233d;
+  --color-on-info-soft: #b5cefa;
+
+  --color-stop: #d8382d;
+  --color-stop-hover: #b8281e;
+  --color-on-stop: #ffffff;
+
+  --color-skeleton: #3a434f;
+  --color-mask-chip: #6f7a88;
+
+  --shadow-1: 0 1px 2px rgba(0, 0, 0, 0.5);
+  --shadow-2: 0 6px 16px rgba(0, 0, 0, 0.5);
+}
+
+/* 未強制指定主題時跟隨系統深色設定（值與上方 dark 區塊相同） */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+
+    --color-bg: #0e1116;
+    --color-surface: #171b21;
+    --color-surface-2: #1f252d;
+    --color-text: #e7ebf0;
+    --color-text-muted: #a4aebb;
+    --color-border: #323a45;
+    --color-border-strong: #6f7a88;
+
+    --color-primary: #4fc3b8;
+    --color-primary-hover: #6ed3c9;
+    --color-on-primary: #04201e;
+    --color-primary-soft: #10302e;
+    --color-on-primary-soft: #9fe6de;
+
+    --color-focus: #7fb0ff;
+
+    --color-success: #5cc98a;
+    --color-success-soft: #12291c;
+    --color-on-success-soft: #a6e8c0;
+
+    --color-warning: #f2b84b;
+    --color-warning-soft: #2e2410;
+    --color-on-warning-soft: #f7d48c;
+
+    --color-danger: #ff7a6e;
+    --color-danger-soft: #33150f;
+    --color-on-danger-soft: #ffb4ab;
+
+    --color-info: #79a8f5;
+    --color-info-soft: #13233d;
+    --color-on-info-soft: #b5cefa;
+
+    --color-stop: #d8382d;
+    --color-stop-hover: #b8281e;
+    --color-on-stop: #ffffff;
+
+    --color-skeleton: #3a434f;
+  --color-mask-chip: #6f7a88;
+
+    --shadow-1: 0 1px 2px rgba(0, 0, 0, 0.5);
+    --shadow-2: 0 6px 16px rgba(0, 0, 0, 0.5);
+  }
+}
+
+/* 使用者要求減少動態時，所有轉場歸零 */
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --duration-fast: 0ms;
+    --duration-base: 0ms;
+  }
+}

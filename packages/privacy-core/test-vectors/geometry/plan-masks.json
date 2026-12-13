@@ -1,0 +1,224 @@
+{
+  "spec": "planMasks v1 — pad = dpiScale*96/72 px per side; x0=floor(x-pad), y0=floor(y-pad), x1=ceil(x+w+pad), y1=ceil(y+h+pad) after snapping values within 1e-9 of an integer; clamp to [0,width)x[0,height), drop empty; merge masks with positive-area overlap into bounding box until fixed point; sort by (y,x,sourceBoxId). sourceBoxIds sorted lexicographically; categories in CATEGORIES order. dpiScale must be in [0.75, 8].",
+  "notes": "boxes omit text/confidence/fontPx; loaders fill text=\"\", confidence=1, fontPx=rect.h. Expected values were computed by hand.",
+  "cases": [
+    {
+      "name": "dpi1_basic",
+      "dpiScale": 1,
+      "frame": { "width": 1920, "height": 1080 },
+      "boxes": [{ "id": "a", "rect": { "x": 100, "y": 50, "w": 40, "h": 12 } }],
+      "candidates": [{ "boxId": "a", "category": "phone" }],
+      "expect": { "masks": [{ "rect": { "x": 98, "y": 48, "w": 44, "h": 16 }, "sourceBoxIds": ["a"], "categories": ["phone"] }] }
+    },
+    {
+      "name": "dpi1_5_exact_integer_pad",
+      "dpiScale": 1.5,
+      "frame": { "width": 1920, "height": 1080 },
+      "boxes": [{ "id": "a", "rect": { "x": 100, "y": 50, "w": 40, "h": 12 } }],
+      "candidates": [{ "boxId": "a", "category": "email" }],
+      "expect": { "masks": [{ "rect": { "x": 98, "y": 48, "w": 44, "h": 16 }, "sourceBoxIds": ["a"], "categories": ["email"] }] }
+    },
+    {
+      "name": "dpi2_retina",
+      "dpiScale": 2,
+      "frame": { "width": 2880, "height": 1800 },
+      "boxes": [{ "id": "a", "rect": { "x": 100, "y": 50, "w": 40, "h": 12 } }],
+      "candidates": [{ "boxId": "a", "category": "balance" }],
+      "expect": { "masks": [{ "rect": { "x": 97, "y": 47, "w": 46, "h": 18 }, "sourceBoxIds": ["a"], "categories": ["balance"] }] }
+    },
+    {
+      "name": "dpi1_25_fractional_box",
+      "dpiScale": 1.25,
+      "frame": { "width": 2400, "height": 1350 },
+      "boxes": [{ "id": "a", "rect": { "x": 10.5, "y": 20.25, "w": 30, "h": 10 } }],
+      "candidates": [{ "boxId": "a", "category": "card" }],
+      "expect": { "masks": [{ "rect": { "x": 8, "y": 18, "w": 35, "h": 14 }, "sourceBoxIds": ["a"], "categories": ["card"] }] }
+    },
+    {
+      "name": "dpi0_75_min_scale_pad_1px",
+      "dpiScale": 0.75,
+      "frame": { "width": 1440, "height": 810 },
+      "boxes": [{ "id": "a", "rect": { "x": 10, "y": 10, "w": 5, "h": 5 } }],
+      "candidates": [{ "boxId": "a", "category": "account" }],
+      "expect": { "masks": [{ "rect": { "x": 9, "y": 9, "w": 7, "h": 7 }, "sourceBoxIds": ["a"], "categories": ["account"] }] }
+    },
+    {
+      "name": "clamp_top_left",
+      "dpiScale": 1,
+      "frame": { "width": 200, "height": 100 },
+      "boxes": [{ "id": "a", "rect": { "x": 0, "y": 0, "w": 10, "h": 10 } }],
+      "candidates": [{ "boxId": "a", "category": "unknown_sensitive" }],
+      "expect": { "masks": [{ "rect": { "x": 0, "y": 0, "w": 12, "h": 12 }, "sourceBoxIds": ["a"], "categories": ["unknown_sensitive"] }] }
+    },
+    {
+      "name": "clamp_bottom_right",
+      "dpiScale": 1,
+      "frame": { "width": 200, "height": 100 },
+      "boxes": [{ "id": "a", "rect": { "x": 195, "y": 95, "w": 5, "h": 5 } }],
+      "candidates": [{ "boxId": "a", "category": "unknown_sensitive" }],
+      "expect": { "masks": [{ "rect": { "x": 193, "y": 93, "w": 7, "h": 7 }, "sourceBoxIds": ["a"], "categories": ["unknown_sensitive"] }] }
+    },
+    {
+      "name": "fully_outside_frame_dropped",
+      "dpiScale": 1,
+      "frame": { "width": 200, "height": 100 },
+      "boxes": [{ "id": "a", "rect": { "x": 300, "y": 10, "w": 5, "h": 5 } }],
+      "candidates": [{ "boxId": "a", "category": "phone" }],
+      "expect": { "masks": [] }
+    },
+    {
+      "name": "overlap_merged_bbox",
+      "dpiScale": 1,
+      "frame": { "width": 1920, "height": 1080 },
+      "boxes": [
+        { "id": "b", "rect": { "x": 28, "y": 10, "w": 20, "h": 10 } },
+        { "id": "a", "rect": { "x": 10, "y": 10, "w": 20, "h": 10 } }
+      ],
+      "candidates": [
+        { "boxId": "b", "category": "email" },
+        { "boxId": "a", "category": "phone" }
+      ],
+      "expect": { "masks": [{ "rect": { "x": 8, "y": 8, "w": 42, "h": 14 }, "sourceBoxIds": ["a", "b"], "categories": ["phone", "email"] }] }
+    },
+    {
+      "name": "touching_edges_not_merged",
+      "dpiScale": 1,
+      "frame": { "width": 1920, "height": 1080 },
+      "boxes": [
+        { "id": "a", "rect": { "x": 10, "y": 10, "w": 20, "h": 10 } },
+        { "id": "b", "rect": { "x": 34, "y": 10, "w": 20, "h": 10 } }
+      ],
+      "candidates": [
+        { "boxId": "a", "category": "phone" },
+        { "boxId": "b", "category": "phone" }
+      ],
+      "expect": {
+        "masks": [
+          { "rect": { "x": 8, "y": 8, "w": 24, "h": 14 }, "sourceBoxIds": ["a"], "categories": ["phone"] },
+          { "rect": { "x": 32, "y": 8, "w": 24, "h": 14 }, "sourceBoxIds": ["b"], "categories": ["phone"] }
+        ]
+      }
+    },
+    {
+      "name": "chain_merge_three",
+      "dpiScale": 1,
+      "frame": { "width": 1920, "height": 1080 },
+      "boxes": [
+        { "id": "a", "rect": { "x": 10, "y": 10, "w": 10, "h": 10 } },
+        { "id": "b", "rect": { "x": 30, "y": 10, "w": 10, "h": 10 } },
+        { "id": "c", "rect": { "x": 18, "y": 10, "w": 14, "h": 10 } }
+      ],
+      "candidates": [
+        { "boxId": "a", "category": "account" },
+        { "boxId": "b", "category": "account" },
+        { "boxId": "c", "category": "id_number" }
+      ],
+      "expect": { "masks": [{ "rect": { "x": 8, "y": 8, "w": 34, "h": 14 }, "sourceBoxIds": ["a", "b", "c"], "categories": ["id_number", "account"] }] }
+    },
+    {
+      "name": "multiple_candidates_same_box",
+      "dpiScale": 1,
+      "frame": { "width": 1920, "height": 1080 },
+      "boxes": [{ "id": "p", "rect": { "x": 100, "y": 50, "w": 40, "h": 12 } }],
+      "candidates": [
+        { "boxId": "p", "category": "unknown_sensitive" },
+        { "boxId": "p", "category": "phone" }
+      ],
+      "expect": { "masks": [{ "rect": { "x": 98, "y": 48, "w": 44, "h": 16 }, "sourceBoxIds": ["p"], "categories": ["phone", "unknown_sensitive"] }] }
+    },
+    {
+      "name": "box_without_candidate_not_masked",
+      "dpiScale": 1,
+      "frame": { "width": 1920, "height": 1080 },
+      "boxes": [
+        { "id": "a", "rect": { "x": 100, "y": 50, "w": 40, "h": 12 } },
+        { "id": "price", "rect": { "x": 300, "y": 50, "w": 40, "h": 12 } }
+      ],
+      "candidates": [{ "boxId": "a", "category": "balance" }],
+      "expect": { "masks": [{ "rect": { "x": 98, "y": 48, "w": 44, "h": 16 }, "sourceBoxIds": ["a"], "categories": ["balance"] }] }
+    },
+    {
+      "name": "sorted_output",
+      "dpiScale": 1,
+      "frame": { "width": 1920, "height": 1080 },
+      "boxes": [
+        { "id": "low", "rect": { "x": 10, "y": 200, "w": 10, "h": 10 } },
+        { "id": "right", "rect": { "x": 300, "y": 10, "w": 10, "h": 10 } },
+        { "id": "left", "rect": { "x": 10, "y": 10, "w": 10, "h": 10 } }
+      ],
+      "candidates": [
+        { "boxId": "low", "category": "phone" },
+        { "boxId": "right", "category": "phone" },
+        { "boxId": "left", "category": "phone" }
+      ],
+      "expect": {
+        "masks": [
+          { "rect": { "x": 8, "y": 8, "w": 14, "h": 14 }, "sourceBoxIds": ["left"], "categories": ["phone"] },
+          { "rect": { "x": 298, "y": 8, "w": 14, "h": 14 }, "sourceBoxIds": ["right"], "categories": ["phone"] },
+          { "rect": { "x": 8, "y": 198, "w": 14, "h": 14 }, "sourceBoxIds": ["low"], "categories": ["phone"] }
+        ]
+      }
+    },
+    {
+      "name": "float_noise_above_integer_snapped",
+      "comment": "1/3-px coordinates: x+w+pad = 14.000000000000002 (float noise); without snapping ceil would give 15 and grow 1px",
+      "dpiScale": 1,
+      "frame": { "width": 400, "height": 100 },
+      "boxes": [{ "id": "a", "rect": { "x": 10.333333333333334, "y": 10, "w": 2.3333333333333335, "h": 4 } }],
+      "candidates": [{ "boxId": "a", "category": "phone" }],
+      "expect": { "masks": [{ "rect": { "x": 9, "y": 8, "w": 5, "h": 8 }, "sourceBoxIds": ["a"], "categories": ["phone"] }] }
+    },
+    {
+      "name": "float_noise_below_integer_snapped",
+      "comment": "x-pad = 0.9999999999999999 (float noise); without snapping floor would give 0 and grow 1px",
+      "dpiScale": 1.5,
+      "frame": { "width": 100, "height": 100 },
+      "boxes": [{ "id": "a", "rect": { "x": 2.9999999999999996, "y": 3, "w": 4, "h": 2 } }],
+      "candidates": [{ "boxId": "a", "category": "phone" }],
+      "expect": { "masks": [{ "rect": { "x": 1, "y": 1, "w": 8, "h": 6 }, "sourceBoxIds": ["a"], "categories": ["phone"] }] }
+    },
+    {
+      "name": "error_unlocatable_candidate",
+      "dpiScale": 1,
+      "frame": { "width": 1920, "height": 1080 },
+      "boxes": [{ "id": "a", "rect": { "x": 100, "y": 50, "w": 40, "h": 12 } }],
+      "candidates": [{ "boxId": "zz", "category": "phone" }],
+      "expect": { "error": "UNLOCATABLE_CANDIDATE" }
+    },
+    {
+      "name": "error_dpi_too_small",
+      "dpiScale": 0.5,
+      "frame": { "width": 1920, "height": 1080 },
+      "boxes": [],
+      "candidates": [],
+      "expect": { "error": "INVALID_DPI" }
+    },
+    {
+      "name": "error_duplicate_box_id",
+      "dpiScale": 1,
+      "frame": { "width": 1920, "height": 1080 },
+      "boxes": [
+        { "id": "a", "rect": { "x": 1, "y": 1, "w": 1, "h": 1 } },
+        { "id": "a", "rect": { "x": 5, "y": 5, "w": 1, "h": 1 } }
+      ],
+      "candidates": [],
+      "expect": { "error": "DUPLICATE_BOX_ID" }
+    },
+    {
+      "name": "error_negative_width",
+      "dpiScale": 1,
+      "frame": { "width": 1920, "height": 1080 },
+      "boxes": [{ "id": "a", "rect": { "x": 1, "y": 1, "w": -3, "h": 1 } }],
+      "candidates": [{ "boxId": "a", "category": "phone" }],
+      "expect": { "error": "INVALID_RECT" }
+    },
+    {
+      "name": "error_invalid_frame",
+      "dpiScale": 1,
+      "frame": { "width": 0, "height": 1080 },
+      "boxes": [],
+      "candidates": [],
+      "expect": { "error": "INVALID_FRAME" }
+    }
+  ]
+}
