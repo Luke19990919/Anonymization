@@ -17,8 +17,15 @@ const deps = (over: Partial<TurnDeps> = {}): TurnDeps => ({
   now: () => 0,
   ...over,
 });
-const req = (q: string, ip = '192.0.2.1', init: RequestInit = {}) =>
-  new Request(`https://sig.example/turn-credentials${q}`, { ...init, headers: { 'CF-Connecting-IP': ip, ...(init.headers ?? {}) } });
+/** POST /turn-credentials，body 為 JSON 字串（或任意字串，用來測錯誤格式） */
+const req = (body: string, ip = '192.0.2.1', init: RequestInit = {}) =>
+  new Request('https://sig.example/turn-credentials', {
+    method: 'POST',
+    body,
+    ...init,
+    headers: { 'Content-Type': 'application/json', 'CF-Connecting-IP': ip, ...(init.headers ?? {}) },
+  });
+const roomBody = (room: unknown = ROOM) => JSON.stringify({ room });
 const env = { TURN_KEY_ID: 'kid', TURN_KEY_API_TOKEN: 'tok' };
 
 describe('getIceServers', () => {
@@ -49,41 +56,57 @@ describe('getIceServers', () => {
   });
 });
 
-describe('handleTurnCredentials', () => {
-  it('rejects missing or malformed roomId without calling upstream', async () => {
+describe('handleTurnCredentials (POST, contracts v0.4)', () => {
+  it('rejects malformed bodies and roomIds with 400 without calling upstream', async () => {
     const d = deps();
-    for (const q of ['', '?room=abc', '?room=0123456789ABCDEF0123456789ABCDEF', `?room=${ROOM}x`]) {
-      const res = await handleTurnCredentials(req(q), env, d);
-      expect(res.status).toBe(400);
+    for (const body of ['', '{room:', '[]', 'null', '"x"', roomBody(''), roomBody('abc'), roomBody(ROOM.toUpperCase()), roomBody(`${ROOM}x`), roomBody(123), roomBody([ROOM]), JSON.stringify({ room: ROOM, pad: 'x'.repeat(300) })]) {
+      const res = await handleTurnCredentials(req(body), env, d);
+      expect(res.status, body.slice(0, 40)).toBe(400);
     }
     expect(d.fetch).not.toHaveBeenCalled();
   });
 
-  it('issues credentials for a valid roomId', async () => {
-    const res = await handleTurnCredentials(req(`?room=${ROOM}`), env, deps());
+  it('issues credentials for a valid roomId in the body, without echoing it', async () => {
+    const res = await handleTurnCredentials(req(roomBody()), env, deps());
     expect(res.status).toBe(200);
     expect(res.headers.get('Cache-Control')).toBe('no-store');
-    expect(await res.json()).toMatchObject({ turn: true, ttl: 600 });
+    const text = await res.text();
+    expect(text).not.toContain(ROOM);
+    expect(JSON.parse(text)).toMatchObject({ turn: true, ttl: 600 });
+  });
+
+  it('refuses GET (even with ?room=) with 405 and never calls upstream', async () => {
+    const d = deps();
+    const res = await handleTurnCredentials(new Request(`https://sig.example/turn-credentials?room=${ROOM}`, { headers: { 'CF-Connecting-IP': '192.0.2.1' } }), env, d);
+    expect(res.status).toBe(405);
+    expect(res.headers.get('Allow')).toBe('POST, OPTIONS');
+    expect(d.fetch).not.toHaveBeenCalled();
+  });
+
+  it('preflight allows POST with Content-Type', async () => {
+    const res = await handleTurnCredentials(new Request('https://sig.example/turn-credentials', { method: 'OPTIONS' }), env, deps());
+    expect(res.status).toBe(204);
+    expect(res.headers.get('Access-Control-Allow-Methods')).toBe('POST, OPTIONS');
+    expect(res.headers.get('Access-Control-Allow-Headers')).toContain('Content-Type');
   });
 
   it('rate-limits per IP', async () => {
     const d = deps();
     const codes = [];
-    for (let i = 0; i < 3; i++) codes.push((await handleTurnCredentials(req(`?room=${ROOM}`), env, d)).status);
+    for (let i = 0; i < 3; i++) codes.push((await handleTurnCredentials(req(roomBody()), env, d)).status);
     expect(codes).toEqual([200, 200, 429]);
     // 另一個 IP 不受影響
-    expect((await handleTurnCredentials(req(`?room=${ROOM}`, '198.51.100.7'), env, d)).status).toBe(200);
+    expect((await handleTurnCredentials(req(roomBody(), '198.51.100.7'), env, d)).status).toBe(200);
   });
 
-  it('enforces Origin allow-list and method', async () => {
+  it('enforces Origin allow-list', async () => {
     const e = { ...env, ALLOWED_ORIGINS: 'https://app.example' };
-    const bad = req(`?room=${ROOM}`, '192.0.2.9', { headers: { Origin: 'https://evil.example' } });
+    const bad = req(roomBody(), '192.0.2.9', { headers: { Origin: 'https://evil.example' } });
     expect((await handleTurnCredentials(bad, e, deps())).status).toBe(403);
-    const good = req(`?room=${ROOM}`, '192.0.2.9', { headers: { Origin: 'https://app.example' } });
+    const good = req(roomBody(), '192.0.2.9', { headers: { Origin: 'https://app.example' } });
     const res = await handleTurnCredentials(good, e, deps());
     expect(res.status).toBe(200);
     expect(res.headers.get('Access-Control-Allow-Origin')).toBe('https://app.example');
-    expect((await handleTurnCredentials(req(`?room=${ROOM}`, '192.0.2.9', { method: 'POST' }), env, deps())).status).toBe(405);
   });
 });
 

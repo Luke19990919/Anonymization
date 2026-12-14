@@ -2,7 +2,7 @@
 
 版本：0.2｜日期：2026-12-14｜負責：UI／UX 設計師｜狀態：§9 已由 PM 裁定（ADR-003），文案已輸出為 JSON
 
-依據：`docs/brief.md`、`docs/decisions/ADR-001-web-edition-on-cloudflare.md`、`ADR-002-web-security-decisions.md`（§3）、`ADR-003-web-ux-decisions.md`、`ADR-004-web-display-support.md`、`docs/architecture/architecture-v0.2.md`（§1、§4、§5.3）、`docs/architecture/contracts.md`。
+依據：`docs/brief.md`、`docs/decisions/ADR-001-web-edition-on-cloudflare.md`、`ADR-002-web-security-decisions.md`（§3）、`ADR-003-web-ux-decisions.md`、`ADR-004-web-display-support.md`、`ADR-011-web-scroll-and-scene-change.md`（§3、補充 A）、`ADR-013-web-ocr-engine-and-semantic-model.md`（§2、§4）、`docs/architecture/architecture-v0.2.md`（§1、§4、§5.3）、`docs/architecture/contracts.md`。
 
 樣式檔：`apps/web/src/styles/tokens.css`、`apps/web/src/styles/base.css`
 元件預覽：`docs/design/preview.html`（用瀏覽器直接開啟，可切換淺色和深色）
@@ -40,7 +40,7 @@
   S6／S7／S8 的「開始新的分享」一律回到 S2（自檢成功才能開始新分享，架構 §5.3）
 
 管理者頁 /view#<roomId>（page--viewer），單一畫面，靠 .stage[data-state] 切換
-  waiting（含 connecting）→ live ⇄ slow
+  waiting（含 connecting）→ live ⇄ stale（畫面更新延遲，ADR-011 §3）
                                ├→ ended（user_stop）
                                ├→ terminated（privacy_failure）
                                └→ lost（心跳逾時／peer-left 但沒有收到 terminate）
@@ -101,14 +101,15 @@
 │ │                                                      │ │
 │ │              video.stage__video                      │ │
 │ │                 或 .stage__overlay（等待／結束訊息）  │ │
-│ │                         .stage__notice（處理變慢）→ │ │
+│ │        stale：整個畫面壓暗＋警示外框；>5 秒再加     │ │
+│ │        置中的 .stage__stale 說明                     │ │
 │ └──────────────────────────────────────────────────────┘ │
 │ .viewer__meta：[● 觀看中] 已觀看 12:34 · 觀看須知連結     │
 └──────────────────────────────────────────────────────────┘
 ```
 
 - `.stage` 的背景固定為深色（`--stage-bg`），和主題無關，讓遮蔽後的畫面邊界清楚。
-- `.stage__badge` 在 `live`／`slow` 狀態下常駐，提醒觀看者「這是遮蔽後的畫面」。
+- `.stage__badge` 在 `live`／`stale` 狀態下常駐，提醒觀看者「這是遮蔽後的畫面」。
 - 前端在 `terminated`／`lost` 狀態下會**把 video 從 DOM 移除**。CSS 雖然也會把它藏起來，但那只是第二道保險。移除 video 前要先把 `srcObject` 設為 `null`，並對所有 track 呼叫 `stop()`。
 
 ---
@@ -143,8 +144,8 @@
 
 | # | key | 檢查內容（建議實作） |
 |---|---|---|
-| 1 | `sender.selfcheck.browser` | `getDisplayMedia`、`captureStream`、`RTCPeerConnection`、Web Worker |
-| 2 | `sender.selfcheck.compute` | WebGPU 優先，沒有時改用 WASM |
+| 1 | `sender.selfcheck.browser` | `getDisplayMedia`、`captureStream`、`RTCPeerConnection`、Web Worker；另外確認是已驗證頁面縮放偵測的瀏覽器（目前只有 Chromium，見下方） |
+| 2 | `sender.selfcheck.compute` | WebGPU（ADR-013 §2：**沒有 WebGPU 就擋下**；WASM 只作開發備援，正式版不走這條路） |
 | 3 | `sender.selfcheck.model` | 下載 OCR／規則程式到本機並暖機 |
 | 4 | `sender.selfcheck.perf` | 用**內建合成測試畫面**（不讀受測者螢幕）跑完整遮蔽，量 p95 |
 | 5 | `sender.selfcheck.network` | 連上信令服務並取得 TURN 憑證 |
@@ -155,6 +156,14 @@
 - 任一項失敗就停在該項，後面各項維持 `pending`。這時 `.screen__actions` 顯示 `sender.selfcheck.retry`，加上對應的失敗說明。
 - 全部通過後，自動把焦點移到「下一步」按鈕，但不自動跳頁，讓受測者自己確認。
 - 效能測試的門檻由核心工程師和 AI 科學家決定，UI 只顯示「通過／不足」和實測值。
+- **第 1 項有兩種失敗**，文案不同：
+  - 缺少必要 API → `sender.selfcheck.browser.fail`，顯示重試。
+  - API 都有，但頁面縮放偵測在這個瀏覽器還沒驗證（目前是非 Chromium，即 `isChromium()` 為 false，例如 Firefox、Safari）→ `sender.selfcheck.browser.fail.unverified`，**不顯示重試**（重試結果不會變）。理由：ADR-004 補充 A 規定偵測不可靠就擋下；在 S2 就說明真正原因，比到 S3 才顯示「請重設縮放」誠實，受測者也不會白白走完後面的檢查。
+  - S3 的 pageZoom 檢查仍保留，作為最後一道防線。
+- **第 2 項有兩種失敗**：
+  - 沒有 WebGPU（`navigator.gpu` 不存在，或 `requestAdapter()` 回傳 null）→ `.checklist__detail` 用 `sender.selfcheck.gpu.fail`，checklist 下方加一則 `.alert[data-tone="warning"]`，版面同 S3「螢幕規格錯誤的版面」（title、body、`<strong>` fix、`<ol>` fix.1–3、`.fine-print` note），文案 `sender.selfcheck.gpu.fail.*`。**不顯示重試**：開啟硬體加速後要重新啟動瀏覽器，重試不會改變結果。
+  - 有 WebGPU，但初始化或執行時失敗 → `sender.selfcheck.compute.fail`，顯示重試。
+  - ADR-013 §4：Windows、Intel 內顯、Safari 都還沒驗證，所以文案不宣稱「這些電腦支援」，只寫可以嘗試的做法，並在 note 說明試用版只在部分電腦上驗證過。
 
 ### S3 選擇分享螢幕 `data-screen="select"`
 
@@ -203,6 +212,12 @@
 - `ul.checklist`，共 3 項：`sender.preparing.warmup`（用實際螢幕暖機）、`sender.preparing.viewer`（等管理者加入，同時再顯示一次邀請連結）、`sender.preparing.connect`（建立加密連線）。
 - 導言 `sender.preparing.lead`：「準備完成前，不會送出任何畫面。」
 - `.btn.btn--secondary`「取消」：停止擷取，回到 S3。
+
+**首幀寬限（ADR-011 補充 A）**：
+- 第一張畫面要整頁辨識，可能要好幾秒。這段時間 `sender.preparing.warmup` 維持 `data-state="running"`，`.checklist__detail` 顯示 `sender.preparing.warmup.running`，說明可能要一點時間、最多約 15 秒、這段時間不會送出任何畫面。
+- 不顯示倒數或進度條：時間長短取決於畫面內容，倒數只會讓受測者焦慮；文案只給上限。
+- 首幀超過 15 秒仍未完成 → 停止擷取，進入 S7，導言和原因換成 `sender.terminated.lead.firstFrameTimeout`、`sender.terminated.reason.firstFrameTimeout`（「這台電腦處理速度不足」，沿用自檢 `perf.fail` 的說法），建議沿用 `sender.terminated.tip`。這時一張畫面都還沒送出，所以送出 `terminate{reason:"performance_insufficient"}`（contracts v0.9），不是 `privacy_failure`。
+- 寬限只在 S4。開始送畫面後就回到原本的 StallGuard 規則，分享途中換頁不給寬限。
 
 ### S5 分享中 `data-screen="sharing"`
 
@@ -262,11 +277,11 @@
 
 ### S7 異常終止 `data-screen="terminated"`
 
-觸發：隱私管線失敗或逾時，前端送出 `terminate{reason:"privacy_failure"}`。
+觸發：隱私管線失敗或逾時，前端送出 `terminate{reason:"privacy_failure"}`。**還沒送出任何畫面**就結束（首幀逾時、暖機失敗）時改送 `performance_insufficient`（contracts v0.9）；只要送出過任何一幀，一律用 `privacy_failure`。受測者端 S7 的版面相同，只換導言和原因。
 
 - 用 `role="alert"`，標題取得焦點。
 - 標題：`sender.terminated.title`「為保護你的隱私，分享已自動停止」
-- 導言：`sender.terminated.lead`，說明系統選擇停止，而不是送出可能沒遮好的畫面。因頁面縮放或螢幕設定改變而終止時，改用 `sender.terminated.lead.displayChanged`。
+- 導言：`sender.terminated.lead`，說明系統選擇停止，而不是送出可能沒遮好的畫面。因頁面縮放或螢幕設定改變而終止時，改用 `sender.terminated.lead.displayChanged`；首幀逾時（S4，15 秒）時改用 `sender.terminated.lead.firstFrameTimeout`；執行期字太小（ADR-013 §7：行數 ≥ 8 時，OCR 片段框高中位數 < 17 px，連續 2 次整頁分析）時改用 `sender.terminated.lead.smallText`、`.reason.smallText`、`.tip.smallText`，管理者端照契約收到 `privacy_failure`。
 - `.alert[data-tone="warning"]`：原因 `sender.terminated.reason.*`，只寫類別，不寫技術細節。
 - `.card.card--emphasis`：同 S6 的三行，但第二行改成「尚未送出的畫面已全部銷毀」。
 - 下一步說明：`sender.terminated.next`，提示要重新自檢；`sender.terminated.tip` 建議關閉耗效能的程式。因縮放改變而終止時，改用 `sender.terminated.tip.displayChanged`。
@@ -283,7 +298,11 @@
 | 代碼 | 出現位置 | 呈現方式 | 文案 key |
 |---|---|---|---|
 | `browser_unsupported` | S2 #1 | checklist fail + 重試 | `sender.selfcheck.browser.fail` |
-| `compute_unavailable` | S2 #2 | checklist fail | `sender.selfcheck.compute.fail` |
+| `browser_unverified` | S2 #1 | checklist fail，不顯示重試 | `sender.selfcheck.browser.fail.unverified` |
+| `webgpu_unavailable` | S2 #2 | checklist fail＋warning alert，不顯示重試 | `sender.selfcheck.gpu.fail`、`sender.selfcheck.gpu.fail.*` |
+| `compute_unavailable` | S2 #2 | checklist fail＋重試 | `sender.selfcheck.compute.fail` |
+| `first_frame_timeout` | S4 | → S7（處理速度不足） | `sender.terminated.{lead,reason}.firstFrameTimeout` |
+| `small_text` | S5 | → S7（ADR-013 §7） | `sender.terminated.{lead,reason,tip}.smallText` |
 | `model_load_failed` | S2 #3 | checklist fail + 重試 | `sender.selfcheck.model.fail` |
 | `perf_insufficient` | S2 #4 | checklist fail | `sender.selfcheck.perf.fail` |
 | `signaling_unreachable` | S2 #5 | checklist fail + 重試 | `sender.selfcheck.network.fail` |
@@ -308,22 +327,53 @@
 |---|---|---|---|---|---|
 | `waiting` | 無 | 轉圈圖示 + 等待說明 | 隱藏 | status（polite） | `viewer.waiting.*`／`viewer.connecting.*` |
 | `live` | 有 | 隱藏 | 顯示 | status：「已開始觀看」 | `viewer.live.*` |
-| `slow` | 有 | 隱藏；右下角 `.stage__notice` | 顯示 | 不朗讀（避免頻繁打擾） | `viewer.slow.notice` |
+| `stale` | 有，**壓暗** | 隱藏；延遲 > 5 秒才顯示置中的 `.stage__stale` | 顯示，換成延遲文案 | 進入時 polite 朗讀一次（有頻率上限） | `viewer.stale.*` |
 | `ended` | 移除 | 結束說明 | 隱藏 | status | `viewer.ended.*` |
 | `terminated` | **立即移除，含最後一幀** | 異常終止說明 + 錄影狀態 | 隱藏 | **alert（assertive）** | `viewer.terminated.*` |
+| `terminated`（`performance_insufficient`） | 移除（照理不存在） | 處理速度不足說明 + 錄影狀態 | 隱藏 | alert（assertive） | `viewer.terminated.performance.*` |
 | `lost` | **立即移除，含最後一幀** | 連線中斷說明 | 隱藏 | alert | `viewer.lost.*` |
 
 ### 等待（waiting）
 
 - overlay：`.spinner`、標題 `viewer.waiting.title`、說明 `viewer.waiting.body`。
 - 正在連信令時用 `viewer.connecting.title`。
+- **受測者端準備中**（ADR-011 補充 A 的首幀寬限）：已收到受測者的心跳，但 `lastReleaseAgeMs = -1`（還沒放行過任何畫面），而且還沒有 video 時，overlay 改成 `viewer.preparing.title`／`viewer.preparing.body`，保留轉圈圖示。仍是 `data-state="waiting"`，不需要新 CSS。首幀逾時後，管理者端收到 `terminate{reason:"performance_insufficient"}`，見下方「處理速度不足而結束」。
 - `.stage` 下方是 `.card`「觀看須知」（`viewer.guide.*`），共 4 點：看到的是遮蔽後畫面、灰色方塊代表遮蔽、畫面約延遲 1–2 秒、更新變慢的原因，再加一行請勿截圖或錄影。等待時展開；觀看時收進 `.viewer__meta` 的連結（用 `<details>` 即可）。
 
-### 觀看（live／slow）
+### 觀看（live）
 
 - badge：`viewer.live.badge`「已遮蔽畫面 · 約延遲 1–2 秒」
 - `.viewer__meta`：`.status[data-tone="success"][data-live="true"]`「觀看中」，加上已觀看時間。
-- `slow`：在右下角顯示 `.stage__notice`。畫面停在最後一張已放行的影格，屬正常 WebRTC 行為；連續 2 秒沒有新影格才切到 `slow`，以免閃爍。
+
+### 畫面更新延遲（stale）：ADR-011 §3
+
+捲動或換頁時，受測者端可能一段時間沒有影格放行，video 會停在最後一張已放行的畫面。**舊畫面不能看起來像即時畫面**，所以這時要明確標示。這個狀態只在管理者端；受測者端不需要。取代舊版的 `slow`（`viewer.slow.notice` 已刪除）。
+
+**依據**：受測者端每秒送的心跳 `lastReleaseAgeMs`（contracts v0.4）。
+
+**估算延遲**：管理者端每 250 ms 計算一次
+`age = 最近一次心跳的 lastReleaseAgeMs + (現在 − 收到那次心跳的時間)`。
+這樣兩次心跳之間延遲也會持續增加，不用等下一次心跳才發現。`lastReleaseAgeMs = -1`（還沒放行過）一律視為 stale。
+
+| 規則 | 值 | 理由 |
+|---|---|---|
+| 進入 stale | `age > 1500 ms`，**立即**切換，不淡入 | 1500 ms 是 release deadline；超過就代表畫面確實舊了。寧可誤標延遲，不可把舊畫面當即時畫面 |
+| 離開 stale | 最近一次心跳回報 `≤ 1000 ms`，**而且** stale 已持續 ≥ 2000 ms | 遲滯區間（1000–1500 ms）加最短顯示時間，避免捲動時忽明忽暗；離開比進入慢只會多標示一下，不會有風險 |
+| 第二段說明 | `age > 5000 ms` 時顯示 `.stage__stale`（移除 `hidden`），**同一段 stale 期間不再收起** | 短暫捲動只需要壓暗和徽章，不擋住畫面中央；久了才需要解釋原因 |
+| 優先順序 | `terminate`、`peer-left`、心跳逾時（5 秒）照原規則**立即**進入 terminated／ended／lost，覆蓋 stale | stale 只是標示，不改變終止規則 |
+
+**畫面處理**（CSS 已提供，JS 只切 `data-state` 和 `hidden`）：
+- `.stage[data-state="stale"]`：video 保留，`::after` 疊上 `--stage-scrim`（約 62% 黑）把畫面壓暗，並加 3 px 的 `--stage-warning` 內框。
+- `.stage__badge`：邊框和圖示改成警示色，文字換成 `viewer.stale.badge`（`{seconds}` = `floor(age / 1000)`，每秒更新）。圖示建議改用時鐘 `#i-clock`（見 preview.html 的 symbol）。
+- `.stage__stale`（> 5 秒）：時鐘圖示＋`viewer.stale.title`＋`viewer.stale.body`。
+- `.viewer__meta` 的 `.status`：改成 `data-tone="warning"`、`data-live="false"`（停止脈動），文字 `viewer.stale.status`。恢復時改回 `success`／`true`／`viewer.live.status`。
+- `document.title` **不改**：捲動時分頁標題會一直跳，干擾大於幫助。
+- 恢復時 scrim 以 `--duration-base` 淡出；`prefers-reduced-motion` 時直接消失。
+
+**無障礙**：
+- 徽章每秒變動，**不放進 live region**。`.viewer__meta .status` 也**不要**帶 `role="status"`，否則每次切換都會被朗讀；所有朗讀走同一個 polite 區域。
+- 進入 stale 時朗讀 `viewer.stale.announce`，**每 30 秒最多一次**（捲動時會反覆進出）。
+- 恢復時只有在這段 stale 曾顯示第二段說明（> 5 秒）時，才朗讀 `viewer.stale.recovered`。
 
 ### 異常終止（terminated）：架構 §5.3
 
@@ -339,6 +389,14 @@ overlay 內容：
   - 桌面版或日後有錄影時，依序顯示 `viewer.recording.destroying`（附轉圈圖示）→ `viewer.recording.destroyed`；如果是 `DESTRUCTION_PENDING`，顯示 `viewer.recording.pending`。確認完成前，不可顯示「已銷毀」。
 - 下一步：`viewer.terminated.next`。**不自動重新連線**，也不提供「重新連線」按鈕。
 - 提醒：`viewer.terminated.copies`
+
+### 處理速度不足而結束（performance_insufficient）：contracts v0.9
+
+- 觸發：`terminate{reason:"performance_insufficient"}`，只會在受測者端**還沒送出任何畫面**時出現（首幀逾時、暖機失敗）。
+- 處理步驟和 terminated 相同：同一個 tick 內移除 video（照理還沒有，但仍照做）、設 `data-state="terminated"`、焦點移到標題並用 `role="alert"` 朗讀。
+- overlay 換成 `viewer.terminated.performance.title`、`.body`、`.next`，加上錄影狀態列（`viewer.recording.none`）。**不顯示** `viewer.terminated.copies`，因為沒有送出過畫面，不會有截圖或錄影需要刪除。
+- 不自動重新連線，也不提供重新連線按鈕。
+- 語氣：不是隱私事故，也沒有資料送出，所以文案只陳述原因和下一步。
 
 ### 連線中斷（lost）
 
@@ -447,10 +505,19 @@ python3 -I docs/design/tools/copy-export.py --check  # 只檢查 JSON 是否和 
 | `.browser` | 瀏覽器支援螢幕分享 | Browser supports screen sharing |
 | `.browser.pass` | 支援 | Supported |
 | `.browser.fail` | 這個瀏覽器無法使用。請改用最新版的 Chrome 或 Edge。 | This browser isn't supported. Please use the latest Chrome or Edge. |
-| `.compute` | 本機運算能力 | Local processing |
+| `.browser.fail.unverified` | 試用版目前只支援 Chromium 系的瀏覽器（例如 Chrome、Edge）。分享前必須檢查頁面縮放與螢幕設定，才能確保畫面上的字都能被遮到；這項檢查在其他瀏覽器上還無法可靠進行，所以這個瀏覽器暫時無法分享。這不代表你的電腦有問題。請改用最新版的 Chrome 或 Edge 開啟這個頁面。 | The preview currently supports Chromium-based browsers only (such as Chrome or Edge). Before sharing it must check page zoom and display settings so that every piece of on-screen text can be masked, and that check can't yet run reliably in other browsers, so sharing isn't available here. Nothing is wrong with your computer. Please open this page in the latest Chrome or Edge. |
+| `.compute` | GPU 加速 | GPU acceleration |
 | `.compute.pass.gpu` | 可以使用 GPU 加速 | GPU acceleration available |
-| `.compute.pass.cpu` | 使用 CPU 處理（速度較慢） | Using CPU (slower) |
-| `.compute.fail` | 這台電腦無法執行遮蔽程式。 | This computer can't run the masking engine. |
+| `.compute.pass.cpu` | 使用 CPU 處理（開發用，正式版不會出現） | Using CPU (development only) |
+| `.compute.fail` | GPU 加速啟動失敗，請重試。 | GPU acceleration failed to start. Please try again. |
+| `.gpu.fail` | 無法使用 GPU 加速（WebGPU） | GPU acceleration (WebGPU) isn't available |
+| `.gpu.fail.title` | 需要瀏覽器的 GPU 加速才能分享 | Sharing needs your browser's GPU acceleration |
+| `.gpu.fail.body` | 試用版要用瀏覽器的 GPU 加速（WebGPU）在你的電腦上辨識畫面文字，才能及時遮住個資。這台電腦或瀏覽器目前無法使用，所以不會開始分享，也沒有讀取你的螢幕。 | The preview uses your browser's GPU acceleration (WebGPU) to read on-screen text on this computer fast enough to mask personal data. It isn't available on this computer or browser, so sharing won't start and your screen hasn't been read. |
+| `.gpu.fail.fix` | 可以依序試試： | Try these in order: |
+| `.gpu.fail.fix.1` | 把 Chrome 或 Edge 更新到最新版，然後重新啟動瀏覽器。 | Update Chrome or Edge to the latest version, then restart the browser. |
+| `.gpu.fail.fix.2` | 確認硬體加速已開啟：打開瀏覽器設定，搜尋「圖形加速」，開啟相關選項後重新啟動瀏覽器，再開啟這個頁面。 | Make sure hardware acceleration is on: open browser settings, search for "graphics acceleration", turn it on, restart the browser and reopen this page. |
+| `.gpu.fail.fix.3` | 如果是公司或學校管理的電腦，GPU 加速可能被關閉，請洽 IT 人員，或改用另一台電腦。 | On a work- or school-managed computer, GPU acceleration may be turned off. Ask your IT team or use another computer. |
+| `.gpu.fail.note` | 試用版目前只在部分電腦上驗證過，不保證每台電腦都能使用。這不代表你的電腦有問題。 | The preview has only been checked on some computers, so not every computer can use it. Nothing is wrong with yours. |
 | `.model` | 下載遮蔽程式到本機 | Loading the masking engine |
 | `.model.running` | 只會下載程式，不會上傳任何資料。 | Download only; nothing is uploaded. |
 | `.model.pass` | 已就緒 | Ready |
@@ -511,6 +578,7 @@ python3 -I docs/design/tools/copy-export.py --check  # 只檢查 JSON 是否和 
 | `.lead` | 準備完成前，不會送出任何畫面。 | Nothing is sent until preparation is complete. |
 | `.warmup` | 在你的螢幕上暖機 | Warming up on your screen |
 | `.warmup.note` | 這一步只在本機進行 | This happens on this computer only |
+| `.warmup.running` | 第一次辨識整個螢幕需要一點時間，最多約 15 秒。這段時間不會送出任何畫面。 | Reading your whole screen the first time takes a moment, up to about 15 seconds. Nothing is sent meanwhile. |
 | `.viewer` | 等待管理者加入 | Waiting for the facilitator |
 | `.viewer.pass` | 管理者已加入 | Facilitator joined |
 | `.warmup.pass` | 暖機完成 | Warm-up complete |
@@ -572,6 +640,11 @@ python3 -I docs/design/tools/copy-export.py --check  # 只檢查 JSON 是否和 
 | `.reason.capture` | 螢幕擷取中斷 | Screen capture was interrupted |
 | `.reason.unknown` | 無法確定畫面已安全遮蔽 | Masking could not be confirmed |
 | `.reason.displayChanged` | 頁面縮放或螢幕設定改變了 | Page zoom or display settings changed |
+| `.reason.firstFrameTimeout` | 這台電腦處理速度不足 | This computer isn't fast enough |
+| `.reason.smallText` | 畫面上的字太小 | On-screen text became too small |
+| `.lead.smallText` | 分享途中，畫面上的字變得太小，系統無法確定每個字都能被正確辨識和遮蔽，所以停止了分享，而不是送出可能沒遮好的畫面。 | During sharing, on-screen text became too small for the system to be sure every word could be read and masked, so it stopped sharing instead of sending frames that might not be masked. |
+| `.tip.smallText` | 常見原因是切換到字很小的 App 或視窗。重新分享前，可以在要測試的 App 或網頁裡把字放大（Windows 按 Ctrl + 加號，macOS 按 ⌘ Command + 加號；請不要縮放這個分享頁面），或在系統設定裡把顯示縮放調大。分享期間盡量不要切換到字很小的視窗。 | This usually happens after switching to an app or window with very small text. Before sharing again, enlarge the text in the app or site you're testing (Ctrl + plus on Windows, ⌘ Command + plus on macOS; don't zoom this sharing page), or increase display scaling in system settings. Avoid switching to windows with tiny text while sharing. |
+| `.lead.firstFrameTimeout` | 第一次辨識你的螢幕超過 15 秒仍未完成，這台電腦的處理速度不足以安全遮蔽，所以分享沒有開始。沒有送出任何畫面。 | Reading your screen the first time took more than 15 seconds, so this computer isn't fast enough to mask safely and sharing didn't start. Nothing was sent. |
 | `.lead.displayChanged` | 分享途中，這個頁面的縮放或螢幕設定改變了。系統無法再確認螢幕上的字夠大、能被正確遮蔽，所以停止了分享，而不是送出可能沒遮好的畫面。 | Page zoom or display settings changed while sharing. The system could no longer confirm that on-screen text was large enough to mask correctly, so it stopped sharing instead of sending frames that might not be masked. |
 | `.summary.destroyed` | 尚未送出的畫面已全部銷毀 | All unsent frames have been destroyed |
 | `.next` | 如果要再試一次，需要重新完成環境檢查。 | To try again, run the system check first. |
@@ -596,22 +669,32 @@ python3 -I docs/design/tools/copy-export.py --check  # 只檢查 JSON 是否和 
 | `.connecting.title` | 正在連線… | Connecting… |
 | `.waiting.title` | 等待受測者開始分享 | Waiting for the participant to start sharing |
 | `.waiting.body` | 受測者完成環境檢查並選好螢幕後，畫面就會自動出現。 | The screen will appear once the participant finishes the system check and picks a screen. |
+| `.preparing.title` | 受測者電腦正在準備遮蔽 | The participant's computer is preparing masking |
+| `.preparing.body` | 第一次處理整個螢幕需要一點時間，最多約 15 秒。準備完成前不會送出任何畫面，完成後畫面會自動出現。 | Processing the whole screen the first time takes a moment, up to about 15 seconds. Nothing is sent until it's ready; the screen then appears automatically. |
 | `.guide.title` | 觀看須知 | Before you watch |
 | `.guide.1` | 你看到的是受測者電腦上已經遮蔽過的畫面，原始畫面不會傳到你這裡。 | You see a view that was masked on the participant's computer; the original screen never reaches you. |
 | `.guide.2` | 灰色方塊是遮罩，蓋住了個人資料欄位、帳號密碼、餘額與通知內容。 | Grey blocks are masks covering personal fields, credentials, balances and notification text. |
-| `.guide.3` | 畫面大約比受測者的操作晚 1–2 秒。受測者電腦處理較慢時，畫面更新會變少，這是為了不送出沒遮好的畫面。 | The view runs about 1–2 seconds behind. When the participant's computer is busy, updates slow down so unmasked frames are never sent. |
+| `.guide.3` | 畫面大約比受測者的操作晚 1–2 秒。受測者捲動或換頁時，畫面可能暫停更新，這是為了不送出沒遮好的畫面；這時畫面會變暗，並標示「畫面暫停更新」。 | The view runs about 1–2 seconds behind. While the participant scrolls or switches pages, updates may pause so unmasked frames are never sent; the view then dims and shows "Paused". |
 | `.guide.4` | 請勿截圖、錄影或轉傳畫面。 | Please don't capture, record or forward the screen. |
 | `.live.badge` | 已遮蔽畫面 · 約延遲 1–2 秒 | Masked view · ~1–2 s delay |
 | `.live.status` | 觀看中 | Watching |
 | `.live.announce` | 已開始觀看受測者的遮蔽後畫面 | Now viewing the participant's masked screen |
 | `.live.elapsed` | 已觀看 {elapsed} | Watched {elapsed} |
-| `.slow.notice` | 受測者電腦正在處理，畫面更新暫時變慢。 | The participant's computer is busy; updates are temporarily slower. |
+| `.stale.badge` | 畫面暫停更新 · {seconds} 秒前 | Paused · updated {seconds}s ago |
+| `.stale.status` | 畫面延遲中 | View delayed |
+| `.stale.title` | 畫面更新延遲 | Screen updates delayed |
+| `.stale.body` | 你看到的不是即時畫面。受測者電腦正在處理畫面變化（例如捲動或換頁），處理完會自動恢復，不需要任何操作。如果一直沒有恢復，系統會為了安全自動結束分享。 | This isn't the live screen. The participant's computer is processing a change such as scrolling or a page switch, and the view resumes on its own. If it can't catch up, sharing ends automatically for safety. |
+| `.stale.announce` | 畫面更新延遲，目前看到的不是即時畫面。 | Updates delayed; this isn't the live screen. |
+| `.stale.recovered` | 畫面已恢復即時更新。 | The view is live again. |
 | `.ended.title` | 受測者已結束分享 | The participant ended sharing |
 | `.ended.body` | 本次分享已正常結束，畫面已移除。 | This session ended normally and the view has been removed. |
 | `.terminated.title` | 分享因隱私處理異常而結束 | Sharing ended due to a privacy-processing error |
 | `.terminated.body` | 受測者電腦上的遮蔽處理無法安全完成，系統已自動停止分享並移除畫面。 | Masking on the participant's computer couldn't complete safely, so sharing was stopped and the view removed. |
 | `.terminated.next` | 這個頁面不會自動重新連線。如需繼續，請受測者重新完成環境檢查後，開始新的分享。 | This page won't reconnect automatically. To continue, the participant must rerun the system check and start a new session. |
 | `.terminated.copies` | 如果你在分享期間另外截圖或錄影，請依專案規範刪除。 | If you captured or recorded anything separately, delete it according to project policy. |
+| `.terminated.performance.title` | 受測者電腦處理速度不足，未送出任何畫面 | The participant's computer was too slow; no screen was sent |
+| `.terminated.performance.body` | 受測者電腦無法在時限內完成第一次遮蔽處理，所以分享在開始前就結束了。你這裡沒有收到任何畫面。 | The participant's computer couldn't finish masking the first screen in time, so sharing ended before it started. You haven't received any screen. |
+| `.terminated.performance.next` | 這個頁面不會自動重新連線。可以請受測者關閉其他耗用效能的程式，重新完成環境檢查後開始新的分享，或改用另一台電腦。 | This page won't reconnect automatically. Ask the participant to close other heavy apps, rerun the system check and start a new session, or use another computer. |
 | `.lost.title` | 連線中斷，畫面已移除 | Connection lost; view removed |
 | `.lost.body` | 與受測者的連線中斷。為了安全，系統不會自動重新連線，也不會保留最後一個畫面。 | The connection to the participant dropped. For safety, it won't reconnect or keep the last frame. |
 | `.recording.none` | 本次未啟用錄影 | Recording was not enabled for this session |
@@ -677,7 +760,7 @@ python3 -I docs/design/tools/copy-export.py --check  # 只檢查 JSON 是否和 
 
 | 項目 | 規則 |
 |---|---|
-| 對比 | 所有文字 ≥ 4.5:1；UI 元件邊界、焦點框和圖示 ≥ 3:1。兩個主題加觀看區共 77 組，全部通過，見 `contrast-report.md`。 |
+| 對比 | 所有文字 ≥ 4.5:1；UI 元件邊界、焦點框和圖示 ≥ 3:1。兩個主題加觀看區共 79 組，全部通過（含 stale 警示色與徽章底疊在全白影格上的最差情況），見 `contrast-report.md`。 |
 | 不只靠顏色 | 每個狀態都有文字；checklist 同時有圖示形狀（✓、!）與文字；`.status` 有點和文字。 |
 | 焦點 | `:focus-visible` 為 3px 外框加 2px 間距。切換畫面時，把焦點移到 `.screen__title`（`tabindex="-1"`）。 |
 | 即時朗讀 | 一般狀態放在 `role="status"`；S7 與管理者的 `terminated`／`lost` 用 `role="alert"`；延遲數字**不要**放進 live region（每秒更新會干擾報讀）。 |
@@ -701,8 +784,10 @@ python3 -I docs/design/tools/copy-export.py --check  # 只檢查 JSON 是否和 
 | 5 | 放行狀態門檻（暫定） | normal p95 ≤ 1000 ms；slow > 1000 ms；critical > 1300 ms 或連續拒絕 ≥ 10 幀；終止：deadline 1500 ms、連續拒絕 30 幀或 fatal | S5 放行狀態表 |
 | 6 | 文案格式 | 設計師提供 `apps/web/src/copy/zh-TW.json`、`en.json` | §5 |
 | 7 | 螢幕規格（ADR-004） | 以「分析時字形不小於 1080p、100% 基準」判定（`s × dpr ≥ 1.0`），不寫死解析度；Retina Mac、4K 200% 支援；2560×1440 100%、4K 150%、多螢幕擋下；一律不做降解析度。補充 A：頁面縮放必須是 100%（±3%），無法可靠判斷也擋下；分享中縮放或 dpr 改變就重新判定，不符合即終止。執行期最低字高檢查列為待驗證。 | S3 結果處理、S5 縮放監測、`sender.select.error.pageZoom.*`、`.display.*`、`.multiDisplay.*`、`sender.terminated.*.displayChanged` |
+| 8 | 畫面更新延遲（ADR-011 §3） | 捲動或換頁時沒有影格放行，不送凍結或黑畫面；管理者端依心跳的 `lastReleaseAgeMs` 標示延遲，不能讓舊畫面看起來像即時畫面。設計：> 1500 ms 立即進入，≤ 1000 ms 且至少顯示 2 秒才離開，> 5 秒加置中說明 | §4 stale、`viewer.stale.*` |
+| 9 | OCR 引擎與首幀寬限（ADR-013 §2、§4；ADR-011 補充 A） | 沒有 WebGPU 就在 S2 擋下，不宣稱 Windows、Intel 內顯、Safari 支援；首幀只在 S4 給最多 15 秒寬限，管理者端顯示「準備中」，逾時以「處理速度不足」結束，`terminate.reason = performance_insufficient`（contracts v0.9；送出過任何一幀就一律 `privacy_failure`） | S2 第 2 項、`sender.selfcheck.gpu.fail.*`、S4 首幀寬限、`sender.preparing.warmup.running`、`sender.terminated.*.firstFrameTimeout`、`viewer.preparing.*`、`viewer.terminated.performance.*` |
 
-仍待實測：支援的瀏覽器清單。文案暫定受測者端用 Chrome／Edge，管理者端用 Chrome／Edge／Safari／Firefox，以前端實測為準。
+仍待實測：支援的瀏覽器清單。受測者端：Chrome 已實測頁面縮放偵測（`docs/architecture/web-zoom-findings.md`），Edge 預期相同但未實測；Firefox、Safari 在 S2 以 `sender.selfcheck.browser.fail.unverified` 擋下，實測通過後再放行並移除這則文案的適用範圍。管理者端暫定 Chrome／Edge／Safari／Firefox，以前端實測為準。
 
 ---
 
@@ -728,7 +813,7 @@ python3 -I docs/design/tools/copy-export.py --check  # 只檢查 JSON 是否和 
 | 表單 | `.field`、`.field__label`、`.input`、`.consent`、`.copyfield`、`.copyfield__input`、`.copyfield__btn` | |
 | HUD | `.hud`、`.hud__row`、`.hud__label`、`.hud__value`、`.meter` | `data-tone`、`style="--value:0–1"` |
 | 示意圖 | `.boundary`、`.boundary__zone`、`.boundary__label`、`.boundary__note`、`.boundary__screen`、`.boundary__line`、`.boundary__arrow`、`.boundary__caption`、`.skeleton`、`.mask-chip` | `data-zone="local|cloud|viewer"`、`style="--w:0–1"` |
-| 觀看 | `.viewer`、`.viewer__meta`、`.stage`、`.stage__video`、`.stage__badge`、`.stage__overlay`、`.stage__overlay-title`、`.stage__notice`、`.result`、`.result__row` | `.stage[data-state="waiting|live|slow|ended|terminated|lost"]` |
+| 觀看 | `.viewer`、`.viewer__meta`、`.stage`、`.stage__video`、`.stage__badge`、`.stage__overlay`、`.stage__overlay-title`、`.stage__stale`、`.stage__stale-title`、`.stage__stale-body`、`.result`、`.result__row` | `.stage[data-state="waiting|live|stale|ended|terminated|lost"]`、`.stage__stale[hidden]` |
 
 `data-tone` 的值：`neutral`、`info`、`success`、`warning`、`danger`、`local`。
 

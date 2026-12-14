@@ -74,6 +74,8 @@ jobs:
         run: pnpm -r --if-present --filter '!privacy-egress' test
       - name: Build
         run: pnpm -r --if-present build
+      - name: No CDN / model-hosting URLs in web build output (W7, ADR-002 §2)
+        run: node tests/privacy-egress/scripts/check-dist-cdn.mjs apps/web/dist
 
   rust:
     name: Rust (fmt / clippy / test incl. compile_fail doctests)
@@ -110,3 +112,16 @@ jobs:
       # 不加 --all-targets：那會跳過 doctest，而 compile_fail doctest 是型別層級的隱私保證
       - name: cargo test (unit, integration vs packages/privacy-core/test-vectors, doctests)
         run: cargo test --workspace --locked
+      # cargo-deny：advisories／licenses／bans／sources，設定見根目錄 deny.toml。
+      # 以 cargo install --locked 安裝固定版本；從原始碼編譯約 4–5 分鐘，所以快取執行檔。
+      - name: Restore cargo-deny binary
+        id: cargo-deny-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cargo/bin/cargo-deny
+          key: cargo-deny-0.22.3-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml') }}
+      - name: Install cargo-deny 0.22.3
+        if: steps.cargo-deny-cache.outputs.cache-hit != 'true'
+        run: cargo install --locked cargo-deny --version 0.22.3
+      - name: cargo deny check (advisories, licenses, bans, sources)
+        run: cargo deny --locked check advisories licenses bans sources

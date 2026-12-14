@@ -1,0 +1,27 @@
+{
+ "model": "Qwen/Qwen3-0.6B",
+ "scenes": 80,
+ "total_recall": 0.5027173913043478,
+ "per_kind": {
+  "account": "46/46",
+  "balance_labeled": "23/113",
+  "balance_unlabeled": "2/8",
+  "card": "10/10",
+  "email": "19/20",
+  "id_number": "24/24",
+  "input_value": "5/11",
+  "notification_text": "8/48",
+  "password": "10/10",
+  "phone": "29/29",
+  "pii_value": "9/49"
+ },
+ "other_amount_retention": 0.8563218390804598,
+ "overmask": 0.18208430913348947,
+ "latency_mps_fp16_s": {
+  "p50": 0.6447679996490479,
+  "p95": 3.3034627437591553,
+  "max": 4.2877607345581055
+ },
+ "mean_in_tokens": 540.5375,
+ "mean_out_tokens": 40.6125
+}

@@ -1,0 +1,353 @@
+//! 依墨水邊界校正 OCR 框（contracts v0.8、ADR-010）。移植自
+//! `packages/privacy-core/src/geometry/ink.ts`，行為以 `test-vectors/geometry/ink-*.json` 為準。
+//!
+//! 1. `luma` 是分析影格的灰階影像，長度 = width × height，row-major。
+//! 2. 整數化只往外（與整數相差 ≤ [`crate::SNAP_EPSILON`] 先吸附），夾在影格內；框完全在影格外 → 原樣回傳、OK。
+//! 3. 擴張上限 L 預設 max(1, ceil(h))（1 倍行高）；停止縫隙 G 預設 max(1, ceil(ceil(h)/4))（暫定）。
+//! 4. 局部背景：視窗（整數框外擴 L、夾在影格內）中框外像素的灰階眾數，同票取較小值；框外沒有像素時用框內。
+//! 5. 墨水：|luma − bg| > threshold（預設 [`INK_THRESHOLD_DEFAULT`]，暫定）。
+//! 6. 四邊依「左、右、上、下」反覆檢查外側最近 G 條線，找到墨水就推到那一條；推過視窗 → `InkUnresolved`，
+//!    rect = 視窗（OCR 框加上上限）。結果是包含整數框、四邊外側各有連續 G 條背景的最小矩形。
+
+use std::fmt;
+
+use frame_contracts::{FrameSize, InkStatus, Rect};
+
+use crate::SNAP_EPSILON;
+
+/// 背景門檻預設值（灰階差 0–255）。**暫定**，由 AI 科學家以像素外露指標校準（ADR-010 §5）。
+pub const INK_THRESHOLD_DEFAULT: u8 = 24;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct InkOptions {
+    /// |luma − bg| ≤ threshold 為背景；0–254。
+    pub threshold: Option<u8>,
+    /// 擴張上限（px，≥ 1）。預設 max(1, ceil(rect.h))。
+    pub max_expand_px: Option<u32>,
+    /// 停止縫隙（px，≥ 1）。預設 [`default_min_gap_px`]`(ceil(rect.h))`。
+    pub min_gap_px: Option<u32>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct InkResult {
+    pub rect: Rect,
+    pub status: InkStatus,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum InkError {
+    InvalidLuma,
+    InvalidFrame,
+    InvalidRect,
+    InvalidOptions,
+}
+
+impl InkError {
+    pub fn code(&self) -> &'static str {
+        match self {
+            Self::InvalidLuma => "INVALID_LUMA",
+            Self::InvalidFrame => "INVALID_FRAME",
+            Self::InvalidRect => "INVALID_RECT",
+            Self::InvalidOptions => "INVALID_OPTIONS",
+        }
+    }
+}
+
+impl fmt::Display for InkError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.code())
+    }
+}
+impl std::error::Error for InkError {}
+
+fn snap(v: f64) -> f64 {
+    let r = v.round();
+    if (v - r).abs() <= SNAP_EPSILON { r } else { v }
+}
+
+/// f64 → i64（已是整數值；超出範圍時飽和）。
+#[allow(clippy::cast_possible_truncation)]
+fn int(v: f64) -> i64 {
+    v as i64
+}
+
+#[derive(Debug, Clone, Copy)]
+struct IBox {
+    x0: i64,
+    y0: i64,
+    x1: i64,
+    y1: i64,
+}
+
+impl IBox {
+    #[allow(clippy::cast_precision_loss)]
+    fn to_rect(self) -> Rect {
+        Rect::new(self.x0 as f64, self.y0 as f64, (self.x1 - self.x0) as f64, (self.y1 - self.y0) as f64)
+    }
+}
+
+pub(crate) fn validate_luma(luma: &[u8], frame: FrameSize) -> Result<(), InkError> {
+    if frame.width == 0 || frame.height == 0 {
+        return Err(InkError::InvalidFrame);
+    }
+    if luma.len() as u64 != u64::from(frame.width) * u64::from(frame.height) {
+        return Err(InkError::InvalidLuma);
+    }
+    Ok(())
+}
+
+pub(crate) fn resolve_threshold(t: Option<u8>) -> Result<u8, InkError> {
+    let v = t.unwrap_or(INK_THRESHOLD_DEFAULT);
+    if v > 254 { Err(InkError::InvalidOptions) } else { Ok(v) }
+}
+
+/// 預設擴張上限：1 倍行高（框高，無條件進位），至少 1px。
+pub fn default_max_expand_px(rect: &Rect) -> i64 {
+    int(snap(rect.h).ceil()).max(1)
+}
+
+/// 預設停止縫隙：行高的 1/4（無條件進位），至少 1px。**暫定**。
+pub fn default_min_gap_px(line_height_px: i64) -> i64 {
+    ((line_height_px + 3).div_euclid(4)).max(1)
+}
+
+fn resolve_px(v: Option<u32>, default: i64) -> Result<i64, InkError> {
+    match v {
+        Some(0) => Err(InkError::InvalidOptions),
+        Some(n) => Ok(i64::from(n)),
+        None => Ok(default),
+    }
+}
+
+fn outward_int(r: &Rect) -> IBox {
+    IBox {
+        x0: int(snap(r.x).floor()),
+        y0: int(snap(r.y).floor()),
+        x1: int(snap(r.x + r.w).ceil()),
+        y1: int(snap(r.y + r.h).ceil()),
+    }
+}
+
+fn clamp_box(b: IBox, f: FrameSize) -> IBox {
+    let (w, h) = (i64::from(f.width), i64::from(f.height));
+    IBox { x0: b.x0.clamp(0, w), y0: b.y0.clamp(0, h), x1: b.x1.clamp(0, w), y1: b.y1.clamp(0, h) }
+}
+
+#[allow(clippy::cast_sign_loss, clippy::cast_possible_truncation)]
+fn at(luma: &[u8], width: i64, x: i64, y: i64) -> u8 {
+    luma[(y * width + x) as usize]
+}
+
+fn estimate_background(luma: &[u8], width: i64, b: IBox, win: IBox) -> u8 {
+    let mut hist = [0u32; 256];
+    let mut n = 0u64;
+    for y in win.y0..win.y1 {
+        let in_rows = y >= b.y0 && y < b.y1;
+        for x in win.x0..win.x1 {
+            if in_rows && x >= b.x0 && x < b.x1 {
+                continue;
+            }
+            hist[usize::from(at(luma, width, x, y))] += 1;
+            n += 1;
+        }
+    }
+    if n == 0 {
+        for y in b.y0..b.y1 {
+            for x in b.x0..b.x1 {
+                hist[usize::from(at(luma, width, x, y))] += 1;
+            }
+        }
+    }
+    let mut best = 0usize;
+    for v in 1..256 {
+        if hist[v] > hist[best] {
+            best = v;
+        }
+    }
+    u8::try_from(best).unwrap_or(u8::MAX)
+}
+
+struct Ink<'a> {
+    luma: &'a [u8],
+    width: i64,
+    bg: u8,
+    threshold: u8,
+}
+
+impl Ink<'_> {
+    fn is_ink(&self, x: i64, y: i64) -> bool {
+        at(self.luma, self.width, x, y).abs_diff(self.bg) > self.threshold
+    }
+    fn col(&self, x: i64, y0: i64, y1: i64) -> bool {
+        (y0..y1).any(|y| self.is_ink(x, y))
+    }
+    fn row(&self, y: i64, x0: i64, x1: i64) -> bool {
+        (x0..x1).any(|x| self.is_ink(x, y))
+    }
+}
+
+/// 從 `from` 往 `step` 方向看最多 G 條線（超出 [0, limit) 即停），回傳最近有墨水的距離 k（1..=G），沒有則 0。
+fn nearest_ink(has_ink: impl Fn(i64) -> bool, from: i64, step: i64, g: i64, limit: i64) -> i64 {
+    for k in 1..=g {
+        let line = from + step * (k - 1);
+        if line < 0 || line >= limit {
+            return 0;
+        }
+        if has_ink(line) {
+            return k;
+        }
+    }
+    0
+}
+
+/// 校正 OCR 框到墨水邊界（與 TS `refineToInk` 相同）。
+pub fn refine_to_ink(rect: &Rect, luma: &[u8], frame: FrameSize, opts: InkOptions) -> Result<InkResult, InkError> {
+    validate_luma(luma, frame)?;
+    if !rect.is_valid() {
+        return Err(InkError::InvalidRect);
+    }
+    let threshold = resolve_threshold(opts.threshold)?;
+    let line_h = default_max_expand_px(rect);
+    let l = resolve_px(opts.max_expand_px, line_h)?;
+    let g = resolve_px(opts.min_gap_px, default_min_gap_px(line_h))?;
+
+    let raw = outward_int(rect);
+    let mut b = clamp_box(raw, frame);
+    if b.x1 <= b.x0 || b.y1 <= b.y0 {
+        return Ok(InkResult { rect: *rect, status: InkStatus::Ok });
+    }
+    let win = clamp_box(IBox { x0: raw.x0 - l, y0: raw.y0 - l, x1: raw.x1 + l, y1: raw.y1 + l }, frame);
+    let width = i64::from(frame.width);
+    let height = i64::from(frame.height);
+    let ink = Ink { luma, width, bg: estimate_background(luma, width, b, win), threshold };
+    let unresolved = InkResult { rect: win.to_rect(), status: InkStatus::InkUnresolved };
+
+    let mut changed = true;
+    while changed {
+        changed = false;
+        let k = nearest_ink(|x| ink.col(x, b.y0, b.y1), b.x0 - 1, -1, g, width);
+        if k > 0 {
+            if b.x0 - k < win.x0 {
+                return Ok(unresolved);
+            }
+            b.x0 -= k;
+            changed = true;
+        }
+        let k = nearest_ink(|x| ink.col(x, b.y0, b.y1), b.x1, 1, g, width);
+        if k > 0 {
+            if b.x1 + k > win.x1 {
+                return Ok(unresolved);
+            }
+            b.x1 += k;
+            changed = true;
+        }
+        let k = nearest_ink(|y| ink.row(y, b.x0, b.x1), b.y0 - 1, -1, g, height);
+        if k > 0 {
+            if b.y0 - k < win.y0 {
+                return Ok(unresolved);
+            }
+            b.y0 -= k;
+            changed = true;
+        }
+        let k = nearest_ink(|y| ink.row(y, b.x0, b.x1), b.y1, 1, g, height);
+        if k > 0 {
+            if b.y1 + k > win.y1 {
+                return Ok(unresolved);
+            }
+            b.y1 += k;
+            changed = true;
+        }
+    }
+    Ok(InkResult { rect: b.to_rect(), status: InkStatus::Ok })
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SpanCutSide {
+    /// 值從切點開始（切在值的左邊）；同寬縫隙取最左。
+    Start,
+    /// 值到切點為止（切在值的右邊）；同寬縫隙取最右。
+    End,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SpanCut {
+    pub x: i64,
+    /// 已驗證的背景縫隙，欄 [start, end)。
+    pub gap_start: i64,
+    pub gap_end: i64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct SpanCutOptions {
+    pub threshold: Option<u8>,
+    /// 搜尋半徑（px）；預設 = 框高。
+    pub search_radius_px: Option<f64>,
+    /// 縫隙最小寬度（px，≥ 1）；預設 [`default_min_gap_px`]`(框高)`。
+    pub min_gap_px: Option<u32>,
+}
+
+/// 在（已校正的）文字框內找標籤與值之間的背景縫隙，切點放在縫隙靠值的那一緣（ADR-010 補充 A；與 TS `resolveSpanCut` 相同）。
+/// 找不到 ≥ G 欄的縫隙 → `None`（呼叫端遮整個框）。
+pub fn resolve_span_cut(
+    bx: &Rect,
+    luma: &[u8],
+    frame: FrameSize,
+    approx_x: f64,
+    side: SpanCutSide,
+    opts: SpanCutOptions,
+) -> Result<Option<SpanCut>, InkError> {
+    validate_luma(luma, frame)?;
+    if !bx.is_valid() {
+        return Err(InkError::InvalidRect);
+    }
+    if !approx_x.is_finite() {
+        return Err(InkError::InvalidOptions);
+    }
+    let threshold = resolve_threshold(opts.threshold)?;
+    let raw = outward_int(bx);
+    let b = clamp_box(raw, frame);
+    if b.x1 <= b.x0 || b.y1 <= b.y0 {
+        return Ok(None);
+    }
+    let line_h = (raw.y1 - raw.y0).max(1);
+    let g = resolve_px(opts.min_gap_px, default_min_gap_px(line_h))?;
+    #[allow(clippy::cast_precision_loss)]
+    let r = opts.search_radius_px.unwrap_or(line_h as f64);
+    if !r.is_finite() || r < 0.0 {
+        return Err(InkError::InvalidOptions);
+    }
+
+    let win =
+        clamp_box(IBox { x0: raw.x0 - line_h, y0: raw.y0 - line_h, x1: raw.x1 + line_h, y1: raw.y1 + line_h }, frame);
+    let width = i64::from(frame.width);
+    let ink = Ink { luma, width, bg: estimate_background(luma, width, b, win), threshold };
+
+    let wx0 = b.x0.max(int(snap(approx_x - r).floor()));
+    let wx1 = b.x1.min(int(snap(approx_x + r).ceil()));
+    let mut best: Option<(i64, i64)> = None;
+    let mut run_start: Option<i64> = None;
+    // 縫隙以框內完整範圍計算（不被搜尋窗截斷），只保留與搜尋窗 [wx0, wx1) 有交集者
+    let mut x = b.x0;
+    while x <= b.x1 {
+        let bg_col = x < b.x1 && !ink.col(x, b.y0, b.y1);
+        if bg_col {
+            run_start.get_or_insert(x);
+        } else if let Some(s) = run_start.take() {
+            let len = x - s;
+            if len >= g && x > wx0 && s < wx1 {
+                let best_len = best.map_or(0, |(a, e)| e - a);
+                if best.is_none() || len > best_len || (len == best_len && side == SpanCutSide::End) {
+                    best = Some((s, x));
+                }
+            }
+        }
+        x += 1;
+    }
+    Ok(best.map(|(s, e)| {
+        let x = match side {
+            SpanCutSide::Start => e,
+            SpanCutSide::End => s,
+        };
+        SpanCut { x, gap_start: s, gap_end: e }
+    }))
+}

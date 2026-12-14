@@ -3,5 +3,9 @@
   "private": true,
   "type": "module",
   "description": "ADR-004 OCR 邊界實測（合成畫面）。tesseract.js 取自 apps/web/node_modules。",
-  "dependencies": { "@napi-rs/canvas": "^0.1.65" }
+  "dependencies": {
+    "@napi-rs/canvas": "^0.1.65",
+    "onnxruntime-web": "^1.31.1",
+    "playwright-core": "^1.66.0"
+  }
 }

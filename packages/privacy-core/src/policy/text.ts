@@ -85,7 +85,7 @@ export function twIdValid(id: string): boolean {
 }
 
 export type PatternHit =
-  | { kind: 'id'; reason: 'ID_TW_CHECKSUM' | 'ID_TW_FORMAT' | 'ID_TW_PARTIAL' }
+  | { kind: 'id'; reason: 'ID_TW_CHECKSUM' | 'ID_TW_FORMAT' | 'ID_TW_PARTIAL' | 'ID_FOREIGN_FORMAT' }
   | { kind: 'email'; reason: 'EMAIL_PATTERN' }
   | { kind: 'card'; reason: 'CARD_LUHN' | 'CARD_FORMAT' | 'CARD_MASKED' }
   | { kind: 'phone'; reason: 'PHONE_MOBILE' | 'PHONE_LANDLINE' | 'PHONE_MASKED' }
@@ -114,17 +114,48 @@ const LANDLINE_RE = /(?<![\d*])(?:\(0\d{1,3}\)\s?|0\d{1,3}[\s-]|\+?886[\s-]?\(?\
 const PHONE_MASKED_RE = /(?<![\d*])(?:\+?886[\s-]?|0)9\d{1,2}[\s-]?[\d*]{3}[\s-]?[\d*]{3}(?![\d*])|(?<!\d)09\d{2}[\s-]?\*{3}[\s-]?\d{3}/;
 const DIGIT_GROUP_RE = /(?<![\d.,])\d+(?:[\s-]\d+)*(?![\d.,])/g;
 const DOTS_RE = /^[•●·∙⚫○◦*＊]{3,}$/;
-const MASKED_ACCOUNT_RE = /(?<![\d*])\*{1,}[\s-]?\d(?:\s?\d){2,4}(?!\d)|(?<!\d)\d{2,6}[\s-]?\*{3,}[\s-]?\*{0,6}\d{2,5}(?!\d)|(尾號|末四碼|末4碼|末五碼|尾碼|ending\s?in|last\s?4)\s*:?\s*\d(?:\s?\d){2,4}(?!\d)/i;
+const MASKED_ACCOUNT_RE = /(?<![\d*])\*{1,}[\s-]?\d(?:\s?\d){2,4}(?!\d)|(?<!\d)\d{2,6}[\s-]?\*{3,}[\s-]?\*{0,6}\d{2,5}(?!\d)|(尾號|末四碼|末4碼|末五碼|尾碼|ending(?:\s?in)?|last\s?4)\s*:?\s*\d(?:\s?\d){2,4}(?!\d)/i;
+const EMAIL_OCR_RE = /[a-z0-9._%+*-]+\s?@\s?[a-z0-9-]+(?:[.,]\s?[a-z0-9-]+)*[.,]\s?[a-z]{2,}/i;
+const ACCOUNT_OCR_RE = /(?<![\d.,])\d{2,6}(?:[-.]\d{1,8}){2,4}(?![\d.,])/g;
+const SSN_RE = /(?<![\d*])(?:\d{3}|\*{3})-(?:\d{2}|\*{2})-\d{4}(?!\d)/;
+export const PLATE_RE = /(?<![A-Za-z0-9-])(?!(?:JAN|FEB|MAR|APR|MAY|JUN|JUL|AUG|SEP|OCT|NOV|DEC|Q[1-4]|FY|ISO|COVID)-)(?:[A-Z]{2,3}-\d{4}|\d{4}-[A-Z]{2,3})(?![A-Za-z0-9-])/;
+const NANP_RE = /(?<![\d*$])(?:(?:\+?1[\s.-]?)?(?:\(\d{3}\)\s?\d{3}[.-]?|\d{3}[.-]\d{3}[.-])\d{4}|\+1[\s.-]?\d{3}[\s.-]\d{3}[\s.-]\d{4})(?!\d)/;
+const ELLIPSIS_TAIL_RE = /(?<![\d.])(?:\.{3}|…)\s?\d{4}(?![\d.,])/;
+const MASKED_ID_GENERIC_RE = /(?<![A-Z0-9*])[A-Z0-9]{1,4}\*{3,}[A-Z0-9]{2,5}(?![A-Z0-9*])/;
+const EMAIL_TRUNC_RE = /[a-z0-9._%+-]{2,}@[a-z0-9-]{2,}(?:\.[a-z0-9-]*)*\s?(?:…|\.\.\.)/i;
 const DATE_RE = /^(\d{2,4})[\/.-](\d{1,2})[\/.-](\d{1,2})$/;
 
-/** 對單一方框文字跑所有個資樣式偵測，回傳第一個命中（優先序：密碼點、email、身分證、卡號、電話、帳號）。 */
+/**
+ * 對單一方框文字跑所有個資樣式偵測，回傳第一個命中（優先序：密碼點、email、身分證、卡號、電話、帳號）。
+ * OCR 漏讀空白時（「Tel0947569261」「TeI+886912345678」「IDA123456789」），字母和數字會黏在一起，
+ * 讓手機被誤判成帳號樣式。所以在字母／數字交界補空白後再比一次：命中手機、市話、身分證、卡號、email 時，
+ * 以該類別為準（fail-closed：格式型的判定只會更嚴，不會變成不遮）。
+ */
 export function detectPattern(raw: string): PatternHit | undefined {
+  const first = detectPatternCore(raw);
+  if (first && first.kind !== 'account') return first;
+  const t = raw.normalize('NFKC');
+  if (!/[A-Za-z\u4e00-\u9fff][\d+]|\d[A-Za-z]/.test(t)) return first;
+  const variants = [
+    t.replace(/([A-Za-z\u4e00-\u9fff])(?=[\d+])/g, '$1 ').replace(/(\d)(?=[A-Za-z])/g, '$1 '), // Tel 0947569261
+    t.replace(/([A-Za-z])([A-Za-z])(?=\d)/g, '$1 $2'), // ID A123456789（證號字母前面黏著標籤）
+  ];
+  for (const v of variants) {
+    const hit = detectPatternCore(v);
+    if (hit && hit.kind !== 'account' && hit.kind !== 'password') return hit;
+  }
+  return first;
+}
+
+function detectPatternCore(raw: string): PatternHit | undefined {
   const t = digitFix(raw).normalize('NFKC');
   const trimmed = t.replace(/\s/g, '');
   if (DOTS_RE.test(trimmed)) return { kind: 'password', reason: 'PASSWORD_DOTS' };
   if (EMAIL_RE.test(t)) return { kind: 'email', reason: 'EMAIL_PATTERN' };
 
-  const up = t.toUpperCase();
+  // 遮蔽字元（•●⚫○◦＊）視同 *；中點 · ∙ 常當分隔符，不轉
+  const tm = t.replace(/[•●⚫○◦＊]/g, '*');
+  const up = tm.toUpperCase();
   const idm = ID_RE.exec(up.replace(/(?<=[A-Z0-9])[\s-](?=\d)/g, ''));
   if (idm) {
     const id = idm[0];
@@ -137,10 +168,10 @@ export function detectPattern(raw: string): PatternHit | undefined {
     if (m && /^[A-Z][0-9]/.test(m[0])) return { kind: 'id', reason: 'ID_TW_PARTIAL' };
   }
 
-  if (CARD_MASKED_RE.test(t)) return { kind: 'card', reason: 'CARD_MASKED' };
+  if (CARD_MASKED_RE.test(tm)) return { kind: 'card', reason: 'CARD_MASKED' };
   if (/(?<![A-Za-z0-9])[A-Z]{1,3}\d{8,}(?!\d)/.test(up)) return { kind: 'account', reason: 'ACCOUNT_PATTERN' };
   if (MOBILE_RE.test(t)) return { kind: 'phone', reason: 'PHONE_MOBILE' };
-  if (PHONE_MASKED_RE.test(t)) return { kind: 'phone', reason: 'PHONE_MASKED' };
+  if (PHONE_MASKED_RE.test(tm)) return { kind: 'phone', reason: 'PHONE_MASKED' };
 
   // 數字群組：卡號／帳號
   for (const m of t.matchAll(DIGIT_GROUP_RE)) {
@@ -152,16 +183,46 @@ export function detectPattern(raw: string): PatternHit | undefined {
     }
   }
   if (LANDLINE_RE.test(t)) return { kind: 'phone', reason: 'PHONE_LANDLINE' };
+  // ADR-014：外國身分號碼（SSN／ITIN），含部分遮蔽
+  if (SSN_RE.test(tm)) return { kind: 'id', reason: 'ID_FOREIGN_FORMAT' };
+  // 北美格式（(409) 555-0100、947.555.0159、+1 415-555-0100）
+  if (NANP_RE.test(t)) return { kind: 'phone', reason: 'PHONE_LANDLINE' };
   for (const m of t.matchAll(DIGIT_GROUP_RE)) {
     const grp = m[0];
     const digits = grp.replace(/\D/g, '');
     if (DATE_RE.test(grp) || /^\d{4}-\d{1,2}-\d{1,2}\b/.test(grp)) continue;
-    if (digits.length >= 10 && digits.length <= 16) {
+    // 10–20 碼：帳號、付款條碼數字（ADR-014）；訂單、追蹤號碼由標籤排除
+    if (digits.length >= 10 && digits.length <= 20) {
       if (/-/.test(grp)) return { kind: 'account', reason: 'ACCOUNT_PATTERN' };
       return { kind: 'account', reason: 'ACCOUNT_LONG_DIGITS' };
     }
   }
-  if (MASKED_ACCOUNT_RE.test(t)) return { kind: 'account', reason: 'ACCOUNT_MASKED' };
+  if (MASKED_ACCOUNT_RE.test(tm) || ELLIPSIS_TAIL_RE.test(tm)) return { kind: 'account', reason: 'ACCOUNT_MASKED' };
+  // 部分遮蔽的證件號／帳號：DV0***555、3*****428、C9****978（前後都要有英數字，至少 3 個遮蔽字元）
+  if (MASKED_ID_GENERIC_RE.test(tm.toUpperCase())) return { kind: 'account', reason: 'ACCOUNT_MASKED' };
+  // 「Account 8491756」「帳號 12345678」：帳戶詞後面緊接 6 碼以上數字
+  if (/(?:\b(?:account|acct|a\/c)\b|帳號|帳戶)\s*(?:no\.?|number|#)?\s*[:：]?\s*\d{6,}/i.test(t)) return { kind: 'account', reason: 'ACCOUNT_PATTERN' };
+  // 帳戶選單「42191333: Hannah Patel」：6–12 碼數字＋冒號＋人名（排除 yyyymmdd 日期）
+  const acctName = /^\s*(\d{6,12})\s*[:：]\s*(.+)$/.exec(t);
+  if (acctName && !/^(19|20)\d{2}(0[1-9]|1[0-2])\d{2}$/.test(acctName[1] as string) && /^[\p{L}][\p{L}\s.'·-]{1,30}$/u.test((acctName[2] as string).trim())) return { kind: 'account', reason: 'ACCOUNT_PATTERN' };
+  // ADR-014：獨立的使用者名稱方框（mei_lin21、admin.jason65、@amy_017）：英文字開頭、含 . 或 _、以數字結尾，不像網域或檔名
+  if (/^@?[a-z][a-z0-9]*[._][a-z0-9._]*\d{1,4}$/i.test(t.trim()) && !/\.(com|net|org|tw|io|pdf|png|jpg|docx?|xlsx?|csv|txt|zip)\b/i.test(t)) return { kind: 'account', reason: 'ACCOUNT_PATTERN' };
+  // 手機條碼載具（/ABC+123，斜線開頭 8 碼）
+  if (/(?<![\w/])\/[0-9A-Z.+-]{7}(?![\w])/.test(t)) return { kind: 'account', reason: 'ACCOUNT_PATTERN' };
+  // OCR 截斷的 email：「amy_tsai2@example.o…」
+  if (EMAIL_TRUNC_RE.test(t)) return { kind: 'email', reason: 'EMAIL_PATTERN' };
+  // OCR 容錯（小字常見）：email 的「.」讀成「,」、「@」前後多出空白；帳號分隔的「-」讀成「.」（至少保留一個「-」，避免把金額當帳號）
+  if (EMAIL_OCR_RE.test(t)) return { kind: 'email', reason: 'EMAIL_PATTERN' };
+  for (const m of t.matchAll(ACCOUNT_OCR_RE)) {
+    const digits = m[0].replace(/\D/g, '');
+    // 至少一個「-」，或分隔符號 ≥3 個（金額最多 2 個「.」千分位誤讀；「436.02.763232.5」是帳號）
+    if (digits.length >= 10 && digits.length <= 16 && (m[0].includes('-') || (m[0].match(/[-.]/g)?.length ?? 0) >= 3)) {
+      return { kind: 'account', reason: 'ACCOUNT_PATTERN' };
+    }
+  }
+  // 身分證開頭字母被讀成符號（S→$、5；I→1 等）：只有換回字母後檢查碼正確才算
+  const lead = /(?<![A-Za-z0-9])[$§]\s?([12]\d{8})(?!\d)/.exec(t);
+  if (lead && twIdValid('S' + lead[1])) return { kind: 'id', reason: 'ID_TW_CHECKSUM' };
   return undefined;
 }
 
@@ -242,5 +303,48 @@ export function containsEmbeddedName(raw: string): boolean {
 /** 自由文字中的密碼／驗證碼：「wifi 密碼是 tw513326」「OTP 123456」。 */
 export function containsSecret(raw: string): boolean {
   const t = raw.normalize('NFKC').toLowerCase();
-  return /(密碼|password|passcode|pwd|pin碼|驗證碼|otp|安全碼)\s*(是|為|:|：|is)?\s*[a-z0-9!@#$%^&*._-]{4,}/.test(t);
+  return (
+    /(密碼|password|passcode|pwd|pin碼|驗證碼|otp|安全碼)\s*(是|為|:|：|is)?\s*[a-z0-9!@#$%^&*._-]{4,}/.test(t) ||
+    /(your|verification|security|login|sign[-\s]?in|one[-\s]?time|2fa|access|sms)\s*code\s*(is|:|：)?\s*\d{4,8}\b/.test(t) ||
+    /\bpin\s*(code)?\s*(is|:|：)?\s*\d{4,8}\b/.test(t)
+  );
+}
+
+function editDistance(a: string, b: string, cap: number): number {
+  if (Math.abs(a.length - b.length) > cap) return cap + 1;
+  let prev = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i++) {
+    const cur = [i];
+    let rowMin = i;
+    for (let j = 1; j <= b.length; j++) {
+      const v = Math.min(prev[j]! + 1, cur[j - 1]! + 1, prev[j - 1]! + (a[i - 1] === b[j - 1] ? 0 : 1));
+      cur.push(v);
+      rowMin = Math.min(rowMin, v);
+    }
+    if (rowMin > cap) return cap + 1;
+    prev = cur;
+  }
+  return prev[b.length]!;
+}
+
+/**
+ * OCR 容錯的詞彙比對（只用於「偏向遮蔽」的方向，例如餘額標籤）：
+ * ASCII 詞長 ≥5 容許 1 個編輯、≥8 容許 2 個；CJK 詞長 ≥3 容許 1 個替換。短詞不做模糊比對。
+ */
+export function fuzzyFindTerm(text: string, terms: readonly string[]): string | undefined {
+  const asciiText = lower(text).replace(/[^a-z]/g, '');
+  const cjkText = compact(text);
+  for (const t of terms) {
+    const ascii = ASCII_RE.test(t);
+    const term = ascii ? t.toLowerCase().replace(/[^a-z]/g, '') : t;
+    const cap = ascii ? (term.length >= 8 ? 2 : term.length >= 5 ? 1 : 0) : [...term].length >= 3 ? 1 : 0;
+    if (cap === 0) continue;
+    const hay = ascii ? asciiText : cjkText;
+    for (let len = term.length - cap; len <= term.length + cap; len++) {
+      for (let i = 0; i + len <= hay.length; i++) {
+        if (editDistance(term, hay.slice(i, i + len), cap) <= cap) return t;
+      }
+    }
+  }
+  return undefined;
 }

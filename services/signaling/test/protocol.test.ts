@@ -73,6 +73,20 @@ describe('validateClientMessage', () => {
     expect(validateClientMessage(j({ type: 'terminate', reason: 'other' }), 'sender').ok).toBe(false);
   });
 
+  it('contracts v0.9: performance_insufficient only from sender; other values still rejected', () => {
+    expect(validateClientMessage(j({ type: 'terminate', reason: 'performance_insufficient' }), 'sender')).toEqual({
+      ok: true,
+      msg: { type: 'terminate', reason: 'performance_insufficient' },
+    });
+    expect(validateClientMessage(j({ type: 'terminate', reason: 'performance_insufficient' }), 'viewer')).toMatchObject({
+      ok: false,
+      error: 'reason_not_allowed',
+    });
+    for (const reason of ['performance', 'PERFORMANCE_INSUFFICIENT', 'performance_insufficient ', '', null, 1]) {
+      expect(validateClientMessage(j({ type: 'terminate', reason }), 'sender')).toMatchObject({ ok: false, error: 'invalid_reason' });
+    }
+  });
+
   it('enforces size limit, JSON, object shape, and text frames', () => {
     const big = j({ type: 'offer', sdp: 'a'.repeat(MAX_MESSAGE_BYTES) });
     expect(validateClientMessage(big, 'sender')).toMatchObject({ ok: false, error: 'too_large' });

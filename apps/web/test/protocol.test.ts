@@ -15,6 +15,12 @@ describe('client signaling parsing', () => {
       reason: 'privacy_failure',
     });
   });
+  it('accepts performance_insufficient (contracts v0.9)', () => {
+    expect(parseSignalMsg('{"type":"terminate","reason":"performance_insufficient"}')).toEqual({
+      type: 'terminate',
+      reason: 'performance_insufficient',
+    });
+  });
   it('rejects unknown or malformed messages', () => {
     expect(parseSignalMsg('{"type":"frame"}')).toBeNull();
     expect(parseSignalMsg('{"type":"terminate","reason":"x"}')).toBeNull();

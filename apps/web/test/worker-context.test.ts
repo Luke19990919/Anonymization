@@ -1,0 +1,40 @@
+import { toLuma } from '@anon/privacy-core';
+import { describe, expect, it } from 'vitest';
+import { planDisplay } from '../src/shared/display';
+import { analysisContext } from '../src/sender/sanitize';
+
+// tesseract 的 word 合併（words.ts）已移除（ADR-013 §5）；以下是仍適用於 PP-OCR 路徑的 worker 上下文測試。
+
+describe('toLuma (contracts v0.8, privacy-core)', () => {
+  it('RGBA → one byte per pixel; worker uses the core version', () => {
+    const rgba = new Uint8Array([255, 255, 255, 255, 0, 0, 0, 255, 255, 0, 0, 255, 0, 255, 0, 255]);
+    const l = toLuma(rgba, 4, 1, 'RGBA');
+    expect(l).toHaveLength(4);
+    expect(l[0]).toBe(255);
+    expect(l[1]).toBe(0);
+    expect(l[3]!).toBeGreaterThan(l[2]!); // 綠色比紅色亮
+  });
+});
+
+describe('classify ctx.dpiScale (contracts v0.7)', () => {
+  it('2x screen: classify gets dpr × s, the same value planMasks uses', () => {
+    const plan = planDisplay({ width: 2880, height: 1800, dpr: 2, screenWidth: 1440 });
+    if (!plan.ok) throw new Error('expected supported');
+    expect(plan.dpiScale).toBeCloseTo(2 * Math.sqrt((1920 * 1080) / (2880 * 1800)), 6);
+    const ctx = analysisContext(plan.analysisWidth, plan.analysisHeight, plan.dpiScale);
+    expect(ctx.dpiScale).toBe(plan.dpiScale);
+    expect(ctx.frameWidth).toBe(plan.analysisWidth);
+    expect(ctx.frameHeight).toBe(plan.analysisHeight);
+  });
+
+  it('worker passes analysisContext to classify (no hard-coded ctx)', async () => {
+    const { readFileSync } = await import('node:fs');
+    const src = readFileSync(new URL('../src/sender/analysis.worker.ts', import.meta.url), 'utf8');
+    expect(src).toMatch(/const pageCtx = analysisContext\(w, h, dpiScale\);/);
+    // 逐框 ＋ 行片段（跨 det 框的號碼）＋ 讀不出字 ＋ 讀不出字旁的數字串，全部進 planMasks
+    expect(src).toMatch(/cands = \[\.\.\.classify\(boxes, pageCtx\), \.\.\.lineCandidates\(boxes, pageCtx\), \.\.\.unreadable, \.\.\.unreadableNeighborCandidates\(boxes\)\]/);
+    // contracts v0.8：luma 由 privacy-core 的 toLuma 產生（RGBA），本地版本已刪除
+    expect(src).toMatch(/luma = toLuma\(pixels, w, h, 'RGBA'\)/);
+    expect(src).toMatch(/planMasks\(boxes, cands, dpiScale, \{ width: w, height: h \}, \{ luma \}\)/);
+  });
+});

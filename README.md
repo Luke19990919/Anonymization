@@ -19,6 +19,7 @@
 - 系統架構 v0.2：[docs/architecture/architecture-v0.2.md](docs/architecture/architecture-v0.2.md)
 - 介面契約：[docs/architecture/contracts.md](docs/architecture/contracts.md)
 - 團隊分工：[docs/team/roles.md](docs/team/roles.md)
+- 決策紀錄（ADR）索引：[docs/decisions/README.md](docs/decisions/README.md)
 
 ## 開發
 

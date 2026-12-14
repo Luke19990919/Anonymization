@@ -17,3 +17,7 @@ export function adr002(pc: RTCPeerConnection): string {
   const lang = 'https://cdn.jsdelivr.net/npm/tesseract.js-core@5/'; // expect: ocr-self-hosted
   return `${q.get('room')}${r}${lang}`;
 }
+
+export async function turnViaQuery(base: string, room: string) {
+  return fetch(`${base}/turn-credentials?room=${room}`); // expect: room-id-in-fragment
+}

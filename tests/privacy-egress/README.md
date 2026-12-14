@@ -19,7 +19,8 @@ CI 的 build job 在一般測試之前先執行。目標目錄還沒有程式碼
 | `capture-transport-separation` | apps/web | 同一檔案同時呼叫 `getDisplayMedia` 又使用 `RTCPeerConnection` |
 | `no-side-channel-egress` | apps/web | `MediaRecorder`、`createDataChannel`、`ondatachannel`、`'datachannel'` 事件、`toDataURL`、`toBlob`、`convertToBlob`、`sendBeacon`（ADR-002 §7） |
 | `room-id-in-fragment` | apps/web | 讀取 `location.search`（房間 ID 只放 fragment，ADR-002 §1） |
-| `ocr-self-hosted` | apps/web | 原始碼寫死公開 CDN 網址；tesseract.js `createWorker` 沒有指定 `workerPath`／`corePath`／`langPath`（ADR-002 §2） |
+| `ocr-self-hosted` | apps/web | 原始碼寫死公開 CDN／模型託管網址（jsDelivr、unpkg、Hugging Face 等）；匯入 onnxruntime-web 的檔案沒有在同一檔案把 `env.wasm.wasmPaths` 設成可證明同源的值（`'/…'`、Vite `?url` 資產、`new URL(相對路徑, import.meta.url)`、`` `${location.origin}/…` ``），或設成 CDN／跨來源／參數等證明不了的值（ADR-002 §2、ADR-013）。`import type` 不算 |
+| `ort-session-serial` | apps/web | `Promise.all`／`allSettled`／`race`／`any` 內含兩個以上 `InferenceSession.create`（或以 `.map` 產生）：onnxruntime-web 1.31 的 WebGPU EP 會拒絕並行建立，是否發生取決於下載時序（2026-12-14 QA 發現） |
 | `no-verbatim-relay` | signaling | 收到的訊息（或 `JSON.parse` 後的整個物件、`{...msg}`）原樣 `send()` |
 | `no-signaling-logs` | signaling | `console.*` 記錄原始訊息、SDP 或 candidate |
 | `no-signaling-persist` | signaling | `storage.put()` 寫入原始訊息、SDP 或 candidate |
@@ -31,6 +32,7 @@ CI 的 build job 在一般測試之前先執行。目標目錄還沒有程式碼
 - `csp-headers.test.ts`：檢查 `apps/web/public/_headers`（`script-src` 只允許 `'self'` `'wasm-unsafe-eval'`、`connect-src` 不可有萬用字元等；建議值見 `docs/security/threat-model.md` §6），以及 `apps/web` 的 HTML 不載入外部 script／stylesheet。
 - `turn-credentials.test.ts`：TURN 憑證 TTL ≤ 600 秒（ADR-002 §4）。
 - `forbidden-files.test.ts`：`.github/scripts/check-forbidden-files.mjs` 的單元測試。
+- `scripts/check-dist-cdn.mjs`（W7 建置產物檢查）：逐檔以 bytes 掃描 `apps/web/dist`（含 `.wasm`、`.map`），出現 CDN／模型託管網域就失敗；CI 在 build 之後執行。單元測試在 `dist-cdn.test.ts`，並確認網域清單與原始碼規則一致。
 
 ## 怎麼寫才會過
 
@@ -55,3 +57,18 @@ pc.addTrack(sanitizedTrack);
 - 證明不了 canvas 上真的有遮罩；那是 privacy-core release gate 的測試範圍。
 - 架構 §11.3 的 canary 封包／日誌掃描需要瀏覽器 E2E 環境，尚未實作。
 - `fixtures/` 是規則自我驗證用的範例，不是產品程式碼。
+
+## 嚴格 E2E（`e2e/strict-e2e.mjs`）
+
+以合成假畫面跑完整分享流程，在管理者端（viewer）檢查每一個實際顯示的影格：只要有 ≥ 1 個 PII 紅色像素就算外露（ADR-013）。需要已建置並提供服務的 apps/web；建議使用測試站設定（`deploy/staging/wrangler.jsonc` 的副本，assets 改指向量測建置），以及一個純靜態伺服器。不要只用 vite preview。
+
+```bash
+pnpm --filter privacy-egress e2e -- --base http://127.0.0.1:4190 --scenario split --runs 3
+pnpm --filter privacy-egress e2e -- --base http://127.0.0.1:4190 --scenario scroll --runs 3
+```
+
+- 情境：`selftest`、`sparse`、`c400`、`c1467`、`scene`、`scroll`、`split`（靜態、確定性的 `splitLongBox` 切段回歸，ADR-013 補充 B）、`flood`（每 100 ms 整頁換字，逼出 rec 時間預算的整框遮蔽，ADR-005 補充 B）、`all`。
+- 結束碼：有外露、跨來源請求、分享沒開始或中途終止時為 1。
+- 次要檢查（只在量測建置）：`secondary.geometry`（探針影格中文字為空的框 ⊆ 遮罩聯集）與 `secondary.viewerSpot`（用 viewer 像素抽查對上的探針影格，空文字框內沒有亮色或紅色像素）。只報告，不影響結束碼；加 `--strict-geometry` 才會。外露截圖寫到 OS 暫存目錄（`--crops` 可改），不要放進 repo。
+- 用量測建置（`VITE_PERF_PROBE=1`）才有 capture→release 延遲與自檢細節；外露檢查不需要探針。
+- 結果與方法見 `docs/acceptance/web-final-rerun-2026-12-14.md`。

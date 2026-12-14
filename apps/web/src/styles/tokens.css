@@ -72,6 +72,14 @@
   --stage-text-muted: #a4aebb;
   --stage-badge-bg: rgba(11, 13, 16, 0.82);
   --stage-badge-border: #4a5361;
+  /*
+   * 畫面更新延遲（stale，ADR-011 §3）：舊畫面不能看起來像即時畫面。
+   * scrim 疊在 video 上把畫面壓暗；警示色只用在外框、圖示與徽章邊框（UI 元件，≥ 3:1）。
+   * 徽章與說明框的底是 --stage-badge-bg（82% 不透明），即使底下是全白影格，
+   * 合成後約 #373839，與 --stage-text 仍超過 10:1。
+   */
+  --stage-scrim: rgba(11, 13, 16, 0.62);
+  --stage-warning: #f5b83d;
 
   /*
    * 遮罩色（建議值，供 privacy-core／前端在 canvas 上合成時參考）。

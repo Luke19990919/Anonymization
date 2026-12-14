@@ -1,6 +1,6 @@
 // ScreenCaptureKit 擷取基準原型（架構 §13 第 1 階段）。
 //
-// 只量測：擷取延遲、每幀處理耗時（隔離複製＋逐 tile 完整像素比對）、影格間隔與記憶體。
+// 只量測：擷取延遲（displayTime→抵達，有正負號）、每幀處理耗時（隔離複製＋逐 tile 完整像素比對）、影格間隔與記憶體。
 // 隱私約束：
 //   - 不把任何影格寫入磁碟：沒有檔案輸出、不建立 CGImage／影片、不 dump；只在 stdout 印統計數字 JSON。
 //   - 影格只存在記憶體；結束時把自有緩衝清零後釋放。
@@ -13,6 +13,7 @@ import CoreMedia
 import CoreVideo
 import Foundation
 import ScreenCaptureKit
+import ProbeCore
 
 // MARK: - 參數
 
@@ -78,29 +79,7 @@ func physFootprintBytes() -> UInt64 {
 
 // MARK: - 統計
 
-struct Summary: Encodable {
-    let count: Int
-    let p50: Double
-    let p95: Double
-    let p99: Double
-    let max: Double
-    let mean: Double
-
-    init(_ xs: [Double]) {
-        let s = xs.sorted()
-        count = s.count
-        func q(_ p: Double) -> Double {
-            guard !s.isEmpty else { return .nan }
-            let idx = Int((p * Double(s.count - 1)).rounded(.up))
-            return s[min(idx, s.count - 1)]
-        }
-        p50 = q(0.50)
-        p95 = q(0.95)
-        p99 = q(0.99)
-        max = s.last ?? .nan
-        mean = s.isEmpty ? .nan : s.reduce(0, +) / Double(s.count)
-    }
-}
+// Summary 定義在 ProbeCore（可單元測試）。
 
 struct ModeReport: Encodable {
     let mode: String
@@ -115,7 +94,11 @@ struct ModeReport: Encodable {
     let framesIdle: Int
     let framesOther: Int
     let effectiveFps: Double
-    let captureLatencyMs: Summary   // 回呼抵達時間 − SCStreamFrameInfo.displayTime
+    // 回呼抵達時間 − SCStreamFrameInfo.displayTime，有正負號，涵蓋所有有 displayTime 的 complete 影格。
+    // 負值表示影格在預定顯示時間之前送達。規則見 ProbeCore.DisplayLatencyRecorder。
+    let displayToArrivalSignedMs: Summary
+    let displayToArrivalNegativeCount: Int
+    let displayToArrivalMissingCount: Int  // complete 但沒有 displayTime 的影格
     let frameIntervalMs: Summary    // 相鄰 complete 影格的抵達間隔
     let copyMs: Summary             // 鎖定 + 複製到獨立緩衝（模擬隔離輸出 surface）
     let tileCompareMs: Summary      // 與前一幀逐 tile 完整像素比對（L1 證據成本）
@@ -139,7 +122,7 @@ final class Probe: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked Sendab
     private var hasPrev = false
     private var lastArrival: UInt64 = 0
 
-    private(set) var latency: [Double] = []
+    private(set) var latency = DisplayLatencyRecorder()
     private(set) var interval: [Double] = []
     private(set) var copy: [Double] = []
     private(set) var compare: [Double] = []
@@ -182,9 +165,7 @@ final class Probe: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked Sendab
         guard let pb = CMSampleBufferGetImageBuffer(sb) else { other += 1; return }
         complete += 1
 
-        if let display = info[.displayTime] as? UInt64, display <= arrival {
-            latency.append(machToMs(arrival - display))
-        }
+        latency.record(displayTime: info[.displayTime] as? UInt64, arrival: arrival)
         if lastArrival != 0 { interval.append(machToMs(arrival - lastArrival)) }
         lastArrival = arrival
 
@@ -344,7 +325,10 @@ func runMode(_ mode: String, opts: Options, display: SCDisplay) async throws -> 
             pixelFormat: fourcc, durationS: dur,
             framesComplete: probe.complete, framesIdle: probe.idle, framesOther: probe.other,
             effectiveFps: Double(probe.complete) / dur,
-            captureLatencyMs: Summary(probe.latency), frameIntervalMs: Summary(probe.interval),
+            displayToArrivalSignedMs: Summary(probe.latency.signedMs(numer: timebase.numer, denom: timebase.denom)),
+            displayToArrivalNegativeCount: probe.latency.negativeCount,
+            displayToArrivalMissingCount: probe.latency.missingCount,
+            frameIntervalMs: Summary(probe.interval),
             copyMs: Summary(probe.copy), tileCompareMs: Summary(probe.compare),
             callbackTotalMs: Summary(probe.total), changedTileRatio: Summary(probe.changedRatio),
             footprintStartMiB: Double(startFoot) / 1_048_576, footprintPeakMiB: Double(peak) / 1_048_576,

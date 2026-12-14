@@ -1,0 +1,117 @@
+<!doctype html>
+<meta charset="utf-8" />
+<title>PP-OCRv5 browser latency harness (synthetic)</title>
+<!--
+  ADR-005 (d)：在真瀏覽器量 PP-OCRv5（官方 ONNX，Apache-2.0）的 WASM 與 WebGPU 延遲。合成假資料。
+  由 run-webgpu.mjs 啟動本地伺服器與 Chrome；權重由伺服器從暫存區提供，不進 repo。
+  網址參數：?ep=webgpu|wasm&rec=mobile|server&runs=5&threads=4
+-->
+<body>
+<canvas id="c" width="1920" height="1080"></canvas>
+<script type="module">
+import * as ort from '/ort/ort.all.min.mjs';
+ort.env.wasm.wasmPaths = '/ort/';
+const q = new URLSearchParams(location.search);
+const EP = q.get('ep') ?? 'webgpu';
+const REC = q.get('rec') ?? 'mobile';
+const RUNS = Number(q.get('runs') ?? 5);
+ort.env.wasm.numThreads = Number(q.get('threads') ?? 4);
+
+// ---- 1080p 約 400 字的合成畫面（與 engine-latency.mjs 同版面；字型用系統的 PingFang TC）----
+let seed = 4242;
+const rnd = () => ((seed = (seed * 1103515245 + 12345) >>> 0) / 4294967296);
+const pick = (a) => a[Math.floor(rnd() * a.length)];
+const LABELS = ['可用餘額', '帳號', '手續費', '訂單編號', '交易日期', '姓名', '手機', '地址', 'Balance', 'Amount', '轉帳', '本期應繳'];
+const cv = document.getElementById('c');
+const g = cv.getContext('2d', { willReadFrequently: true });
+g.fillStyle = '#fff'; g.fillRect(0, 0, 1920, 1080); g.fillStyle = '#111'; g.textBaseline = 'top';
+let chars = 0; const truth = [];
+for (let col = 0; col < 3; col++) for (let row = 0; row < 10; row++) {
+  const px = pick([12, 13, 14, 16]);
+  g.font = `${px}px "PingFang TC", "Helvetica Neue", sans-serif`;
+  const label = pick(LABELS);
+  const value = pick([`NT$ ${Math.floor(rnd() * 9e6).toLocaleString('en-US')}`, `09${Math.floor(rnd() * 1e8).toString().padStart(8, '0')}`, `${Math.floor(rnd() * 1e3)}-${Math.floor(rnd() * 1e6)}`]);
+  const x = 40 + col * 620, y = 40 + row * 98;
+  g.fillText(label, x, y); g.fillText(value, x + 160, y);
+  chars += [...label].length + value.length; truth.push(value.replace(/\s/g, ''));
+}
+
+const MEAN = [0.485, 0.456, 0.406], STD = [0.229, 0.224, 0.225];
+const opts = { executionProviders: [EP], graphOptimizationLevel: 'all' };
+const det = await ort.InferenceSession.create(`/models/PP-OCRv5_mobile_det_onnx/inference.onnx`, opts);
+const rec = await ort.InferenceSession.create(`/models/PP-OCRv5_${REC}_rec_onnx/inference.onnx`, opts);
+const dict = await (await fetch(`/models/PP-OCRv5_${REC}_rec_onnx/dict.json`)).json();
+const CH = ['<blank>', ...dict, ' '];
+
+async function detect(t) {
+  const W = 1920, H = 1088; // 32 的倍數
+  const d = g.getImageData(0, 0, 1920, 1080).data;
+  const x = new Float32Array(3 * W * H);
+  for (let y = 0; y < H; y++) for (let xx = 0; xx < W; xx++) {
+    const inside = y < 1080; const p = (y * 1920 + xx) * 4;
+    for (let k = 0; k < 3; k++) x[k * W * H + y * W + xx] = ((inside ? d[p + 2 - k] / 255 : 1) - MEAN[k]) / STD[k];
+  }
+  const t0 = performance.now();
+  const r = await det.run({ [det.inputNames[0]]: new ort.Tensor('float32', x, [1, 3, H, W]) });
+  const prob = await r[det.outputNames[0]].getData();
+  t.det = performance.now() - t0;
+  const seen = new Uint8Array(W * H), boxes = [], st = [];
+  for (let i = 0; i < W * H; i++) {
+    if (seen[i] || prob[i] <= 0.3) continue;
+    let x0 = W, y0 = H, x1 = 0, y1 = 0, n = 0, sum = 0; st.push(i); seen[i] = 1;
+    while (st.length) {
+      const qq = st.pop(); const qx = qq % W, qy = (qq - qx) / W; n++; sum += prob[qq];
+      if (qx < x0) x0 = qx; if (qx > x1) x1 = qx; if (qy < y0) y0 = qy; if (qy > y1) y1 = qy;
+      for (const nb of [qq - 1, qq + 1, qq - W, qq + W]) {
+        if (nb < 0 || nb >= W * H || seen[nb] || prob[nb] <= 0.3) continue;
+        if ((nb === qq - 1 && qx === 0) || (nb === qq + 1 && qx === W - 1)) continue;
+        seen[nb] = 1; st.push(nb);
+      }
+    }
+    if (n < 4 || sum / n < 0.6) continue;
+    const bw = x1 - x0 + 1, bh = y1 - y0 + 1, off = (bw * bh * 1.5) / (2 * (bw + bh));
+    boxes.push({ x0: Math.max(0, Math.floor(x0 - off)), y0: Math.max(0, Math.floor(y0 - off)), x1: Math.min(1920, Math.ceil(x1 + 1 + off)), y1: Math.min(1080, Math.ceil(y1 + 1 + off)) });
+  }
+  return boxes;
+}
+async function recognize(boxes, t) {
+  const items = boxes.map((b) => ({ b, w: Math.max(8, Math.ceil((48 * (b.x1 - b.x0)) / (b.y1 - b.y0))) })).sort((a, b) => a.w - b.w);
+  const texts = []; t.rec = 0;
+  const oc = new OffscreenCanvas(8, 48); const og = oc.getContext('2d', { willReadFrequently: true });
+  for (let i = 0; i < items.length; i += 16) {
+    const batch = items.slice(i, i + 16); const maxW = batch[batch.length - 1].w;
+    const x = new Float32Array(batch.length * 3 * 48 * maxW);
+    batch.forEach((it, bi) => {
+      oc.width = it.w; og.drawImage(cv, it.b.x0, it.b.y0, it.b.x1 - it.b.x0, it.b.y1 - it.b.y0, 0, 0, it.w, 48);
+      const d = og.getImageData(0, 0, it.w, 48).data;
+      for (let y = 0; y < 48; y++) for (let xx = 0; xx < it.w; xx++) for (let k = 0; k < 3; k++)
+        x[bi * 3 * 48 * maxW + k * 48 * maxW + y * maxW + xx] = (d[(y * it.w + xx) * 4 + 2 - k] / 255 - 0.5) / 0.5;
+    });
+    const t0 = performance.now();
+    const r = await rec.run({ [rec.inputNames[0]]: new ort.Tensor('float32', x, [batch.length, 3, 48, maxW]) });
+    const o = r[rec.outputNames[0]]; const data = await o.getData();
+    t.rec += performance.now() - t0;
+    const [, T, C] = o.dims;
+    batch.forEach((it, bi) => {
+      let prev = 0, s = '';
+      for (let k = 0; k < T; k++) { let best = 0, bv = -Infinity; for (let c = 0; c < C; c++) { const v = data[bi * T * C + k * C + c]; if (v > bv) { bv = v; best = c; } } if (best !== 0 && best !== prev) s += CH[best] ?? ''; prev = best; }
+      texts.push(s);
+    });
+  }
+  return texts;
+}
+const ts = [], dets = [], recs = []; let text = '', nBoxes = 0;
+for (let r = 0; r <= RUNS; r++) {
+  const t = {}; const t0 = performance.now();
+  const boxes = await detect(t); const texts = await recognize(boxes, t);
+  const dt = performance.now() - t0;
+  if (r > 0) { ts.push(dt); dets.push(t.det); recs.push(t.rec); }
+  text = texts.join(' '); nBoxes = boxes.length;
+}
+const st = (a) => { const s = [...a].sort((x, y) => x - y); return { p50: Math.round(s[Math.floor(s.length / 2)]), max: Math.round(s[s.length - 1]) }; };
+const flat = text.replace(/\s/g, '');
+window.__result = { ep: EP, rec: REC, threads: ort.env.wasm.numThreads, chars, boxes: nBoxes, ms: st(ts), detMs: st(dets), recMs: st(recs),
+  valueRecall: truth.filter((v) => flat.includes(v)).length / truth.length, adapter: EP === 'webgpu' ? (await (await navigator.gpu?.requestAdapter())?.info) ?? null : null };
+document.title = 'DONE';
+</script>
+</body>

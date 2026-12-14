@@ -1,0 +1,288 @@
+{
+ "model": "hfl/rbt3",
+ "no_rule": false,
+ "params": 38478338,
+ "train_seconds": 655,
+ "train_boxes_model_part": 71618,
+ "dev": "devset.jsonl",
+ "rule_only": {
+  "total_recall": 0.9993100593348972,
+  "per_kind": {
+   "account": 1.0,
+   "balance_labeled": 1.0,
+   "balance_unlabeled": 1.0,
+   "card": 1.0,
+   "email": 1.0,
+   "id_number": 1.0,
+   "input_value": 0.9844357976653697,
+   "notification_text": 1.0,
+   "password": 1.0,
+   "phone": 0.9983443708609272,
+   "pii_value": 1.0
+  },
+  "other_amount_retention": 0.998527679623086,
+  "overmask": 0.0013377329884954963
+ },
+ "hybrid": [
+  {
+   "threshold": 0.5,
+   "total_recall": 0.9998620118669794,
+   "per_kind": {
+    "account": 1.0,
+    "balance_labeled": 1.0,
+    "balance_unlabeled": 1.0,
+    "card": 1.0,
+    "email": 1.0,
+    "id_number": 1.0,
+    "input_value": 0.9961089494163424,
+    "notification_text": 1.0,
+    "password": 1.0,
+    "phone": 1.0,
+    "pii_value": 1.0
+   },
+   "per_kind_n": {
+    "account": [
+     952,
+     952
+    ],
+    "balance_labeled": [
+     2128,
+     2128
+    ],
+    "balance_unlabeled": [
+     190,
+     190
+    ],
+    "card": [
+     200,
+     200
+    ],
+    "email": [
+     457,
+     457
+    ],
+    "id_number": [
+     471,
+     471
+    ],
+    "input_value": [
+     256,
+     257
+    ],
+    "notification_text": [
+     864,
+     864
+    ],
+    "password": [
+     200,
+     200
+    ],
+    "phone": [
+     604,
+     604
+    ],
+    "pii_value": [
+     924,
+     924
+    ]
+   },
+   "other_amount_retention": 1.0,
+   "overmask": 0.0
+  },
+  {
+   "threshold": 0.3,
+   "total_recall": 0.9998620118669794,
+   "per_kind": {
+    "account": 1.0,
+    "balance_labeled": 1.0,
+    "balance_unlabeled": 1.0,
+    "card": 1.0,
+    "email": 1.0,
+    "id_number": 1.0,
+    "input_value": 0.9961089494163424,
+    "notification_text": 1.0,
+    "password": 1.0,
+    "phone": 1.0,
+    "pii_value": 1.0
+   },
+   "per_kind_n": {
+    "account": [
+     952,
+     952
+    ],
+    "balance_labeled": [
+     2128,
+     2128
+    ],
+    "balance_unlabeled": [
+     190,
+     190
+    ],
+    "card": [
+     200,
+     200
+    ],
+    "email": [
+     457,
+     457
+    ],
+    "id_number": [
+     471,
+     471
+    ],
+    "input_value": [
+     256,
+     257
+    ],
+    "notification_text": [
+     864,
+     864
+    ],
+    "password": [
+     200,
+     200
+    ],
+    "phone": [
+     604,
+     604
+    ],
+    "pii_value": [
+     924,
+     924
+    ]
+   },
+   "other_amount_retention": 1.0,
+   "overmask": 0.0
+  },
+  {
+   "threshold": 0.15,
+   "total_recall": 0.9998620118669794,
+   "per_kind": {
+    "account": 1.0,
+    "balance_labeled": 1.0,
+    "balance_unlabeled": 1.0,
+    "card": 1.0,
+    "email": 1.0,
+    "id_number": 1.0,
+    "input_value": 0.9961089494163424,
+    "notification_text": 1.0,
+    "password": 1.0,
+    "phone": 1.0,
+    "pii_value": 1.0
+   },
+   "per_kind_n": {
+    "account": [
+     952,
+     952
+    ],
+    "balance_labeled": [
+     2128,
+     2128
+    ],
+    "balance_unlabeled": [
+     190,
+     190
+    ],
+    "card": [
+     200,
+     200
+    ],
+    "email": [
+     457,
+     457
+    ],
+    "id_number": [
+     471,
+     471
+    ],
+    "input_value": [
+     256,
+     257
+    ],
+    "notification_text": [
+     864,
+     864
+    ],
+    "password": [
+     200,
+     200
+    ],
+    "phone": [
+     604,
+     604
+    ],
+    "pii_value": [
+     924,
+     924
+    ]
+   },
+   "other_amount_retention": 1.0,
+   "overmask": 0.0
+  },
+  {
+   "threshold": 0.05,
+   "total_recall": 0.9998620118669794,
+   "per_kind": {
+    "account": 1.0,
+    "balance_labeled": 1.0,
+    "balance_unlabeled": 1.0,
+    "card": 1.0,
+    "email": 1.0,
+    "id_number": 1.0,
+    "input_value": 0.9961089494163424,
+    "notification_text": 1.0,
+    "password": 1.0,
+    "phone": 1.0,
+    "pii_value": 1.0
+   },
+   "per_kind_n": {
+    "account": [
+     952,
+     952
+    ],
+    "balance_labeled": [
+     2128,
+     2128
+    ],
+    "balance_unlabeled": [
+     190,
+     190
+    ],
+    "card": [
+     200,
+     200
+    ],
+    "email": [
+     457,
+     457
+    ],
+    "id_number": [
+     471,
+     471
+    ],
+    "input_value": [
+     256,
+     257
+    ],
+    "notification_text": [
+     864,
+     864
+    ],
+    "password": [
+     200,
+     200
+    ],
+    "phone": [
+     604,
+     604
+    ],
+    "pii_value": [
+     924,
+     924
+    ]
+   },
+   "other_amount_retention": 1.0,
+   "overmask": 0.0
+  }
+ ]
+}

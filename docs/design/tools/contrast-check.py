@@ -8,6 +8,12 @@ def block(selector_regex):
     return dict(re.findall(r"--([\w-]+):\s*(#[0-9a-fA-F]{6})", m.group(1)))
 
 base = dict(re.findall(r"--([\w-]+):\s*(#[0-9a-fA-F]{6})", css.split("/* ---------- 淺色主題")[0]))
+
+# 半透明的徽章底（--stage-badge-bg）疊在全白影格上的合成色：說明文字對比的最差情況
+_m = re.search(r"--stage-badge-bg:\s*rgba\((\d+),\s*(\d+),\s*(\d+),\s*([\d.]+)\)", css)
+if _m:
+    _r, _g, _b, _a = int(_m[1]), int(_m[2]), int(_m[3]), float(_m[4])
+    base["stage-badge-bg-worst"] = "#" + "".join(f"{round(c * _a + 255 * (1 - _a)):02x}" for c in (_r, _g, _b))
 light = {**base, **block(r":root,\s*:root\[data-theme=\"light\"\]")}
 dark = {**base, **block(r":root\[data-theme=\"dark\"\]")}
 media = {**base, **block(r":root:not\(\[data-theme=\"light\"\]\)")}
@@ -67,6 +73,8 @@ stage_pairs = [
     ("stage-text", "stage-bg", T, "觀看區文字"),
     ("stage-text-muted", "stage-bg", T, "觀看區次要文字"),
     ("mask-fill", "stage-bg", 1.5, "遮罩可與黑底區分（參考值）"),
+    ("stage-warning", "stage-bg", U, "畫面更新延遲：外框／圖示／徽章邊框"),
+    ("stage-text-muted", "stage-badge-bg-worst", T, "延遲說明內文 / 徽章底疊在全白影格上（最差情況）"),
 ]
 
 fails = 0

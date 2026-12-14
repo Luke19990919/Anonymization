@@ -57,10 +57,18 @@ export class Signaling {
 
 const STUN_FALLBACK: RTCIceServer[] = [{ urls: 'stun:stun.cloudflare.com:3478' }];
 
-/** 取得 ICE 伺服器（含短效 TURN 憑證）。只對格式正確的 roomId 發放（ADR-002 §4）。 */
+/**
+ * 取得 ICE 伺服器（含短效 TURN 憑證）。只對格式正確的 roomId 發放（ADR-002 §4）。
+ * contracts v0.4：POST，roomId 放在 JSON body，不放在 URL（ADR-002 §1：roomId 不得進 URL 日誌）。
+ */
 export async function fetchIceServers(roomId: string): Promise<{ ok: boolean; iceServers: RTCIceServer[] }> {
   try {
-    const res = await fetch(signalingHttpUrl(`/turn-credentials?room=${roomId}`), { cache: 'no-store' });
+    const res = await fetch(signalingHttpUrl('/turn-credentials'), {
+      method: 'POST',
+      cache: 'no-store',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ room: roomId }),
+    });
     if (!res.ok) return { ok: false, iceServers: STUN_FALLBACK };
     const body = (await res.json()) as { iceServers?: RTCIceServer[] };
     return {
