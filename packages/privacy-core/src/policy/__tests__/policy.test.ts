@@ -262,3 +262,77 @@ describe('捲動外露修正：OCR 漏空白與 fail-closed（PM 2026-12-14）',
     expect(c[0]!.category).toBe('id_number');
   });
 });
+
+describe('ADR-014 補充 B：第三輪規則修正（R0a–R0c、R1–R7、第 9 類）', () => {
+  const alone = (t: string) => maskedIds([box(t, 100, 100)]).size === 1;
+  const FORMAT_VALUES = ['0947-569-261', '+886 912 345 678', 'amy.lin@example.com', 'F200000008', '4111 1111 1111 1111', '123-456-7890123', '(312) 555-0129'];
+
+  it('R0a 通則：任何「整框不遮」的捷徑（placeholder 提示詞開頭），只要框裡有格式型的值就照樣遮', () => {
+    for (const cue of ['請輸入', '請填寫', '請選擇', 'Enter', 'Select', 'Choose', 'Enter the 6-digit code sent to']) {
+      for (const v of FORMAT_VALUES) expect(alone(`${cue} ${v}`), `${cue} ${v}`).toBe(true);
+    }
+  });
+  it('R0a：明確的範例提示仍然不遮', () => {
+    for (const t of ['例：0912-345-678', 'e.g. you@example.com', '例如 A123456789']) expect(alone(t), t).toBe(false);
+  });
+  it('R1：數字裡混了字母、email 網域的 c0m／0rg', () => {
+    for (const t of ['971.5SS.0133', '0943-SSB-398', 'sIarsen@example.c0m', 'ken.49I@exampIe.0rg', '您的信用卡 末四碼 SS77 消費']) expect(alone(t), t).toBe(true);
+  });
+  it('R2：@handle 與「加我／add me／我的帳號是」', () => {
+    for (const t of ['@yuchen78', '@u3486652', '@peiyu.jason', 'Add me: tony_tsai', '加我 M31225', '我的帳號是 yating.tingwei81']) expect(alone(t), t).toBe(true);
+    for (const t of ['Add members', 'See you @ 3pm', 'Email us @ support', 'Privacy Policy']) expect(alone(t), t).toBe(false);
+  });
+  it('R3：句中的驗證碼、取件碼、門禁碼', () => {
+    for (const t of ['057265 is your 快遞鳥 sign-in code.', 'Pickup code: 3664', 'Harbor Bank: use 977214 to confirm', 'is 9834. It expires in 4 minutes.', 'Copy "352677"', '門禁 472979', 'door code 377243', 'wifi pw: wei_50', '會議密碼●●●●●●', 'code is 3686', '確認碼 6078', '62059705，8 分鐘內有效，請勿提供', '複製「5462」', 'Security code for Cartwheel: 540724', 'WiFi 密碼 olivia_hsu92']) expect(alone(t), t).toBe(true);
+    for (const t of ['Pickup at 3pm', 'Door opens at 10:00', '請輸入驗證碼']) expect(alone(t), t).toBe(false);
+  });
+  it('R4：遮蔽殘留', () => {
+    for (const t of ['my SSN is XXX-XX-8914 for the form', 'SSNXXX-XX-4253', 'Enter the code sent to •••-•••-0154', 'Transfer of $879 from account •••', 'E23**']) expect(alone(t), t).toBe(true);
+    for (const t of ['卡號 *', '銀行帳號 *']) expect(alone(t), t).toBe(false);
+  });
+  it('R5：截斷（省略號、不完整網域、只剩號碼開頭）', () => {
+    for (const t of ['+886-97143…', '0992 986…', '06-5972…', 'daniel.lee@…', 'haochuntsai997@', '"junpo.wu40@example.c" is not a valid email address', '黃柏雅 <yuchencarter79…', '(883) 555-0', '+886 965-28', '轉帳到 919-42…', 'Call me at +88…']) expect(alone(t), t).toBe(true);
+  });
+  it('R6：OTP 格子（含圓點；只剩一格時要在提示語正下方）', () => {
+    const cells = [box('Enter verification code', 100, 100), box('5', 100, 150), box('•', 140, 150), box('•', 180, 150)];
+    const m = maskedIds(cells);
+    for (const c of cells.slice(1)) expect(m.has(c.id)).toBe(true);
+    const one = [box('Enter the 6-digit code', 100, 100), box('•', 100, 130)];
+    expect(maskedIds(one).has(one[1]!.id)).toBe(true);
+  });
+  it('R7：換行拆開的號碼兩行都遮；號碼上方的標籤或時間不跟著遮', () => {
+    const wrap = [box('有事請撥打我的手機 +886', 100, 100), box('923-849-097 或直接回信。', 100, 122)];
+    const m = maskedIds(wrap);
+    expect(m.has(wrap[0]!.id)).toBe(true);
+    expect(m.has(wrap[1]!.id)).toBe(true);
+    const lab = [box('聯絡電話', 100, 100), box('0912-345-678', 100, 122)];
+    const m2 = maskedIds(lab);
+    expect(m2.has(lab[0]!.id)).toBe(false);
+    expect(m2.has(lab[1]!.id)).toBe(true);
+    const time = [box('上午 7:34', 100, 100), box('0912-345-678', 100, 122)];
+    expect(maskedIds(time).has(time[0]!.id)).toBe(false);
+  });
+  it('R0b：可識別個人的編號標籤；「Policy」只在保單號碼欄位觸發', () => {
+    for (const [lab, v] of [['Travel document no.', 'YSB740033'], ['Membership number', '21557337'], ['Student no.', '11032428'], ['學籍編號', 'B10680392'], ['Badge ID', 'E17933'], ['客編', 'Q27851']] as const) {
+      const bs = [box(lab, 100, 100), box(v, 320, 100)];
+      expect(maskedIds(bs).has(bs[1]!.id), lab).toBe(true);
+    }
+    for (const t of ['employee id E46727', 'member # CX-428055', 'Member no.3379165604', 'Medical record no.：MRN-3746158']) expect(alone(t), t).toBe(true);
+    const pp = [box('Privacy Policy', 100, 100), box('Updated 2026', 320, 100)];
+    expect(maskedIds(pp).size).toBe(0);
+  });
+  it('R0c：備用碼頁面（提示語不一定寫「備用碼」；接受 8 碼數字與純字母 4-4）', () => {
+    const bs = [box('請將這些代碼存放在安全的地方。', 100, 100), box('95419286', 100, 140), box('482r-9ttu', 300, 140), box('cynf-jnnf', 500, 140), box('Full name', 100, 200)];
+    const m = maskedIds(bs);
+    for (const b of bs.slice(1, 4)) expect(m.has(b.id), b.text).toBe(true);
+    expect(m.has(bs[4]!.id)).toBe(false);
+  });
+  it('第 9 類：形狀像證件或帳號的獨立字串（1–3 個英文字母接 6–9 位數字）不看標籤就遮', () => {
+    for (const t of ['C846155', 'S82281179', 'YSB740033', 'B10870134']) expect(alone(t), t).toBe(true);
+    for (const t of ['Q4', 'ISO 27001', 'COVID-19']) expect(alone(t), t).toBe(false);
+  });
+  it('PM 裁定的不看標籤規則：A 純數字 6–9 碼、C 連字號版本、D ddd-dddd(d)；B（1–3 字母＋4–5 碼）不啟用', () => {
+    for (const t of ['11026407', '228928', '271521817', 'MRN-2866466', 'CX-615616', '977-89742', '555-0100']) expect(alone(t), t).toBe(true);
+    for (const t of ['E61564', 'Q87805', '20240315', '12345', 'COVID-19', 'CX-61561']) expect(alone(t), t).toBe(false);
+  });
+});

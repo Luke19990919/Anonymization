@@ -35,7 +35,7 @@ import {
   type PiiField,
 } from './lexicon.js';
 import { KEEP_REASONS, REASON_CODES } from './reasons.js';
-import { compact, containsEmbeddedName, containsSecret, detectPattern, looksLikeAddress, looksLikeName, findTerm, PLATE_RE, fuzzyFindTerm, isNumericLike, lower, parseAmount, type AmountParse, type PatternHit } from './text.js';
+import { compact, containsEmbeddedName, containsSecret, detectPattern, detectPatternWide, looksLikeAddress, looksLikeName, findTerm, PLATE_RE, fuzzyFindTerm, isNumericLike, lower, parseAmount, type AmountParse, type PatternHit } from './text.js';
 
 export type AmountSemantic = 'balance' | 'other_amount' | 'unknown';
 
@@ -112,7 +112,21 @@ const MAX_LABEL_FONT = 28;
 
 function piiFieldOf(text: string): PiiField | undefined {
   for (const [field, terms] of PII_LABELS) if (findTerm(text, terms)) return field;
+  // R1：OCR 把標籤裡的字母讀成數字（Security c0de、M0bile、EmaiI、Pers0nal）時，換回字母再比一次
+  const unconf = letterFix(text);
+  if (unconf !== text) for (const [field, terms] of PII_LABELS) if (findTerm(unconf, terms)) return field;
   return undefined;
+}
+
+/** 英文字之間被讀成數字的字母換回來：c0de→code、M0bile→Mobile、Emai1→Emaill（只用於標籤比對）。 */
+function letterFix(text: string): string {
+  return text.replace(/(?<=[A-Za-z])[0](?=[A-Za-z])|(?<=[A-Za-z]{2})0\b/g, 'o').replace(/(?<=[A-Za-z])[1|](?=[A-Za-z])|(?<=[A-Za-z]{2})[1|]\b/g, 'l').replace(/(?<=[A-Za-z])5(?=[A-Za-z])/g, 's').replace(/(?<=[a-z])I(?=[a-z]|\b)/g, 'l');
+}
+
+/** 明確的範例提示：例／範例／e.g.／格式，或 you@、name@ 這類範例值。只有這種 placeholder 可以讓格式型比對不遮（R0a）。 */
+function isExamplePlaceholder(text: string): boolean {
+  const l = lower(text);
+  return /例[：:如]|例如|範例|格式|e\.g\.|eg[:：]|example[:：]|ex[.:：]|sample|such as/.test(l) || /(?<![a-z0-9._%+-])(you|your|name|yourname|user|username|example|someone|xxx)@/.test(l) || /0912[-\s]?345[-\s]?678|a123456789/.test(l);
 }
 
 function isPlaceholder(text: string): boolean {
@@ -160,7 +174,7 @@ export function inlineValueSpan(text: string): TextSpan | undefined {
 function buildInfo(b: TextBox): Info {
   const l = lower(b.text);
   const c = compact(b.text);
-  const pattern = detectPattern(b.text);
+  const pattern = detectPatternWide(b.text);
   let amount = pattern ? undefined : parseAmount(b.text);
   // 同框餘額標籤＋沒有幣別的數字（「購物金餘額 936」「紅利點數 12,000」）
   if (!pattern && !amount && /\d/.test(b.text)) {
@@ -266,10 +280,11 @@ function plausibleValue(field: PiiField, v: Info): boolean {
   const stars = /[*●•○]/.test(t);
   switch (field) {
     case 'phone':
-      return digits >= 7 || (stars && digits >= 3);
+      // 標籤旁被切斷的號碼（「(824」「0931」「097 422」）：只要是 ≥3 位數字、只含電話符號（ADR-014 補充 B，R5）
+      return digits >= 7 || (stars && digits >= 3) || (digits >= 3 && /^[\d\s()+.\-|‐–]+$/.test(t.trim()));
     case 'email':
       // OCR 小字常把 @ 讀成 e／©、把 . 讀成 ,：標籤已說是 email 時，像網域的值也算
-      return t.includes('@') || stars || /[a-z0-9]{2,}[.,]\s?(com|net|org|tw|edu|gov)\b/i.test(t);
+      return t.includes('@') || stars || /[a-z0-9]{2,}[.,]\s?(com|net|org|tw|edu|gov)\b/i.test(t) || (/^[a-z0-9._%+-]{3,}$/i.test(t.trim()) && /[._\d]/.test(t));
     case 'id':
       return (/[A-Za-z]/.test(t) && digits >= 4) || (stars && digits >= 2) || /^[A-Za-z0-9._@-]{4,}$/.test(t.trim());
     case 'card':
@@ -278,7 +293,7 @@ function plausibleValue(field: PiiField, v: Info): boolean {
       return digits >= 4 || stars || /^[A-Za-z0-9._@-]{4,}$/.test(t.trim());
     case 'password':
       // 密碼／驗證碼／PIN：單一 token（不含空白），或圓點
-      return stars || /^\d[\d\s]{2,10}\d$/.test(t.trim()) || (/^\S{3,24}$/.test(t.trim()) && findTerm(t, FORM_CUES) === undefined);
+      return stars || /^\d[\d\s]{2,10}\d$/.test(t.trim()) || /^\d{3,4}\|?$/.test(t.trim()) || (/^\S{3,24}$/.test(t.trim()) && findTerm(t, FORM_CUES) === undefined);
     case 'birthday':
       return digits >= 2 || /[年月]/.test(t);
     case 'name':
@@ -637,8 +652,9 @@ export function explain(rawBoxes: readonly TextBox[], rawCtx: PageContext): { de
   for (const i of all) {
     const p = i.pattern;
     if (!p) continue;
-    // 範例提示（e.g. 0912-345-678）不是使用者資料
-    if (i.placeholder) {
+    // 範例提示（例：0912-345-678、e.g. you@example.com）不是使用者資料。
+    // ADR-014 補充 B（R0a）：「整框不遮」的捷徑只在明確的範例提示下生效；框裡有符合格式的值、又沒有範例提示時照樣遮
+    if (i.placeholder && isExamplePlaceholder(i.box.text)) {
       keep(i, KEEP_REASONS.NO_RULE, 0.5);
       continue;
     }
@@ -656,7 +672,12 @@ export function explain(rawBoxes: readonly TextBox[], rawCtx: PageContext): { de
 
   // 2b) 啟發式：地址、人名、自由文字中的密碼
   for (const i of all) {
-    if (decided.has(i.box.id) || i.placeholder || i.piiLabel) continue;
+    if (decided.has(i.box.id) || i.placeholder) continue;
+    // R0c：「WiFi 密碼 olivia_hsu92」會被當成標籤；框裡有含數字或符號的值時，照樣當句中密碼遮
+    if (i.piiLabel) {
+      if (containsSecret(i.box.text) && /\S\s*[:：]?\s*\S*[\d!@#$%^&_*•●]\S*\s*$/.test(i.box.text.normalize('NFKC')) && !isPlaceholder(i.box.text)) mask(i, 'password_field', REASON_CODES.FREE_TEXT_SECRET, 0.8);
+      continue;
+    }
     if (containsSecret(i.box.text)) mask(i, 'password_field', REASON_CODES.FREE_TEXT_SECRET, 0.8);
     else if (PLATE_RE.test(i.box.text.normalize('NFKC').toUpperCase())) mask(i, 'personal_info', REASON_CODES.PLATE_PATTERN, 0.7);
     else if (looksLikeAddress(i.box.text)) mask(i, 'personal_info', REASON_CODES.ADDRESS_PATTERN, 0.75, undefined, i.inlinePii ? inlineValueSpan(i.box.text) : undefined);
@@ -717,19 +738,62 @@ export function explain(rawBoxes: readonly TextBox[], rawCtx: PageContext): { de
     }
   }
   // 3c) 驗證碼輸入格（一格一碼，≥4 格同列，上方有「驗證碼／code」）與備用碼清單（4-4 分組，頁面有「備用碼／backup code」）
-  const codeCue = (i: Info) => /驗證碼|認證碼|一次性|otp|passcode|verification|security\s?code|enter\s?(the\s)?code|code\s(sent|has been sent)/i.test(i.box.text);
-  const digitCells = all.filter((i) => /^\d$/.test(i.compact));
+  const codeCue = (i: Info) => /驗證碼|認證碼|確認碼|一次性|otp|passcode|verification|security\s?c[o0]de|enter\s?(the\s)?(\d[-\s]?digit\s)?c[o0]de|c[o0]de\s(sent|has been sent)|emailed\s(you\s)?a\sc[o0]de|sent\s(you\s)?a\sc[o0]de|check\syour\s(phone|email|inbox)|重新傳送|重新發送|重寄驗證|resend\s?(the\s)?c[o0]de|didn.t\sget\sa\sc[o0]de|沒收到/i.test(i.box.text);
+  // R6：一格一碼，格子內容可以是數字、圓點（已輸入但隱藏），或 OCR 混淆字母
+  const digitCells = all.filter((i) => /^[\dOolIS|•●*]$/.test(i.box.text.normalize('NFKC').trim()));
   for (const c of digitCells) {
     if (decided.get(c.box.id)?.action === 'mask') continue;
     const row = digitCells.filter((o) => Math.abs(o.cy - c.cy) < 0.4 * Math.max(o.r.h, c.r.h) && Math.abs(o.r.h - c.r.h) < 0.3 * c.r.h).sort((p, q) => p.r.x - q.r.x);
-    if (row.length < 3) continue; // 部分輸入（6 格只填了 3 格）也算
+    // 部分輸入（6 格只填了 3 格）也算；只剩 1–2 格時，格子要接近正方形，而且提示語就在正上方（≤ 4 行高）
+    const cueRightAbove = all.some((o) => codeCue(o) && o.r.y < c.r.y && c.r.y - o.r.y < 4 * Math.max(c.r.h, o.r.h));
+    if (row.length < 3 && !(cueRightAbove && row.every((o) => o.r.w <= 1.6 * o.r.h))) continue;
     const gaps = row.slice(1).map((o, k) => o.r.x - ((row[k] as Info).r.x + (row[k] as Info).r.w));
     if (gaps.some((g) => g > 6 * c.r.h)) continue;
     if (!all.some((o) => codeCue(o) && o.r.y < c.r.y && c.r.y - o.r.y < 14 * c.r.h)) continue;
     for (const o of row) mask(o, 'password_field', REASON_CODES.CODE_CELLS, 0.85);
   }
-  if (all.some((i) => /備用碼|備用驗證碼|復原碼|backup\s?codes?|recovery\s?codes?/i.test(i.box.text))) {
-    for (const i of all) if (/^[a-z0-9]{4}[\s-][a-z0-9]{4}$/i.test(i.compact.length ? i.box.text.normalize('NFKC').trim() : '') && /\d/.test(i.box.text)) mask(i, 'password_field', REASON_CODES.CODE_CELLS, 0.85);
+  // R0c：備用碼頁面的提示語也包括「這些代碼存放在安全的地方」「只能使用一次」「keep them safe」；格式另接受 8 碼數字
+  if (all.some((i) => /備用碼|備用驗證碼|復原碼|backup\s?c[o0]des?|recovery\s?c[o0]des?|這些代碼|只能使用一次|妥善保存|妥善保管|can\s?be\s?used\s?once|keep\s?(them|these)\s?(somewhere\s?)?safe|store\s?these|lose\s?your\s?phone/i.test(i.box.text))) {
+    for (const i of all) {
+      const t = i.compact.length ? digitFixed(i).trim() : '';
+      if ((/^[a-z0-9]{4}[\s-][a-z0-9]{4}$/i.test(t) && /\d/.test(i.box.text)) || /^[a-z0-9]{4}-[a-z0-9]{4}$/i.test(t) || /^\d{8}$/.test(t)) mask(i, 'password_field', REASON_CODES.CODE_CELLS, 0.85);
+    }
+  }
+
+  // 3d) R7（ADR-014 補充 B）：換行拆成兩行的號碼。上一行的結尾接下一行的開頭才符合手機、身分證、卡號、email 樣式，
+  //     而且兩行各自都不符合時，兩行都遮。只看緊接的下一行（行距 ≤ 0.8 行高、字級相近、左緣對齊或水平重疊）。
+  for (const a of all) {
+    if (a.compact.length === 0 || a.placeholder) continue;
+    const below = all.filter((b) => b !== a && b.r.y >= a.r.y + 0.5 * a.r.h && b.r.y - (a.r.y + a.r.h) <= 0.8 * a.r.h && Math.abs(b.r.h - a.r.h) <= 0.3 * a.r.h &&
+      (Math.abs(b.r.x - a.r.x) <= 2 * a.box.fontPx || xOverlap(a.r, b.r) > 0)).sort((p, q) => p.r.y - q.r.y || p.r.x - q.r.x);
+    const b = below[0];
+    if (!b || b.placeholder) continue;
+    if (decided.get(a.box.id)?.action === 'mask' && decided.get(b.box.id)?.action === 'mask') continue;
+    const tail = a.box.text.normalize('NFKC').trimEnd().slice(-16);
+    const head = b.box.text.normalize('NFKC').trimStart().slice(0, 18);
+    // 只看換行處兩側的 token：上一行最後一個 token 接下一行第一個 token，才是被拆開的號碼
+    const lastTok = (/(\S+)\s*$/.exec(a.box.text.normalize('NFKC'))?.[1] ?? '').replace(/(?:…|\.\.\.)$/, '');
+    const firstTok = /^\s*(\S+)/.exec(b.box.text.normalize('NFKC'))?.[1] ?? '';
+    if (!lastTok || !firstTok) continue;
+    // 換行拆開的憑證（「…確認碼」／「34454199」）：接起來才是句中憑證時，遮含 4 位以上數字的那一行
+    if (!containsSecret(a.box.text) && !containsSecret(b.box.text) && containsSecret(tail + head)) {
+      if (/\d{4,}/.test(head.slice(0, 12))) mask(b, 'password_field', REASON_CODES.WRAPPED_NUMBER, 0.7);
+      if (/\d{4,}/.test(tail.slice(-14))) mask(a, 'password_field', REASON_CODES.WRAPPED_NUMBER, 0.7);
+    }
+    const numberish = (tok: string) => /[\d@+]/.test(tok);
+    const tailRest = tail.slice(0, Math.max(0, tail.length - lastTok.length - (tail.endsWith('…') ? 1 : 0)));
+    const headRest = head.slice(Math.min(head.length, head.indexOf(firstTok) + firstTok.length));
+    for (const sep of ['', ' ']) {
+      const hit = detectPattern(tail + sep + head);
+      if (!hit || !['phone', 'id', 'card', 'email'].includes(hit.kind)) continue;
+      // 換行處的 token 必須是「必要的」：拿掉它就不再符合，才表示號碼真的跨行（避免把號碼上一行的時間、標籤一起遮）
+      const needA = detectPattern(tailRest + sep + head)?.kind !== hit.kind;
+      const needB = detectPattern(tail + sep + headRest)?.kind !== hit.kind;
+      if (!needA && !needB) continue;
+      if (needA && numberish(lastTok)) mask(a, PATTERN_CATEGORY[hit.kind], REASON_CODES.WRAPPED_NUMBER, 0.75);
+      if (needB && (numberish(firstTok) || /^\.?[a-z0-9-]*(?:\.[a-z0-9-]+)*\.?[a-z]{2,}[>)」"”']?$/i.test(firstTok))) mask(b, PATTERN_CATEGORY[hit.kind], REASON_CODES.WRAPPED_NUMBER, 0.75);
+      break;
+    }
   }
 
   // 4) 個資填寫頁 → 預遮所有輸入欄位的值
