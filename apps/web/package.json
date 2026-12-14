@@ -13,13 +13,9 @@
   },
   "dependencies": {
     "@anon/privacy-core": "workspace:*",
-    "onnxruntime-web": "1.31.1",
-    "tesseract.js": "^7.0.0",
-    "tesseract.js-core": "^7.0.0"
+    "onnxruntime-web": "1.31.1"
   },
   "devDependencies": {
-    "@tesseract.js-data/chi_tra": "^1.0.0",
-    "@tesseract.js-data/eng": "^1.0.0",
     "@types/js-yaml": "^4.0.9",
     "happy-dom": "^21.0.4",
     "js-yaml": "^5.6.0",

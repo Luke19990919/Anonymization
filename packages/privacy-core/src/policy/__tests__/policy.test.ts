@@ -1,7 +1,7 @@
 // 擁有者：AI 科學家。政策單元測試：只用合成假資料。
 import { describe, expect, it } from 'vitest';
 import type { TextBox } from '../../types.js';
-import { classify, explain, isUnresolved, luhnValid, twIdValid } from '../index.js';
+import { REASON_CODES, classify, explain, isUnresolved, luhnValid, twIdValid } from '../index.js';
 import { resolveSourceRegion } from '../../geometry/planMasks.js';
 
 const ctx = { frameWidth: 1920, frameHeight: 1080 };
@@ -44,9 +44,11 @@ describe('個資樣式', () => {
     const c = classify([box('A12345678O', 100, 100)], ctx)[0];
     expect(c?.category).toBe('id_number');
   });
-  it('0800 免付費客服專線與訂單編號不遮', () => {
+  it('0800 免付費客服專線不遮；長得像帳號的訂單編號 fail-closed 要遮（PM 2026-12-14）', () => {
     const bs = [box('客服專線 0800-123-456', 100, 100), box('訂單編號', 100, 200), box('20261213000123', 220, 200)];
-    expect(maskedIds(bs).size).toBe(0);
+    const m = maskedIds(bs);
+    expect(m.has(bs[0]!.id)).toBe(false);
+    expect(m.has(bs[2]!.id)).toBe(true);
   });
 });
 
@@ -188,5 +190,75 @@ describe('ADR-004：dpiScale 幾何正規化', () => {
     const b = classify(two, { frameWidth: 3840, frameHeight: 2160, dpiScale: 2 }).map((c) => [c.boxId, c.category, c.reason]);
     expect(b).toEqual(a);
     expect(a.length).toBe(3);
+  });
+});
+
+describe('理由代碼：UNKNOWN_REC_UNREADABLE', () => {
+  it('rec 讀不出字的代碼算「預設遮蔽、語意未確定」', () => {
+    expect(REASON_CODES.UNKNOWN_REC_UNREADABLE).toBe('UNKNOWN_REC_UNREADABLE');
+    expect(isUnresolved(REASON_CODES.UNKNOWN_REC_UNREADABLE)).toBe(true);
+    expect(isUnresolved(REASON_CODES.UNKNOWN_AMOUNT_DEFAULT_MASK)).toBe(true);
+    expect(isUnresolved(REASON_CODES.ID_TW_CHECKSUM)).toBe(false);
+  });
+});
+
+describe('ADR-014：遮蔽範圍邊界與格式型補強', () => {
+  it('遮蔽後的殘留碼、外國身分號碼、北美電話、截斷 email、車牌、使用者名稱', () => {
+    const texts = ['Card payment ••••8172', 'The card ending 1403 was declined', 'Savings ...1015', 'DV0***555', '924-71-2045', '•••-••-3580',
+      'T: (409) 555-0100', 'Call me at +1 780 555 0103 if needed', '蔡明詩 <amy_tsai2@example.o…', '白色機車 NX-8692', 'mei_lin21', '/5ZOFF4Z',
+      'Your code is 058464, do not share it', 'Door PIN 4858', 'Account 8491756', '42191333: Hannah Patel'];
+    const boxes = texts.map((t, k) => box(t, 100, 40 + k * 40));
+    const m = maskedIds(boxes);
+    for (const b of boxes) expect(m.has(b.id), b.text).toBe(true);
+  });
+  it('不誤遮：日期、金額、月份縮寫', () => {
+    const boxes = [box('2026-12-14', 100, 40), box('Apr 18 · 2026', 100, 80), box('DEC-2026 報表', 100, 120), box('NT$ 1,234 運費', 100, 200)];
+    expect(maskedIds(boxes).size).toBe(0);
+  });
+  it('欄標題是個資標籤時，整欄都遮；穿過別的標籤就停', () => {
+    const head = [box('客戶編號', 100, 100), box('狀態', 300, 100), box('城市', 500, 100)];
+    const rows = [0, 1, 2].map((k) => [box(`CUS-7883${k}`, 100, 140 + k * 30), box('啟用', 300, 140 + k * 30), box('台中', 500, 140 + k * 30)]).flat();
+    const m = maskedIds([...head, ...rows]);
+    for (const r of rows.filter((b) => b.text.startsWith('CUS'))) expect(m.has(r.id)).toBe(true);
+    expect(rows.filter((b) => !b.text.startsWith('CUS')).some((b) => m.has(b.id))).toBe(false);
+  });
+  it('驗證碼逐格輸入（部分輸入也算）與兩欄式「Passcode｜值」', () => {
+    const cue = box('驗證碼已傳送至 09*****490', 24, 140, 13);
+    const cells = [46, 107, 168].map((x, k) => box(String(k + 5), x, 186, 24));
+    const lab = box('Passcode', 1460, 314, 13), val = box('797298', 1556, 314, 13), next = box('Dial-in', 1460, 340, 13);
+    const m = maskedIds([cue, ...cells, lab, val, next]);
+    for (const c of cells) expect(m.has(c.id)).toBe(true);
+    expect(m.has(val.id)).toBe(true);
+    expect(m.has(next.id)).toBe(false);
+  });
+});
+
+describe('捲動外露修正：OCR 漏空白與 fail-closed（PM 2026-12-14）', () => {
+  const variants = ['Tel0947569261', 'Tex0947569261', 'Mail0947569261', 'TeI0947569261', 'Tel0947-569-261', 'Tel 0947569261', 'TeI+886947569261', 'Tel+886-947-569-261', 'Mobile0912345678', '電話0947569261', 'IDA123456789', 'idA123456789', 'Card4111111111111111'];
+  const prevLines = ['Owner Invoice 備註', '訂單編號 工單 代號', 'Invoice', 'Order Ref Tracking', ''];
+  it.each(variants)('單獨一行也要依格式型類別遮：%s', (v) => {
+    const b = box(v, 100, 140);
+    const c = classify([b], ctx);
+    expect(c.length).toBe(1);
+    expect(['phone', 'id_number', 'card']).toContain(c[0]!.category);
+  });
+  it('上一行（或同列左側）有非敏感編號標籤時，格式型個資仍然要遮', () => {
+    for (const prev of prevLines) {
+      for (const v of variants) {
+        const bs = [...(prev ? [box(prev, 100, 100)] : []), box(v, 100, 140), box('工單', 20, 140)];
+        const target = bs.find((b) => b.text === v)!;
+        expect(maskedIds(bs).has(target.id), `${prev} / ${v}`).toBe(true);
+      }
+    }
+  });
+  it('「Invoice／訂單編號」標籤不能推翻帳號樣式', () => {
+    const bs = [box('Invoice', 100, 100), box('GQ81683290', 100, 140), box('訂單編號', 100, 180), box('7001234567890', 220, 180)];
+    const m = maskedIds(bs);
+    expect(m.has(bs[1]!.id)).toBe(true);
+    expect(m.has(bs[3]!.id)).toBe(true);
+  });
+  it('身分證本身（字母＋數字）仍判為身分證，不被拆開', () => {
+    const c = classify([box('A123456789', 100, 100)], ctx);
+    expect(c[0]!.category).toBe('id_number');
   });
 });

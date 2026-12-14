@@ -7,11 +7,14 @@
  * - rec：每框縮成高 48，寬度補到固定分桶，批次一律補到 16 → WebGPU 只會遇到 |BUCKETS| 種形狀（S2 全部暖機）。
  *   det 常把整行（含好幾個詞）連成一框：超過最大分桶的框在字間空白切段（沒有空白就重疊切），
  *   絕不水平壓縮（壓縮後的字辨識不出來 → 個資漏判）。
- * - CTC 貪婪解碼；argmax／max 在 GPU 上算（onnx-argmax.ts），只讀回 [N, T]。信心 = 輸出字元 max 機率平均。
+ * - CTC 貪婪解碼；rec.onnx 在建置時已在輸出接上 ArgMax／ReduceMax（scripts/fuse-argmax.mjs），
+ *   只讀回 [N, T] 的 idx 與 max，不讀回 [N, T, 18385]。信心 = 輸出字元 max 機率平均。
  * - chars：CTC 只有粗略的時間步位置，估不準 → 不填（planMasks 對帶 span 的候選退回遮整框；多遮不漏遮）。
  */
 import * as ort from 'onnxruntime-web/jspi';
-import { argmaxModel } from './onnx-argmax';
+// W7／ADR-002 §2：wasm 一律同源自架。明確指定路徑，不依賴打包工具或函式庫的預設值（預設值可能改成 CDN）
+import ortWasmUrl from 'onnxruntime-web/ort-wasm-simd-threaded.jspi.wasm?url';
+import { InitError, type InitStage } from './init-diag';
 
 export const DET_MEAN = [0.485, 0.456, 0.406] as const;
 export const DET_STD = [0.229, 0.224, 0.225] as const;
@@ -30,7 +33,7 @@ export const REC_MAX_W = REC_BUCKETS[REC_BUCKETS.length - 1]!;
 export const DICT_LENGTH = 18383;
 
 /** 量測建置用的分段計時（正式建置不讀） */
-export const timing = { detPre: 0, detRun: 0, detPost: 0, recPre: 0, recModel: 0, recRun: 0, recDecode: 0, recBatches: 0 };
+export const timing = { detPre: 0, detRun: 0, detPost: 0, recPre: 0, recModel: 0, recRun: 0, recDecode: 0, recBatches: 0, recSkipped: 0 };
 const now = () => performance.now();
 
 export type DetBox = { x0: number; y0: number; x1: number; y1: number };
@@ -113,54 +116,65 @@ export function detBoxes(prob: ArrayLike<number>, W32: number, W: number, H: num
   return boxes;
 }
 
-/** rec 寬度：max(8, ceil(48·w/h))。呼叫前必須先 splitLongBoxes，所以不會超過 REC_MAX_W。 */
+/** rec 寬度：max(8, ceil(48·w/h))。呼叫前必須先 splitLongBox，所以不會超過 REC_MAX_W。 */
 export function recWidth(b: DetBox): number {
   const w = Math.max(8, Math.ceil((REC_H * (b.x1 - b.x0)) / Math.max(1, b.y1 - b.y0)));
   return Math.min(w, REC_MAX_W);
 }
 
+/** 切段結果：段落彼此相連、不重疊；joins[i] 是第 i 段與第 i+1 段之間的接縫（字間空白 → 'space'，字形之間的 1 px 空白欄 → 'none'）。 */
+export type Split = { segs: DetBox[]; joins: ('space' | 'none')[] };
+
 /**
- * 把縮放後寬度 > REC_MAX_W 的框切成數段（每段縮放後 ≤ REC_MAX_W）。
- * 優先切在字間空白的中央（空白 = 框內整欄都是背景，寬度 ≥ max(2, 0.25·h)）；
- * 找不到空白時硬切，且下一段往回重疊 overlap 欄，任何寬度 ≤ overlap 的字串一定完整落在某一段裡。
- * blankCol(x) 回傳 x 欄在框的列範圍內是否全為背景。
+ * 把縮放後寬度 > REC_MAX_W 的框切成數段，只為了讓 rec 不必水平壓縮。**切段只影響 rec**：
+ * 辨識後同一個 det 框的所有段會合併回一個 TextBox 再 classify（segments.ts），否則像
+ * 「+886 943 | 421 949」這種被字間空白切開的號碼會各自認不出來（QA 捲動外露的根因）。
+ * 切點優先順序：字間空白（寬 ≥ max(2, 0.25·h) 的背景欄，切在中央）→ 任一條背景欄（strictBlank，字形之間）。
+ * 兩者都找不到就回傳 null，由呼叫端整框遮蔽（fail-closed），不做重疊硬切、也不壓縮。
  */
-export function splitLongBox(b: DetBox, blankCol: (x: number) => boolean): DetBox[] {
+export function splitLongBox(b: DetBox, blankCol: (x: number) => boolean, strictBlank: (x: number) => boolean = blankCol): Split | null {
   const h = Math.max(1, b.y1 - b.y0);
   const maxSrc = Math.floor((REC_MAX_W * h) / REC_H);
-  if (b.x1 - b.x0 <= maxSrc) return [b];
+  if (b.x1 - b.x0 <= maxSrc) return { segs: [b], joins: [] };
   const minGap = Math.max(2, Math.round(0.25 * h));
-  const overlap = Math.floor(maxSrc / 3);
-  // 空白欄的連續段 → 候選切點（段中央）
-  const cuts: number[] = [];
+  // 字間空白：連續背景欄 ≥ minGap → 切在中央
+  const gaps: number[] = [];
   let run = 0;
   for (let x = b.x0; x <= b.x1; x++) {
     if (x < b.x1 && blankCol(x)) run++;
     else {
-      if (run >= minGap) cuts.push(x - Math.ceil(run / 2));
+      if (run >= minGap) gaps.push(x - Math.ceil(run / 2));
       run = 0;
     }
   }
-  const out: DetBox[] = [];
+  const segs: DetBox[] = [];
+  const joins: Split['joins'] = [];
   let start = b.x0;
   while (b.x1 - start > maxSrc) {
     const limit = start + maxSrc;
     let cut = -1;
-    for (const c of cuts) if (c > start + minGap && c <= limit) cut = c;
-    if (cut > 0) {
-      out.push({ ...b, x0: start, x1: cut });
-      start = cut;
-    } else {
-      out.push({ ...b, x0: start, x1: limit });
-      start = limit - overlap;
+    let join: 'space' | 'none' = 'space';
+    for (const c of gaps) if (c > start && c <= limit) cut = c;
+    if (cut < 0) {
+      join = 'none';
+      for (let x = limit; x > start; x--) {
+        if (strictBlank(x)) {
+          cut = x;
+          break;
+        }
+      }
     }
+    if (cut < 0) return null;
+    segs.push({ ...b, x0: start, x1: cut });
+    joins.push(join);
+    start = cut;
   }
-  out.push({ ...b, x0: start, x1: b.x1 });
-  return out;
+  segs.push({ ...b, x0: start, x1: b.x1 });
+  return { segs, joins };
 }
 
-/** 依亮度圖判斷「欄 x 在列 [y0, y1) 都是背景」：與框四角的中位亮度差 < 40。 */
-export function blankColumnFn(luma: Uint8Array, W: number, b: DetBox): (x: number) => boolean {
+/** 依亮度圖判斷「欄 x 在列 [y0, y1) 都是背景」：與框四角的中位亮度差 < delta（字間空白用 40；字形之間的切點用較嚴的 12）。 */
+export function blankColumnFn(luma: Uint8Array, W: number, b: DetBox, delta = 40): (x: number) => boolean {
   const corners = [
     luma[b.y0 * W + b.x0]!,
     luma[b.y0 * W + b.x1 - 1]!,
@@ -169,7 +183,7 @@ export function blankColumnFn(luma: Uint8Array, W: number, b: DetBox): (x: numbe
   ].sort((p, q) => p - q);
   const bg = (corners[1]! + corners[2]!) / 2;
   return (x: number) => {
-    for (let y = b.y0; y < b.y1; y++) if (Math.abs(luma[y * W + x]! - bg) >= 40) return false;
+    for (let y = b.y0; y < b.y1; y++) if (Math.abs(luma[y * W + x]! - bg) >= delta) return false;
     return true;
   };
 }
@@ -239,27 +253,36 @@ export function ctcDecodeArgmax(
 export type PpOcr = {
   det: ort.InferenceSession;
   rec: ort.InferenceSession;
-  argmax: ort.InferenceSession;
   chars: string[];
 };
 
 /** 建立 WebGPU session。沒有 navigator.gpu 或建立失敗就丟錯（S2 擋下）。 */
 export async function createPpOcr(origin: string): Promise<PpOcr> {
   if (!(self.navigator as Navigator & { gpu?: unknown }).gpu) throw new Error('no_webgpu');
-  // wasm 由 Vite 以同源、帶雜湊的資產輸出（ort.jspi bundle 內的 new URL(..., import.meta.url)），CSP 不放寬
+  // jspi bundle 已內含 JS glue（不會另外載入 .mjs），只需要 wasm；Vite 以同源、帶雜湊的資產輸出。CSP 不放寬
+  ort.env.wasm.wasmPaths = { wasm: ortWasmUrl };
   ort.env.wasm.numThreads = 1; // 沒有 COEP → 沒有 SharedArrayBuffer；WebGPU 路徑不受影響
   ort.env.wasm.proxy = false;
   ort.env.logLevel = 'error';
   const opts: ort.InferenceSession.SessionOptions = { executionProviders: ['webgpu'], graphOptimizationLevel: 'all' };
-  const [det, rec, argmax, dict] = await Promise.all([
-    ort.InferenceSession.create(new URL('/ocr/ppocr/det.onnx', origin).href, opts),
-    // rec 的機率張量留在 GPU，直接餵給 argmax（不讀回）
-    ort.InferenceSession.create(new URL('/ocr/ppocr/rec.onnx', origin).href, { ...opts, preferredOutputLocation: 'gpu-buffer' }),
-    ort.InferenceSession.create(argmaxModel(), opts),
-    fetch(new URL('/ocr/ppocr/dict.json', origin).href).then((r) => r.json() as Promise<string[]>),
-  ]);
-  if (!Array.isArray(dict) || dict.length !== DICT_LENGTH) throw new Error('bad_dict');
-  return { det, rec, argmax, chars: ['<blank>', ...dict, ' '] };
+  const dictP = fetch(new URL('/ocr/ppocr/dict.json', origin).href).then((r) => r.json() as Promise<string[]>);
+  dictP.catch(() => undefined); // 錯誤在下方 await 時處理，避免未處理的 rejection
+  // onnxruntime-web 1.31.1 不允許同時建立兩個 WebGPU session（"another WebGPU EP inference session is being created"）：
+  // 必須依序建立。用 Promise.all 時，結果取決於下載速度（vite preview 剛好過、靜態伺服器或 Pages 會失敗）。QA 發現。
+  const at = async <T>(stage: InitStage, p: () => Promise<T>): Promise<T> => {
+    try {
+      return await p();
+    } catch (e) {
+      throw new InitError(stage, e);
+    }
+  };
+  const det = await at('det', () => ort.InferenceSession.create(new URL('/ocr/ppocr/det.onnx', origin).href, opts));
+  const rec = await at('rec', () => ort.InferenceSession.create(new URL('/ocr/ppocr/rec.onnx', origin).href, opts));
+  const dict = await at('dict', () => dictP);
+  if (!Array.isArray(dict) || dict.length !== DICT_LENGTH) throw new InitError('dict', new Error('bad_dict'));
+  // 必須是建置時接上 ArgMax 的版本（輸出 idx、max），否則讀回量會回到每批數百 MB
+  if (!rec.outputNames.includes('idx') || !rec.outputNames.includes('max')) throw new InitError('rec', new Error('rec_not_fused'));
+  return { det, rec, chars: ['<blank>', ...dict, ' '] };
 }
 
 export async function runDet(ocr: PpOcr, rgba: Uint8Array | Uint8ClampedArray, W: number, H: number): Promise<DetBox[]> {
@@ -278,22 +301,45 @@ export async function runDet(ocr: PpOcr, rgba: Uint8Array | Uint8ClampedArray, W
   return boxes;
 }
 
-/** 依分桶、每批固定 16 跑 rec；回傳與 boxes 同順序的結果。 */
-export async function runRec(ocr: PpOcr, src: OffscreenCanvas, boxes: readonly DetBox[]): Promise<RecResult[]> {
-  const out: RecResult[] = new Array(boxes.length);
-  const items = boxes.map((b, i) => ({ i, b, w: recWidth(b) }));
-  const byBucket = new Map<number, typeof items>();
-  for (const it of items) {
-    const k = bucketFor(it.w);
-    (byBucket.get(k) ?? byBucket.set(k, []).get(k)!).push(it);
+/**
+ * 批次規劃：由寬到窄排序後每 16 個一批，批寬 = 該批最寬者的分桶，批次大小 = batchSizeFor(n)。
+ * 形狀仍只有 |REC_BUCKETS| × |REC_BATCH_SIZES| 種（全部在 S2 暖機）；
+ * 實測 WebGPU 成本 ≈ 12 ms／次 + 0.016 ms ×（批次 × 寬），跨分桶打包比「每個分桶各自補滿 16」少呼叫、少補白。
+ */
+export function planRecBatches<T extends { w: number }>(items: readonly T[]): { bw: number; nb: number; batch: T[] }[] {
+  const sorted = [...items].sort((a, b) => b.w - a.w);
+  const out: { bw: number; nb: number; batch: T[] }[] = [];
+  for (let i = 0; i < sorted.length; i += REC_BATCH) {
+    const batch = sorted.slice(i, i + REC_BATCH);
+    out.push({ bw: bucketFor(batch[0]!.w), nb: batchSizeFor(batch.length), batch });
   }
+  return out;
+}
+
+/** 依 planRecBatches 跑 rec；回傳與 boxes 同順序的結果。 */
+/** rec 一次呼叫的估計耗時（ms）：WebGPU、M5 實測約 12 ms ＋ 0.0159 ms／(批次 × 寬度)，乘 1.5 作為保守估計。 */
+export function recBatchCostMs(nb: number, bw: number): number {
+  return 1.5 * (12 + 0.0159 * nb * bw);
+}
+
+/**
+ * 辨識各框。deadline（worker 的 performance.now() 時間）：開始每一批之前，若估計會超過 deadline 就停止，
+ * 剩下的框回傳 null（呼叫端整框遮蔽，ADR-005 補充 B）。已開始的 GPU 呼叫無法中斷。
+ */
+export async function runRec(ocr: PpOcr, src: OffscreenCanvas, boxes: readonly DetBox[], deadline = Infinity): Promise<(RecResult | null)[]> {
+  const out: (RecResult | null)[] = new Array(boxes.length).fill(null);
+  const items = boxes.map((b, i) => ({ i, b, w: recWidth(b) }));
   const crop = new OffscreenCanvas(8, REC_H);
   const g = crop.getContext('2d', { willReadFrequently: true });
   if (!g) throw new Error('no_2d_context');
-  for (const [bw, list] of byBucket) {
-    for (let s = 0; s < list.length; s += REC_BATCH) {
+  for (const { bw, nb: planned, batch: list } of planRecBatches(items)) {
+    if (now() + recBatchCostMs(planned, bw) > deadline) {
+      timing.recSkipped += list.length;
+      continue; // 較窄的批次也許還放得下
+    }
+    {
       let t = now();
-      const batch = list.slice(s, s + REC_BATCH);
+      const batch = list;
       const nb = batchSizeFor(batch.length);
       const x = new Float32Array(nb * 3 * REC_H * bw); // 空位與補白都是 0
       const sample = 3 * REC_H * bw;
@@ -315,17 +361,12 @@ export async function runRec(ocr: PpOcr, src: OffscreenCanvas, boxes: readonly D
       timing.recPre += now() - t;
       t = now();
       const r = await ocr.rec.run({ [ocr.rec.inputNames[0]!]: new ort.Tensor('float32', x, [nb, 3, REC_H, bw]) });
-      const probs = r[ocr.rec.outputNames[0]!]!;
-      const T = probs.dims[1]!;
       timing.recModel += now() - t;
-      let am: ort.InferenceSession.ReturnType;
-      try {
-        am = await ocr.argmax.run({ probs });
-      } finally {
-        probs.dispose();
-      }
-      const idx = (await am.idx!.getData()) as BigInt64Array;
-      const mx = (await am.max!.getData()) as Float32Array;
+      const T = r.idx!.dims[1]!;
+      const idx = (await r.idx!.getData()) as BigInt64Array;
+      const mx = (await r.max!.getData()) as Float32Array;
+      r.idx!.dispose();
+      r.max!.dispose();
       timing.recRun += now() - t;
       t = now();
       batch.forEach((it, bi) => {
@@ -346,9 +387,7 @@ export async function warmup(ocr: PpOcr, W: number, H: number): Promise<void> {
     const r = await ocr.rec.run({
       [ocr.rec.inputNames[0]!]: new ort.Tensor('float32', new Float32Array(nb * 3 * REC_H * bw), [nb, 3, REC_H, bw]),
     });
-    const probs = r[ocr.rec.outputNames[0]!]!;
-    const am = await ocr.argmax.run({ probs });
-    probs.dispose();
-    await am.idx!.getData();
+    await r.idx!.getData();
+    for (const t of Object.values(r)) t.dispose();
   }
 }

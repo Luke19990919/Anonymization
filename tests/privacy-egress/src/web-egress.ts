@@ -14,8 +14,15 @@
  *   W5 no-math-random          見 common.ts。
  *   W6 room-id-in-fragment     不可讀 location.search，字串裡也不可出現 ?room=／&room=：房間 ID 只放 URL fragment，
  *                             /turn-credentials 用 POST body（ADR-002 §1、contracts v0.4）。
- *   W7 ocr-self-hosted         原始碼不可寫死公開 CDN 網址；tesseract.js 的 createWorker 必須指定
- *                             workerPath／corePath／langPath（否則預設從 jsDelivr 下載，ADR-002 §2）。
+ *   W7 ocr-self-hosted         原始碼不可寫死公開 CDN／模型託管網址。匯入 onnxruntime-web 的檔案必須在同一檔案內
+ *                             把 env.wasm.wasmPaths 設成可證明同源的值（'/…'、'./…'、Vite `?url` 資產、
+ *                             new URL(相對路徑, import.meta.url | location.*)）。沒設定、指向 CDN 或證明不了都失敗：
+ *                             不能把執行檔來源交給打包器預設或第三方（ADR-002 §2、ADR-013）。
+ *   W8 ort-session-serial      InferenceSession.create 不可並行（Promise.all／allSettled／race／any 內含兩個以上，
+ *                             或以 .map 產生）。onnxruntime-web 1.31 的 WebGPU EP 在前一個 session 建立中時會丟
+ *                             "another WebGPU EP inference session is being created"，是否發生取決於下載時序
+ *                             （vite preview 會過、Workers／Pages 會失敗）。結果是 S2 失敗（fail-closed），不是外露，
+ *                             但會讓正式環境無法分享（QA 2026-12-14）。
  *
  * 這是單檔、保守（fail-closed）的資料流分析，不是完整證明：
  * canvas 是否真的畫上了遮罩，由 privacy-core 的 release gate 測試負責。
@@ -39,8 +46,15 @@ const FORBIDDEN_MEMBERS = new Map([
   ['sendBeacon', 'background upload channel; no telemetry or debug upload is allowed (§10)'],
   ['ondatachannel', 'receiving an RTCDataChannel is forbidden; control messages go over signaling (ADR-002 §7)'],
 ]);
-const CDN_URL = /https?:\/\/(?:[a-z0-9-]+\.)*(?:jsdelivr\.net|unpkg\.com|cdnjs\.cloudflare\.com|esm\.sh|skypack\.dev|jspm\.io|tessdata\.projectnaptha\.com)\b/i;
-const TESSERACT_PATHS = ['workerPath', 'corePath', 'langPath'];
+/** 公開 CDN 與模型託管網域。dist 掃描（scripts/check-dist-cdn.mjs）用同一份清單。 */
+export const CDN_URL = /(?:https?:)?\/\/(?:[a-z0-9-]+\.)*(?:jsdelivr\.net|unpkg\.com|cdnjs\.cloudflare\.com|esm\.sh|skypack\.dev|jspm\.io|jspm\.dev|tessdata\.projectnaptha\.com|huggingface\.co|hf\.co|modelscope\.cn|paddle-model-ecology\.bj\.bcebos\.com)\b/i;
+const ORT_SPECIFIER = /^onnxruntime-web(?:\/|$)/;
+const WASM_PATH_KEYS = new Set(['wasm', 'mjs']);
+
+/** 'x'、'/x'、'./x'、'../x'：沒有 scheme、也不是 protocol-relative（//host）。 */
+function isRelativePath(text: string): boolean {
+  return !/^[a-z][a-z0-9+.-]*:/i.test(text) && !text.startsWith('//') && !text.startsWith('\\');
+}
 
 function merge(a: Origin | undefined, b: Origin): Origin {
   if (a === undefined || a === b) return b;
@@ -67,6 +81,132 @@ function isLocation(e: ts.Expression): boolean {
 class FileAnalyzer {
   private env = new Map<ts.Symbol | string, Origin>();
   constructor(private sf: ts.SourceFile, private checker: ts.TypeChecker) {}
+
+  /** Vite `import x from '…?url'`：打包後一定是同源、帶雜湊的資產路徑。 */
+  private assetUrlSymbols(): Set<ts.Symbol> {
+    const out = new Set<ts.Symbol>();
+    for (const st of this.sf.statements) {
+      if (!ts.isImportDeclaration(st) || !ts.isStringLiteral(st.moduleSpecifier)) continue;
+      const spec = st.moduleSpecifier.text;
+      if (!/\?url$/.test(spec) || !isRelativePath(spec)) continue;
+      const id = st.importClause?.name;
+      const sym = id && this.checker.getSymbolAtLocation(id);
+      if (sym) out.add(sym);
+    }
+    return out;
+  }
+
+  /** location.href／location.origin（含 self.／window.／globalThis.／document.location）或 document.baseURI。 */
+  private isPageBase(e: ts.Expression): boolean {
+    const u = unwrap(e);
+    if (ts.isMetaProperty(u)) return false;
+    if (!ts.isPropertyAccessExpression(u)) return false;
+    if (u.name.text === 'url' && ts.isMetaProperty(u.expression) && u.expression.keywordToken === ts.SyntaxKind.ImportKeyword) return true;
+    if (u.name.text === 'baseURI' && ts.isIdentifier(u.expression) && u.expression.text === 'document') return true;
+    return (u.name.text === 'href' || u.name.text === 'origin') && isLocation(u.expression);
+  }
+
+  /** wasmPaths 的值是否可在本檔證明為同源（fail-closed：證明不了就是 false）。 */
+  sameOrigin(expr: ts.Expression, assets: Set<ts.Symbol>, depth = 0): boolean {
+    if (depth > 8) return false;
+    const e = unwrap(expr);
+    if (ts.isStringLiteralLike(e)) return isRelativePath(e.text);
+    if (ts.isTemplateExpression(e)) {
+      if (e.head.text !== '') return isRelativePath(e.head.text);
+      const first = e.templateSpans[0];
+      return first !== undefined && this.isPageBase(first.expression) && first.literal.text.startsWith('/');
+    }
+    if (ts.isNewExpression(e) && calleeName(e) === 'URL') {
+      const [a, b] = e.arguments ?? [];
+      if (!a) return false;
+      const ua = unwrap(a);
+      if (!ts.isStringLiteralLike(ua) || !isRelativePath(ua.text)) return false;
+      return b !== undefined && this.isPageBase(b);
+    }
+    if (ts.isPropertyAccessExpression(e) && e.name.text === 'href') return this.sameOrigin(e.expression, assets, depth + 1);
+    if (ts.isObjectLiteralExpression(e)) {
+      if (e.properties.length === 0) return false;
+      return e.properties.every((p) => {
+        if (!p.name || !ts.isIdentifier(p.name) && !ts.isStringLiteral(p.name)) return false;
+        if (!WASM_PATH_KEYS.has(p.name.text)) return false;
+        if (ts.isPropertyAssignment(p)) return this.sameOrigin(p.initializer, assets, depth + 1);
+        if (ts.isShorthandPropertyAssignment(p)) return this.sameOrigin(p.name, assets, depth + 1);
+        return false;
+      });
+    }
+    if (ts.isIdentifier(e)) {
+      const sym = this.checker.getSymbolAtLocation(e);
+      if (!sym) return false;
+      if (assets.has(sym)) return true;
+      const d = sym.valueDeclaration;
+      if (d && ts.isVariableDeclaration(d) && d.initializer && ts.isVariableDeclarationList(d.parent) &&
+          (d.parent.flags & ts.NodeFlags.Const) !== 0) {
+        return this.sameOrigin(d.initializer, assets, depth + 1);
+      }
+      return false;
+    }
+    return false;
+  }
+
+  /** onnxruntime-web 的值匯入（import type 不算；`?url` 資產匯入不算）。 */
+  private ortImport(): ts.Node | undefined {
+    for (const st of this.sf.statements) {
+      if (ts.isImportDeclaration(st) && ts.isStringLiteral(st.moduleSpecifier) &&
+          ORT_SPECIFIER.test(st.moduleSpecifier.text) && !/\?url$/.test(st.moduleSpecifier.text) &&
+          !st.importClause?.isTypeOnly) return st;
+    }
+    let dyn: ts.Node | undefined;
+    walk(this.sf, (n) => {
+      if (!dyn && ts.isCallExpression(n) && n.expression.kind === ts.SyntaxKind.ImportKeyword &&
+          n.arguments[0] && ts.isStringLiteralLike(n.arguments[0]) && ORT_SPECIFIER.test(n.arguments[0].text)) dyn = n;
+    });
+    return dyn;
+  }
+
+  /** W8：InferenceSession.create 必須依序 await，不可並行。 */
+  private checkOrtSerialCreate(file: string, out: Violation[]): void {
+    const sf = this.sf;
+    const isCreate = (n: ts.Node): boolean => {
+      if (!ts.isCallExpression(n)) return false;
+      const c = unwrap(n.expression);
+      return ts.isPropertyAccessExpression(c) && c.name.text === 'create' &&
+        /(?:^|\.)InferenceSession$/.test(unwrap(c.expression).getText(sf));
+    };
+    walk(sf, (n) => {
+      if (!ts.isCallExpression(n)) return;
+      const c = unwrap(n.expression);
+      if (!ts.isPropertyAccessExpression(c) || !['all', 'allSettled', 'race', 'any'].includes(c.name.text)) return;
+      if (!ts.isIdentifier(c.expression) || c.expression.text !== 'Promise' || !n.arguments[0]) return;
+      const arg = unwrap(n.arguments[0]);
+      let creates = 0;
+      walk(arg, (m) => { if (isCreate(m)) creates++; });
+      // 陣列字面值裡 2 個以上；或不是陣列字面值（.map 等）而裡面有 create
+      const concurrent = ts.isArrayLiteralExpression(arg) ? creates >= 2 : creates >= 1;
+      if (concurrent && !hasAllowComment(sf, n)) {
+        out.push({ rule: 'ort-session-serial', file, line: lineOf(sf, n), message: `Promise.${c.name.text}() creates onnxruntime-web InferenceSessions concurrently. The WebGPU EP rejects a second session while one is being created ("another WebGPU EP inference session is being created"), depending on download timing. Await each InferenceSession.create() in turn.` });
+      }
+    });
+  }
+
+  /** W7：onnxruntime-web 的 wasm 必須由本檔明確指向同源路徑。 */
+  private checkOrtWasmPaths(file: string, out: Violation[]): void {
+    const sf = this.sf;
+    const assets = this.assetUrlSymbols();
+    let assigned = false;
+    walk(sf, (n) => {
+      if (!ts.isBinaryExpression(n) || n.operatorToken.kind !== ts.SyntaxKind.EqualsToken) return;
+      const l = unwrap(n.left);
+      if (!ts.isPropertyAccessExpression(l) || l.name.text !== 'wasmPaths') return;
+      assigned = true;
+      if (this.sameOrigin(n.right, assets)) return;
+      if (hasAllowComment(sf, n)) return;
+      out.push({ rule: 'ocr-self-hosted', file, line: lineOf(sf, n), message: 'env.wasm.wasmPaths is not provably same-origin. Use a same-origin path (\'/…\'), a Vite "?url" asset import, or new URL(relative, import.meta.url) (ADR-002 §2).' });
+    });
+    const imp = this.ortImport();
+    if (imp && !assigned && !hasAllowComment(sf, imp)) {
+      out.push({ rule: 'ocr-self-hosted', file, line: lineOf(sf, imp), message: 'onnxruntime-web is used without setting env.wasm.wasmPaths in this file. Do not leave the WASM source to bundler or library defaults; point it at a same-origin self-hosted path (ADR-002 §2, ADR-013).' });
+    }
+  }
 
   private key(target: ts.Expression): ts.Symbol | string | undefined {
     const t = unwrap(target);
@@ -236,8 +376,6 @@ class FileAnalyzer {
     const sf = this.sf;
     let rawSourceAt: ts.Node | undefined;
     let usesPeerConnection = false;
-    const importsTesseract = sf.statements.some((st) => ts.isImportDeclaration(st) &&
-      ts.isStringLiteral(st.moduleSpecifier) && st.moduleSpecifier.text.startsWith('tesseract.js'));
 
     walk(sf, (n) => {
       if (ts.isIdentifier(n) && n.text === 'RTCPeerConnection') usesPeerConnection = true;
@@ -254,8 +392,9 @@ class FileAnalyzer {
           /[?&]room=/.test(n.text) && !hasAllowComment(sf, n)) {
         out.push({ rule: 'room-id-in-fragment', file, line: lineOf(sf, n), message: 'Room ID in a query string (?room=). Use the URL fragment for pages and a POST JSON body for /turn-credentials (ADR-002 §1, contracts v0.4).' });
       }
-      if (ts.isStringLiteralLike(n) && CDN_URL.test(n.text) && !hasAllowComment(sf, n)) {
-        out.push({ rule: 'ocr-self-hosted', file, line: lineOf(sf, n), message: 'Hard-coded public CDN URL. OCR WASM, workers and language data must be served same-origin from /ocr/ (ADR-002 §2).' });
+      if ((ts.isStringLiteralLike(n) || ts.isTemplateHead(n) || ts.isTemplateMiddle(n) || ts.isTemplateTail(n)) &&
+          CDN_URL.test(n.text) && !hasAllowComment(sf, n)) {
+        out.push({ rule: 'ocr-self-hosted', file, line: lineOf(sf, n), message: 'Hard-coded public CDN / model-hosting URL. OCR WASM, workers and model files must be served same-origin from /ocr/ (ADR-002 §2).' });
       }
       if (!ts.isCallExpression(n)) return;
       const name = calleeName(n);
@@ -263,18 +402,6 @@ class FileAnalyzer {
       if (name === 'addEventListener' && n.arguments[0] && ts.isStringLiteralLike(n.arguments[0]) &&
           n.arguments[0].text === 'datachannel' && !hasAllowComment(sf, n)) {
         out.push({ rule: 'no-side-channel-egress', file, line: lineOf(sf, n), message: "'datachannel' listener is forbidden; control messages go over signaling (ADR-002 §7)." });
-      }
-      if (name === 'createWorker' && importsTesseract) {
-        const keys = new Set(n.arguments.flatMap((a) => {
-          const u = unwrap(a);
-          return ts.isObjectLiteralExpression(u)
-            ? u.properties.flatMap((p) => (p.name && (ts.isIdentifier(p.name) || ts.isStringLiteral(p.name)) ? [p.name.text] : []))
-            : [];
-        }));
-        const missing = TESSERACT_PATHS.filter((k) => !keys.has(k));
-        if (missing.length && !hasAllowComment(sf, n)) {
-          out.push({ rule: 'ocr-self-hosted', file, line: lineOf(sf, n), message: `tesseract.js createWorker() without ${missing.join(', ')}: it would download from jsDelivr. Point them at same-origin /ocr/ (ADR-002 §2).` });
-        }
       }
       if (!name || !SINKS.has(name)) return;
       const callee = unwrap(n.expression);
@@ -300,8 +427,17 @@ class FileAnalyzer {
     if (rawSourceAt && usesPeerConnection) {
       out.push({ rule: 'capture-transport-separation', file, line: lineOf(sf, rawSourceAt), message: 'This file both captures the raw screen and uses RTCPeerConnection. Keep capture and transport in separate modules so the only bridge is the masked canvas.' });
     }
+    this.checkOrtWasmPaths(file, out);
+    this.checkOrtSerialCreate(file, out);
     checkMathRandom(sf, file, out);
-    return out;
+    // 同一行同一規則只報一次（例：wasmPaths 指向 CDN 字串時，CDN 與同源兩項檢查會落在同一行）
+    const seen = new Set<string>();
+    return out.filter((v) => {
+      const k = `${v.line}:${v.rule}`;
+      if (seen.has(k)) return false;
+      seen.add(k);
+      return true;
+    });
   }
 }
 

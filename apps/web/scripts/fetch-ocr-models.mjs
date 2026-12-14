@@ -12,6 +12,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSy
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as yaml from 'js-yaml';
+import { fuseArgmax } from './fuse-argmax.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = join(HERE, '..');
@@ -35,6 +36,8 @@ export const MODEL_FILES = [
     bytes: 16534782,
     sha256: 'da72dc72ca4dc220df0dfde68c1dedc31c58d3e76a25871122e5056227d50092',
     publish: 'ppocr/rec.onnx',
+    // 驗證過的原檔 → 在圖的輸出接上 ArgMax／ReduceMax（只讀回 [N, T]），見 fuse-argmax.mjs
+    transform: (buf) => Buffer.from(fuseArgmax(buf).bytes),
   },
   {
     name: 'rec.yml',
@@ -94,7 +97,7 @@ export function dictFromYaml(src) {
 mkdirSync(join(OUT, 'ppocr'), { recursive: true });
 for (const f of MODEL_FILES) {
   const buf = await obtain(f);
-  if (f.publish) writeFileSync(join(OUT, f.publish), buf);
+  if (f.publish) writeFileSync(join(OUT, f.publish), f.transform ? f.transform(buf) : buf);
   if (f.name === 'rec.yml') {
     let dict;
     try {

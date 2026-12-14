@@ -74,6 +74,8 @@ jobs:
         run: pnpm -r --if-present --filter '!privacy-egress' test
       - name: Build
         run: pnpm -r --if-present build
+      - name: No CDN / model-hosting URLs in web build output (W7, ADR-002 §2)
+        run: node tests/privacy-egress/scripts/check-dist-cdn.mjs apps/web/dist
 
   rust:
     name: Rust (fmt / clippy / test incl. compile_fail doctests)

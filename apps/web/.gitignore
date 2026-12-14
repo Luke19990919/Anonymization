@@ -1,6 +1,6 @@
 node_modules/
 dist/
-# OCR 資產由 scripts/copy-ocr-assets.mjs 在建置時產生，不提交（ADR-002 §2）
+# OCR 資產（PP-OCRv5 權重與字典）由 scripts/fetch-ocr-models.mjs 在建置時下載並驗證，不提交（ADR-002 §2、ADR-013 §3）
 public/ocr/
 .env
 .env.*

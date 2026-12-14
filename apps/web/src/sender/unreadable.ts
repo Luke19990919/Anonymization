@@ -4,10 +4,11 @@
  * 不能被當成「沒有敏感內容」放行 → 以 unknown_sensitive 遮整個 det 框（無 span）。
  * 理由碼以 UNKNOWN_ 開頭，依 privacy-core 慣例（isUnresolved）計為「已預設遮蔽、語意未確定」，進誤遮統計。
  */
-import type { Candidate, TextBox } from '@anon/privacy-core';
+import { REASON_CODES, type Candidate, type TextBox } from '@anon/privacy-core';
 
 export const REC_MIN_CONFIDENCE = 0.6;
-export const REC_UNREADABLE = 'UNKNOWN_REC_UNREADABLE';
+/** 理由碼由 privacy-core 定義（REASON_CODES.UNKNOWN_REC_UNREADABLE），isUnresolved() 視為預設遮蔽 */
+export const REC_UNREADABLE = REASON_CODES.UNKNOWN_REC_UNREADABLE;
 
 export function isUnreadable(b: Pick<TextBox, 'text' | 'confidence'>): boolean {
   return b.text.trim() === '' || !(b.confidence >= REC_MIN_CONFIDENCE);

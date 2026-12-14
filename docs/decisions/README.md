@@ -17,6 +17,7 @@
 | [011](ADR-011-web-scroll-and-scene-change.md) | 網頁版捲動與場景切換（先不縮小範圍、捲動位移沿用、延遲提示） | 2026-12-14 | PM | apps/web、privacy-core |
 | [012](ADR-012-staging-site-behind-access.md) | 只限授權者登入的 Cloudflare 測試站（Access＋TURN） | 2026-12-14 | **使用者** | 部署 |
 | [013](ADR-013-web-ocr-engine-and-semantic-model.md) | 網頁版改用 PP-OCRv5 WebGPU；語意模型暫不整合；外露判定 | 2026-12-14 | PM | apps/web、評測 |
+| [014](ADR-014-masking-scope-boundaries.md) | 遮蔽範圍邊界：可識別編號、車牌、病名、備用碼、外國身分號都遮；部分遮蔽的殘留碼也遮；規則在新生成器上驗證格式型召回 ≥ 99% | 2026-12-14 | PM | privacy-core policy、標註指引、評測 |
 
 ## 其他記錄變更的地方
 

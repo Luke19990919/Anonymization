@@ -23,7 +23,10 @@ import {
 import { p95 } from '../shared/release-status';
 import { CONFIG } from '../shared/config';
 import { blankColumnFn, createPpOcr, runDet, runRec, splitLongBox, timing, warmup, type PpOcr } from './ppocr';
-import { RecCache, medianBoxHeight } from './rec-cache';
+import { InitError, classifyInitError } from './init-diag';
+import { INK_DELTA, RecCache, medianBoxHeight } from './rec-cache';
+import { mergeSegments } from './segments';
+import { lineCandidates, unreadableNeighborCandidates } from './lines';
 import { unreadableCandidates } from './unreadable';
 import { analysisContext, paintMasks, verifyMasks } from './sanitize';
 import { SELFTEST_TARGETS, drawSelftestScreen } from './selftest-screen';
@@ -38,8 +41,8 @@ let outCanvas: OffscreenCanvas | null = null;
 let idSeq = 0;
 const nextId = () => `b${++idSeq}`;
 
-/** 上一幀（只在記憶體）：像素與文字框，供整幀未變時沿用。 */
-type Cache = { key: string; pixels: Uint8Array; boxes: TextBox[] };
+/** 上一幀（只在記憶體）：像素與文字框，供整幀未變時沿用。complete = false：有框因 rec 預算被整框遮蔽，不可沿用。 */
+type Cache = { key: string; pixels: Uint8Array; boxes: TextBox[]; complete: boolean };
 let cache: Cache | null = null;
 const recCache = new RecCache();
 let lastBoxes: TextBox[] = []; // 只在量測建置使用（合成畫面除錯）
@@ -72,34 +75,53 @@ type Analysis = {
   masks: MaskRect[];
   mode: 'full' | 'incremental';
   ocrFraction: number;
-  /** 讀不出字而整框遮蔽的框數（REC_UNREADABLE） */
+  /** 讀不出字而整框遮蔽的框數（REC_UNREADABLE，含預算遮蔽） */
   unreadable: number;
+  /** rec 時間預算內來不及辨識、整框遮蔽的 det 框數（ADR-005 補充 B；incremental 為 0） */
+  budgetMasked: number;
+  /** 這一幀的 det 框數 */
+  boxCount: number;
   /** 本次有跑 det（整頁分析）時才有：中位框高，行數 < 8 為 null（ADR-013 §7） */
   medianBoxH?: number | null;
 };
 
 /** PP-OCR 整頁：det → rec（沿用相同裁切的結果）→ TextBox（chars 不填：CTC 位置估不準，planMasks 退回遮整框）。 */
-async function recognize(px: Uint8Array, luma: Uint8Array, w: number, h: number, useCache: boolean): Promise<{ boxes: TextBox[]; recomputed: number }> {
+async function recognize(
+  px: Uint8Array,
+  luma: Uint8Array,
+  w: number,
+  h: number,
+  useCache: boolean,
+  deadline: number,
+): Promise<{ boxes: TextBox[]; recomputed: number; segments: number; budgetMasked: number }> {
   if (!ocr || !rawCanvas) throw new Reject('PIPELINE_FAULT', true);
   const o = ocr;
   const src = rawCanvas;
-  // 整行長框在字間空白切段，不壓縮（ppocr.ts splitLongBox）
-  const det = (await runDet(o, px, w, h)).flatMap((b) => splitLongBox(b, blankColumnFn(luma, w, b)));
-  const rec = (miss: typeof det) => runRec(o, src, miss);
-  const { results, recomputed } = useCache ? await recCache.resolve(px, w, det, rec) : { results: await rec(det), recomputed: det.length };
+  // 整行長框切段只為了 rec 不壓縮（ppocr.ts splitLongBox）；辨識後同一個 det 框的段落合併回一個 TextBox 再 classify（segments.ts）
+  const plans = (await runDet(o, px, w, h)).map((b) => ({ b, split: splitLongBox(b, blankColumnFn(luma, w, b), blankColumnFn(luma, w, b, INK_DELTA)) }));
+  const segs = plans.flatMap((p) => p.split?.segs ?? []);
+  // ADR-005 補充 B：超過 deadline 的批次不送，那些段落回傳 null → 所屬 det 框整框遮蔽
+  const rec = (miss: typeof segs) => runRec(o, src, miss, deadline);
+  const { results, recomputed } = useCache
+    ? await recCache.resolve(px, w, segs, rec, luma)
+    : await rec(segs).then((r) => ({ results: r, recomputed: r.filter(Boolean).length }));
   const boxes: TextBox[] = [];
   if (import.meta.env.VITE_PERF_PROBE === '1') lastBoxes = boxes;
-  det.forEach((b, i) => {
-    const r = results[i]!;
-    // 讀不出字的框也保留：之後以 unknown_sensitive 整框遮蔽（unreadable.ts），不能當成沒有內容
-    const rect = { x: b.x0, y: b.y0, w: b.x1 - b.x0, h: b.y1 - b.y0 };
-    boxes.push({ id: nextId(), text: r.text, rect, confidence: r.confidence, fontPx: rect.h });
-  });
-  return { boxes, recomputed };
+  let k = 0;
+  let budgetMasked = 0;
+  for (const p of plans) {
+    const n = p.split?.segs.length ?? 0;
+    const part = results.slice(k, k + n);
+    if (part.some((r) => r === null)) budgetMasked++;
+    // 讀不出字、預算內沒辨識到、或找不到可切的背景欄（split = null）的框也保留：之後以 unknown_sensitive 整框遮蔽（unreadable.ts）
+    boxes.push(mergeSegments(nextId(), p.b, p.split, part));
+    k += n;
+  }
+  return { boxes, recomputed, segments: segs.length, budgetMasked };
 }
 
 /** 對一張來源影像做完整分析與遮蔽。useCache=false 時一律整頁且不更新快取（自檢用）。 */
-async function analyze(source: CanvasImageSource, w: number, h: number, dpiScale: number, useCache: boolean): Promise<Analysis> {
+async function analyze(source: CanvasImageSource, w: number, h: number, dpiScale: number, useCache: boolean, deadline = Infinity): Promise<Analysis> {
   if (!ocr) throw new Reject('PIPELINE_FAULT', true);
   if (!(w > 0 && h > 0)) throw new Reject('SOURCE_ERROR', true);
   rawCanvas = sized(rawCanvas, w, h);
@@ -115,21 +137,24 @@ async function analyze(source: CanvasImageSource, w: number, h: number, dpiScale
   let ocrFraction = 1;
   let medianBoxH: number | null | undefined;
   let luma: Uint8Array;
+  let budgetMasked = 0;
   try {
     const d = rctx.getImageData(0, 0, w, h).data;
     pixels = new Uint8Array(d.buffer, d.byteOffset, d.byteLength);
     luma = toLuma(pixels, w, h, 'RGBA');
     const unchanged =
-      useCache && cache !== null && cache.key === key && compareTiles(cache.pixels, pixels, w, h, TILE).every((t) => t === 'IDENTICAL');
+      // 上一次有框因 rec 預算被整框遮蔽（complete = false）→ 不能沿用，要接著辨識剩下的框（ADR-005 補充 B 收斂）
+      useCache && cache !== null && cache.complete && cache.key === key && compareTiles(cache.pixels, pixels, w, h, TILE).every((t) => t === 'IDENTICAL');
     if (unchanged && cache) {
       mode = 'incremental';
       ocrFraction = 0;
       boxes = cache.boxes;
     } else {
       if (!useCache || cache?.key !== key) recCache.clear();
-      const r = await recognize(pixels, luma, w, h, useCache);
+      const r = await recognize(pixels, luma, w, h, useCache, deadline);
       boxes = r.boxes;
-      ocrFraction = boxes.length ? r.recomputed / Math.max(1, r.recomputed + (boxes.length - r.recomputed)) : 1;
+      budgetMasked = r.budgetMasked;
+      ocrFraction = r.segments ? r.recomputed / r.segments : 1; // 重新辨識的 rec 段落比例（段落數 ≥ det 框數）
       medianBoxH = medianBoxHeight(boxes);
     }
   } catch {
@@ -146,7 +171,9 @@ async function analyze(source: CanvasImageSource, w: number, h: number, dpiScale
     // 每一幀都對整頁文字框做完整判斷
     const unreadable = unreadableCandidates(boxes);
     unreadableCount = unreadable.length;
-    const cands = [...classify(boxes, analysisContext(w, h, dpiScale)), ...unreadable];
+    // 逐框 classify ＋ 行片段 classify（跨 det 框的號碼，lines.ts）；planMasks 會合併重疊遮罩
+    const pageCtx = analysisContext(w, h, dpiScale);
+    const cands = [...classify(boxes, pageCtx), ...lineCandidates(boxes, pageCtx), ...unreadable, ...unreadableNeighborCandidates(boxes)];
     // contracts v0.8／ADR-010：帶 luma → planMasks 以 refineToInk 校正框到真實字形
     masks = planMasks(boxes, cands, dpiScale, { width: w, height: h }, { luma });
   } catch (e) {
@@ -164,8 +191,8 @@ async function analyze(source: CanvasImageSource, w: number, h: number, dpiScale
     cache = null;
     throw new Reject('INCOMPLETE');
   }
-  if (useCache) cache = { key, pixels, boxes };
-  return { bitmap: outCanvas.transferToImageBitmap(), masks, mode, ocrFraction, unreadable: unreadableCount, ...(medianBoxH !== undefined ? { medianBoxH } : {}) };
+  if (useCache) cache = { key, pixels, boxes, complete: budgetMasked === 0 };
+  return { bitmap: outCanvas.transferToImageBitmap(), masks, mode, ocrFraction, unreadable: unreadableCount, budgetMasked, boxCount: boxes.length, ...(medianBoxH !== undefined ? { medianBoxH } : {}) };
 }
 
 async function onFrame(m: Extract<ToWorker, { type: 'frame' }>): Promise<void> {
@@ -174,7 +201,9 @@ async function onFrame(m: Extract<ToWorker, { type: 'frame' }>): Promise<void> {
   try {
     // 量測建置可關閉快取以比較（VITE_PERF_NO_CACHE=1）；正式建置一律使用 b′
     const noCache = import.meta.env.VITE_PERF_PROBE === '1' && import.meta.env.VITE_PERF_NO_CACHE === '1';
-    const r = await analyze(bitmap, bitmap.width, bitmap.height, m.dpiScale, !noCache);
+    // rec 預算：主執行緒算好剩餘毫秒數，這裡以收到的時間起算（兩個執行緒的時鐘不必對齊）
+    const deadline = m.budgetMs === undefined ? Infinity : t0 + Math.max(0, m.budgetMs);
+    const r = await analyze(bitmap, bitmap.width, bitmap.height, m.dpiScale, !noCache, deadline);
     post(
       {
         type: 'sanitized',
@@ -186,8 +215,10 @@ async function onFrame(m: Extract<ToWorker, { type: 'frame' }>): Promise<void> {
         mode: r.mode,
         ocrRowFraction: r.ocrFraction,
         unreadableBoxes: r.unreadable,
+        budgetMaskedBoxes: r.budgetMasked,
+        boxes: r.boxCount,
         ...(r.medianBoxH !== undefined ? { medianBoxH: r.medianBoxH } : {}),
-        ...(import.meta.env.VITE_PERF_PROBE === '1' && r.mode === 'full' ? { probeBoxes: lastBoxes.map((b) => [b.rect.x, b.rect.y, b.rect.w, b.rect.h, b.text]) } : {}),
+        ...(import.meta.env.VITE_PERF_PROBE === '1' ? { probeBoxes: lastBoxes.map((b) => [b.rect.x, b.rect.y, b.rect.w, b.rect.h, b.text]) } : {}),
         ...(import.meta.env.VITE_PERF_PROBE === '1' ? { probeMasks: r.masks.map((k) => [k.rect.x, k.rect.y, k.rect.w, k.rect.h]) } : {}),
       },
       [r.bitmap],
@@ -209,7 +240,9 @@ async function selftest(dpiScale: number, runs: number): Promise<void> {
   const H = 1080;
   const c = new OffscreenCanvas(W, H);
   const ctx = ctx2d(c);
-  const { words, regions } = drawSelftestScreen(ctx, W, H);
+  // 量測建置可改變自檢畫面的字元數以量密集畫面（VITE_PERF_SELFTEST_CHARS=1500）；正式建置一律用預設（約 400）
+  const probeChars = import.meta.env.VITE_PERF_PROBE === '1' ? Number(import.meta.env.VITE_PERF_SELFTEST_CHARS) : NaN;
+  const { chars: words, regions } = probeChars > 0 ? drawSelftestScreen(ctx, W, H, probeChars) : drawSelftestScreen(ctx, W, H);
   const times: number[] = [];
   let unreadableTotal = 0;
   let covered = true;
@@ -254,15 +287,20 @@ self.onmessage = async (e: MessageEvent<ToWorker>) => {
   const m = e.data;
   switch (m.type) {
     case 'init': {
-      // ADR-013 §2：沒有 WebGPU → no_webgpu（S2 擋下，不可重試）；建立 session 失敗 → gpu_init_failed（可重試）
+      // ADR-013 §2：沒有 WebGPU → no_webgpu（S2 擋下，不可重試）；建立 session 或暖機失敗 → gpu_init_failed（可重試）
+      // 診斷代碼只分類錯誤種類（init-diag.ts），不含畫面內容；原始訊息只在量測建置印出
+      const failed = (code: 'no_webgpu' | 'gpu_init_failed', e: unknown) => {
+        if (import.meta.env.VITE_PERF_PROBE === '1') console.error('[analysis] init failed', e instanceof InitError ? e.cause : e);
+        post({ type: 'init-error', code, diag: classifyInitError(e) });
+      };
       if (!(self.navigator as Navigator & { gpu?: unknown }).gpu) {
-        post({ type: 'init-error', code: 'no_webgpu' });
+        failed('no_webgpu', new Error('no_webgpu'));
         return;
       }
       try {
         ocr = await createPpOcr(self.location.origin);
       } catch (e) {
-        post({ type: 'init-error', code: e instanceof Error && e.message === 'no_webgpu' ? 'no_webgpu' : 'gpu_init_failed' });
+        failed(classifyInitError(e) === 'NO_WEBGPU' ? 'no_webgpu' : 'gpu_init_failed', e);
         return;
       }
       try {
@@ -270,8 +308,8 @@ self.onmessage = async (e: MessageEvent<ToWorker>) => {
         const t0 = performance.now();
         await warmup(ocr, m.warmupWidth, m.warmupHeight);
         post({ type: 'ready', warmupMs: Math.round(performance.now() - t0) });
-      } catch {
-        post({ type: 'init-error', code: 'gpu_init_failed' });
+      } catch (e) {
+        failed('gpu_init_failed', new InitError('warmup', e));
       }
       return;
     }

@@ -57,26 +57,29 @@ type Plan = Extract<DisplayPlan, { ok: true }>;
  * 效能量測探針（ADR-005 驗收）：只有以 VITE_PERF_PROBE=1 建置時存在，正式建置會被移除。
  * 只記錄延遲數字與拒絕原因，不含任何畫面內容。
  */
-type PerfSample = { t: number; latency: number; released: boolean; reason?: string; mode?: string; rows?: number; analysisMs?: number; unreadable?: number };
+type PerfSample = { t: number; latency: number; released: boolean; reason?: string; mode?: string; rows?: number; analysisMs?: number; unreadable?: number; budgetMasked?: number; boxes?: number };
 const perfProbe: PerfSample[] | null = import.meta.env.VITE_PERF_PROBE === '1' ? [] : null;
 if (perfProbe) (globalThis as { __anonPerf?: PerfSample[] }).__anonPerf = perfProbe;
 /** 量測建置可放寬 deadline 與逾時，只為檢查遮蔽覆蓋率（VITE_PERF_DEADLINE_MS）；正式建置一律用 CONFIG。 */
 const probeDeadline = perfProbe ? Number(import.meta.env.VITE_PERF_DEADLINE_MS) : NaN;
 const DEADLINE_MS = probeDeadline > 0 ? probeDeadline : CONFIG.frameDeadlineMs;
+/** 量測建置可改 rec 預算（VITE_PERF_REC_BUDGET_MS，例如設 0 測試全部預算遮蔽）；正式建置一律用 CONFIG。 */
+const probeBudget = perfProbe ? Number(import.meta.env.VITE_PERF_REC_BUDGET_MS) : NaN;
+const REC_BUDGET_MS = probeBudget >= 0 ? probeBudget : CONFIG.recBudgetMs;
 const ANALYSIS_TIMEOUT_MS = probeDeadline > 0 ? Math.max(probeDeadline, CONFIG.analysisTimeoutMs) : CONFIG.analysisTimeoutMs;
 
 export type WorkerStartError = 'no_webgpu' | 'gpu_init_failed' | 'worker_error';
 
-/** 建立 analysis worker、載入 PP-OCR（WebGPU）並暖機（det 自檢尺寸＋所有 rec 分桶）。失敗時丟出 Error(message = WorkerStartError)。 */
+/** 建立 analysis worker、載入 PP-OCR（WebGPU）並暖機（det 自檢尺寸＋所有 rec 分桶）。失敗時丟出 Error(message = WorkerStartError)，並帶 diag（診斷代碼）。 */
 export async function startAnalysisWorker(warmupWidth: number, warmupHeight: number): Promise<{ worker: Worker; warmupMs: number }> {
   const w = new Worker(new URL('./analysis.worker.ts', import.meta.url), { type: 'module', name: 'analysis' });
   try {
     const warmupMs = await new Promise<number>((resolve, rej) => {
       w.addEventListener('message', (e: MessageEvent<FromWorker>) => {
         if (e.data.type === 'ready') resolve(e.data.warmupMs);
-        else if (e.data.type === 'init-error') rej(new Error(e.data.code));
+        else if (e.data.type === 'init-error') rej(Object.assign(new Error(e.data.code), { diag: e.data.diag }));
       });
-      w.addEventListener('error', () => rej(new Error('worker_error')), { once: true });
+      w.addEventListener('error', () => rej(Object.assign(new Error('worker_error'), { diag: 'UNKNOWN' })), { once: true });
       w.postMessage({ type: 'init', warmupWidth, warmupHeight } satisfies ToWorker);
     });
     return { worker: w, warmupMs };
@@ -97,6 +100,35 @@ export function runSelftest(w: Worker, dpiScale: number, runs = 5): Promise<Extr
     w.addEventListener('message', onMsg);
     w.postMessage({ type: 'selftest', dpiScale, runs } satisfies ToWorker);
   });
+}
+
+/** 量測建置專用：放行後立刻檢查輸出畫布的紅色像素（合成假 PII 以紅色繪製），和同一幀的框／遮罩一起記錄。 */
+function probeRedCheck(ctx: CanvasRenderingContext2D, r: Extract<FromWorker, { type: 'sanitized' }>, frameId: string): void {
+  const { width: w, height: h } = ctx.canvas;
+  const d = ctx.getImageData(0, 0, w, h).data;
+  let n = 0;
+  let x0 = w;
+  let y0 = h;
+  let x1 = -1;
+  let y1 = -1;
+  for (let i = 0, p = 0; i < d.length; i += 4, p++) {
+    if (d[i]! > 150 && d[i + 1]! < 90 && d[i + 2]! < 90) {
+      n++;
+      const x = p % w;
+      const y = (p - x) / w;
+      if (x < x0) x0 = x;
+      if (x > x1) x1 = x;
+      if (y < y0) y0 = y;
+      if (y > y1) y1 = y;
+    }
+  }
+  const g = globalThis as { __anonRed?: { checked: number; leaky: number; records: unknown[] } };
+  const st = (g.__anonRed ??= { checked: 0, leaky: 0, records: [] });
+  st.checked++;
+  if (n > 0) {
+    st.leaky++;
+    if (st.records.length < 8) st.records.push({ frameId, red: n, bbox: [x0, y0, x1, y1], mode: r.mode, masks: r.probeMasks, boxes: r.probeBoxes });
+  }
 }
 
 function fatalReasonFor(r: RejectReason): FatalReason {
@@ -203,7 +235,7 @@ export class SanitizedPipeline {
         return;
       }
       this.stall.begin(frame);
-      const result = await this.analyze(frame.frameId, bitmap, dpiScale);
+      const result = await this.analyze(frame.frameId, bitmap, dpiScale, capturedAt);
       const alreadyRejected = this.stall.end();
       if (!this.running) {
         if (result?.type === 'sanitized') result.bitmap.close();
@@ -234,13 +266,14 @@ export class SanitizedPipeline {
       const sizeOk = result.width === aw && result.height === ah;
       if (perfProbe) (globalThis as { __anonMasks?: unknown[] }).__anonMasks = [...((globalThis as { __anonMasks?: unknown[] }).__anonMasks ?? []).slice(-3), { mode: result.mode, masks: result.probeMasks, boxes: result.probeBoxes }];
       this.stats.unreadableBoxes += result.unreadableBoxes;
-      const probeInfo = { mode: result.mode, rows: +result.ocrRowFraction.toFixed(2), analysisMs: Math.round(result.analysisMs), unreadable: result.unreadableBoxes };
+      const probeInfo = { mode: result.mode, rows: +result.ocrRowFraction.toFixed(2), analysisMs: Math.round(result.analysisMs), unreadable: result.unreadableBoxes, budgetMasked: result.budgetMaskedBoxes, boxes: result.boxes };
       const now = performance.now();
       const decision = sizeOk
         ? releaseGate(frame, now, { deadlineMs: DEADLINE_MS })
         : ({ decision: 'REJECTED', frame: reject(frame, 'STALE_VERSION') } as const);
       if (decision.decision === 'RELEASED' && this.running) {
         this.ctx.drawImage(result.bitmap, 0, 0);
+        if (perfProbe) probeRedCheck(this.ctx, result, frame.frameId);
         result.bitmap.close();
         this.onReleased(now, now - capturedAt, probeInfo);
       } else {
@@ -280,6 +313,7 @@ export class SanitizedPipeline {
     frameId: string,
     bitmap: ImageBitmap,
     dpiScale: number,
+    capturedAt: number,
   ): Promise<Extract<FromWorker, { type: 'sanitized' | 'rejected' }> | null> {
     return new Promise((resolve) => {
       const done = (v: Extract<FromWorker, { type: 'sanitized' | 'rejected' }> | null) => {
@@ -301,7 +335,9 @@ export class SanitizedPipeline {
         if ((d.type === 'sanitized' || d.type === 'rejected') && d.frameId === frameId) done(d);
       };
       this.worker.addEventListener('message', onMsg);
-      this.worker.postMessage({ type: 'frame', frameId, bitmap, dpiScale } satisfies ToWorker, [bitmap]);
+      // ADR-005 補充 B：rec 預算從擷取時間起算，傳剩餘毫秒數（worker 的時鐘與這裡不同）
+      const budgetMs = Math.max(0, capturedAt + REC_BUDGET_MS - performance.now());
+      this.worker.postMessage({ type: 'frame', frameId, bitmap, dpiScale, budgetMs } satisfies ToWorker, [bitmap]);
     });
   }
 
@@ -312,6 +348,7 @@ export class SanitizedPipeline {
 
   private fatal(reason: FatalReason): void {
     if (!this.running) return;
+    if (perfProbe) (globalThis as { __anonFatal?: string }).__anonFatal = reason;
     this.stop();
     this.cb.onFatal(reason);
   }

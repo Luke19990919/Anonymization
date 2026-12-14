@@ -41,7 +41,7 @@
   2. `connect-src` 只列本專案自己的信令網域與 TURN；CSP 是 XSS 後「送不出去」的最後一道防線。
   3. 不用 `innerHTML`／`insertAdjacentHTML` 處理任何外來字串；信令內容一律當資料。
   4. 依賴鎖版（`pnpm-lock.yaml` 必須提交）、CI 用 `--frozen-lockfile`、不執行相依套件安裝腳本（除非明確允許）。
-  5. OCR 的 WASM、worker 與語言模型同源自架於 `apps/web/public/ocr/`（ADR-002 §2），並固定 hash（見 T8）。靜態規則 W7 禁止原始碼寫死 CDN 網址，並要求 tesseract.js 的 `createWorker` 指定 `workerPath`／`corePath`／`langPath`。
+  5. OCR 的 WASM、worker 與語言模型同源自架於 `apps/web/public/ocr/`（ADR-002 §2），並固定 hash（見 T8）。靜態規則 W7 禁止原始碼寫死 CDN 網址，並要求 tesseract.js 的 `createWorker` 指定 `workerPath`／`corePath`／`langPath`。 〔tesseract 路徑已移除（ADR-013 §5）〕
 - **目前發現（2026-12-14）**：`apps/web/public/_headers` 的 `script-src` 含 `https://cdn.jsdelivr.net`，`connect-src` 含 `https://*.workers.dev wss://*.workers.dev`。前者等於允許執行 jsDelivr 上任何 npm 套件（CSP 形同失效）；後者讓攻擊者自己部署的 `*.workers.dev` 能收資料。ADR-002 §2、§5 已決定移除；`tests/privacy-egress` 的 CSP 測試在修正前維持失敗。
 
 ### T2 惡意或過度授權的瀏覽器擴充（高，只能降低）
@@ -112,15 +112,19 @@
 
 ## 5. 已決事項（ADR-002）與自動檢查
 
-| # | 決定 | 自動檢查 | 現況（2026-12-14） |
+| # | 決定 | 自動檢查 | 現況（2026-12-14 最終重跑） |
 |---|---|---|---|
 | 1 | Room ID 放 URL fragment | W6 `room-id-in-fragment`：禁讀 `location.search` | 通過 |
-| 2 | OCR 資產同源自架於 `/ocr/`，CSP 不允許 CDN | W7 `ocr-self-hosted`；CSP `script-src` 只允許 `'self'` `'wasm-unsafe-eval'`；`worker-src` 只允許 `'self'` `blob:`；HTML 不載入外部 script | ❌ `sender/ocr.ts` 未指定路徑；`_headers` 仍允許 jsDelivr |
+| 2 | OCR 資產同源自架於 `/ocr/`，CSP 不允許 CDN | W7 `ocr-self-hosted`（onnxruntime-web 的 `env.wasm.wasmPaths` 必須在同一檔案明確設成同源；原始碼不可有 CDN／模型託管網址）；`check-dist-cdn.mjs` 掃描建置產物（含 .wasm、.map）；CSP `script-src` 只允許 `'self'` `'wasm-unsafe-eval'`；`worker-src` 只允許 `'self'` `blob:`；HTML 不載入外部 script | 通過（2026-12-14 最終重跑） |
 | 3 | 首頁提示使用無擴充視窗 | 無（文案，PM 驗收） | 待前端 |
-| 4 | `/turn-credentials`：roomId 格式檢查、TTL 600 秒、依 IP 限速 | `turn-credentials.test.ts` 檢查 TTL；roomId 檢查與限速待補行為測試 | ❌ TTL 是 900 |
-| 5 | `connect-src` 只允許固定信令網域 | CSP 測試：`connect-src` 不可有任何 `*` | ❌ `_headers` 仍有 `*.workers.dev` |
-| 6 | 只有 `pipeline.output` 能進 RTCPeerConnection；擷取與傳輸分模組 | W1／W2／W3 | ❌ `sender/main.ts` |
-| 7 | 不使用 RTCDataChannel | W4：`createDataChannel`、`ondatachannel`、`datachannel` 事件 | ❌ `sender/main.ts`、`viewer/main.ts` |
+| 4 | `/turn-credentials`：roomId 格式檢查、TTL 600 秒、依 IP 限速 | `turn-credentials.test.ts`：TTL ≤ 600、POST JSON body、格式錯誤 400、限速 429（contracts v0.4） | 通過 |
+| 5 | `connect-src` 只允許固定信令網域 | CSP 測試：`connect-src` 不可有任何 `*` | 通過 |
+| 6 | 只有 `pipeline.output` 能進 RTCPeerConnection；擷取與傳輸分模組 | W1／W2／W3 | 通過 |
+| 7 | 不使用 RTCDataChannel | W4：`createDataChannel`、`ondatachannel`、`datachannel` 事件 | 通過 |
+
+另外（不是 ADR-002 的決定，但屬於同一層防護）：
+- W8 `ort-session-serial`：`InferenceSession.create` 不可並行（2026-12-14 發現的 S2 競態；失敗會擋下分享，不是外露）。
+- **遮蔽正確性不在靜態規則的範圍內。** 2026-12-14 最終重跑發現捲動時有 PII 外露（`splitLongBox` 切段，ADR-013 補充 B），只有在 viewer 端做 ≥ 1 px 的 E2E 才抓得到：`tests/privacy-egress/e2e/strict-e2e.mjs`（`split`、`scroll` 情境）。結果見 `docs/acceptance/web-final-rerun-2026-12-14.md`。
 
 ## 6. 建議的回應標頭（`apps/web/public/_headers`）
 

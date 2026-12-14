@@ -1,11 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import type { TextBox } from '@anon/privacy-core';
-import { classify, planMasks } from '@anon/privacy-core';
+import { classify, isUnresolved, planMasks } from '@anon/privacy-core';
 import {
   REC_BUCKETS,
   REC_H,
   REC_MAX_W,
   batchSizeFor,
+  planRecBatches,
+  REC_BATCH_SIZES,
   blankColumnFn,
   bucketFor,
   ctcDecode,
@@ -16,11 +18,10 @@ import {
   recWidth,
   splitLongBox,
 } from '../src/sender/ppocr';
-import { RecCache, cropBytes, medianBoxHeight } from '../src/sender/rec-cache';
+import { RecCache, cropBytes, inkBox, medianBoxHeight } from '../src/sender/rec-cache';
 import { SmallTextGuard } from '../src/sender/small-text';
 import { REC_UNREADABLE, isUnreadable, unreadableCandidates } from '../src/sender/unreadable';
 import { analysisContext } from '../src/sender/sanitize';
-import { argmaxModel } from '../src/sender/onnx-argmax';
 
 describe('PP-OCR det pre/post-processing (reference §3–4)', () => {
   it('pads to multiples of 32 with white, BGR channel order, ImageNet mean/std', () => {
@@ -56,12 +57,27 @@ describe('rec shapes: buckets, fixed batch sizes, no horizontal squeeze', () => 
     expect([1, 4, 5, 16].map(batchSizeFor)).toEqual([4, 4, 16, 16]);
   });
 
+  it('batches pack across buckets (widest first), cover every box once, and use only warmed shapes', () => {
+    const items = [640, 90, 500, 600, 30, 160, 640, 640, 250, 380, 96, 97, 8, 640, 512, 400, 300, 200, 100, 50].map((w, i) => ({ i, w }));
+    const plan = planRecBatches(items);
+    expect(plan).toHaveLength(Math.ceil(items.length / 16));
+    expect(plan.flatMap((p) => p.batch.map((b) => b.i)).sort((a, b) => a - b)).toEqual(items.map((b) => b.i));
+    for (const p of plan) {
+      expect(REC_BUCKETS).toContain(p.bw as (typeof REC_BUCKETS)[number]);
+      expect(REC_BATCH_SIZES).toContain(p.nb as (typeof REC_BATCH_SIZES)[number]);
+      expect(p.batch.length).toBeLessThanOrEqual(p.nb);
+      for (const b of p.batch) expect(b.w).toBeLessThanOrEqual(p.bw);
+    }
+  });
+
   it('long line boxes are split at word gaps, never squeezed (E2E leak root cause)', () => {
     // 高 24 → 最大來源寬 = 640·24/48 = 320；每 100 px 一個 20 px 寬的空白
     const b = { x0: 0, y0: 0, x1: 1000, y1: 24 };
     const blank = (x: number) => x % 100 >= 80;
-    const segs = splitLongBox(b, blank);
+    const split = splitLongBox(b, blank)!;
+    const segs = split.segs;
     expect(segs.length).toBeGreaterThan(3);
+    expect(split.joins.every((j) => j === 'space')).toBe(true);
     for (const s of segs) {
       expect(s.x1 - s.x0).toBeLessThanOrEqual(320);
       expect(Math.ceil((REC_H * (s.x1 - s.x0)) / 24)).toBeLessThanOrEqual(REC_MAX_W);
@@ -76,12 +92,16 @@ describe('rec shapes: buckets, fixed batch sizes, no horizontal squeeze', () => 
     expect(segs.at(-1)!.x1).toBe(1000);
   });
 
-  it('without gaps, hard cuts overlap so any token ≤ overlap lies wholly in one segment', () => {
+  it('without word gaps, cuts fall on a 1 px blank column between glyphs; with none at all, null (mask the whole box)', () => {
     const b = { x0: 0, y0: 0, x1: 1000, y1: 24 };
-    const segs = splitLongBox(b, () => false);
-    const overlap = Math.floor(320 / 3);
-    for (let start = 0; start + overlap <= 1000; start += 7) {
-      expect(segs.some((s) => s.x0 <= start && start + overlap <= s.x1)).toBe(true);
+    expect(splitLongBox(b, () => false, () => false)).toBeNull();
+    const strict = (x: number) => x % 50 === 0; // 字形之間的 1 px 空白
+    const split = splitLongBox(b, () => false, strict)!;
+    expect(split.segs.length).toBeGreaterThan(3);
+    expect(split.joins.every((j) => j === 'none')).toBe(true);
+    for (let i = 1; i < split.segs.length; i++) {
+      expect(split.segs[i]!.x0).toBe(split.segs[i - 1]!.x1); // 不重疊
+      expect(strict(split.segs[i]!.x0)).toBe(true);
     }
   });
 
@@ -93,7 +113,7 @@ describe('rec shapes: buckets, fixed batch sizes, no horizontal squeeze', () => 
     const blank = blankColumnFn(luma, W, b);
     expect(blank(4)).toBe(true);
     expect(blank(5)).toBe(false);
-    expect(splitLongBox(b, blank)).toEqual([b]);
+    expect(splitLongBox(b, blank)).toEqual({ segs: [b], joins: [] });
   });
 });
 
@@ -116,13 +136,6 @@ describe('CTC greedy decode', () => {
     expect(ctcDecodeArgmax(idx, mx, 0, 5, 4, chars)).toEqual(r);
   });
 
-  it('the generated argmax ONNX graph is a well-formed protobuf (ir_version 8, opset 13, two nodes)', () => {
-    const m = argmaxModel();
-    expect(m[0]).toBe(0x08); // field 1 varint
-    expect(m[1]).toBe(8);
-    const text = new TextDecoder().decode(m);
-    for (const s of ['ArgMax', 'ReduceMax', 'probs', 'idx', 'max', 'axes', 'keepdims']) expect(text).toContain(s);
-  });
 });
 
 describe('rec cache (b′ on PP-OCR): reuse only byte-identical crops', () => {
@@ -150,6 +163,44 @@ describe('rec cache (b′ on PP-OCR): reuse only byte-identical crops', () => {
     changed[at] = (changed[at] ?? 0) ^ 1;
     expect((await cache.resolve(changed, W, [box], rec)).recomputed).toBe(1);
     expect(calls).toBe(2);
+  });
+});
+
+describe('rec cache keyed on the ink-tight crop (scroll: det boxes jitter ±1 px)', () => {
+  // 20×10 白底，(8..11, 4..6) 有深色墨水，(14, 5) 有淡灰（差 20）
+  const W = 20;
+  const H = 10;
+  const make = (faint: number) => {
+    const px = new Uint8Array(W * H * 4).fill(255);
+    const luma = new Uint8Array(W * H).fill(255);
+    const ink = (x: number, y: number, v: number) => {
+      luma[y * W + x] = v;
+      px.fill(v, (y * W + x) * 4, (y * W + x) * 4 + 3);
+    };
+    for (let y = 4; y < 7; y++) for (let x = 8; x < 12; x++) ink(x, y, 20);
+    ink(14, 5, faint);
+    return { px, luma };
+  };
+  const rec = (calls: { n: number }) => async (miss: unknown[]) => {
+    calls.n += miss.length;
+    return miss.map(() => ({ text: 'x', confidence: 0.9 }));
+  };
+
+  it('ink box includes faint ink (≥ 12 from background)', () => {
+    const { luma } = make(235);
+    expect(inkBox(luma, W, { x0: 2, y0: 1, x1: 18, y1: 9 })?.box).toEqual({ x0: 8, y0: 4, x1: 15, y1: 7 });
+    expect(inkBox(new Uint8Array(W * H).fill(255), W, { x0: 2, y0: 1, x1: 18, y1: 9 })).toBeNull();
+  });
+
+  it('a 1 px det jitter around identical ink hits the cache; a changed faint pixel misses', async () => {
+    const calls = { n: 0 };
+    const cache = new RecCache();
+    const a = make(235);
+    await cache.resolve(a.px, W, [{ x0: 2, y0: 1, x1: 18, y1: 9 }], rec(calls), a.luma);
+    expect((await cache.resolve(a.px, W, [{ x0: 3, y0: 2, x1: 17, y1: 9 }], rec(calls), a.luma)).recomputed).toBe(0);
+    const b = make(225); // 只改淡灰像素
+    expect((await cache.resolve(b.px, W, [{ x0: 3, y0: 2, x1: 17, y1: 9 }], rec(calls), b.luma)).recomputed).toBe(1);
+    expect(calls.n).toBe(2);
   });
 });
 
@@ -188,7 +239,8 @@ describe('fail closed: unreadable det boxes are always masked (architecture §1)
     expect(isUnreadable({ text: '設定', confidence: 0.9 })).toBe(false);
     const c = unreadableCandidates([tb('a', '', 0, 0), tb('b', '設定', 0.95, 200)]);
     expect(c).toEqual([{ boxId: 'a', category: 'unknown_sensitive', reason: REC_UNREADABLE, confidence: 1 }]);
-    expect(REC_UNREADABLE.startsWith('UNKNOWN_')).toBe(true);
+    expect(REC_UNREADABLE).toBe('UNKNOWN_REC_UNREADABLE');
+    expect(isUnresolved(REC_UNREADABLE)).toBe(true); // 核心視為「預設遮蔽、語意未確定」
   });
 
   it('an unreadable box ends up fully covered by planMasks', () => {

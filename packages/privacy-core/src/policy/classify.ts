@@ -20,7 +20,6 @@ import {
   BALANCE_LABELS,
   FORM_CUES,
   GENERIC_FORM_LABELS,
-  NON_SENSITIVE_NUMBER_LABELS,
   NOTIF_APP_NAMES,
   NOTIF_TIME_RE,
   OTHER_AMOUNT_LABELS,
@@ -36,7 +35,7 @@ import {
   type PiiField,
 } from './lexicon.js';
 import { KEEP_REASONS, REASON_CODES } from './reasons.js';
-import { compact, containsEmbeddedName, containsSecret, detectPattern, looksLikeAddress, looksLikeName, findTerm, fuzzyFindTerm, isNumericLike, lower, parseAmount, type AmountParse, type PatternHit } from './text.js';
+import { compact, containsEmbeddedName, containsSecret, detectPattern, looksLikeAddress, looksLikeName, findTerm, PLATE_RE, fuzzyFindTerm, isNumericLike, lower, parseAmount, type AmountParse, type PatternHit } from './text.js';
 
 export type AmountSemantic = 'balance' | 'other_amount' | 'unknown';
 
@@ -246,7 +245,9 @@ function valueFor(all: Info[], label: Info, accept?: (v: Info) => boolean): Info
   const rightGap = first ? first.r.x - (label.r.x + label.r.w) : Infinity;
   const downGap = d ? d.r.y - (label.r.y + label.r.h) : Infinity;
   // 兩欄式表單：右邊較遠的方框通常是另一欄的標籤，取較近者
-  const order = rightGap <= Math.max(downGap * 3, 2 * fp) ? [first, d] : [d, first];
+  // 兩欄式「標籤欄｜值欄」：下方方框與標籤左緣對齊（多半是下一個標籤），同列右邊又有近的候選時，取右邊
+  const dIsNextLabelRow = d !== undefined && first !== undefined && Math.abs(d.r.x - label.r.x) <= 4 && rightGap <= 8 * fp && Math.abs(first.r.h - label.r.h) <= 0.5 * label.r.h;
+  const order = dIsNextLabelRow || rightGap <= Math.max(downGap * 3, 2 * fp) ? [first, d] : [d, first];
   for (const c of order) {
     if (!c) continue;
     if (c.placeholder) return undefined;
@@ -275,6 +276,9 @@ function plausibleValue(field: PiiField, v: Info): boolean {
       return digits >= 4 || stars;
     case 'account':
       return digits >= 4 || stars || /^[A-Za-z0-9._@-]{4,}$/.test(t.trim());
+    case 'password':
+      // 密碼／驗證碼／PIN：單一 token（不含空白），或圓點
+      return stars || /^\d[\d\s]{2,10}\d$/.test(t.trim()) || (/^\S{3,24}$/.test(t.trim()) && findTerm(t, FORM_CUES) === undefined);
     case 'birthday':
       return digits >= 2 || /[年月]/.test(t);
     case 'name':
@@ -638,22 +642,14 @@ export function explain(rawBoxes: readonly TextBox[], rawCtx: PageContext): { de
       keep(i, KEEP_REASONS.NO_RULE, 0.5);
       continue;
     }
-    // 0800／080x 免付費客服專線是公司電話
-    if ((p.kind === 'phone' || p.kind === 'account') && /(?<!\d)080\d[\s-]?\d{3}[\s-]?\d{3}(?!\d)/.test(digitFixed(i))) {
-      keep(i, KEEP_REASONS.NON_SENSITIVE_NUMBER_LABEL, 0.7);
+    // 0800／080x 免付費客服專線是公司電話（標註指引明列不算）；只比對 080x 開頭的完整號碼，不會吃到 09 手機
+    if ((p.kind === 'phone' || p.kind === 'account') && /(?<!\d)080\d[\s-]?\d{3}[\s-]?\d{3}(?!\d)/.test(digitFixed(i)) && !/(?<!\d)(?:\+?886|0)9\d{2}/.test(digitFixed(i).replace(/[\s-]/g, ''))) {
+      keep(i, KEEP_REASONS.TOLL_FREE_NUMBER, 0.7);
       continue;
     }
-    if (!i.inlinePii && findTerm(i.box.text, ['帳戶', '帳號', 'account', 'acct']) === undefined && (p.reason === 'ACCOUNT_LONG_DIGITS' || p.reason === 'ACCOUNT_PATTERN' || p.reason === 'CARD_LUHN')) {
-      // 訂單編號、發票號碼等：鄰近或同框標籤為非敏感編號時不遮
-      const near = [leftOf(all, i, 400)[0], above(all, i, 2.5 * i.r.h + 12)[0]].filter((x): x is Info => x !== undefined);
-      const nonSensitive =
-        findTerm(i.box.text.replace(/\d/g, ' '), NON_SENSITIVE_NUMBER_LABELS) !== undefined ||
-        near.some((n) => n.piiLabel === undefined && findTerm(n.box.text, NON_SENSITIVE_NUMBER_LABELS) !== undefined);
-      if (nonSensitive) {
-        keep(i, KEEP_REASONS.NON_SENSITIVE_NUMBER_LABEL, 0.6);
-        continue;
-      }
-    }
+    // fail-closed（PM 2026-12-14，捲動外露）：「訂單編號／Invoice／代號」這類非敏感編號標籤，**不得**推翻任何格式型比對
+    // （手機、市話、身分證、卡號、email、帳號樣式）。這類 keep 只能讓原本會被當成一般金額或未知數字的值不遮。
+    // 代價：長的訂單、發票、追蹤號碼若長得像帳號會被遮（誤遮）；漏遮的代價更高。
     const freeText = i.compact.length > 30;
     mask(i, PATTERN_CATEGORY[p.kind], freeText ? REASON_CODES.FREE_TEXT_PII : p.reason, p.reason.endsWith('FORMAT') || p.reason === 'ACCOUNT_LONG_DIGITS' ? 0.7 : 0.97);
   }
@@ -662,6 +658,7 @@ export function explain(rawBoxes: readonly TextBox[], rawCtx: PageContext): { de
   for (const i of all) {
     if (decided.has(i.box.id) || i.placeholder || i.piiLabel) continue;
     if (containsSecret(i.box.text)) mask(i, 'password_field', REASON_CODES.FREE_TEXT_SECRET, 0.8);
+    else if (PLATE_RE.test(i.box.text.normalize('NFKC').toUpperCase())) mask(i, 'personal_info', REASON_CODES.PLATE_PATTERN, 0.7);
     else if (looksLikeAddress(i.box.text)) mask(i, 'personal_info', REASON_CODES.ADDRESS_PATTERN, 0.75, undefined, i.inlinePii ? inlineValueSpan(i.box.text) : undefined);
     else if (!i.amount && looksLikeName(i.box.text)) mask(i, 'personal_info', REASON_CODES.NAME_PATTERN, 0.6, undefined, i.inlinePii ? inlineValueSpan(i.box.text) : undefined);
     else if (!i.amount && containsEmbeddedName(i.box.text)) mask(i, 'personal_info', REASON_CODES.NAME_EMBEDDED, 0.6, undefined, i.inlinePii ? inlineValueSpan(i.box.text) : undefined);
@@ -677,8 +674,62 @@ export function explain(rawBoxes: readonly TextBox[], rawCtx: PageContext): { de
     // 表頭列的「姓名」欄：只遮看起來像人名的格子（避免把股票名稱當人名）
     if (i.piiLabel === 'name' && headerRowsEarly.some((r) => r.cells.includes(i)) && !looksLikeName(v.box.text)) continue;
     // 標籤旁是一般金額或已判為不敏感的編號時，不因標籤而遮
-    if (decided.get(v.box.id)?.reason === KEEP_REASONS.NON_SENSITIVE_NUMBER_LABEL) continue;
+    if (decided.get(v.box.id)?.reason === KEEP_REASONS.TOLL_FREE_NUMBER) continue;
     mask(v, PII_FIELD_CATEGORY[i.piiLabel], PII_FIELD_REASON[i.piiLabel], 0.85);
+  }
+
+  // 3b) 欄標題是個資標籤（客戶編號、Member ID、保單號碼…）：沿同欄往上找，遇到個資標籤就遮（ADR-014）。
+  //     只穿過「緊密排列的格子」（相鄰兩格的垂直間隔 ≤ 4 行高），表格外的標籤不算。
+  for (const o of all) {
+    if (decided.get(o.box.id)?.action === 'mask' || o.placeholder || isAnyLabel(o) || o.compact.length === 0 || o.compact.length > 40) continue;
+    const colAbove = all.filter((c) => c !== o && c.r.y + c.r.h <= o.r.y + 2 && xOverlap(c.r, o.r) > Math.min(8, 0.3 * Math.min(c.r.w, o.r.w))).sort((p, q) => q.r.y - p.r.y);
+    let prev = o;
+    const between: Info[] = [];
+    let crossedHeader = false;
+    for (const c of colAbove.slice(0, 40)) {
+      if (prev.r.y - (c.r.y + c.r.h) > 4 * Math.max(o.r.h, c.r.h)) break;
+      prev = c;
+      if (!c.piiLabel) {
+        if (isAnyLabel(c)) break; // 別的標籤：這一欄不屬於任何個資標籤
+        if (headerRowsEarly.some((r) => r.cells.includes(c))) crossedHeader = true;
+        between.push(c);
+        continue;
+      }
+      // 值的樣式判準弱的欄位（姓名、地址、生日、其他個資）不可穿過別的表頭列；格式型欄位靠下面的同質檢查
+      // 姓名（要通過 looksLikeName）與像日期的生日也算強判準
+      const strongValue = ['account', 'id', 'phone', 'email', 'card', 'password', 'name'].includes(c.piiLabel) || (c.piiLabel === 'birthday' && /\d{1,4}[\/.-]\d{1,2}[\/.-]\d{1,4}|\d+年\d+月/.test(o.box.text));
+      if (crossedHeader && !strongValue) break;
+      const field = c.piiLabel;
+      if (c.compact.length > 14 || !plausibleValue(field, o)) break;
+      // 鍵值式標籤（同列右邊緊接著就有值，例如「Passcode｜797298」）不是欄標題
+      const fpc = Math.max(c.box.fontPx, c.r.h / 1.2);
+      if (rightOf(all, c, 8 * fpc).some((r) => !isAnyLabel(r) && Math.abs(r.r.h - c.r.h) <= 0.5 * c.r.h)) break;
+      if (field === 'name' && !looksLikeName(o.box.text)) break;
+      // 同質欄：中間每一格也都要像同一種值（避免穿過別的區塊接到遠處的標籤）
+      if (between.some((b) => isAnyLabel(b) || !plausibleValue(field, b) || (field === 'name' && !looksLikeName(b.box.text)))) break;
+      // 欄標題下方第一格要對齊（左緣、右緣或中心差 < 2 個字寬）
+      const first = between[between.length - 1] ?? o;
+      const tol = 2 * Math.max(c.box.fontPx, first.box.fontPx);
+      if (Math.min(Math.abs(c.r.x - first.r.x), Math.abs(c.r.x + c.r.w - first.r.x - first.r.w), Math.abs(c.cx - first.cx)) > tol) break;
+      if (decided.get(o.box.id)?.reason === KEEP_REASONS.TOLL_FREE_NUMBER) break;
+      mask(o, PII_FIELD_CATEGORY[field], PII_FIELD_REASON[field], 0.8);
+      break;
+    }
+  }
+  // 3c) 驗證碼輸入格（一格一碼，≥4 格同列，上方有「驗證碼／code」）與備用碼清單（4-4 分組，頁面有「備用碼／backup code」）
+  const codeCue = (i: Info) => /驗證碼|認證碼|一次性|otp|passcode|verification|security\s?code|enter\s?(the\s)?code|code\s(sent|has been sent)/i.test(i.box.text);
+  const digitCells = all.filter((i) => /^\d$/.test(i.compact));
+  for (const c of digitCells) {
+    if (decided.get(c.box.id)?.action === 'mask') continue;
+    const row = digitCells.filter((o) => Math.abs(o.cy - c.cy) < 0.4 * Math.max(o.r.h, c.r.h) && Math.abs(o.r.h - c.r.h) < 0.3 * c.r.h).sort((p, q) => p.r.x - q.r.x);
+    if (row.length < 3) continue; // 部分輸入（6 格只填了 3 格）也算
+    const gaps = row.slice(1).map((o, k) => o.r.x - ((row[k] as Info).r.x + (row[k] as Info).r.w));
+    if (gaps.some((g) => g > 6 * c.r.h)) continue;
+    if (!all.some((o) => codeCue(o) && o.r.y < c.r.y && c.r.y - o.r.y < 14 * c.r.h)) continue;
+    for (const o of row) mask(o, 'password_field', REASON_CODES.CODE_CELLS, 0.85);
+  }
+  if (all.some((i) => /備用碼|備用驗證碼|復原碼|backup\s?codes?|recovery\s?codes?/i.test(i.box.text))) {
+    for (const i of all) if (/^[a-z0-9]{4}[\s-][a-z0-9]{4}$/i.test(i.compact.length ? i.box.text.normalize('NFKC').trim() : '') && /\d/.test(i.box.text)) mask(i, 'password_field', REASON_CODES.CODE_CELLS, 0.85);
   }
 
   // 4) 個資填寫頁 → 預遮所有輸入欄位的值

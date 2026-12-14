@@ -12,6 +12,12 @@ export const CONFIG = {
    * 密集畫面的整頁 OCR（場景切換）可能需要數秒，設太短會把「慢」誤判成「卡住」（ADR-005 §6）。
    */
   analysisTimeoutMs: 15000,
+  /**
+   * rec 時間預算（ADR-005 補充 B）：從擷取時間起算，超過就不再送新的 rec 批次；
+   * 還沒辨識的 det 框一律以 unknown_sensitive 整框遮蔽，這一幀照常放行（只會多遮）。
+   * 留給 classify、planMasks、驗證與放行的餘裕 = frameDeadlineMs − recBudgetMs。
+   */
+  recBudgetMs: 1100,
   /** 自檢：1080p 約 400 字合成畫面的整頁處理 p95 必須小於此值（ADR-005 §5）。 */
   selftestP95MaxMs: 1000,
   /** 心跳（走信令 WebSocket，ADR-002 §7）。 */
@@ -19,7 +25,6 @@ export const CONFIG = {
   heartbeatTimeoutMs: 5000,
   /** 等待管理者加入多久後顯示提示。 */
   viewerJoinHintMs: 60_000,
-  ocrLangs: 'chi_tra+eng',
   /** 不透明遮罩色，與 tokens.css --mask-fill (#3d434c) 一致。 */
   maskColor: [0x3d, 0x43, 0x4c] as const,
 };

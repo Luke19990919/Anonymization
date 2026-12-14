@@ -6,10 +6,12 @@
   "scripts": {
     "test": "vitest run",
     "typecheck": "tsc -p .",
-    "check": "vitest run --reporter=verbose"
+    "check": "vitest run --reporter=verbose",
+    "e2e": "node e2e/strict-e2e.mjs"
   },
   "devDependencies": {
     "@types/node": "^22.20.8",
+    "playwright-core": "1.66.0",
     "typescript": "^5.9.0",
     "vitest": "^3.2.0"
   }

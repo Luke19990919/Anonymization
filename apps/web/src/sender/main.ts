@@ -109,6 +109,7 @@ async function goSelfcheck(): Promise<void> {
   };
 
   $('#selfcheck-alert-slot').replaceChildren();
+  for (const id of ['compute', 'model']) delete $(`[data-check="${id}"]`).dataset.diag;
   setCheck('browser', 'running', t('sender.selfcheck.status.running'));
   if (missingApis()) return fail('browser', 'sender.selfcheck.browser.fail');
   // ADR-004 補充 A／ADR-011 §5：縮放與螢幕檢查只在 Chromium 驗證過；其他瀏覽器在這裡就擋下。
@@ -133,6 +134,10 @@ async function goSelfcheck(): Promise<void> {
     if (import.meta.env.VITE_PERF_PROBE === '1') (globalThis as { __anonWarmupMs?: number }).__anonWarmupMs = started.warmupMs;
   } catch (e) {
     const code = e instanceof Error ? e.message : '';
+    // 診斷代碼記在檢查項目上（data-diag，供 QA／支援查看）；不顯示原始錯誤訊息
+    const diag = (e as { diag?: string }).diag ?? 'UNKNOWN';
+    $('[data-check="model"]').dataset.diag = diag;
+    $('[data-check="compute"]').dataset.diag = diag;
     if (code === 'no_webgpu') return blockNoGpu();
     setCheck('compute', 'fail', t('sender.selfcheck.compute.fail'));
     return fail('model', 'sender.selfcheck.model.fail');
@@ -175,7 +180,7 @@ async function hasWebGpu(): Promise<boolean> {
 function blockNoGpu(): void {
   setCheck('compute', 'fail', t('sender.selfcheck.gpu.fail'));
   const base = 'sender.selfcheck.gpu.fail';
-  const box = el('div', { class: 'alert', 'data-tone': 'danger', role: 'alert' });
+  const box = el('div', { class: 'alert', 'data-tone': 'warning', role: 'alert' });
   const title = el('p', { class: 'alert__title' });
   setCopy(title, `${base}.title`);
   const body = el('div', { class: 'alert__body stack' });

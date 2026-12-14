@@ -7,6 +7,36 @@ import type { DetBox, RecResult } from './ppocr';
 
 type Entry = { w: number; h: number; bytes: Uint8Array; result: RecResult };
 
+/**
+ * 捲動時 det 框相對字形會有 ±1 px 抖動，框內裁切因此不會逐位元組相同。所以快取鍵改用框內的「墨水緊框」：
+ * 與框背景（四角中位亮度）差 ≥ INK_DELTA 的像素範圍。門檻刻意很低（12），淡灰字也算墨水，
+ * 所以緊框外只剩幾乎純背景；緊框內 RGBA 逐位元組相同（加上背景亮度相同），代表框裡的字完全一樣。
+ */
+export const INK_DELTA = 12;
+
+export function inkBox(luma: Uint8Array, W: number, b: DetBox): { box: DetBox; bg: number } | null {
+  const c = [luma[b.y0 * W + b.x0]!, luma[b.y0 * W + b.x1 - 1]!, luma[(b.y1 - 1) * W + b.x0]!, luma[(b.y1 - 1) * W + b.x1 - 1]!].sort(
+    (p, q) => p - q,
+  );
+  const bg = (c[1]! + c[2]!) >> 1;
+  let x0 = b.x1;
+  let y0 = b.y1;
+  let x1 = b.x0 - 1;
+  let y1 = b.y0 - 1;
+  for (let y = b.y0; y < b.y1; y++) {
+    const row = y * W;
+    for (let x = b.x0; x < b.x1; x++) {
+      if (Math.abs(luma[row + x]! - bg) >= INK_DELTA) {
+        if (x < x0) x0 = x;
+        if (x > x1) x1 = x;
+        if (y < y0) y0 = y;
+        if (y > y1) y1 = y;
+      }
+    }
+  }
+  return x1 < x0 ? null : { box: { x0, y0, x1: x1 + 1, y1: y1 + 1 }, bg };
+}
+
 /** 取出框內 RGBA（列優先、連續）。 */
 export function cropBytes(px: Uint8Array, W: number, b: DetBox): Uint8Array {
   const w = b.x1 - b.x0;
@@ -33,40 +63,58 @@ function same(a: Uint8Array, b: Uint8Array): boolean {
 }
 
 export class RecCache {
+  /** 本幀與前一幀的條目（ADR-005 補充 B：兩代，捲動時半像素相位交替、或捲回原位時可以命中）。 */
   private map = new Map<string, Entry[]>();
+  private prev = new Map<string, Entry[]>();
 
   clear(): void {
     this.map.clear();
+    this.prev.clear();
   }
 
   /**
    * 依框查快取：hit 的直接給結果，miss 的交給 recognize（同順序）。
-   * 完成後快取只保留本幀的框（舊的全部丟掉）。
+   * **只沿用文字**（RecResult 不含座標）：框的位置與寬度一律由呼叫端用當前幀的 det 決定。
+   * recognize 對預算內來不及辨識的框回傳 null：結果維持 null、不進快取，下一幀再辨識。
+   * 完成後快取保留兩代：本幀的框成為新一代，上一代的條目再留一幀。
    */
   async resolve(
     px: Uint8Array,
     W: number,
     boxes: readonly DetBox[],
-    recognize: (miss: DetBox[]) => Promise<RecResult[]>,
-  ): Promise<{ results: RecResult[]; recomputed: number }> {
+    recognize: (miss: DetBox[]) => Promise<(RecResult | null)[]>,
+    luma?: Uint8Array,
+  ): Promise<{ results: (RecResult | null)[]; recomputed: number; skipped: number }> {
     const keys = boxes.map((b) => {
-      const bytes = cropBytes(px, W, b);
-      return { bytes, key: `${b.x1 - b.x0}x${b.y1 - b.y0}:${hashBytes(bytes)}`, w: b.x1 - b.x0, h: b.y1 - b.y0 };
+      // 有亮度圖時用墨水緊框當鍵（抗 det 抖動）；沒有墨水的框以整框為鍵
+      const ink = luma ? inkBox(luma, W, b) : null;
+      const k = ink?.box ?? b;
+      const bytes = cropBytes(px, W, k);
+      const tag = ink ? `i${ink.bg}` : 'b';
+      return { bytes, key: `${tag}:${k.x1 - k.x0}x${k.y1 - k.y0}:${hashBytes(bytes)}`, w: k.x1 - k.x0, h: k.y1 - k.y0 };
     });
-    const results: (RecResult | undefined)[] = keys.map(({ key, bytes }) => this.map.get(key)?.find((e) => same(e.bytes, bytes))?.result);
+    const find = (m: Map<string, Entry[]>, key: string, bytes: Uint8Array) => m.get(key)?.find((e) => same(e.bytes, bytes))?.result;
+    const results: (RecResult | null)[] = keys.map(({ key, bytes }) => find(this.map, key, bytes) ?? find(this.prev, key, bytes) ?? null);
     const missIdx = results.flatMap((r, i) => (r ? [] : [i]));
+    let skipped = 0;
     if (missIdx.length) {
       const fresh = await recognize(missIdx.map((i) => boxes[i]!));
       if (fresh.length !== missIdx.length) throw new Error('rec_length_mismatch');
-      missIdx.forEach((i, k) => (results[i] = fresh[k]));
+      missIdx.forEach((i, k) => {
+        results[i] = fresh[k] ?? null;
+        if (!fresh[k]) skipped++;
+      });
     }
     const next = new Map<string, Entry[]>();
     keys.forEach(({ key, bytes, w, h }, i) => {
+      const r = results[i];
+      if (!r) return;
       const list = next.get(key) ?? next.set(key, []).get(key)!;
-      if (!list.some((e) => same(e.bytes, bytes))) list.push({ w, h, bytes, result: results[i]! });
+      if (!list.some((e) => same(e.bytes, bytes))) list.push({ w, h, bytes, result: { text: r.text, confidence: r.confidence } });
     });
+    this.prev = this.map;
     this.map = next;
-    return { results: results as RecResult[], recomputed: missIdx.length };
+    return { results, recomputed: missIdx.length - skipped, skipped };
   }
 }
 

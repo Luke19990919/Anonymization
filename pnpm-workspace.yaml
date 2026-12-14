@@ -4,10 +4,9 @@ packages:
   - "services/*"
   - "tests/*"
 
-# esbuild/workerd 需下載平台二進位檔；tesseract.js 的 postinstall 非必要，不執行
+# esbuild/workerd 需下載平台二進位檔（tesseract.js 已移除，ADR-013 §5）
 allowBuilds:
   esbuild: true
   workerd: true
-  tesseract.js: false
   # onnxruntime-web 間接相依；postinstall 只是版本提示，不需要執行
   protobufjs: false

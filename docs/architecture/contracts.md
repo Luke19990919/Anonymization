@@ -130,7 +130,7 @@ type FrameState = 'CAPTURED'|'TRIAGED'|'FULL_ANALYSIS'|'MASK_READY'|'SANITIZED'|
 ### v0.7（2026-12-14，PM 核准；提案者：AI 科學家）
 
 1. `PageContext` 新增必填欄位 `dpiScale`，值與 `planMasks` 的 dpiScale 相同（網頁版為 ADR-004 的 dpr×s）。policy 的距離與字高門檻以邏輯 px 調校，入口會依 dpiScale 正規化。沒有傳入時，高 DPI 畫面的標籤會漏判。
-2. **OCR adapter 的輸出單位是「行內片段」，不是 tesseract 的 word**：同一行中，間距小於 1.0 倍行高的相鄰 word 要合併成一個 TextBox（保留 `chars` 字元框，讓 span 只遮值）。理由：tesseract 會把中文切成單字，word 層級在 12–16px 的端到端召回只有 54–68%，合併後 16px 達 100%（AI 科學家實測，報告見 tests/routing-recall/ocr-boundary/）。
+2. **OCR adapter 的輸出單位是「行內片段」，不是 tesseract 的 word**：同一行中，間距小於 1.0 倍行高的相鄰 word 要合併成一個 TextBox（保留 `chars` 字元框，讓 span 只遮值）。理由：tesseract 會把中文切成單字，word 層級在 12–16px 的端到端召回只有 54–68%，合併後 16px 達 100%（AI 科學家實測，報告見 tests/routing-recall/ocr-boundary/）。 〔tesseract 路徑已移除（ADR-013 §5）〕
 
 ### v0.8（2026-12-14，PM 決定，依 ADR-010）
 

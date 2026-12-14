@@ -19,3 +19,11 @@ datasets/synthetic/out/
 # Rust
 /target/
 tests/routing-recall/out/
+
+# 本機專用：團隊對話編號與 Cursor 工作設定（含個人 session id，不提交）
+.team/
+.vscode/
+
+# Python bytecode
+__pycache__/
+*.pyc
