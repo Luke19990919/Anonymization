@@ -7,6 +7,7 @@
  *          不是重新評分 holdout-A。
  *   b    ：src/holdout-b（標註者 B）——同上。
  *   x, y ：src/train-x、src/train-y（第二輪新增的獨立撰寫者，只看過標註指引、schema、fake）。
+ *   z1, z2, z3：src/train-z1／z2／z3（第三輪新增的獨立撰寫者：通訊與通知／填寫中的表單／自由版面；隔離條件同上）。
  * holdout-C 的生成器永遠不讀（凍結，語意模型完成後才在 holdout-C 上驗收一次）。
  *
  * 用法：
@@ -49,10 +50,39 @@ async function load(): Promise<{ source: string; scenes: Scene[] }> {
     case 'x': return { source, scenes: (await import('../../../datasets/synthetic/src/train-x/generate.js')).generateTrainX(seed, count) };
     // @ts-ignore 同上
     case 'y': return { source, scenes: (await import('../../../datasets/synthetic/src/train-y/generate.js')).generateTrainY(seed, count) };
+    // @ts-ignore 第三輪新增的生成器（獨立撰寫者），檔案可能尚未存在
+    case 'z1': return { source, scenes: (await import('../../../datasets/synthetic/src/train-z1/generate.js')).generateTrainZ1(seed, count) };
+    // @ts-ignore 同上
+    case 'z2': return { source, scenes: (await import('../../../datasets/synthetic/src/train-z2/generate.js')).generateTrainZ2(seed, count) };
+    // @ts-ignore 同上
+    case 'z3': return { source, scenes: (await import('../../../datasets/synthetic/src/train-z3/generate.js')).generateTrainZ3(seed, count) };
     default: throw new Error(`未知來源 ${source}（holdout-C 的生成器不可讀）`);
   }
 }
 
+/** 指引 v3.1 第 1 條：fragment、字元數 ≤ 4、沒有遮蔽殘留標記、附近沒有標籤 → optional。 */
+function shortFragment(sc: Scene, b: TextBox): boolean {
+  const t = sc.truth[b.id];
+  if (!t?.fragment || !t.sensitive) return false;
+  const compact = b.text.replace(/[\s…]/g, '').replace(/\.{3}$/, '');
+  if ([...compact].length > 4 || /[•●*＊X]/.test(compact)) return false;
+  const f = b.fontPx || b.rect.h / 1.2;
+  const near = sc.boxes.some((o) => {
+    if (o.id === b.id || sc.truth[o.id]?.kind !== 'label') return false;
+    const vOverlap = Math.min(o.rect.y + o.rect.h, b.rect.y + b.rect.h) - Math.max(o.rect.y, b.rect.y) > 0.4 * Math.min(o.rect.h, b.rect.h);
+    const hOverlap = Math.min(o.rect.x + o.rect.w, b.rect.x + b.rect.w) - Math.max(o.rect.x, b.rect.x) > 0;
+    const leftAdj = vOverlap && o.rect.x + o.rect.w <= b.rect.x + 2 && b.rect.x - (o.rect.x + o.rect.w) <= 8 * f;
+    const aboveAdj = hOverlap && o.rect.y + o.rect.h <= b.rect.y + 2 && b.rect.y - (o.rect.y + o.rect.h) <= 1.5 * f;
+    return leftAdj || aboveAdj;
+  });
+  return !near;
+}
+
+// 不看標籤的形狀規則 A／C／D 的實驗開關（ADR-014 補充 B，PM 裁定依 A → C 順序拿掉）
+{
+  const off = process.argv.indexOf('--no-label-off'); // 例如 --no-label-off AC：關掉 A 和 C
+  if (off >= 0) { const r = (await import('../../../packages/privacy-core/src/policy/text.js')).NO_LABEL_RULES; for (const k of process.argv[off + 1] ?? '') if (k in r) (r as Record<string, boolean>)[k] = false; }
+}
 const { source, scenes } = await load();
 const lines: string[] = [];
 let nb = 0;
@@ -69,7 +99,8 @@ for (const sc of scenes) {
     rows.push({
       id: b.id, t: b.text, x: b.rect.x, y: b.rect.y, w: b.rect.w, h: b.rect.h, f: b.fontPx,
       rule: d?.action === 'mask' ? 1 : 0, reason: d?.reason ?? 'NONE',
-      y_: t.sensitive ? 1 : 0, opt: t.optional ? 1 : 0, kind: t.kind,
+      y_: t.sensitive ? 1 : 0, opt: t.optional || t.kind === 'notification_meta' ? 1 : 0, kind: t.kind, // notification_meta 依 schema 定義一律 optional（各撰寫者的標法不一致）
+      opt31: t.optional || t.kind === 'notification_meta' || shortFragment(sc, b) ? 1 : 0, frag: t.fragment ? 1 : 0, // 指引 v3.1：過短片段視為 optional
     });
   }
   nb += rows.length;

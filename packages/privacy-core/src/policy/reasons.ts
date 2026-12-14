@@ -23,6 +23,7 @@ export const REASON_CODES = {
   ACCOUNT_PATTERN: 'ACCOUNT_PATTERN', // 連字號分組的長數字
   ACCOUNT_LONG_DIGITS: 'ACCOUNT_LONG_DIGITS', // 10–16 位連續數字，無反證標籤
   ACCOUNT_MASKED: 'ACCOUNT_MASKED', // ****1234
+  ACCOUNT_SHAPE: 'ACCOUNT_SHAPE', // 形狀像證件或帳號的獨立字串（1–3 個英文字母接 6–9 位數字），不看標籤（ADR-014 補充 B 第 2 點）
   // 標籤旁的值
   LABEL_ADJ_ID: 'LABEL_ADJ_ID',
   LABEL_ADJ_PHONE: 'LABEL_ADJ_PHONE',
@@ -58,6 +59,7 @@ export const REASON_CODES = {
   NAME_PATTERN: 'NAME_PATTERN', // 單獨的人名方框（常見姓氏＋1–3 字，或英文「名 姓」）
   NAME_EMBEDDED: 'NAME_EMBEDDED', // 句子中的人名（轉帳給 X、X 回覆了你）
   FREE_TEXT_SECRET: 'FREE_TEXT_SECRET', // 句子中的密碼／驗證碼
+  WRAPPED_NUMBER: 'WRAPPED_NUMBER', // 換行拆成兩行的號碼：相鄰兩行接起來才符合格式（ADR-014 補充 B，R7）
   // 一般個資樣式出現在自由文字中
   FREE_TEXT_PII: 'FREE_TEXT_PII',
 } as const;

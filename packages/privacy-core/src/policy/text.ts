@@ -89,7 +89,7 @@ export type PatternHit =
   | { kind: 'email'; reason: 'EMAIL_PATTERN' }
   | { kind: 'card'; reason: 'CARD_LUHN' | 'CARD_FORMAT' | 'CARD_MASKED' }
   | { kind: 'phone'; reason: 'PHONE_MOBILE' | 'PHONE_LANDLINE' | 'PHONE_MASKED' }
-  | { kind: 'account'; reason: 'ACCOUNT_PATTERN' | 'ACCOUNT_LONG_DIGITS' | 'ACCOUNT_MASKED' }
+  | { kind: 'account'; reason: 'ACCOUNT_PATTERN' | 'ACCOUNT_LONG_DIGITS' | 'ACCOUNT_MASKED' | 'ACCOUNT_SHAPE' }
   | { kind: 'password'; reason: 'PASSWORD_DOTS' };
 
 export function luhnValid(digits: string): boolean {
@@ -145,6 +145,124 @@ export function detectPattern(raw: string): PatternHit | undefined {
     if (hit && hit.kind !== 'account' && hit.kind !== 'password') return hit;
   }
   return first;
+}
+
+/**
+ * ADR-014 補充 B：在 detectPattern 之外再加的 fail-closed 比對（只加遮）。
+ * R1 OCR 字元混淆、R2 使用者名稱、R4 遮蔽殘留、R5 截斷、第 9 類（形狀像證件或帳號的獨立字串）。
+ * 先跑原本的 detectPattern；沒命中（或只命中帳號）時才看這裡。
+ */
+export function detectPatternWide(raw: string, opts: { noLabelIds?: boolean } = {}): PatternHit | undefined {
+  const base = detectPattern(raw);
+  if (base && base.kind !== 'account') return base;
+  const t = raw.normalize('NFKC');
+  // R1：數字環境裡的字母混淆（971.5SS.0133、0943-SSB-398、末四碼 SS77）；email 網域的 c0m／0rg
+  const fixed = numericRunFix(t);
+  const emailFixed = fixed.replace(/@([A-Za-z0-9.-]+)/g, (_m, d: string) => '@' + d.replace(/0/g, 'o').replace(/[1|]/g, 'l'));
+  for (const v of [fixed, emailFixed]) {
+    if (v === t) continue;
+    const hit = detectPattern(v);
+    if (hit && hit.kind !== 'account') return hit;
+    if (hit && !base) return hit;
+  }
+  if (base) return base;
+  const tm = fixed.replace(/[•●⚫○◦＊]/g, '*');
+  // R4：遮蔽殘留（SSN 的 XXX-XX-dddd、北美電話 •••-•••-dddd、「account •••」）
+  if (/(?<![0-9*X])(?:X{3}|\*{3})[-\s](?:X{2}|\*{2})[-\s]\d{4}(?!\d)/i.test(tm)) return { kind: 'id', reason: 'ID_FOREIGN_FORMAT' };
+  if (/(?<![\d*])\*{3}[-.\s]\*{3}[-.\s]\d{2,4}(?!\d)/.test(tm)) return { kind: 'phone', reason: 'PHONE_MASKED' };
+  if (/(?:\b(?:account|acct|a\/c|card)\b|帳號|帳戶|卡號)\s*(?:no\.?|number|#|ending(?:\s?in)?)?\s*[:：]?\s*(?:\*{3,}|[•●]+\s*(?:…|\.\.\.)?\s*$)/i.test(t.replace(/[⚫○◦]/g, '•')) && /\*{3,}|[•●]/.test(tm.replace(/\*/g, '•')) && !/\s\*\s*$/.test(t)) return { kind: 'account', reason: 'ACCOUNT_MASKED' };
+  // 卡號只露前兩段（「您的信用卡 5555 8801 消費」）、遮蔽殘留的證號（E23**、K85****145）
+  if (/(?:信用卡|金融卡|卡號|\bcard(?:\s*no\.?|\s*number)?)\s*[:：]?\s*\d{4}[\s-]?[\d*]{4}(?![\d.,])/i.test(tm)) return { kind: 'card', reason: 'CARD_MASKED' };
+  if (/^[A-Z0-9]{1,4}\*{2,}[A-Z0-9]{0,5}$/.test(tm.trim().toUpperCase())) return { kind: 'account', reason: 'ACCOUNT_MASKED' };
+  // R5：截斷的手機、市話、北美號碼（省略號結尾，或整框只剩號碼開頭）
+  const ell = /(?:…|\.\.\.)\s*$/.test(tm.trim()) || /(?:…|\.\.\.)/.test(tm);
+  const phonePrefix = /(?<![\d*])(?:\+?886[\s-]?\(?0?\)?\d{1,2}[\s-]?[\d*][\d*\s-]*|09[\d*]{2}[\s-]?[\d*][\d*\s-]*|0\d{1,2}-\d{3,}[\d\s-]*|\(0\d{1,2}\)\s?\d{2,}[\d\s-]*|\(\d{3}\)\s?\d[\d\s.-]*|\(\d{3}(?=\s*(?:…|\.\.\.|$)))/;
+  if (ell && phonePrefix.test(tm)) return { kind: 'phone', reason: 'PHONE_MASKED' };
+  const whole = tm.trim();
+  if (/^(?:\+?886[\s-]?9[\d\s-]{2,}|09\d{2}[\s-]?\d{1,3}[\s-]?\d{0,3}|\(\d{3}\)\s?\d{1,3}[-.]?\d{0,4}|\d{3}[.-]\d{3}[.-]\d{0,4}|\(0\d{1,2}\)\s?\d{2,}[\d-]*)\|?$/.test(whole) && whole.replace(/\s/g, '').length >= 5) return { kind: 'phone', reason: 'PHONE_MASKED' };
+  // R5：轉帳對象或撥打對象被截斷（「轉帳到 919-42…」「Wire to account 9020-36…」「Call me at +88…」）
+  if (ell && /(?:轉帳到|轉入|匯到|匯款至|wire\s+to|transfer\s+to|send\s+to)\s*(?:account|帳號|帳戶)?\s*[:：]?\s*\d[\d\s-]*(?:…|\.\.\.)/i.test(tm)) return { kind: 'account', reason: 'ACCOUNT_MASKED' };
+  if (ell && /(?:call|text|撥打|電話|手機|聯絡|tel|phone|mobile|contact\s*(?:number|no\.?)|number)\b.{0,20}?\+?\d[\d\s()-]*(?:…|\.\.\.)/i.test(tm)) return { kind: 'phone', reason: 'PHONE_MASKED' };
+  // 部分 SSN（捲動或欄寬切掉一邊）：847-06-87、47-06-8796、551-06-（排除合理的日期）
+  if (/^(?:\d{3}-\d{2}-\d{0,4}|\d{2}-\d{2}-\d{4}|\d{3}-\d{2}-?)$/.test(whole) && !isPlausibleDate(whole)) return { kind: 'id', reason: 'ID_FOREIGN_FORMAT' };
+  // 驗證錯誤訊息回顯的無效 email（「"felix.duarte5example.com" is not a valid email」）
+  if (/不是有效的電子|不是有效的?\s*email|not\s+a\s+valid\s+e-?mail|invalid\s+e-?mail/i.test(t) && /[「"“'][^「」"“”']{4,}[」"”']/.test(t)) return { kind: 'email', reason: 'EMAIL_PATTERN' };
+  // 個人頁面網址（portfolio.example.net/hsinming.li、/u/tzuan_hsieh2、/in/…）
+  if (/(?:https?:\/\/)?(?:www\.)?[a-z0-9-]+(?:\.[a-z0-9-]+)+\/(?:(?:u|user|users|in|profile|people|@)\/[\w.-]+|@?[a-z][a-z0-9]*[._][\w.]*|@?[a-z]+\d{1,4})\/?$/i.test(whole)) return { kind: 'account', reason: 'ACCOUNT_PATTERN' };
+  // R5：截斷的 email（本地部分＋@、不完整網域、「<本地部分…」）
+  if (/[a-z0-9._%+-]{2,}@[a-z0-9-]*(?:\.[a-z0-9-]*)*(?=$|[\s"'」”>)…]|\.\.\.)/i.test(fixed)) return { kind: 'email', reason: 'EMAIL_PATTERN' };
+  if (/<[a-z0-9._%+-]{2,}(?:@[^>\s]*)?(?:…|\.\.\.|$)/i.test(fixed.trim())) return { kind: 'email', reason: 'EMAIL_PATTERN' };
+  if (/^@[a-z0-9-]+\.[a-z0-9.-]*(?:>|…|\.\.\.)?$/i.test(whole)) return { kind: 'email', reason: 'EMAIL_PATTERN' };
+  // R2：@handle（不是 email 的網域）、「加我／add me／我的帳號是…」
+  const handle = /(?<![\w.@])@([a-z0-9][a-z0-9._]{2,29})(?![\w@])/i.exec(t);
+  if (handle && ((handle[1] as string).match(/[a-z]/gi)?.length ?? 0) >= 1 && (handle[1] as string).length >= 4 && !/^\d{1,2}(?:am|pm)$/i.test(handle[1] as string) && !/@[a-z0-9-]+\.(?:com|org|net|tw|io)\b/i.test(t)) return { kind: 'account', reason: 'ACCOUNT_PATTERN' };
+  if (/(?:add\s?me\b|加我|我的帳號(?:是)?|帳號是|my\s(?:user\s?name|handle|id)\s+is|account\s?id\s*(?:is)?)\s*[:：]?\s*@?[A-Za-z0-9][\w.-]{2,}/i.test(t)) return { kind: 'account', reason: 'ACCOUNT_PATTERN' };
+  // R0b：句中或同框的「可識別個人編號」標籤＋值（employee id E46727、member # CX-428055、Member no.3379165604、Medical record no.：MRN-…）
+  if (/(?:\b(?:travel\s+document|passport|employee|staff|student|member(?:ship)?|loyalty(?:\sprogram)?|badge|household(?:\sregistration)?|enrollment|medical\srecord|patient|customer|policy)\s*(?:id|n[o0]\.?|number|#)|職員編號|員工編號|學號|會員號|會員編號|病歷號碼?|保單號碼?|客編)\s*[:：]?\s*(?:[A-Z]{0,4}[-\s]?\d{4,}|[a-z0-9][\w.]{2,}(?:[._]|\d)[\w.]*)/i.test(fixed)) return { kind: 'account', reason: 'ACCOUNT_PATTERN' };
+  // 同上，值是純字母的帳號名稱（員工編號 ihuang、Member no. esato）：值必須是框的最後一個 token
+  if (/(?:\b(?:employee|staff|student|member(?:ship)?|badge|customer)\s*(?:id|n[o0]\.?|number|#)|職員編號|員工編號|會員編號|客編)\s*[:：]?\s*[a-z]{4,20}\s*$/i.test(fixed) && !/\b(?:required|optional|none|n\/a|edit|copy|hidden|unknown)\s*$/i.test(fixed)) return { kind: 'account', reason: 'ACCOUNT_PATTERN' };
+  // 欄位驗證錯誤訊息回顯使用者輸入（"309-55S-" is not valid、0936 985 82 is not a valid phone number、「hsinpo」格式不符）：
+  // 回顯的值若含 3 位以上數字、@、或像帳號名稱／缺 @ 的 email，就是格式型個資
+  {
+    const err = /\bis\s+n[o0]t\s+(?:a\s+)?va[l1I]id|\bis\s+n[o0]\s*$|\bn[o0]t\s+va[l1I]id|\binvalid\b|格式不符|格式錯誤|不是有效|無效的/i;
+    if (err.test(fixed)) {
+      const quoted = /["“「『']([^"”」』']{3,})(?:["”」』']|$)/.exec(t)?.[1];
+      const lead = /^\s*(\S+(?:\s\S+){0,3}?)\s+(?:is\s+n[o0]t|is\s+n[o0]\s*$|格式|不是)/i.exec(t)?.[1];
+      const v = (quoted ?? lead ?? '').trim();
+      const fv = numericRunFix(v);
+      if (v && ((fv.match(/\d/g) ?? []).length >= 3 || /@/.test(v) || /^[a-z][a-z0-9]*[._][a-z0-9._]+$|^[a-z]+\d+$|example\.|mail\./i.test(v) || /^[a-z]{4,20}$/i.test(v) && !!quoted))
+        return /@|example|mail\./i.test(v) ? { kind: 'email', reason: 'EMAIL_PATTERN' } as PatternHit : (fv.match(/\d/g) ?? []).length >= 6 ? { kind: 'phone', reason: 'PHONE_MASKED' } as PatternHit : { kind: 'account', reason: 'ACCOUNT_SHAPE' };
+    }
+  }
+  // 護照號碼黏在標籤後面（PassportX14097274）
+  if (/passport\s*[:：#]?\s*[A-Z]{0,2}\d{7,9}\b/i.test(fixed)) return { kind: 'id', reason: 'ID_FOREIGN_FORMAT' };
+  // 第 9 類形狀的 token 出現在「客戶／會員／病人…」後面，或被引號括住（「C763819」格式不符）
+  if (/(?:\b(?:customer|member|patient|student|employee|client)\b|客戶|會員|病人)\s+[A-Z]{1,3}\d{5,9}\b|[「"“'][A-Z]{1,3}\d{6,9}[」"”']/.test(t)) return { kind: 'account', reason: 'ACCOUNT_SHAPE' };
+  // 第 9 類（ADR-014 補充 B 第 2 點）：形狀像證件或帳號的獨立字串，不看標籤（1–3 個英文字母接 6–9 位數字）
+  const rawWhole = t.trim();
+  if (!opts.noLabelIds) {
+    if (/^[A-Z]{1,3}\d{6,9}$/.test(rawWhole)) return { kind: 'account', reason: 'ACCOUNT_SHAPE' };
+    // PM 裁定（ADR-014 補充 B，第三輪）：另外啟用 A、C、D 三條不看標籤的形狀規則；B（1–3 字母＋4–5 碼）不啟用
+    // C：連字號版本（CX-615616、MRN-2866466）
+    if (NO_LABEL_RULES.C && /^[A-Z]{1,4}-\d{6,9}$/.test(rawWhole)) return { kind: 'account', reason: 'ACCOUNT_SHAPE' };
+    // A：整框只有 6–9 位數字（看起來像日期的 8 碼除外）
+    if (NO_LABEL_RULES.A && /^\d{6,9}$/.test(rawWhole) && !/^(?:19|20)\d{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])$/.test(rawWhole)) return { kind: 'account', reason: 'ACCOUNT_SHAPE' };
+    // D：ddd-dddd 或 ddd-ddddd（977-89742、555-0100）
+    if (NO_LABEL_RULES.D && /^\d{3}-\d{4,5}$/.test(rawWhole)) return { kind: 'account', reason: 'ACCOUNT_SHAPE' };
+  }
+  return undefined;
+}
+
+function isPlausibleDate(s: string): boolean {
+  const m = /^(\d{1,4})-(\d{1,2})-(\d{1,4})$/.exec(s);
+  if (!m) return false;
+  const [a, b, c] = [Number(m[1]), Number(m[2]), Number(m[3])];
+  return (a <= 12 && b <= 31 && (c >= 1900 || m[3]!.length <= 2)) || (a <= 31 && b <= 12) || (a >= 1900 && b <= 12 && c <= 31);
+}
+
+/** 不看標籤的形狀規則開關（PM 裁定啟用 A、C、D；量測用，可個別關掉）。 */
+export const NO_LABEL_RULES: { A: boolean; C: boolean; D: boolean } = { A: true, C: true, D: true };
+/** 舊開關：只控制 C（連字號版本）。 */
+export function setNoLabelIdHyphen(v: boolean): void { NO_LABEL_RULES.C = v; }
+
+/**
+ * R1：一段「以數字為主」的字串（數字、混淆字母、分隔符號），把混淆字母全部換成數字。
+ * 條件：這一段至少 4 個字、真正的數字至少 2 個且占一半以上，避免改到一般英文字。
+ */
+export function numericRunFix(s: string): string {
+  const map: Record<string, string> = { O: '0', o: '0', l: '1', I: '1', '|': '1', S: '5', s: '5', B: '8' };
+  // 一個 token（空白分隔）內的連續段；分隔符號只接受 - . ( )，不跨空白，避免把「is 1234」的 s 也改掉
+  return s.replace(/[0-9OolIS|sB](?:[0-9OolIS|sB]|[-.()](?=[0-9OolIS|sB]))*/g, (run, offset: number) => {
+    const chars = run.replace(/[-.()]/g, '');
+    const digits = (chars.match(/\d/g) ?? []).length;
+    if (chars.length < 4 || digits < 2 || digits * 2 < chars.length) return run;
+    // 前面緊接著英文字（ZB-3782…、ORD-…）：開頭的字母是代碼字首，不換；只換第一個數字之後的混淆字母
+    if (offset > 0 && /[A-Za-z]/.test(s[offset - 1] as string)) {
+      const k = run.search(/\d/);
+      return run.slice(0, k) + run.slice(k).replace(/[OolIS|sB]/g, (c) => map[c] as string);
+    }
+    return run.replace(/[OolIS|sB]/g, (c) => map[c] as string);
+  });
 }
 
 function detectPatternCore(raw: string): PatternHit | undefined {
@@ -302,11 +420,33 @@ export function containsEmbeddedName(raw: string): boolean {
 
 /** 自由文字中的密碼／驗證碼：「wifi 密碼是 tw513326」「OTP 123456」。 */
 export function containsSecret(raw: string): boolean {
-  const t = raw.normalize('NFKC').toLowerCase();
+  const n = raw.normalize('NFKC');
+  // R1：OCR 混淆（8O21B331、c0nfirm、c0de）先換回來再比
+  const t0 = n.toLowerCase();
+  const t1 = numericRunFix(n).toLowerCase().replace(/(?<=[a-z])0(?=[a-z])|(?<=\b[a-z])0(?=[a-z])/g, 'o').replace(/(?<=[a-z])1(?=[a-z])/g, 'l');
+  return secretIn(t0) || (t1 !== t0 && secretIn(t1));
+}
+
+function secretIn(t: string): boolean {
   return (
+    /(確認碼|授權碼|交易授權碼|取件碼|提貨碼|取貨碼|登入碼|動態碼|驗證碼|認證碼)\s*(是|為|:|：)?\s*[a-z0-9]{4,}/.test(t) ||
+    /\d{4,8}\s*[，,。.]?\s*(\d+\s*分鐘內有效|請於.{0,10}(取件|取貨|使用|輸入))/.test(t) ||
+    /複製\s*(驗證碼)?\s*[「"“]?\d{4,8}/.test(t) ||
+    /(security|verification|login|sign[-\s]?in|one[-\s]?time|access|auth\w*|confirmation)\s*code\b.{0,30}?[:：]\s*\d{4,8}\b/.test(t) ||
     /(密碼|password|passcode|pwd|pin碼|驗證碼|otp|安全碼)\s*(是|為|:|：|is)?\s*[a-z0-9!@#$%^&*._-]{4,}/.test(t) ||
     /(your|verification|security|login|sign[-\s]?in|one[-\s]?time|2fa|access|sms)\s*code\s*(is|:|：)?\s*\d{4,8}\b/.test(t) ||
-    /\bpin\s*(code)?\s*(is|:|：)?\s*\d{4,8}\b/.test(t)
+    /\bpin\s*(code)?\s*(is|:|：)?\s*\d{4,8}\b/.test(t) ||
+    // ADR-014 補充 B（R3）：句中的憑證
+    /(密碼|password|passcode|pin)\s*(是|為|:|：|is)?\s*[•●*]{4,}/.test(t) ||
+    /\b\d{4,8}\b[^\d]{0,6}\b(is\s+your|是您的|為您的)\b.{0,30}(code|otp|pin|passcode|碼)/.test(t) ||
+    /(wi[-\s]?fi\s*)?(pw|password|passcode|pass|密碼)\s*[:：]\s*[a-z0-9_.!@#$%-]{4,}/.test(t) && /(wi[-\s]?fi|\bpw\b|door|locker|門禁)/.test(t) ||
+    /(pick[-\s]?up|collection|door|gate|locker|entry|access|wi[-\s]?fi|取件|取貨|門禁|開門|置物櫃)\s*(code|碼|密碼|pw|pass(word)?)?\s*(是|為|:|：|is)?\s*[a-z0-9_!@#$%-]*\d[a-z0-9_!@#$%-]*/.test(t) && /(code|碼|密碼|pw|pass|門禁|wi[-\s]?fi)/.test(t) ||
+    /\buse\s+\d{4,8}\s+to\s+(confirm|verify|sign|log|complete|continue)/.test(t) ||
+    // 簡訊驗證碼被換行切斷（「146085 is your 速達物流 sign-in」「速達物流: use 307373 to」）
+    /^\s*\d{4,8}\s+(is\s+your|是您的|為您的)\b/.test(t) || /\buse\s+\d{4,8}\s+to\s*$/.test(t) ||
+    /\bcopy\s*(code)?\s*["“「]?\d{4,8}\b/.test(t) ||
+    /\bcode\s*(is|:|：)\s*\d{4,8}\b/.test(t) ||
+    /\b\d{4,8}\b\.?\s*(it\s+)?(expires|is\s+valid|never\s+share|don'?t\s+share|do\s+not\s+share)|\d{4,8}\s*[，,。.]?\s*(請勿|勿告知|有效時間|分鐘內有效)/.test(t)
   );
 }
 

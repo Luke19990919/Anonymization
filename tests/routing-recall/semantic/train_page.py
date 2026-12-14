@@ -212,7 +212,10 @@ def score(data, probs, th):
 def evaluate(model, path, reason_vocab):
     data = encode_pages(read_pages([path]), reason_vocab, grow=False)
     probs = predict(model, data)
-    res = {'eval': os.path.basename(path), 'pages': len(data), 'rule_only': score(data, probs, None),
+    pages = read_pages([path])
+    truncated = sum(max(0, len(pg['boxes']) - a.maxboxes) for pg in pages)  # 超過 maxboxes 的方框不會被評分，必須回報
+    np.save(os.path.join(a.out, 'probs-' + os.path.basename(path).replace('.jsonl', '') + '.npy'), np.array(probs, dtype=object), allow_pickle=True)
+    res = {'eval': os.path.basename(path), 'pages': len(data), 'truncated_boxes': truncated, 'rule_only': score(data, probs, None),
            'union': [score(data, probs, th) for th in (0.5, 0.7, 0.8, 0.9, 0.95)]}
     # 依來源版型分層（給錯誤分析用）
     by_layout = collections.defaultdict(list)
