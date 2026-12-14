@@ -1,0 +1,177 @@
+{
+ "model": "hfl/rbt3",
+ "no_rule": false,
+ "params": 38478338,
+ "train_seconds": 390,
+ "train_boxes_model_part": 27318,
+ "dev": "devset.jsonl#layout=broker_trade",
+ "rule_only": {
+  "total_recall": 1.0,
+  "per_kind": {
+   "account": 1.0,
+   "balance_labeled": 1.0,
+   "notification_text": 1.0
+  },
+  "other_amount_retention": 0.9966239027683997,
+  "overmask": 0.004534461910519952
+ },
+ "routed_fraction": 0.9365767359575409,
+ "hybrid": [
+  {
+   "threshold": 0.5,
+   "routed": false,
+   "total_recall": 1.0,
+   "per_kind": {
+    "account": 1.0,
+    "balance_labeled": 1.0,
+    "notification_text": 1.0
+   },
+   "per_kind_n": {
+    "account": [
+     200,
+     200
+    ],
+    "balance_labeled": [
+     1081,
+     1081
+    ],
+    "notification_text": [
+     100,
+     100
+    ]
+   },
+   "other_amount_retention": 0.9949358541525996,
+   "overmask": 0.005038291011688835
+  },
+  {
+   "threshold": 0.3,
+   "routed": false,
+   "total_recall": 1.0,
+   "per_kind": {
+    "account": 1.0,
+    "balance_labeled": 1.0,
+    "notification_text": 1.0
+   },
+   "per_kind_n": {
+    "account": [
+     200,
+     200
+    ],
+    "balance_labeled": [
+     1081,
+     1081
+    ],
+    "notification_text": [
+     100,
+     100
+    ]
+   },
+   "other_amount_retention": 0.9949358541525996,
+   "overmask": 0.005038291011688835
+  },
+  {
+   "threshold": 0.15,
+   "routed": false,
+   "total_recall": 1.0,
+   "per_kind": {
+    "account": 1.0,
+    "balance_labeled": 1.0,
+    "notification_text": 1.0
+   },
+   "per_kind_n": {
+    "account": [
+     200,
+     200
+    ],
+    "balance_labeled": [
+     1081,
+     1081
+    ],
+    "notification_text": [
+     100,
+     100
+    ]
+   },
+   "other_amount_retention": 0.9949358541525996,
+   "overmask": 0.005038291011688835
+  },
+  {
+   "threshold": 0.05,
+   "routed": false,
+   "total_recall": 1.0,
+   "per_kind": {
+    "account": 1.0,
+    "balance_labeled": 1.0,
+    "notification_text": 1.0
+   },
+   "per_kind_n": {
+    "account": [
+     200,
+     200
+    ],
+    "balance_labeled": [
+     1081,
+     1081
+    ],
+    "notification_text": [
+     100,
+     100
+    ]
+   },
+   "other_amount_retention": 0.9949358541525996,
+   "overmask": 0.005038291011688835
+  },
+  {
+   "threshold": 0.5,
+   "routed": true,
+   "total_recall": 1.0,
+   "per_kind": {
+    "account": 1.0,
+    "balance_labeled": 1.0,
+    "notification_text": 1.0
+   },
+   "per_kind_n": {
+    "account": [
+     200,
+     200
+    ],
+    "balance_labeled": [
+     1081,
+     1081
+    ],
+    "notification_text": [
+     100,
+     100
+    ]
+   },
+   "other_amount_retention": 0.9949358541525996,
+   "overmask": 0.005038291011688835
+  },
+  {
+   "threshold": 0.15,
+   "routed": true,
+   "total_recall": 1.0,
+   "per_kind": {
+    "account": 1.0,
+    "balance_labeled": 1.0,
+    "notification_text": 1.0
+   },
+   "per_kind_n": {
+    "account": [
+     200,
+     200
+    ],
+    "balance_labeled": [
+     1081,
+     1081
+    ],
+    "notification_text": [
+     100,
+     100
+    ]
+   },
+   "other_amount_retention": 0.9949358541525996,
+   "overmask": 0.005038291011688835
+  }
+ ]
+}

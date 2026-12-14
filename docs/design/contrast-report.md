@@ -1,6 +1,6 @@
 # 色彩對比驗證報告
 
-產生日期：2026-12-14（更新：加入次要文字 / 提示框底色 8 組）｜來源：`apps/web/src/styles/tokens.css`｜標準：WCAG 2.2 AA（文字 4.5:1；UI 元件／圖示／焦點框 3:1）
+產生日期：2026-12-14（更新：加入畫面更新延遲 stale 2 組，共 79 組）｜來源：`apps/web/src/styles/tokens.css`｜標準：WCAG 2.2 AA（文字 4.5:1；UI 元件／圖示／焦點框 3:1）
 
 驗證方式：用 WCAG 相對亮度公式計算每一組前景和背景，並檢查 `prefers-color-scheme: dark` 區塊是否與 `[data-theme="dark"]` 區塊完全一致。改 token 後請重跑：`python3 -I docs/design/tools/contrast-check.py apps/web/src/styles/tokens.css`（有任何 FAIL 時 exit code 為 1，可接進 CI）。標「參考值」的組合不是 WCAG 要求，只用來確認遮罩塊能和周圍區分。
 
@@ -83,5 +83,7 @@
 | both | `--stage-text` #e7ebf0 | `--stage-bg` #0b0d10 | 16.25 | 4.5 | PASS | 觀看區文字 |
 | both | `--stage-text-muted` #a4aebb | `--stage-bg` #0b0d10 | 8.66 | 4.5 | PASS | 觀看區次要文字 |
 | both | `--mask-fill` #3d434c | `--stage-bg` #0b0d10 | 1.95 | 1.5 | PASS | 遮罩可與黑底區分（參考值） |
+| both | `--stage-warning` #f5b83d | `--stage-bg` #0b0d10 | 10.94 | 3.0 | PASS | 畫面更新延遲：外框／圖示／徽章邊框 |
+| both | `--stage-text-muted` #a4aebb | `--stage-badge-bg-worst` #37393b | 5.16 | 4.5 | PASS | 延遲說明內文 / 徽章底疊在全白影格上（最差情況） |
 
 FAILS: 0

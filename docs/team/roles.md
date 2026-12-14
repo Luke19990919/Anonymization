@@ -16,3 +16,16 @@
 - 不得提交真實畫面、截圖、個資或模型權重，測試只用合成假資料。
 - 介面契約以 `docs/architecture/contracts.md` 為準；要改契約請先通知 PM。
 - 完成後回報：改了哪些檔、怎麼驗證、還有什麼沒做完。
+- **決策要留紀錄**：凡是改變行為、介面、安全、授權或驗收標準的決定，PM 都會寫成 ADR（`docs/decisions/`，索引在 README.md）。成員提出需要裁定的事項時，請附上選項和建議。
+
+## 改動遮蔽相關程式之前（2026-12-14 起，ADR-013 補充 B）
+
+嚴格 E2E 需要 WebGPU 硬體，所以 CI 跑不到。凡是改動到 OCR、切段、classify、遮罩規劃，或 rec 預算或快取的程式，合併前都必須在實機上手動跑：
+
+```
+pnpm --filter privacy-egress e2e -- --base <url> --scenario split  --runs 3
+pnpm --filter privacy-egress e2e -- --base <url> --scenario scroll --runs 3
+pnpm --filter privacy-egress e2e -- --base <url> --scenario flood  --runs 3
+```
+
+判定標準：每幀外露 ≥ 1 px 即失敗；分享中斷即失敗。最後由 QA 用自己的量測工具獨立確認，不採信開發者自己的數字。

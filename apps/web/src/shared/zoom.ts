@@ -19,7 +19,7 @@ export function checkPageZoom({ outerWidth, innerWidth }: ZoomInput): ZoomCheck 
     return { ok: false, reason: 'unreliable' };
   }
   const ratio = outerWidth / innerWidth;
-  if (Math.abs(ratio - 1) > ZOOM_TOLERANCE) return { ok: false, reason: 'zoomed', ratio };
+  if (Math.abs(ratio - 1) > ZOOM_TOLERANCE + 1e-9) return { ok: false, reason: 'zoomed', ratio };
   return { ok: true, ratio };
 }
 

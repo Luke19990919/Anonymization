@@ -2,7 +2,7 @@
 // 原則：只轉送白名單訊息；重新序列化成只含已知欄位的物件，丟掉其他欄位；永不記錄 SDP。
 
 export type Role = 'sender' | 'viewer';
-export type TerminateReason = 'privacy_failure' | 'user_stop';
+export type TerminateReason = 'privacy_failure' | 'user_stop' | 'performance_insufficient';
 
 export type JoinMsg = { type: 'join'; role: Role };
 export type OfferMsg = { type: 'offer'; sdp: string };
@@ -129,11 +129,11 @@ export function validateClientMessage(raw: string | ArrayBuffer, role: Role): Va
     }
     case 'terminate': {
       const reason = data.reason;
-      if (reason !== 'privacy_failure' && reason !== 'user_stop') {
+      if (reason !== 'privacy_failure' && reason !== 'user_stop' && reason !== 'performance_insufficient') {
         return { ok: false, error: 'invalid_reason' };
       }
-      // 只有 sender 能宣告 privacy_failure（隱私管線在 sender 端）
-      if (reason === 'privacy_failure' && role !== 'sender') {
+      // 只有 sender 能宣告 privacy_failure 與 performance_insufficient（隱私管線在 sender 端；contracts v0.9）
+      if ((reason === 'privacy_failure' || reason === 'performance_insufficient') && role !== 'sender') {
         return { ok: false, error: 'reason_not_allowed' };
       }
       return { ok: true, msg: { type: 'terminate', reason } };

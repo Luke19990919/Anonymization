@@ -9,16 +9,16 @@ export type PiiField = 'id' | 'phone' | 'email' | 'account' | 'card' | 'password
 
 /** 個資欄位標籤：依序比對，先命中者勝（較長、較特定的詞放前面）。 */
 export const PII_LABELS: ReadonlyArray<readonly [PiiField, readonly string[]]> = [
-  ['password', ['安全碼', 'cvc', 'cvv', 'securitycode', '交易密碼', '網銀密碼', '確認密碼', '新密碼', '舊密碼', '登入密碼', '密碼', '簡訊驗證碼', 'otp', '動態密碼', '驗證碼', 'password', 'passcode', 'pin碼', 'pin']],
-  ['id', ['身分證字號', '身份證字號', '身分證號', '身份證號', '身分證', '身份證', '統一證號', '居留證號', '居留證', '證號', 'nationalid', 'idno', 'idnumber', 'id號碼', '護照號碼', 'passportno']],
+  ['password', ['安全碼', 'cvc', 'cvv', 'securitycode', '交易密碼', '網銀密碼', '確認密碼', '新密碼', '舊密碼', '登入密碼', '密碼', '簡訊驗證碼', 'otp', '動態密碼', '驗證碼', 'password', 'passcode', 'pin碼', 'pin', '簡訊碼', 'smscode', 'verificationcode', 'onetimecode', 'authcode', '2facode', '備用碼', '備用驗證碼', '復原碼', 'backupcode', 'backupcodes', 'recoverycode', 'recoverycodes', '付款碼', 'paymentcode', 'paycode']],
+  ['id', ['身分證字號', '身份證字號', '身分證號', '身份證號', '身分證', '身份證', '統一證號', '居留證號', '居留證', '證號', 'nationalid', 'idno', 'idnumber', 'id號碼', '護照號碼', '護照', 'passportno', 'passportnumber', 'passport', 'ssn/itin', 'ssn', 'itin', 'socialsecurity', 'taxpayerid']],
   ['card', ['信用卡號', '金融卡號', '卡號', '卡片號碼', 'cardnumber', 'cardno']],
-  ['account', ['保單號碼', '保單號', '用戶編號', '客戶編號', '會員編號', '電號', '水號', 'policyno', 'policynumber', 'customerno', 'customernumber', 'memberid', '存款帳號', '轉入帳號', '轉出帳號', '銀行帳號', '證券帳號', '交割帳號', '帳戶號碼', '帳號', '使用者代號', '使用者名稱', '用戶代號', '用戶名稱', '會員帳號', '登入帳號', '網銀代號', 'accountnumber', 'accountno', 'acctno', 'acct', 'userid', 'username', 'loginid']],
+  ['account', ['保單號碼', '保單號', '用戶編號', '客戶編號', '會員編號', '電號', '水號', 'policyno', 'policynumber', 'customerno', 'customernumber', 'memberid', '存款帳號', '轉入帳號', '轉出帳號', '銀行帳號', '證券帳號', '交割帳號', '帳戶號碼', '帳號', '使用者代號', '使用者名稱', '用戶代號', '用戶名稱', '會員帳號', '登入帳號', '網銀代號', '學號', '員工編號', '員工代號', '工號', '病歷號碼', '病歷號', '戶號', '常客號碼', '常客號', '會員號', '會員卡號', '手機條碼', '載具條碼', 'carriercode', '常客會員', '常客', 'frequentflyer', 'uid', '使用者id', '用戶id', '會員卡', 'membercard', 'buyeraccount', 'buyerid', 'sellerid', 'frequentflyerno', 'studentid', 'employeeid', 'staffid', 'mrn', 'customerid', 'accountnumber', 'accountno', 'acctno', 'acct', 'userid', 'username', 'loginid']],
   ['phone', ['行動電話', '手機號碼', '手機', '聯絡電話', '市話', '電話號碼', '電話', 'mobile', 'phone', 'tel', 'cellphone']],
   ['email', ['電子郵件', '電子信箱', '郵件地址', 'email', 'e-mail', '信箱']],
   ['birthday', ['出生年月日', '出生日期', '生日', 'dateofbirth', 'birthday', 'birthdate', 'dob']],
   ['address', ['戶籍地址', '通訊地址', '居住地址', '收件地址', '寄送地址', '帳單地址', '住址', '地址', 'address']],
-  ['name', ['中文姓名', '英文姓名', '持卡人姓名', '持卡人', '名字', '姓氏', '付款人', '收款人', '受款人', '轉帳給', '寄件人', '寄件者', '收件者', '發信人', '收件人', '戶名', '姓名', '聯絡人', '受益人', '要保人', '被保險人', 'fullname', 'nameoncard', 'cardholder', 'payee', 'recipient', 'sender', 'attendee', 'accountholder', 'firstname', 'lastname', 'name']],
-  ['pii_other', ['配偶', '緊急聯絡', '護照號碼', 'passport', '健保卡號', '車牌']],
+  ['name', ['中文姓名', '英文姓名', '持卡人姓名', '持卡人', '名字', '姓氏', '付款人', '收款人', '受款人', '轉帳給', '寄件人', '寄件者', '收件者', '發信人', '收件人', '戶名', '姓名', '聯絡人', '受益人', '要保人', '被保險人', 'fullname', 'nameoncard', 'cardholder', 'payee', 'recipient', 'sender', 'attendee', 'accountholder', 'firstname', 'lastname', 'surname', 'givenname', 'givennames', 'name']],
+  ['pii_other', ['配偶', '緊急聯絡', '健保卡號', '車牌號碼', '車牌', '車號', 'licenseplate', 'plateno', '主診斷', '次診斷', '診斷名稱', '病名', '傷病名稱', '症狀', '傷病經過', '事故經過', '病因', 'diagnosis', 'symptoms']],
 ];
 
 /** 個資填寫頁上常見的「非個資」輸入欄位標籤；頁面被判為填寫頁時其值也要預遮。 */
@@ -39,6 +39,14 @@ export const PLACEHOLDER_CUES = ['請輸入', '請填寫', '請選擇', '例：'
 /**
  * 「強」一般金額標籤：即使字面上含有餘額類詞彙也算一般金額（例如「基金淨值」是單位價格）。
  */
+/**
+ * ADR-006：「可用額度」視同餘額（目前還能使用多少錢）。比對優先於 STRONG_OTHER_AMOUNT_LABELS，
+ * 因為「可用信用額度」包含「信用額度」（總額度仍是一般金額）。
+ */
+export const AVAILABLE_CREDIT_LABELS = [
+  '可用額度', '剩餘額度', '可動用額度', '可用信用額度', '可用信用', '尚可使用額度', '可使用額度', '可刷額度', '剩餘可用額度', '剩餘轉帳額度', '可借額度', '可動用',
+  'availablecredit', 'creditavailable', 'remainingcredit', 'availablelimit', 'remaininglimit', 'opentobuy', 'availabletospend',
+];
 export const STRONG_OTHER_AMOUNT_LABELS = ['單位淨值', '基金淨值', '參考淨值', '淨值日期', 'nav', '市價', '信用額度', '總額度', 'creditlimit', 'creditline'];
 
 /** 餘額類標籤：使用者自己的餘額、持有、資產、額度。 */
@@ -47,6 +55,8 @@ export const BALANCE_LABELS = [
   '淨值', '帳戶總值', '存款', '活存', '定存', '本金', '交割款', '可交割', '交割帳戶', '可用資金', '可動用', '購買力', '持有', '庫存', '投資現值', '可提領', '可出金', '儲值金', '錢包', '帳戶總覽',
   'balance', 'available', 'avbl', 'avail', 'availablecredit', 'points', 'pts', 'rewards', 'totalassets', 'assets', 'networth', 'netasset', 'marketvalue', 'portfoliovalue',
   'holdingsvalue', 'buyingpower', 'storecredit', 'surrendervalue', 'cashvalue', 'policyvalue', 'accountvalue', 'accumulated', 'worth', '累積', '專戶', '價值', '約當', '折合', 'settledcash', 'availablecash', 'cashbalance', '帳戶價值', '保單價值', '解約金', '現金價值', 'settlement', 'withdrawable', 'equity', 'accountvalue', 'totalvalue',
+  // ADR-014 規則修正（調參集 7301／7401）
+  '可借款金額', '可借金額', '待抵金額', '溢繳', '乘車金', '點將於', 'netliquidation', 'netliq', 'estimatedbalance', 'limitremaining', 'dailylimitremaining',
 ];
 
 /** 一般金額標籤：價格、費用、交易金額……，保持可讀。 */

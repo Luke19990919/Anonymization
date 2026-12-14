@@ -1,0 +1,146 @@
+{
+ "model": "hfl/rbt3",
+ "no_rule": false,
+ "params": 38478338,
+ "train_seconds": 329,
+ "train_boxes_model_part": 27607,
+ "dev": "devset.jsonl#layout=shopping",
+ "rule_only": {
+  "total_recall": 1.0,
+  "per_kind": {
+   "balance_labeled": 1.0,
+   "notification_text": 1.0
+  },
+  "other_amount_retention": 1.0,
+  "overmask": 0.0
+ },
+ "routed_fraction": 0.8517281683085657,
+ "hybrid": [
+  {
+   "threshold": 0.5,
+   "routed": false,
+   "total_recall": 1.0,
+   "per_kind": {
+    "balance_labeled": 1.0,
+    "notification_text": 1.0
+   },
+   "per_kind_n": {
+    "balance_labeled": [
+     79,
+     79
+    ],
+    "notification_text": [
+     104,
+     104
+    ]
+   },
+   "other_amount_retention": 0.9854191980558931,
+   "overmask": 0.018429211160868066
+  },
+  {
+   "threshold": 0.3,
+   "routed": false,
+   "total_recall": 1.0,
+   "per_kind": {
+    "balance_labeled": 1.0,
+    "notification_text": 1.0
+   },
+   "per_kind_n": {
+    "balance_labeled": [
+     79,
+     79
+    ],
+    "notification_text": [
+     104,
+     104
+    ]
+   },
+   "other_amount_retention": 0.9835965978128797,
+   "overmask": 0.018945918015845678
+  },
+  {
+   "threshold": 0.15,
+   "routed": false,
+   "total_recall": 1.0,
+   "per_kind": {
+    "balance_labeled": 1.0,
+    "notification_text": 1.0
+   },
+   "per_kind_n": {
+    "balance_labeled": [
+     79,
+     79
+    ],
+    "notification_text": [
+     104,
+     104
+    ]
+   },
+   "other_amount_retention": 0.9805589307411907,
+   "overmask": 0.019807096107475025
+  },
+  {
+   "threshold": 0.05,
+   "routed": false,
+   "total_recall": 1.0,
+   "per_kind": {
+    "balance_labeled": 1.0,
+    "notification_text": 1.0
+   },
+   "per_kind_n": {
+    "balance_labeled": [
+     79,
+     79
+    ],
+    "notification_text": [
+     104,
+     104
+    ]
+   },
+   "other_amount_retention": 0.9732685297691372,
+   "overmask": 0.02187392352738546
+  },
+  {
+   "threshold": 0.5,
+   "routed": true,
+   "total_recall": 1.0,
+   "per_kind": {
+    "balance_labeled": 1.0,
+    "notification_text": 1.0
+   },
+   "per_kind_n": {
+    "balance_labeled": [
+     79,
+     79
+    ],
+    "notification_text": [
+     104,
+     104
+    ]
+   },
+   "other_amount_retention": 0.9854191980558931,
+   "overmask": 0.018429211160868066
+  },
+  {
+   "threshold": 0.15,
+   "routed": true,
+   "total_recall": 1.0,
+   "per_kind": {
+    "balance_labeled": 1.0,
+    "notification_text": 1.0
+   },
+   "per_kind_n": {
+    "balance_labeled": [
+     79,
+     79
+    ],
+    "notification_text": [
+     104,
+     104
+    ]
+   },
+   "other_amount_retention": 0.9805589307411907,
+   "overmask": 0.019807096107475025
+  }
+ ]
+}

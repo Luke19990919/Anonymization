@@ -1,0 +1,1945 @@
+{
+  "spec": "refineToInk / resolveSpanCut / planMasks(ink) — contracts v0.8, ADR-010. Scenes: frame filled with `background`, then each fill [x,y,w,h,value] painted in order (clipped to frame). Ink = |luma - bg| > threshold (default 24, provisional); bg = mode of window pixels outside the integer box (ties: smaller value). Expansion stops after minGapPx consecutive background lines (default max(1, ceil(ceil(h)/4)), provisional); limit maxExpandPx (default max(1, ceil(h))). Span cuts: widest background-column run of length >= minGapPx measured over the whole box and kept if it intersects [approxX - R, approxX + R), R = box height; ties: 'start' leftmost, 'end' rightmost; the cut is the gap edge next to the value: x = gap.end for 'start', gap.start for 'end' (ADR-010 addendum A).",
+  "notes": "Expected values were computed by hand (see `why`) and are shared by TS and Rust. Defaults: threshold 24, minGapPx = ceil(16/4) = 4, maxExpandPx = 16 for 16px boxes.",
+  "frame": {
+    "width": 240,
+    "height": 80
+  },
+  "refine": [
+    {
+      "name": "box_shifted_right_8px_recovers_first_glyph",
+      "scene": {
+        "background": 255,
+        "fills": [
+          [
+            100,
+            30,
+            8,
+            16,
+            0
+          ],
+          [
+            110,
+            30,
+            8,
+            16,
+            0
+          ],
+          [
+            120,
+            30,
+            8,
+            16,
+            0
+          ],
+          [
+            130,
+            30,
+            8,
+            16,
+            0
+          ]
+        ]
+      },
+      "rect": {
+        "x": 108,
+        "y": 30,
+        "w": 38,
+        "h": 16
+      },
+      "expect": {
+        "rect": {
+          "x": 100,
+          "y": 30,
+          "w": 46,
+          "h": 16
+        },
+        "status": "OK"
+      },
+      "why": "ADR-010 實測情況：OCR 框左緣偏右 8px。往左擴回到第一個字的左緣 100；右緣 146 不內縮"
+    },
+    {
+      "name": "box_shifted_left_8px",
+      "scene": {
+        "background": 255,
+        "fills": [
+          [
+            100,
+            30,
+            8,
+            16,
+            0
+          ],
+          [
+            110,
+            30,
+            8,
+            16,
+            0
+          ],
+          [
+            120,
+            30,
+            8,
+            16,
+            0
+          ],
+          [
+            130,
+            30,
+            8,
+            16,
+            0
+          ]
+        ]
+      },
+      "rect": {
+        "x": 92,
+        "y": 30,
+        "w": 38,
+        "h": 16
+      },
+      "expect": {
+        "rect": {
+          "x": 92,
+          "y": 30,
+          "w": 46,
+          "h": 16
+        },
+        "status": "OK"
+      }
+    },
+    {
+      "name": "box_edge_in_intra_word_gap_still_reaches_word_start",
+      "scene": {
+        "background": 255,
+        "fills": [
+          [
+            100,
+            30,
+            8,
+            16,
+            0
+          ],
+          [
+            110,
+            30,
+            8,
+            16,
+            0
+          ],
+          [
+            120,
+            30,
+            8,
+            16,
+            0
+          ],
+          [
+            130,
+            30,
+            8,
+            16,
+            0
+          ]
+        ]
+      },
+      "rect": {
+        "x": 109,
+        "y": 30,
+        "w": 37,
+        "h": 16
+      },
+      "expect": {
+        "rect": {
+          "x": 100,
+          "y": 30,
+          "w": 46,
+          "h": 16
+        },
+        "status": "OK"
+      },
+      "why": "框左緣落在字間 2px 縫隙（108–110）；G=4 跨過縫隙，不會漏掉第一個字"
+    },
+    {
+      "name": "gap_1px_rule_would_stop_inside_word",
+      "scene": {
+        "background": 255,
+        "fills": [
+          [
+            100,
+            30,
+            8,
+            16,
+            0
+          ],
+          [
+            110,
+            30,
+            8,
+            16,
+            0
+          ],
+          [
+            120,
+            30,
+            8,
+            16,
+            0
+          ],
+          [
+            130,
+            30,
+            8,
+            16,
+            0
+          ]
+        ]
+      },
+      "rect": {
+        "x": 109,
+        "y": 30,
+        "w": 37,
+        "h": 16
+      },
+      "opts": {
+        "minGapPx": 1
+      },
+      "expect": {
+        "rect": {
+          "x": 109,
+          "y": 30,
+          "w": 37,
+          "h": 16
+        },
+        "status": "OK"
+      },
+      "why": "對照組：若停止縫隙是 1px，擴張在字間縫隙就停下，100–108 的第一個字整個外露"
+    },
+    {
+      "name": "box_shifted_up",
+      "scene": {
+        "background": 255,
+        "fills": [
+          [
+            100,
+            30,
+            8,
+            16,
+            0
+          ],
+          [
+            110,
+            30,
+            8,
+            16,
+            0
+          ],
+          [
+            120,
+            30,
+            8,
+            16,
+            0
+          ],
+          [
+            130,
+            30,
+            8,
+            16,
+            0
+          ]
+        ]
+      },
+      "rect": {
+        "x": 100,
+        "y": 24,
+        "w": 38,
+        "h": 16
+      },
+      "expect": {
+        "rect": {
+          "x": 100,
+          "y": 24,
+          "w": 38,
+          "h": 22
+        },
+        "status": "OK"
+      }
+    },
+    {
+      "name": "box_shifted_down",
+      "scene": {
+        "background": 255,
+        "fills": [
+          [
+            100,
+            30,
+            8,
+            16,
+            0
+          ],
+          [
+            110,
+            30,
+            8,
+            16,
+            0
+          ],
+          [
+            120,
+            30,
+            8,
+            16,
+            0
+          ],
+          [
+            130,
+            30,
+            8,
+            16,
+            0
+          ]
+        ]
+      },
+      "rect": {
+        "x": 100,
+        "y": 36,
+        "w": 38,
+        "h": 16
+      },
+      "expect": {
+        "rect": {
+          "x": 100,
+          "y": 30,
+          "w": 38,
+          "h": 22
+        },
+        "status": "OK"
+      }
+    },
+    {
+      "name": "text_touching_table_line_is_unresolved",
+      "scene": {
+        "background": 255,
+        "fills": [
+          [
+            100,
+            30,
+            8,
+            16,
+            0
+          ],
+          [
+            110,
+            30,
+            8,
+            16,
+            0
+          ],
+          [
+            120,
+            30,
+            8,
+            16,
+            0
+          ],
+          [
+            130,
+            30,
+            8,
+            16,
+            0
+          ],
+          [
+            0,
+            46,
+            240,
+            1,
+            0
+          ]
+        ]
+      },
+      "rect": {
+        "x": 100,
+        "y": 30,
+        "w": 38,
+        "h": 16
+      },
+      "expect": {
+        "rect": {
+          "x": 84,
+          "y": 14,
+          "w": 70,
+          "h": 48
+        },
+        "status": "INK_UNRESOLVED"
+      },
+      "why": "表格線緊貼字底：沿著線一路擴到上限 → 遮 OCR 框加上上限（16px）"
+    },
+    {
+      "name": "table_line_4px_below_is_separated",
+      "scene": {
+        "background": 255,
+        "fills": [
+          [
+            100,
+            30,
+            8,
+            16,
+            0
+          ],
+          [
+            110,
+            30,
+            8,
+            16,
+            0
+          ],
+          [
+            120,
+            30,
+            8,
+            16,
+            0
+          ],
+          [
+            130,
+            30,
+            8,
+            16,
+            0
+          ],
+          [
+            0,
+            50,
+            240,
+            1,
+            0
+          ]
+        ]
+      },
+      "rect": {
+        "x": 100,
+        "y": 30,
+        "w": 38,
+        "h": 16
+      },
+      "expect": {
+        "rect": {
+          "x": 100,
+          "y": 30,
+          "w": 38,
+          "h": 16
+        },
+        "status": "OK"
+      }
+    },
+    {
+      "name": "table_line_3px_below_is_unresolved",
+      "scene": {
+        "background": 255,
+        "fills": [
+          [
+            100,
+            30,
+            8,
+            16,
+            0
+          ],
+          [
+            110,
+            30,
+            8,
+            16,
+            0
+          ],
+          [
+            120,
+            30,
+            8,
+            16,
+            0
+          ],
+          [
+            130,
+            30,
+            8,
+            16,
+            0
+          ],
+          [
+            0,
+            49,
+            240,
+            1,
+            0
+          ]
+        ]
+      },
+      "rect": {
+        "x": 100,
+        "y": 30,
+        "w": 38,
+        "h": 16
+      },
+      "expect": {
+        "rect": {
+          "x": 84,
+          "y": 14,
+          "w": 70,
+          "h": 48
+        },
+        "status": "INK_UNRESOLVED"
+      }
+    },
+    {
+      "name": "icon_touching_text_is_unresolved",
+      "scene": {
+        "background": 255,
+        "fills": [
+          [
+            100,
+            30,
+            8,
+            16,
+            0
+          ],
+          [
+            110,
+            30,
+            8,
+            16,
+            0
+          ],
+          [
+            120,
+            30,
+            8,
+            16,
+            0
+          ],
+          [
+            130,
+            30,
+            8,
+            16,
+            0
+          ],
+          [
+            138,
+            20,
+            32,
+            36,
+            80
+          ]
+        ]
+      },
+      "rect": {
+        "x": 100,
+        "y": 30,
+        "w": 38,
+        "h": 16
+      },
+      "expect": {
+        "rect": {
+          "x": 84,
+          "y": 14,
+          "w": 70,
+          "h": 48
+        },
+        "status": "INK_UNRESOLVED"
+      }
+    },
+    {
+      "name": "antialias_edge_light_theme",
+      "scene": {
+        "background": 255,
+        "fills": [
+          [
+            98,
+            30,
+            1,
+            16,
+            240
+          ],
+          [
+            99,
+            30,
+            1,
+            16,
+            200
+          ],
+          [
+            100,
+            30,
+            38,
+            16,
+            0
+          ],
+          [
+            138,
+            30,
+            1,
+            16,
+            200
+          ],
+          [
+            139,
+            30,
+            1,
+            16,
+            240
+          ]
+        ]
+      },
+      "rect": {
+        "x": 100,
+        "y": 30,
+        "w": 38,
+        "h": 16
+      },
+      "expect": {
+        "rect": {
+          "x": 99,
+          "y": 30,
+          "w": 40,
+          "h": 16
+        },
+        "status": "OK"
+      },
+      "why": "差 55 的反鋸齒欄算墨水、差 15 的算背景（門檻 24）"
+    },
+    {
+      "name": "dark_theme_shifted_right_with_antialias",
+      "scene": {
+        "background": 30,
+        "fills": [
+          [
+            98,
+            30,
+            1,
+            16,
+            45
+          ],
+          [
+            99,
+            30,
+            1,
+            16,
+            90
+          ],
+          [
+            100,
+            30,
+            38,
+            16,
+            220
+          ]
+        ]
+      },
+      "rect": {
+        "x": 108,
+        "y": 30,
+        "w": 38,
+        "h": 16
+      },
+      "expect": {
+        "rect": {
+          "x": 99,
+          "y": 30,
+          "w": 47,
+          "h": 16
+        },
+        "status": "OK"
+      }
+    },
+    {
+      "name": "low_contrast_gray_text",
+      "scene": {
+        "background": 255,
+        "fills": [
+          [
+            100,
+            30,
+            8,
+            16,
+            200
+          ],
+          [
+            110,
+            30,
+            8,
+            16,
+            200
+          ],
+          [
+            120,
+            30,
+            8,
+            16,
+            200
+          ],
+          [
+            130,
+            30,
+            8,
+            16,
+            200
+          ]
+        ]
+      },
+      "rect": {
+        "x": 108,
+        "y": 30,
+        "w": 38,
+        "h": 16
+      },
+      "expect": {
+        "rect": {
+          "x": 100,
+          "y": 30,
+          "w": 46,
+          "h": 16
+        },
+        "status": "OK"
+      }
+    },
+    {
+      "name": "label_touching_value_beyond_limit_is_unresolved",
+      "scene": {
+        "background": 255,
+        "fills": [
+          [
+            40,
+            30,
+            60,
+            16,
+            0
+          ],
+          [
+            100,
+            30,
+            8,
+            16,
+            0
+          ],
+          [
+            110,
+            30,
+            8,
+            16,
+            0
+          ],
+          [
+            120,
+            30,
+            8,
+            16,
+            0
+          ],
+          [
+            130,
+            30,
+            8,
+            16,
+            0
+          ]
+        ]
+      },
+      "rect": {
+        "x": 108,
+        "y": 30,
+        "w": 38,
+        "h": 16
+      },
+      "expect": {
+        "rect": {
+          "x": 92,
+          "y": 14,
+          "w": 70,
+          "h": 48
+        },
+        "status": "INK_UNRESOLVED"
+      }
+    },
+    {
+      "name": "glyph_at_frame_edge_stops_at_edge",
+      "scene": {
+        "background": 255,
+        "fills": [
+          [
+            0,
+            30,
+            20,
+            16,
+            0
+          ]
+        ]
+      },
+      "rect": {
+        "x": 6,
+        "y": 30,
+        "w": 20,
+        "h": 16
+      },
+      "expect": {
+        "rect": {
+          "x": 0,
+          "y": 30,
+          "w": 26,
+          "h": 16
+        },
+        "status": "OK"
+      }
+    },
+    {
+      "name": "box_outside_frame_returned_unchanged",
+      "scene": {
+        "background": 255,
+        "fills": []
+      },
+      "rect": {
+        "x": 300,
+        "y": 30,
+        "w": 20,
+        "h": 16
+      },
+      "expect": {
+        "rect": {
+          "x": 300,
+          "y": 30,
+          "w": 20,
+          "h": 16
+        },
+        "status": "OK"
+      }
+    },
+    {
+      "name": "blank_area_keeps_integer_box",
+      "scene": {
+        "background": 255,
+        "fills": [
+          [
+            100,
+            30,
+            8,
+            16,
+            0
+          ],
+          [
+            110,
+            30,
+            8,
+            16,
+            0
+          ],
+          [
+            120,
+            30,
+            8,
+            16,
+            0
+          ],
+          [
+            130,
+            30,
+            8,
+            16,
+            0
+          ]
+        ]
+      },
+      "rect": {
+        "x": 10,
+        "y": 5,
+        "w": 20,
+        "h": 10
+      },
+      "expect": {
+        "rect": {
+          "x": 10,
+          "y": 5,
+          "w": 20,
+          "h": 10
+        },
+        "status": "OK"
+      }
+    },
+    {
+      "name": "float_rect_is_integerized_outward",
+      "scene": {
+        "background": 255,
+        "fills": [
+          [
+            100,
+            30,
+            38,
+            16,
+            0
+          ]
+        ]
+      },
+      "rect": {
+        "x": 100.4,
+        "y": 30.2,
+        "w": 37.2,
+        "h": 15.6
+      },
+      "expect": {
+        "rect": {
+          "x": 100,
+          "y": 30,
+          "w": 38,
+          "h": 16
+        },
+        "status": "OK"
+      }
+    },
+    {
+      "name": "small_max_expand_is_unresolved",
+      "scene": {
+        "background": 255,
+        "fills": [
+          [
+            100,
+            30,
+            8,
+            16,
+            0
+          ],
+          [
+            110,
+            30,
+            8,
+            16,
+            0
+          ],
+          [
+            120,
+            30,
+            8,
+            16,
+            0
+          ],
+          [
+            130,
+            30,
+            8,
+            16,
+            0
+          ]
+        ]
+      },
+      "rect": {
+        "x": 108,
+        "y": 30,
+        "w": 38,
+        "h": 16
+      },
+      "opts": {
+        "maxExpandPx": 4
+      },
+      "expect": {
+        "rect": {
+          "x": 104,
+          "y": 26,
+          "w": 46,
+          "h": 24
+        },
+        "status": "INK_UNRESOLVED"
+      }
+    },
+    {
+      "name": "background_tie_takes_smaller_value",
+      "scene": {
+        "background": 255,
+        "fills": [
+          [
+            90,
+            20,
+            15,
+            30,
+            100
+          ]
+        ]
+      },
+      "rect": {
+        "x": 100,
+        "y": 30,
+        "w": 10,
+        "h": 10
+      },
+      "expect": {
+        "rect": {
+          "x": 90,
+          "y": 20,
+          "w": 30,
+          "h": 30
+        },
+        "status": "INK_UNRESOLVED"
+      },
+      "why": "視窗 90–120×20–50 的外圈 800 px：100 與 255 各 400（同票）→ 取較小的 100 為背景，255 全是墨水 → 擴到上限。若取 255，結果會是 OK {90,20,20,30}"
+    },
+    {
+      "name": "higher_threshold_ignores_light_antialias",
+      "scene": {
+        "background": 255,
+        "fills": [
+          [
+            99,
+            30,
+            1,
+            16,
+            200
+          ],
+          [
+            100,
+            30,
+            38,
+            16,
+            0
+          ]
+        ]
+      },
+      "rect": {
+        "x": 100,
+        "y": 30,
+        "w": 38,
+        "h": 16
+      },
+      "opts": {
+        "threshold": 60
+      },
+      "expect": {
+        "rect": {
+          "x": 100,
+          "y": 30,
+          "w": 38,
+          "h": 16
+        },
+        "status": "OK"
+      }
+    }
+  ],
+  "spanCut": [
+    {
+      "name": "start_cut_in_label_value_gap_center",
+      "scene": {
+        "background": 255,
+        "fills": [
+          [
+            60,
+            30,
+            16,
+            16,
+            0
+          ],
+          [
+            78,
+            30,
+            16,
+            16,
+            0
+          ],
+          [
+            96,
+            34,
+            2,
+            2,
+            0
+          ],
+          [
+            96,
+            40,
+            2,
+            2,
+            0
+          ],
+          [
+            108,
+            30,
+            16,
+            16,
+            0
+          ],
+          [
+            126,
+            30,
+            16,
+            16,
+            0
+          ],
+          [
+            144,
+            30,
+            16,
+            16,
+            0
+          ],
+          [
+            170,
+            30,
+            16,
+            16,
+            0
+          ]
+        ]
+      },
+      "box": {
+        "x": 60,
+        "y": 30,
+        "w": 126,
+        "h": 16
+      },
+      "approxX": 110,
+      "side": "start",
+      "expect": {
+        "x": 108,
+        "gap": {
+          "start": 98,
+          "end": 108
+        }
+      },
+      "why": "窗 [94,126)：2px 字間縫隙小於 G=4 不算；選 98–108，切在靠值的一緣 108（值的墨水從 108 開始）"
+    },
+    {
+      "name": "end_cut_before_unit",
+      "scene": {
+        "background": 255,
+        "fills": [
+          [
+            60,
+            30,
+            16,
+            16,
+            0
+          ],
+          [
+            78,
+            30,
+            16,
+            16,
+            0
+          ],
+          [
+            96,
+            34,
+            2,
+            2,
+            0
+          ],
+          [
+            96,
+            40,
+            2,
+            2,
+            0
+          ],
+          [
+            108,
+            30,
+            16,
+            16,
+            0
+          ],
+          [
+            126,
+            30,
+            16,
+            16,
+            0
+          ],
+          [
+            144,
+            30,
+            16,
+            16,
+            0
+          ],
+          [
+            170,
+            30,
+            16,
+            16,
+            0
+          ]
+        ]
+      },
+      "box": {
+        "x": 60,
+        "y": 30,
+        "w": 126,
+        "h": 16
+      },
+      "approxX": 165,
+      "side": "end",
+      "expect": {
+        "x": 160,
+        "gap": {
+          "start": 160,
+          "end": 170
+        }
+      }
+    },
+    {
+      "name": "gap_extending_past_search_window_uses_full_extent",
+      "scene": {
+        "background": 255,
+        "fills": [
+          [
+            60,
+            30,
+            16,
+            16,
+            0
+          ],
+          [
+            120,
+            30,
+            30,
+            16,
+            0
+          ]
+        ]
+      },
+      "box": {
+        "x": 60,
+        "y": 30,
+        "w": 90,
+        "h": 16
+      },
+      "approxX": 80,
+      "side": "start",
+      "expect": {
+        "x": 120,
+        "gap": {
+          "start": 76,
+          "end": 120
+        }
+      },
+      "why": "搜尋窗 [64,96) 只碰到縫隙 76–120 的一部分；縫隙以框內完整範圍計算，切在值的左緣 120（若被窗截斷會切在 96，多遮 24px）"
+    },
+    {
+      "name": "no_gap_returns_null",
+      "scene": {
+        "background": 255,
+        "fills": [
+          [
+            60,
+            30,
+            16,
+            16,
+            0
+          ],
+          [
+            78,
+            30,
+            16,
+            16,
+            0
+          ],
+          [
+            95,
+            30,
+            16,
+            16,
+            0
+          ],
+          [
+            113,
+            30,
+            16,
+            16,
+            0
+          ]
+        ]
+      },
+      "box": {
+        "x": 60,
+        "y": 30,
+        "w": 69,
+        "h": 16
+      },
+      "approxX": 94.5,
+      "side": "start",
+      "expect": null
+    },
+    {
+      "name": "gap_narrower_than_min_gap_returns_null",
+      "scene": {
+        "background": 255,
+        "fills": [
+          [
+            60,
+            30,
+            16,
+            16,
+            0
+          ],
+          [
+            78,
+            30,
+            16,
+            16,
+            0
+          ],
+          [
+            97,
+            30,
+            16,
+            16,
+            0
+          ]
+        ]
+      },
+      "box": {
+        "x": 60,
+        "y": 30,
+        "w": 53,
+        "h": 16
+      },
+      "approxX": 95,
+      "side": "start",
+      "expect": null
+    },
+    {
+      "name": "tie_start_picks_left",
+      "scene": {
+        "background": 255,
+        "fills": [
+          [
+            60,
+            30,
+            10,
+            16,
+            0
+          ],
+          [
+            75,
+            30,
+            10,
+            16,
+            0
+          ],
+          [
+            90,
+            30,
+            10,
+            16,
+            0
+          ]
+        ]
+      },
+      "box": {
+        "x": 60,
+        "y": 30,
+        "w": 40,
+        "h": 16
+      },
+      "approxX": 80,
+      "side": "start",
+      "expect": {
+        "x": 75,
+        "gap": {
+          "start": 70,
+          "end": 75
+        }
+      }
+    },
+    {
+      "name": "tie_end_picks_right",
+      "scene": {
+        "background": 255,
+        "fills": [
+          [
+            60,
+            30,
+            10,
+            16,
+            0
+          ],
+          [
+            75,
+            30,
+            10,
+            16,
+            0
+          ],
+          [
+            90,
+            30,
+            10,
+            16,
+            0
+          ]
+        ]
+      },
+      "box": {
+        "x": 60,
+        "y": 30,
+        "w": 40,
+        "h": 16
+      },
+      "approxX": 80,
+      "side": "end",
+      "expect": {
+        "x": 85,
+        "gap": {
+          "start": 85,
+          "end": 90
+        }
+      }
+    }
+  ],
+  "plan": [
+    {
+      "name": "adr010_bug_value_only_mask_covers_first_digit",
+      "dpiScale": 1,
+      "scene": {
+        "background": 255,
+        "fills": [
+          [
+            60,
+            30,
+            16,
+            16,
+            0
+          ],
+          [
+            78,
+            30,
+            16,
+            16,
+            0
+          ],
+          [
+            104,
+            30,
+            8,
+            16,
+            0
+          ],
+          [
+            114,
+            30,
+            8,
+            16,
+            0
+          ],
+          [
+            124,
+            30,
+            8,
+            16,
+            0
+          ],
+          [
+            134,
+            30,
+            8,
+            16,
+            0
+          ]
+        ]
+      },
+      "boxes": [
+        {
+          "id": "n",
+          "text": "手機0919",
+          "rect": {
+            "x": 68,
+            "y": 30,
+            "w": 82,
+            "h": 16
+          },
+          "chars": [
+            {
+              "start": 0,
+              "end": 1,
+              "rect": {
+                "x": 68,
+                "y": 30,
+                "w": 16,
+                "h": 16
+              }
+            },
+            {
+              "start": 1,
+              "end": 2,
+              "rect": {
+                "x": 86,
+                "y": 30,
+                "w": 16,
+                "h": 16
+              }
+            },
+            {
+              "start": 2,
+              "end": 3,
+              "rect": {
+                "x": 112,
+                "y": 30,
+                "w": 8,
+                "h": 16
+              }
+            },
+            {
+              "start": 3,
+              "end": 4,
+              "rect": {
+                "x": 122,
+                "y": 30,
+                "w": 8,
+                "h": 16
+              }
+            },
+            {
+              "start": 4,
+              "end": 5,
+              "rect": {
+                "x": 132,
+                "y": 30,
+                "w": 8,
+                "h": 16
+              }
+            },
+            {
+              "start": 5,
+              "end": 6,
+              "rect": {
+                "x": 142,
+                "y": 30,
+                "w": 8,
+                "h": 16
+              }
+            }
+          ]
+        }
+      ],
+      "candidates": [
+        {
+          "boxId": "n",
+          "category": "phone",
+          "span": {
+            "start": 2,
+            "end": 6
+          }
+        }
+      ],
+      "expect": {
+        "masks": [
+          {
+            "rect": {
+              "x": 102,
+              "y": 28,
+              "w": 50,
+              "h": 20
+            },
+            "sourceBoxIds": [
+              "n"
+            ],
+            "categories": [
+              "phone"
+            ]
+          }
+        ]
+      },
+      "why": "OCR 框與字元框都偏右 8px。校正後框 60–150；縫隙 94–104，切在靠值的一緣 104；外擴 1pt 後遮罩 102–152，蓋住從 104 開始的「0」，切點側只多 2px（1.5pt）。v0.5 的做法會從 110 開始，漏掉 104–110"
+    },
+    {
+      "name": "span_without_gap_masks_whole_refined_box",
+      "dpiScale": 1,
+      "scene": {
+        "background": 255,
+        "fills": [
+          [
+            60,
+            30,
+            16,
+            16,
+            0
+          ],
+          [
+            78,
+            30,
+            16,
+            16,
+            0
+          ],
+          [
+            95,
+            30,
+            8,
+            16,
+            0
+          ],
+          [
+            105,
+            30,
+            8,
+            16,
+            0
+          ],
+          [
+            115,
+            30,
+            8,
+            16,
+            0
+          ],
+          [
+            125,
+            30,
+            8,
+            16,
+            0
+          ]
+        ]
+      },
+      "boxes": [
+        {
+          "id": "n",
+          "text": "手機0919",
+          "rect": {
+            "x": 60,
+            "y": 30,
+            "w": 73,
+            "h": 16
+          },
+          "chars": [
+            {
+              "start": 0,
+              "end": 1,
+              "rect": {
+                "x": 60,
+                "y": 30,
+                "w": 16,
+                "h": 16
+              }
+            },
+            {
+              "start": 1,
+              "end": 2,
+              "rect": {
+                "x": 78,
+                "y": 30,
+                "w": 16,
+                "h": 16
+              }
+            },
+            {
+              "start": 2,
+              "end": 3,
+              "rect": {
+                "x": 95,
+                "y": 30,
+                "w": 8,
+                "h": 16
+              }
+            },
+            {
+              "start": 3,
+              "end": 4,
+              "rect": {
+                "x": 105,
+                "y": 30,
+                "w": 8,
+                "h": 16
+              }
+            },
+            {
+              "start": 4,
+              "end": 5,
+              "rect": {
+                "x": 115,
+                "y": 30,
+                "w": 8,
+                "h": 16
+              }
+            },
+            {
+              "start": 5,
+              "end": 6,
+              "rect": {
+                "x": 125,
+                "y": 30,
+                "w": 8,
+                "h": 16
+              }
+            }
+          ]
+        }
+      ],
+      "candidates": [
+        {
+          "boxId": "n",
+          "category": "phone",
+          "span": {
+            "start": 2,
+            "end": 6
+          }
+        }
+      ],
+      "expect": {
+        "masks": [
+          {
+            "rect": {
+              "x": 58,
+              "y": 28,
+              "w": 77,
+              "h": 20
+            },
+            "sourceBoxIds": [
+              "n"
+            ],
+            "categories": [
+              "phone"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "given_ink_unresolved_masks_given_rect",
+      "dpiScale": 1,
+      "scene": {
+        "background": 255,
+        "fills": [
+          [
+            60,
+            30,
+            16,
+            16,
+            0
+          ],
+          [
+            78,
+            30,
+            16,
+            16,
+            0
+          ],
+          [
+            104,
+            30,
+            8,
+            16,
+            0
+          ],
+          [
+            114,
+            30,
+            8,
+            16,
+            0
+          ],
+          [
+            124,
+            30,
+            8,
+            16,
+            0
+          ],
+          [
+            134,
+            30,
+            8,
+            16,
+            0
+          ]
+        ]
+      },
+      "boxes": [
+        {
+          "id": "n",
+          "text": "手機0919",
+          "rect": {
+            "x": 60,
+            "y": 14,
+            "w": 100,
+            "h": 48
+          },
+          "chars": [
+            {
+              "start": 0,
+              "end": 1,
+              "rect": {
+                "x": 68,
+                "y": 30,
+                "w": 16,
+                "h": 16
+              }
+            },
+            {
+              "start": 1,
+              "end": 2,
+              "rect": {
+                "x": 86,
+                "y": 30,
+                "w": 16,
+                "h": 16
+              }
+            },
+            {
+              "start": 2,
+              "end": 3,
+              "rect": {
+                "x": 112,
+                "y": 30,
+                "w": 8,
+                "h": 16
+              }
+            },
+            {
+              "start": 3,
+              "end": 4,
+              "rect": {
+                "x": 122,
+                "y": 30,
+                "w": 8,
+                "h": 16
+              }
+            },
+            {
+              "start": 4,
+              "end": 5,
+              "rect": {
+                "x": 132,
+                "y": 30,
+                "w": 8,
+                "h": 16
+              }
+            },
+            {
+              "start": 5,
+              "end": 6,
+              "rect": {
+                "x": 142,
+                "y": 30,
+                "w": 8,
+                "h": 16
+              }
+            }
+          ],
+          "inkStatus": "INK_UNRESOLVED"
+        }
+      ],
+      "candidates": [
+        {
+          "boxId": "n",
+          "category": "phone",
+          "span": {
+            "start": 2,
+            "end": 6
+          }
+        }
+      ],
+      "expect": {
+        "masks": [
+          {
+            "rect": {
+              "x": 58,
+              "y": 12,
+              "w": 104,
+              "h": 52
+            },
+            "sourceBoxIds": [
+              "n"
+            ],
+            "categories": [
+              "phone"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "whole_box_candidate_uses_refined_box",
+      "dpiScale": 1,
+      "scene": {
+        "background": 255,
+        "fills": [
+          [
+            60,
+            30,
+            16,
+            16,
+            0
+          ],
+          [
+            78,
+            30,
+            16,
+            16,
+            0
+          ],
+          [
+            104,
+            30,
+            8,
+            16,
+            0
+          ],
+          [
+            114,
+            30,
+            8,
+            16,
+            0
+          ],
+          [
+            124,
+            30,
+            8,
+            16,
+            0
+          ],
+          [
+            134,
+            30,
+            8,
+            16,
+            0
+          ]
+        ]
+      },
+      "boxes": [
+        {
+          "id": "n",
+          "text": "手機0919",
+          "rect": {
+            "x": 68,
+            "y": 30,
+            "w": 82,
+            "h": 16
+          }
+        }
+      ],
+      "candidates": [
+        {
+          "boxId": "n",
+          "category": "phone"
+        }
+      ],
+      "expect": {
+        "masks": [
+          {
+            "rect": {
+              "x": 58,
+              "y": 28,
+              "w": 94,
+              "h": 20
+            },
+            "sourceBoxIds": [
+              "n"
+            ],
+            "categories": [
+              "phone"
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

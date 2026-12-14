@@ -4,9 +4,10 @@
  */
 import { setCopy, t } from '../shared/i18n';
 import type { SignalMsg } from '../shared/protocol';
+import type { StaleView } from '../shared/stale';
 
-export type StageState = 'waiting' | 'live' | 'slow' | 'ended' | 'terminated' | 'lost';
-export type EndKind = 'privacy_failure' | 'user_stop' | 'lost';
+export type StageState = 'waiting' | 'live' | 'stale' | 'ended' | 'terminated' | 'lost';
+export type EndKind = 'privacy_failure' | 'performance_insufficient' | 'user_stop' | 'lost';
 export type ErrorKind = 'invalidLink' | 'occupied' | 'browser' | 'network';
 
 export type StageView = {
@@ -87,9 +88,48 @@ export function showWaiting(view: StageView, connecting: boolean): void {
   view.result.replaceChildren(body);
 }
 
-export function setSlow(view: StageView, slow: boolean): void {
+/**
+ * 畫面更新延遲（ADR-011 §3）：只在 live／stale 之間切換；terminate、peer-left、心跳逾時由 showEnd 覆蓋。
+ * JS 只切 data-state、hidden、文字與 data-tone／data-live（樣式在 base.css）。
+ */
+/**
+ * 受測者端 S4 首幀寬限中（ADR-011 補充 A）：已收到心跳、lastReleaseAgeMs = −1、還沒有 video。
+ * data-state 仍是 waiting，保留轉圈圖示，只換標題與說明。
+ */
+export function showPreparing(view: StageView): void {
+  if (view.stage.dataset.state !== 'waiting' || view.stage.querySelector('video')) return;
+  view.spinner.hidden = false;
+  setCopy(view.overlayTitle, 'viewer.preparing.title', undefined, 'none');
+  const body = view.stage.ownerDocument.createElement('p');
+  body.className = 'muted';
+  body.textContent = t('viewer.preparing.body');
+  view.result.replaceChildren(body);
+}
+
+export function setStale(view: StageView, v: StaleView): void {
   const s = view.stage.dataset.state;
-  if (s === 'live' || s === 'slow') view.stage.dataset.state = slow ? 'slow' : 'live';
+  if (s !== 'live' && s !== 'stale') return;
+  const doc = view.stage.ownerDocument;
+  view.stage.dataset.state = v.stale ? 'stale' : 'live';
+  const badge = doc.getElementById('stage-badge-text');
+  if (badge) {
+    const seconds = Number.isFinite(v.ageMs) ? Math.floor(v.ageMs / 1000) : 0;
+    setCopy(badge, v.stale ? 'viewer.stale.badge' : 'viewer.live.badge', v.stale ? { seconds } : undefined, 'none');
+  }
+  doc.getElementById('stage-badge-icon')?.setAttribute('href', v.stale ? '#i-clock' : '#i-shield');
+  const detail = doc.getElementById('stage-stale');
+  if (detail) detail.hidden = !v.showDetail;
+  const status = doc.getElementById('viewer-status');
+  if (status) {
+    status.dataset.tone = v.stale ? 'warning' : 'success';
+    status.dataset.live = v.stale ? 'false' : 'true';
+  }
+  const statusText = doc.getElementById('viewer-status-text');
+  if (statusText) setCopy(statusText, v.stale ? 'viewer.stale.status' : 'viewer.live.status', undefined, 'none');
+  if (v.announce) {
+    const live = doc.getElementById('viewer-announce');
+    if (live) live.textContent = t(v.announce === 'enter' ? 'viewer.stale.announce' : 'viewer.stale.recovered');
+  }
 }
 
 function para(doc: Document, cls: string, text: string): HTMLElement {
@@ -102,15 +142,21 @@ function para(doc: Document, cls: string, text: string): HTMLElement {
 /** 結束：先移除畫面，再顯示說明。回傳新的 stage 狀態。 */
 export function showEnd(view: StageView, kind: EndKind): StageState {
   removeVideo(view.stage); // 第一步
+  const staleBox = view.stage.ownerDocument.getElementById('stage-stale');
+  if (staleBox) staleBox.hidden = true;
   const doc = view.stage.ownerDocument;
-  const state: StageState = kind === 'privacy_failure' ? 'terminated' : kind === 'user_stop' ? 'ended' : 'lost';
-  const base = state === 'terminated' ? 'viewer.terminated' : state === 'ended' ? 'viewer.ended' : 'viewer.lost';
+  const perf = kind === 'performance_insufficient';
+  const state: StageState = kind === 'privacy_failure' || perf ? 'terminated' : kind === 'user_stop' ? 'ended' : 'lost';
+  const base = perf ? 'viewer.terminated.performance' : state === 'terminated' ? 'viewer.terminated' : state === 'ended' ? 'viewer.ended' : 'viewer.lost';
   view.stage.dataset.state = state;
   view.spinner.hidden = true;
   view.overlay.setAttribute('role', state === 'ended' ? 'status' : 'alert');
   setCopy(view.overlayTitle, `${base}.title`);
   const rows: HTMLElement[] = [para(doc, 'muted', t(`${base}.body`)), para(doc, 'result__row', t('viewer.recording.none'))];
-  if (state === 'terminated') {
+  if (perf) {
+    // 沒有送出過任何畫面 → 不提醒刪除截圖（ui-spec §4 處理速度不足而結束）
+    rows.push(para(doc, 'muted', t('viewer.terminated.performance.next')));
+  } else if (state === 'terminated') {
     rows.push(para(doc, 'muted', t('viewer.terminated.next')), para(doc, 'fine-print', t('viewer.terminated.copies')));
   }
   view.result.replaceChildren(...rows);

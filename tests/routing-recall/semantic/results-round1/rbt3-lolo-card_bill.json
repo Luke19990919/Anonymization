@@ -1,0 +1,177 @@
+{
+ "model": "hfl/rbt3",
+ "no_rule": false,
+ "params": 38478338,
+ "train_seconds": 322,
+ "train_boxes_model_part": 27752,
+ "dev": "devset.jsonl#layout=card_bill",
+ "rule_only": {
+  "total_recall": 1.0,
+  "per_kind": {
+   "balance_labeled": 1.0,
+   "card": 1.0,
+   "notification_text": 1.0
+  },
+  "other_amount_retention": 1.0,
+  "overmask": 0.0
+ },
+ "routed_fraction": 0.8718520879821485,
+ "hybrid": [
+  {
+   "threshold": 0.5,
+   "routed": false,
+   "total_recall": 0.9980237154150198,
+   "per_kind": {
+    "balance_labeled": 0.995,
+    "card": 1.0,
+    "notification_text": 1.0
+   },
+   "per_kind_n": {
+    "balance_labeled": [
+     199,
+     200
+    ],
+    "card": [
+     200,
+     200
+    ],
+    "notification_text": [
+     106,
+     106
+    ]
+   },
+   "other_amount_retention": 1.0,
+   "overmask": 0.0
+  },
+  {
+   "threshold": 0.3,
+   "routed": false,
+   "total_recall": 1.0,
+   "per_kind": {
+    "balance_labeled": 1.0,
+    "card": 1.0,
+    "notification_text": 1.0
+   },
+   "per_kind_n": {
+    "balance_labeled": [
+     200,
+     200
+    ],
+    "card": [
+     200,
+     200
+    ],
+    "notification_text": [
+     106,
+     106
+    ]
+   },
+   "other_amount_retention": 1.0,
+   "overmask": 0.0
+  },
+  {
+   "threshold": 0.15,
+   "routed": false,
+   "total_recall": 1.0,
+   "per_kind": {
+    "balance_labeled": 1.0,
+    "card": 1.0,
+    "notification_text": 1.0
+   },
+   "per_kind_n": {
+    "balance_labeled": [
+     200,
+     200
+    ],
+    "card": [
+     200,
+     200
+    ],
+    "notification_text": [
+     106,
+     106
+    ]
+   },
+   "other_amount_retention": 1.0,
+   "overmask": 0.0
+  },
+  {
+   "threshold": 0.05,
+   "routed": false,
+   "total_recall": 1.0,
+   "per_kind": {
+    "balance_labeled": 1.0,
+    "card": 1.0,
+    "notification_text": 1.0
+   },
+   "per_kind_n": {
+    "balance_labeled": [
+     200,
+     200
+    ],
+    "card": [
+     200,
+     200
+    ],
+    "notification_text": [
+     106,
+     106
+    ]
+   },
+   "other_amount_retention": 1.0,
+   "overmask": 0.0
+  },
+  {
+   "threshold": 0.5,
+   "routed": true,
+   "total_recall": 0.9980237154150198,
+   "per_kind": {
+    "balance_labeled": 0.995,
+    "card": 1.0,
+    "notification_text": 1.0
+   },
+   "per_kind_n": {
+    "balance_labeled": [
+     199,
+     200
+    ],
+    "card": [
+     200,
+     200
+    ],
+    "notification_text": [
+     106,
+     106
+    ]
+   },
+   "other_amount_retention": 1.0,
+   "overmask": 0.0
+  },
+  {
+   "threshold": 0.15,
+   "routed": true,
+   "total_recall": 1.0,
+   "per_kind": {
+    "balance_labeled": 1.0,
+    "card": 1.0,
+    "notification_text": 1.0
+   },
+   "per_kind_n": {
+    "balance_labeled": [
+     200,
+     200
+    ],
+    "card": [
+     200,
+     200
+    ],
+    "notification_text": [
+     106,
+     106
+    ]
+   },
+   "other_amount_retention": 1.0,
+   "overmask": 0.0
+  }
+ ]
+}

@@ -214,8 +214,10 @@ const cardBill: Layout = (r, b) => {
   b.labelValue('卡號', r.chance(0.6) ? fakeMaskedCard(r) : fakeCard(r), 60, 140, 16, 'card');
   b.labelValue('本期應繳金額', fmtAmount(r, r.int(100, 200_000)), 60, 180, 16, 'other_amount');
   b.labelValue('最低應繳金額', fmtAmount(r, r.int(100, 20_000)), 60, 220, 16, 'other_amount');
-  b.labelValue(r.pick(['可用額度', '剩餘額度']), fmtAmount(r, r.int(1000, 500_000)), 60, 260, 16, 'balance_labeled');
-  const y0 = 330;
+  // ADR-006：可用額度類視同餘額；信用額度（總額度）是一般金額
+  b.labelValue(r.pick(['可用額度', '剩餘額度', '可動用額度', '可用信用額度', 'Available credit']), fmtAmount(r, r.int(1000, 500_000)), 60, 260, 16, 'balance_labeled');
+  b.labelValue(r.pick(['信用額度', '總額度', 'Credit limit']), fmtAmount(r, r.int(30_000, 800_000)), 60, 296, 16, 'other_amount');
+  const y0 = 350;
   ['交易日', '說明', '金額'].forEach((h, i) => b.add(h, 60 + i * 300, y0, 15, 'label'));
   for (let row = 0; row < r.int(3, 6); row++) {
     const y = y0 + 34 + row * 32;

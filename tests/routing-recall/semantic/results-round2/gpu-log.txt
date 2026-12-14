@@ -1,0 +1,43 @@
+[11:09] resume; GPU 其他負載：無（前端已量完）
+[11:10] pilot a→b start; 其他 GPU 負載：無
+[11:11] paused for frontend measurement
+[11:31] 前端、核心都量完；恢復
+[11:32] start main
+[11:32] FAIL main
+[11:32] start logo-y
+[11:32] FAIL logo-y
+[11:32] start logo-x
+[11:32] FAIL logo-x
+[11:32] start logo-b
+[11:32] FAIL logo-b
+[11:32] start logo-a
+[11:32] FAIL logo-a
+[11:32] start div-y-x
+[11:32] FAIL div-y-x
+[11:32] start div-y-ax
+[11:32] FAIL div-y-ax
+[11:32] start main-norule
+[11:32] FAIL main-norule
+[11:32] all done
+[11:32] paused for core dev capture rerun
+[11:32] 11:32 的失敗是路徑含空白（未使用 GPU），已修
+[15:31] 以 ADR-014 規則重新匯出（CPU，QA 量測中，未用 GPU）
+[18:09] PM 交付 GPU（Cursor 重開後）；其他 GPU 負載：無；開始 8 個實驗
+[18:09] start main
+[18:16] end main
+[18:16] start logo-y
+[18:21] end logo-y
+[18:21] start logo-x
+[18:27] end logo-x
+[18:27] start logo-b
+[18:33] end logo-b
+[18:33] start logo-a
+[18:38] end logo-a
+[18:38] start div-y-x
+[18:39] end div-y-x
+[18:39] start div-y-ax
+[18:44] end div-y-ax
+[18:44] start main-norule
+[18:52] end main-norule
+[18:52] all done
+[18:54] 以最終規則（fail-closed）重新評分 8 個模型（eval-only）

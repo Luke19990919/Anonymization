@@ -16,5 +16,6 @@ mod types;
 
 pub use frame::{FrameError, FrameMeta, MASK_FILL_BGRA, MaskPlan, RawFrame, SanitizeError, SanitizedFrame, sanitize};
 pub use types::{
-    CATEGORIES, Candidate, Category, FRAME_STATES, FrameSize, FrameState, MaskRect, Rect, TextBox, js_str_cmp,
+    CATEGORIES, Candidate, Category, CharBox, FRAME_STATES, FrameSize, FrameState, InkStatus, MaskRect, Rect, TextBox,
+    TextSpan, js_str_cmp,
 };

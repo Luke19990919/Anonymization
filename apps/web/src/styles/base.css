@@ -1020,7 +1020,8 @@ ul.alert__body {
 
 /* ===================== Stage（管理者觀看區） ===================== */
 /*
- * data-state: waiting | live | slow | ended | terminated | lost
+ * data-state: waiting | live | stale | ended | terminated | lost
+ * stale：畫面更新延遲（ADR-011 §3），video 保留但壓暗、徽章改成警示，見 ui-spec §4。
  * terminated / lost：前端會從 DOM 移除 video.stage__video；
  * 下方 CSS 隱藏規則只是第二道保險，不可取代移除。
  */
@@ -1047,7 +1048,7 @@ ul.alert__body {
   background: var(--stage-bg);
 }
 
-.stage:not([data-state="live"]):not([data-state="slow"]) .stage__video {
+.stage:not([data-state="live"]):not([data-state="stale"]) .stage__video {
   display: none;
 }
 
@@ -1069,7 +1070,7 @@ ul.alert__body {
   border-radius: var(--radius-pill);
 }
 
-.stage:not([data-state="live"]):not([data-state="slow"]) .stage__badge {
+.stage:not([data-state="live"]):not([data-state="stale"]) .stage__badge {
   display: none;
 }
 
@@ -1101,26 +1102,78 @@ ul.alert__body {
 }
 
 .stage[data-state="live"] .stage__overlay,
-.stage[data-state="slow"] .stage__overlay {
+.stage[data-state="stale"] .stage__overlay {
   display: none;
 }
 
-/* 處理變慢：只在角落顯示提示，不覆蓋畫面 */
-.stage__notice {
+/*
+ * 畫面更新延遲（stale）：
+ * - 進入時立即生效（不淡入），避免舊畫面在過渡期間看起來像即時畫面。
+ * - 離開時 scrim 淡出（--duration-base）；減少動態效果時為 0。
+ * - 遲滯與最短顯示時間由 JS 控制（ui-spec §4），CSS 不負責防閃爍。
+ */
+.stage::after {
+  content: "";
   position: absolute;
-  right: var(--space-3);
-  bottom: var(--space-3);
-  z-index: var(--z-overlay);
-  max-width: min(28rem, 80%);
-  padding: var(--space-2) var(--space-3);
-  font-size: var(--text-sm);
-  color: var(--stage-text);
-  background: var(--stage-badge-bg);
-  border: var(--border-width) solid var(--stage-badge-border);
-  border-radius: var(--radius-sm);
+  inset: 0;
+  z-index: calc(var(--z-overlay) - 1);
+  pointer-events: none;
+  background: var(--stage-scrim);
+  box-shadow: inset 0 0 0 3px var(--stage-warning);
+  border-radius: inherit;
+  opacity: 0;
+  transition: opacity var(--duration-base) var(--ease-standard);
 }
 
-.stage:not([data-state="slow"]) .stage__notice {
+.stage[data-state="stale"]::after {
+  opacity: 1;
+  transition: none;
+}
+
+.stage[data-state="stale"] .stage__badge {
+  border-color: var(--stage-warning);
+}
+
+.stage[data-state="stale"] .stage__badge .icon {
+  color: var(--stage-warning);
+}
+
+/* 延遲超過 5 秒才顯示的置中說明；JS 用 hidden 控制，非 stale 時 CSS 再保險隱藏 */
+.stage__stale {
+  position: absolute;
+  z-index: var(--z-overlay);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-2);
+  max-width: min(32rem, 85%);
+  padding: var(--space-4) var(--space-5);
+  text-align: center;
+  color: var(--stage-text);
+  background: var(--stage-badge-bg);
+  border: var(--border-width) solid var(--stage-warning);
+  border-radius: var(--radius-md);
+}
+
+.stage__stale .icon {
+  width: 1.5rem;
+  height: 1.5rem;
+  color: var(--stage-warning);
+}
+
+.stage__stale-title {
+  font-size: var(--text-lg);
+  font-weight: var(--weight-bold);
+  line-height: var(--leading-tight);
+}
+
+.stage__stale-body {
+  font-size: var(--text-sm);
+  color: var(--stage-text-muted);
+}
+
+.stage__stale[hidden],
+.stage:not([data-state="stale"]) .stage__stale {
   display: none;
 }
 

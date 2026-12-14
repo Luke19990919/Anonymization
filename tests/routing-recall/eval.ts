@@ -90,7 +90,24 @@ const KNOWN: Record<string, () => Promise<Dataset>> = {
 };
 
 let files = args.filter((a, i) => !a.startsWith('--') && (missIdx < 0 || i !== missIdx + 1));
-if (args.includes('--all') || files.length === 0) files = Object.keys(KNOWN).map((f) => join(OUT, f));
+// --all／不給檔案：只評測 dev。holdout-A／B 已退役（PM 決定，2026-12-14：不再重新評分），要明確加 --rescore-retired
+if (args.includes('--all') || files.length === 0) files = [join(OUT, 'dev.json')];
+const RETIRED = ['holdout.json', 'holdout-b.json'];
+for (const f of files) {
+  if (RETIRED.includes(basename(f)) && !args.includes('--rescore-retired')) {
+    console.error(`${basename(f)} 已退役（不再重新評分、不得依它調參）。確定要跑時加 --rescore-retired，並在報告中註明。`);
+    process.exit(2);
+  }
+}
+
+/** 凍結的資料集：語意模型完成前不得評測（PM 指示，2026-12-14）。解凍須明確加 --unfreeze。 */
+const FROZEN = ['holdout-c.json'];
+for (const f of files) {
+  if (FROZEN.includes(basename(f)) && !args.includes('--unfreeze')) {
+    console.error(`${basename(f)} 已凍結（語意模型完成前不得評測）。確定要解凍時加 --unfreeze，並在報告中註明。`);
+    process.exit(2);
+  }
+}
 
 async function loadDataset(file: string): Promise<Dataset> {
   if (existsSync(file)) return JSON.parse(readFileSync(file, 'utf8')) as Dataset;
@@ -134,7 +151,7 @@ for (const file of files) {
     const dec = new Map(decisions.map((d) => [d.boxId, d]));
     const cands: Candidate[] = decisions
       .filter((d) => d.action === 'mask' && d.category)
-      .map((d) => ({ boxId: d.boxId, category: d.category!, reason: d.reason, confidence: d.confidence }));
+      .map((d) => ({ boxId: d.boxId, category: d.category!, reason: d.reason, confidence: d.confidence, ...(d.span ? { span: d.span } : {}) }));
     maskedTotal += cands.length;
     unresolved += cands.filter((c) => c.reason.startsWith('UNKNOWN_')).length;
 

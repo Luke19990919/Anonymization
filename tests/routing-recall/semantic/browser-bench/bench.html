@@ -1,0 +1,62 @@
+<!DOCTYPE html><meta charset="utf-8"><title>semantic page model bench</title>
+<script type="module">
+import * as ort from './ort/ort.all.min.mjs';
+ort.env.wasm.wasmPaths = new URL('./ort/', location.href).href;
+ort.env.logLevel = 'warning';
+const warns = []; const ow = console.warn; console.warn = (...a) => { warns.push(a.join(' ').slice(0, 300)); ow(...a); };
+const L = 16;
+// 合成輸入：與 latency_page.py 相同的形狀與分布（隨機 token、隨機版面）。
+function inputs(N, tokPerBox, seed = 1) {
+  let s = seed; const r = () => ((s = (s * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff);
+  const ids = new BigInt64Array(N * L), tm = new Uint8Array(N * L), geo = new Float32Array(N * 6), cxy = new Float32Array(N * 4);
+  for (let i = 0; i < N; i++) {
+    const k = Math.max(1, Math.min(L, tokPerBox ?? 1 + Math.floor(r() * L)));
+    for (let j = 0; j < k; j++) { ids[i * L + j] = BigInt(100 + Math.floor(r() * 7900)); tm[i * L + j] = 1; }
+    const x = r(), y = r(); geo.set([x, y, x + 0.05, y + 0.05, 0.05, 0.05], i * 6);
+    cxy.set([r() * 60, r() * 60, r() * 60, r() * 60], i * 4);
+  }
+  return {
+    ids: new ort.Tensor('int64', ids, [1, N, L]), tmask: new ort.Tensor('bool', tm, [1, N, L]),
+    geo: new ort.Tensor('float32', geo, [1, N, 6]), cxy: new ort.Tensor('float32', cxy, [1, N, 4]),
+    fr: new ort.Tensor('float32', new Float32Array(N).fill(1), [1, N]),
+    rule: new ort.Tensor('int64', new BigInt64Array(N), [1, N]), rid: new ort.Tensor('int64', new BigInt64Array(N).fill(1n), [1, N]),
+    bmask: new ort.Tensor('bool', new Uint8Array(N).fill(1), [1, N]),
+  };
+}
+const pct = (a, f) => a[Math.min(a.length - 1, Math.ceil(f * a.length) - 1)];
+async function make(model, ep, threads) {
+  ort.env.wasm.numThreads = threads;
+  return ort.InferenceSession.create(`./models/${model}.onnx`, { executionProviders: [ep], graphOptimizationLevel: 'all' });
+}
+async function time(sess, feed, warm, runs) {
+  for (let i = 0; i < warm; i++) await sess.run(feed);
+  const t = [];
+  for (let i = 0; i < runs; i++) { const t0 = performance.now(); const o = await sess.run(feed); t.push(performance.now() - t0); }
+  t.sort((a, b) => a - b);
+  return { p50: +pct(t, 0.5).toFixed(1), p95: +pct(t, 0.95).toFixed(1), max: +t.at(-1).toFixed(1), runs };
+}
+// 給 bench.mjs 呼叫：依序建立 session（同頁不能並行建立 WebGPU session）。
+window.bench = async (cfg) => {
+  const out = { crossOriginIsolated, hwThreads: navigator.hardwareConcurrency, gpuAdapter: null, results: [] };
+  try { const ad = await navigator.gpu?.requestAdapter(); out.gpuAdapter = ad ? (ad.info ? `${ad.info.vendor} ${ad.info.architecture}` : 'yes') : null; } catch (e) { out.gpuAdapter = 'error ' + e; }
+  for (const c of cfg.cases) {
+    let sess;
+    try { sess = await make(c.model, c.ep, c.threads ?? 1); } catch (e) { out.results.push({ ...c, error: String(e).slice(0, 300) }); continue; }
+    for (const sz of cfg.sizes) {
+      const feed = inputs(sz.N, sz.tok);
+      try { out.results.push({ ...c, size: sz.name, N: sz.N, ...(await time(sess, feed, cfg.warm, cfg.runs)) }); }
+      catch (e) { out.results.push({ ...c, size: sz.name, error: String(e).slice(0, 300) }); }
+    }
+    await sess.release();
+  }
+  out.warnings = warns.filter((w) => /fallback|not supported|CPU|assigned|partition/i.test(w)).slice(0, 20);
+  return out;
+};
+// 持續負載模式（給 QA 的「同時跑」量測）：WebGPU 推論一直迴圈。
+window.loop = async ({ model, N, ms }) => {
+  const sess = await make(model, 'webgpu', 1); const feed = inputs(N); const end = performance.now() + ms; let n = 0;
+  while (performance.now() < end) { await sess.run(feed); n++; }
+  await sess.release(); return { iterations: n, ms };
+};
+window.ready = true;
+</script>

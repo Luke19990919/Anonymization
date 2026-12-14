@@ -1,0 +1,93 @@
+{
+ "model_dir": "rbt3",
+ "size_mb": {
+  "fp32": 146.85282802581787,
+  "int8": 36.90991497039795
+ },
+ "runs": [
+  {
+   "weights": "fp32",
+   "threads": 1,
+   "boxes": 40,
+   "seq_len": 102,
+   "ms_median": 457.7
+  },
+  {
+   "weights": "fp32",
+   "threads": 1,
+   "boxes": 120,
+   "seq_len": 102,
+   "ms_median": 1344.4
+  },
+  {
+   "weights": "fp32",
+   "threads": 1,
+   "boxes": 400,
+   "seq_len": 105,
+   "ms_median": 4674.4
+  },
+  {
+   "weights": "fp32",
+   "threads": 4,
+   "boxes": 40,
+   "seq_len": 102,
+   "ms_median": 597.6
+  },
+  {
+   "weights": "fp32",
+   "threads": 4,
+   "boxes": 120,
+   "seq_len": 102,
+   "ms_median": 1816.2
+  },
+  {
+   "weights": "fp32",
+   "threads": 4,
+   "boxes": 400,
+   "seq_len": 105,
+   "ms_median": 5704.3
+  },
+  {
+   "weights": "int8",
+   "threads": 1,
+   "boxes": 40,
+   "seq_len": 102,
+   "ms_median": 872.9
+  },
+  {
+   "weights": "int8",
+   "threads": 1,
+   "boxes": 120,
+   "seq_len": 102,
+   "ms_median": 2595.0
+  },
+  {
+   "weights": "int8",
+   "threads": 1,
+   "boxes": 400,
+   "seq_len": 105,
+   "ms_median": 4533.7
+  },
+  {
+   "weights": "int8",
+   "threads": 4,
+   "boxes": 40,
+   "seq_len": 102,
+   "ms_median": 234.4
+  },
+  {
+   "weights": "int8",
+   "threads": 4,
+   "boxes": 120,
+   "seq_len": 102,
+   "ms_median": 693.0
+  },
+  {
+   "weights": "int8",
+   "threads": 4,
+   "boxes": 400,
+   "seq_len": 105,
+   "ms_median": 3687.3
+  }
+ ]
+}

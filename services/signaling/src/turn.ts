@@ -95,7 +95,8 @@ export async function getIceServers(
 export function corsHeaders(req: Request, env: TurnEnv): Record<string, string> {
   const origin = req.headers.get('Origin');
   const h: Record<string, string> = {
-    'Access-Control-Allow-Methods': 'GET, OPTIONS',
+    'Access-Control-Allow-Methods': 'POST, OPTIONS',
+    'Access-Control-Allow-Headers': 'Content-Type',
     'Access-Control-Max-Age': '600',
     Vary: 'Origin',
   };
@@ -111,7 +112,30 @@ export function json(body: unknown, status: number, extra: Record<string, string
   });
 }
 
-/** /turn-credentials 處理函式；env 與 deps 可注入，方便測試。 */
+/** body 上限：{"room":"<32 hex>"} 只需要約 45 bytes。 */
+export const MAX_TURN_BODY_BYTES = 256;
+
+/** 從 JSON body 讀 room；body 不是物件、room 不是合法字串、或格式錯誤 → null。 */
+async function readRoom(req: Request): Promise<string | null> {
+  let text: string;
+  try {
+    text = await req.text();
+  } catch {
+    return null;
+  }
+  if (text.length > MAX_TURN_BODY_BYTES) return null;
+  let body: unknown;
+  try {
+    body = JSON.parse(text);
+  } catch {
+    return null;
+  }
+  if (typeof body !== 'object' || body === null || Array.isArray(body)) return null;
+  const room = (body as { room?: unknown }).room;
+  return typeof room === 'string' && isValidRoomId(room) ? room : null;
+}
+
+/** /turn-credentials 處理函式（POST，body {"room": "<32 hex>"}）；env 與 deps 可注入，方便測試。 */
 export async function handleTurnCredentials(
   req: Request,
   env: TurnEnv,
@@ -119,12 +143,13 @@ export async function handleTurnCredentials(
 ): Promise<Response> {
   const cors = corsHeaders(req, env);
   if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors });
-  if (req.method !== 'GET') return json({ error: 'method_not_allowed' }, 405, cors);
+  // contracts v0.4：只接受 POST，roomId 放在 JSON body（ADR-002 §1：roomId 不得出現在 URL）
+  if (req.method !== 'POST') return json({ error: 'method_not_allowed' }, 405, { ...cors, Allow: 'POST, OPTIONS' });
   if (!isOriginAllowed(req.headers.get('Origin'), env.ALLOWED_ORIGINS)) {
     return json({ error: 'forbidden_origin' }, 403, cors);
   }
-  const room = new URL(req.url).searchParams.get('room') ?? '';
-  if (!isValidRoomId(room)) return json({ error: 'invalid_room' }, 400, cors);
+  const room = await readRoom(req);
+  if (room === null) return json({ error: 'invalid_room' }, 400, cors);
   const ip = req.headers.get('CF-Connecting-IP') ?? 'unknown';
   if (!(await deps.limiter.allow(`turn:${ip}`, deps.now()))) {
     return json({ error: 'rate_limited' }, 429, { ...cors, 'Retry-After': '60' });
