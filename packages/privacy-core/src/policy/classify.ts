@@ -35,7 +35,7 @@ import {
   type PiiField,
 } from './lexicon.js';
 import { KEEP_REASONS, REASON_CODES } from './reasons.js';
-import { compact, containsEmbeddedName, containsSecret, detectPattern, detectPatternWide, looksLikeAddress, looksLikeName, findTerm, PLATE_RE, fuzzyFindTerm, isNumericLike, lower, parseAmount, type AmountParse, type PatternHit } from './text.js';
+import { NO_LABEL_RULES, compact, containsEmbeddedName, containsSecret, detectPattern, detectPatternWide, looksLikeAddress, looksLikeName, findTerm, PLATE_RE, fuzzyFindTerm, isNumericLike, lower, parseAmount, type AmountParse, type PatternHit } from './text.js';
 
 export type AmountSemantic = 'balance' | 'other_amount' | 'unknown';
 
@@ -793,6 +793,25 @@ export function explain(rawBoxes: readonly TextBox[], rawCtx: PageContext): { de
       if (needA && numberish(lastTok)) mask(a, PATTERN_CATEGORY[hit.kind], REASON_CODES.WRAPPED_NUMBER, 0.75);
       if (needB && (numberish(firstTok) || /^\.?[a-z0-9-]*(?:\.[a-z0-9-]+)*\.?[a-z]{2,}[>)」"”']?$/i.test(firstTok))) mask(b, PATTERN_CATEGORY[hit.kind], REASON_CODES.WRAPPED_NUMBER, 0.75);
       break;
+    }
+  }
+
+  // 3e) 第四輪 Bn（窄化版形狀 B）：整框是 1–3 個大寫字母接 4–5 碼（E74053），而且同一列（右邊或左邊 ≤ 25 字寬）
+  //     或同一張卡片（正上方或正下方 ≤ 3 行高、左緣對齊或水平重疊）有一個人名框，才當成可識別個人的代號。
+  if (NO_LABEL_RULES.Bn) {
+    const nameLike = (o: Info) => !o.placeholder && ((decided.get(o.box.id)?.reason ?? '').includes('NAME') || looksLikeName(o.box.text.trim()));
+    for (const i of all) {
+      if (decided.get(i.box.id)?.action === 'mask') continue;
+      if (!/^[A-Z]{1,3}\d{4,5}$/.test(i.box.text.trim())) continue;
+      const f = i.box.fontPx || i.r.h / 1.2;
+      const near = all.some((o) => {
+        if (o === i || !nameLike(o)) return false;
+        const vOverlap = Math.min(o.r.y + o.r.h, i.r.y + i.r.h) - Math.max(o.r.y, i.r.y) > 0.4 * Math.min(o.r.h, i.r.h);
+        const sameRow = vOverlap && Math.min(Math.abs(i.r.x - (o.r.x + o.r.w)), Math.abs(o.r.x - (i.r.x + i.r.w))) <= 25 * f;
+        const stacked = (Math.abs(o.r.x - i.r.x) <= 2 * f || xOverlap(o.r, i.r) > 0) && Math.abs((o.r.y + o.r.h / 2) - (i.r.y + i.r.h / 2)) <= 3 * 1.2 * f;
+        return sameRow || stacked;
+      });
+      if (near) mask(i, 'account', REASON_CODES.ACCOUNT_SHAPE_NEAR_NAME, 0.6);
     }
   }
 

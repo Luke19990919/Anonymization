@@ -198,7 +198,7 @@ export function detectPatternWide(raw: string, opts: { noLabelIds?: boolean } = 
   if (handle && ((handle[1] as string).match(/[a-z]/gi)?.length ?? 0) >= 1 && (handle[1] as string).length >= 4 && !/^\d{1,2}(?:am|pm)$/i.test(handle[1] as string) && !/@[a-z0-9-]+\.(?:com|org|net|tw|io)\b/i.test(t)) return { kind: 'account', reason: 'ACCOUNT_PATTERN' };
   if (/(?:add\s?me\b|加我|我的帳號(?:是)?|帳號是|my\s(?:user\s?name|handle|id)\s+is|account\s?id\s*(?:is)?)\s*[:：]?\s*@?[A-Za-z0-9][\w.-]{2,}/i.test(t)) return { kind: 'account', reason: 'ACCOUNT_PATTERN' };
   // R0b：句中或同框的「可識別個人編號」標籤＋值（employee id E46727、member # CX-428055、Member no.3379165604、Medical record no.：MRN-…）
-  if (/(?:\b(?:travel\s+document|passport|employee|staff|student|member(?:ship)?|loyalty(?:\sprogram)?|badge|household(?:\sregistration)?|enrollment|medical\srecord|patient|customer|policy)\s*(?:id|n[o0]\.?|number|#)|職員編號|員工編號|學號|會員號|會員編號|病歷號碼?|保單號碼?|客編)\s*[:：]?\s*(?:[A-Z]{0,4}[-\s]?\d{4,}|[a-z0-9][\w.]{2,}(?:[._]|\d)[\w.]*)/i.test(fixed)) return { kind: 'account', reason: 'ACCOUNT_PATTERN' };
+  if (/(?:\b(?:travel\s+document|passport|employee|staff|student|member(?:ship)?|loyalty(?:\sprogram)?|badge|household(?:\sregistration)?|enrollment|matriculation|medical\srecord|patient|customer|policy)\s*(?:id|n[o0]\.?|number|#)|職員編號|員工編號|學號|會員號|會員編號|病歷號碼?|保單號碼?|客編)\s*[:：]?\s*(?:[A-Z]{0,4}[-\s]?\d{4,}|[a-z0-9][\w.]{2,}(?:[._]|\d)[\w.]*)/i.test(fixed)) return { kind: 'account', reason: 'ACCOUNT_PATTERN' };
   // 同上，值是純字母的帳號名稱（員工編號 ihuang、Member no. esato）：值必須是框的最後一個 token
   if (/(?:\b(?:employee|staff|student|member(?:ship)?|badge|customer)\s*(?:id|n[o0]\.?|number|#)|職員編號|員工編號|會員編號|客編)\s*[:：]?\s*[a-z]{4,20}\s*$/i.test(fixed) && !/\b(?:required|optional|none|n\/a|edit|copy|hidden|unknown)\s*$/i.test(fixed)) return { kind: 'account', reason: 'ACCOUNT_PATTERN' };
   // 欄位驗證錯誤訊息回顯使用者輸入（"309-55S-" is not valid、0936 985 82 is not a valid phone number、「hsinpo」格式不符）：
@@ -214,6 +214,9 @@ export function detectPatternWide(raw: string, opts: { noLabelIds?: boolean } = 
         return /@|example|mail\./i.test(v) ? { kind: 'email', reason: 'EMAIL_PATTERN' } as PatternHit : (fv.match(/\d/g) ?? []).length >= 6 ? { kind: 'phone', reason: 'PHONE_MASKED' } as PatternHit : { kind: 'account', reason: 'ACCOUNT_SHAPE' };
     }
   }
+  // 第四輪 R8a：句中的保單代號（「保單 GM-981239 已續約」「your policy CX-206939 was renewed」）。
+  // 「Policy」後面必須直接接一個含 4 碼以上數字的代號，所以「Privacy Policy」「Policy updated」不會觸發（R0b 的裁定）。
+  if (NO_LABEL_RULES.P && /(?:\bpolicy|保單)\s*[:：#]?\s*(?:[A-Z]{1,4}-?\d{4,}|\d{6,})\b/i.test(fixed)) return { kind: 'account', reason: 'ACCOUNT_PATTERN' };
   // 護照號碼黏在標籤後面（PassportX14097274）
   if (/passport\s*[:：#]?\s*[A-Z]{0,2}\d{7,9}\b/i.test(fixed)) return { kind: 'id', reason: 'ID_FOREIGN_FORMAT' };
   // 第 9 類形狀的 token 出現在「客戶／會員／病人…」後面，或被引號括住（「C763819」格式不符）
@@ -229,6 +232,10 @@ export function detectPatternWide(raw: string, opts: { noLabelIds?: boolean } = 
     if (NO_LABEL_RULES.A && /^\d{6,9}$/.test(rawWhole) && !/^(?:19|20)\d{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])$/.test(rawWhole)) return { kind: 'account', reason: 'ACCOUNT_SHAPE' };
     // D：ddd-dddd 或 ddd-ddddd（977-89742、555-0100）
     if (NO_LABEL_RULES.D && /^\d{3}-\d{4,5}$/.test(rawWhole)) return { kind: 'account', reason: 'ACCOUNT_SHAPE' };
+    // 第四輪 E：OCR 在號碼中間多切了一個空白（6 5617787、4 08696）：整框是 1–3 碼＋空白＋4–8 碼
+    if (NO_LABEL_RULES.E && /^\d{1,3} \d{4,8}$/.test(rawWhole)) return { kind: 'account', reason: 'ACCOUNT_SHAPE' };
+    // 第四輪 F：使用者代號（u0558897）：整框是 u 接 6–8 碼
+    if (NO_LABEL_RULES.F && /^[uU]\d{6,8}$/.test(rawWhole)) return { kind: 'account', reason: 'ACCOUNT_SHAPE' };
   }
   return undefined;
 }
@@ -241,7 +248,11 @@ function isPlausibleDate(s: string): boolean {
 }
 
 /** 不看標籤的形狀規則開關（PM 裁定啟用 A、C、D；量測用，可個別關掉）。 */
-export const NO_LABEL_RULES: { A: boolean; C: boolean; D: boolean } = { A: true, C: true, D: true };
+export const NO_LABEL_RULES: { A: boolean; C: boolean; D: boolean; P: boolean; E: boolean; F: boolean; Bn: boolean } = {
+  A: true, C: true, D: true,
+  // 第四輪候選（§K）：P 句中保單代號、E 多一個空白的號碼、F 使用者代號、Bn 窄化版形狀 B（旁邊有人名才遮，在 classify.ts）
+  P: true, E: true, F: true, Bn: true,
+};
 /** 舊開關：只控制 C（連字號版本）。 */
 export function setNoLabelIdHyphen(v: boolean): void { NO_LABEL_RULES.C = v; }
 
@@ -433,7 +444,7 @@ function secretIn(t: string): boolean {
     /\d{4,8}\s*[，,。.]?\s*(\d+\s*分鐘內有效|請於.{0,10}(取件|取貨|使用|輸入))/.test(t) ||
     /複製\s*(驗證碼)?\s*[「"“]?\d{4,8}/.test(t) ||
     /(security|verification|login|sign[-\s]?in|one[-\s]?time|access|auth\w*|confirmation)\s*code\b.{0,30}?[:：]\s*\d{4,8}\b/.test(t) ||
-    /(密碼|password|passcode|pwd|pin碼|驗證碼|otp|安全碼)\s*(是|為|:|：|is)?\s*[a-z0-9!@#$%^&*._-]{4,}/.test(t) ||
+    /(密碼|password|pas[s5]w[o0]rd|passcode|pwd|pin碼|驗證碼|otp|安全碼)\s*(是|為|:|：|is)?\s*[a-z0-9!@#$%^&*._-]{4,}/.test(t) ||
     /(your|verification|security|login|sign[-\s]?in|one[-\s]?time|2fa|access|sms)\s*code\s*(is|:|：)?\s*\d{4,8}\b/.test(t) ||
     /\bpin\s*(code)?\s*(is|:|：)?\s*\d{4,8}\b/.test(t) ||
     // ADR-014 補充 B（R3）：句中的憑證

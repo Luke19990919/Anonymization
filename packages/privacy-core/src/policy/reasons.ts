@@ -23,6 +23,7 @@ export const REASON_CODES = {
   ACCOUNT_PATTERN: 'ACCOUNT_PATTERN', // 連字號分組的長數字
   ACCOUNT_LONG_DIGITS: 'ACCOUNT_LONG_DIGITS', // 10–16 位連續數字，無反證標籤
   ACCOUNT_MASKED: 'ACCOUNT_MASKED', // ****1234
+  ACCOUNT_SHAPE_NEAR_NAME: 'ACCOUNT_SHAPE_NEAR_NAME', // 第四輪 Bn：1–3 字母＋4–5 碼的獨立代號，同一張卡片或同一列裡有人名（§K）
   ACCOUNT_SHAPE: 'ACCOUNT_SHAPE', // 形狀像證件或帳號的獨立字串（1–3 個英文字母接 6–9 位數字），不看標籤（ADR-014 補充 B 第 2 點）
   // 標籤旁的值
   LABEL_ADJ_ID: 'LABEL_ADJ_ID',
