@@ -1,0 +1,169 @@
+{
+ "r3": {
+  "dev-eval.jsonl": {
+   "sha256_prerule": "1c882ef3f93a09e9b6eecd29355c51c6daa080710b8198827afd37488676a8d4",
+   "pages": 1600,
+   "boxes": 41750,
+   "y_": 7247,
+   "opt31": 864
+  },
+  "a-eval.jsonl": {
+   "sha256_prerule": "de85611f872a62119a85ce22b53329c237dcdd6c19ae041b07cce140a3eb0e84",
+   "pages": 600,
+   "boxes": 40472,
+   "y_": 5501,
+   "opt31": 193
+  },
+  "b-eval.jsonl": {
+   "sha256_prerule": "20015713bfe0ddd9bc04f7ec80829492299d584ea03e268af7b613742d76dd10",
+   "pages": 600,
+   "boxes": 33675,
+   "y_": 5351,
+   "opt31": 283
+  },
+  "x-eval.jsonl": {
+   "sha256_prerule": "1de859db8469c83f4a94b7d0d0bb8fd14119cc424813e1807a285dcaaf724a90",
+   "pages": 600,
+   "boxes": 29903,
+   "y_": 5331,
+   "opt31": 460
+  },
+  "y-eval.jsonl": {
+   "sha256_prerule": "fccb8977f67c73f1f1439d425b204d66d7e3f6eeea845d6ad8818859a9dc5fa6",
+   "pages": 600,
+   "boxes": 38967,
+   "y_": 10450,
+   "opt31": 108
+  },
+  "z1-eval.jsonl": {
+   "sha256_prerule": "11d3769efdf46231ea06c1b1a732bba2365652e65b80cf211ef05cacac40235e",
+   "pages": 600,
+   "boxes": 28202,
+   "y_": 9464,
+   "opt31": 1285
+  },
+  "z2-eval.jsonl": {
+   "sha256_prerule": "98fedade36a505dbd558f02a31ec0fd9d310504947303a53a40a47e59d88bcb4",
+   "pages": 600,
+   "boxes": 19562,
+   "y_": 6204,
+   "opt31": 42
+  },
+  "z3-eval.jsonl": {
+   "sha256_prerule": "f72f5fae7373f116de6b183d66b1ceec9fb7b3b69e8a6d3cf2a01e782d37aa46",
+   "pages": 600,
+   "boxes": 41951,
+   "y_": 10642,
+   "opt31": 678
+  },
+  "z1-tune.jsonl": {
+   "sha256_prerule": "4246c61362ade64d090b87bca66124139c0035970821828789abbd323c3242ac",
+   "pages": 600,
+   "boxes": 27040,
+   "y_": 9311,
+   "opt31": 1212
+  },
+  "z2-tune.jsonl": {
+   "sha256_prerule": "eb8ea1a0fd59bb04fb0facb5fab87f2792abd0c167bbcf5f11bfba3047bf6db3",
+   "pages": 600,
+   "boxes": 19605,
+   "y_": 6163,
+   "opt31": 36
+  },
+  "z3-tune.jsonl": {
+   "sha256_prerule": "31aea94226a307c522240cc7cdc2ab7ab83171d57a1164c3d198b13d0b0b39bd",
+   "pages": 600,
+   "boxes": 40956,
+   "y_": 10280,
+   "opt31": 721
+  },
+  "z1-val.jsonl": {
+   "sha256_prerule": "1ae965e7dbcb9f60b980dd278359a0717924c21bb5cbc3347af0e5a410eb8fcc",
+   "pages": 600,
+   "boxes": 29027,
+   "y_": 9615,
+   "opt31": 1363
+  },
+  "z2-val.jsonl": {
+   "sha256_prerule": "5218a8607a363b5c6aaa0ab5525768c75d1d691dafd245f10f4b9b555803138f",
+   "pages": 600,
+   "boxes": 19970,
+   "y_": 6418,
+   "opt31": 29
+  },
+  "z3-val.jsonl": {
+   "sha256_prerule": "42578442ba0b36ee02fbe58c7b818064c8af909b742749f3f19e197f761e72b6",
+   "pages": 600,
+   "boxes": 40973,
+   "y_": 10382,
+   "opt31": 774
+  }
+ },
+ "r4_train_export": {
+  "dev-eval.jsonl": {
+   "sha256_prerule": "1c882ef3f93a09e9b6eecd29355c51c6daa080710b8198827afd37488676a8d4",
+   "pages": 1600,
+   "boxes": 41750,
+   "y_": 7247,
+   "opt31": 864
+  },
+  "a-eval.jsonl": {
+   "sha256_prerule": "de85611f872a62119a85ce22b53329c237dcdd6c19ae041b07cce140a3eb0e84",
+   "pages": 600,
+   "boxes": 40472,
+   "y_": 5501,
+   "opt31": 193
+  },
+  "b-eval.jsonl": {
+   "sha256_prerule": "20015713bfe0ddd9bc04f7ec80829492299d584ea03e268af7b613742d76dd10",
+   "pages": 600,
+   "boxes": 33675,
+   "y_": 5351,
+   "opt31": 283
+  },
+  "x-eval.jsonl": {
+   "sha256_prerule": "1de859db8469c83f4a94b7d0d0bb8fd14119cc424813e1807a285dcaaf724a90",
+   "pages": 600,
+   "boxes": 29903,
+   "y_": 5331,
+   "opt31": 460
+  },
+  "y-eval.jsonl": {
+   "sha256_prerule": "fccb8977f67c73f1f1439d425b204d66d7e3f6eeea845d6ad8818859a9dc5fa6",
+   "pages": 600,
+   "boxes": 38967,
+   "y_": 10450,
+   "opt31": 108
+  },
+  "z1-eval.jsonl": {
+   "sha256_prerule": "11d3769efdf46231ea06c1b1a732bba2365652e65b80cf211ef05cacac40235e",
+   "pages": 600,
+   "boxes": 28202,
+   "y_": 9464,
+   "opt31": 1285
+  },
+  "z2-eval.jsonl": {
+   "sha256_prerule": "98fedade36a505dbd558f02a31ec0fd9d310504947303a53a40a47e59d88bcb4",
+   "pages": 600,
+   "boxes": 19562,
+   "y_": 6204,
+   "opt31": 42
+  },
+  "z3-eval.jsonl": {
+   "sha256_prerule": "f72f5fae7373f116de6b183d66b1ceec9fb7b3b69e8a6d3cf2a01e782d37aa46",
+   "pages": 600,
+   "boxes": 41951,
+   "y_": 10642,
+   "opt31": 678
+  }
+ },
+ "z4": {
+  "z4-eval.jsonl": {
+   "sha256_prerule": "0e38ba83d59d67736d888f703875c69494a8083b72ae0bb034e1aba75a3d59ad",
+   "pages": 600,
+   "boxes": 106890,
+   "y_": 35152,
+   "opt31": 1351
+  }
+ }
+}

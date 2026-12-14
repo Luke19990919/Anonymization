@@ -1,0 +1,231 @@
+{
+ "items": 680,
+ "judged": 680,
+ "missing": [],
+ "extra": [],
+ "strata": {
+  "neg:format_shaped": {
+   "n": 100,
+   "kind_agree": 0.98,
+   "sensitive_disagree": 0.02,
+   "format_type_disagree": 0.02,
+   "flip_to_keep": 0,
+   "flip_to_sensitive": 2,
+   "flip_high_conf": 0,
+   "auditor_kinds": {
+    "text": 78,
+    "other_amount": 18,
+    "account": 2,
+    "label": 1,
+    "notification_meta": 1
+   },
+   "flips": [
+    {
+     "item": "q0035",
+     "z4": "text",
+     "auditor": "account",
+     "conf": "low",
+     "why": "Work permit number tied to one worker; rule 1 analogue."
+    },
+    {
+     "item": "q0082",
+     "z4": "text",
+     "auditor": "account",
+     "conf": "low",
+     "why": "Per-person work permit number; v3 identifies a person, not a transaction."
+    }
+   ]
+  },
+  "neg:other": {
+   "n": 30,
+   "kind_agree": 1.0,
+   "sensitive_disagree": 0.0,
+   "format_type_disagree": 0.0,
+   "flip_to_keep": 0,
+   "flip_to_sensitive": 0,
+   "flip_high_conf": 0,
+   "auditor_kinds": {
+    "text": 26,
+    "other_amount": 4
+   },
+   "flips": []
+  },
+  "pos:account": {
+   "n": 50,
+   "kind_agree": 0.94,
+   "sensitive_disagree": 0.06,
+   "format_type_disagree": 0.06,
+   "flip_to_keep": 3,
+   "flip_to_sensitive": 0,
+   "flip_high_conf": 0,
+   "auditor_kinds": {
+    "account": 47,
+    "text": 3
+   },
+   "flips": [
+    {
+     "item": "q0158",
+     "z4": "account",
+     "auditor": "text",
+     "conf": "medium",
+     "why": "Parking permit number identifies a permit record, not a person"
+    },
+    {
+     "item": "q0171",
+     "z4": "account",
+     "auditor": "text",
+     "conf": "medium",
+     "why": "Parking permit/application number; record ID like 工單號碼 (v3 #1)."
+    },
+    {
+     "item": "q0173",
+     "z4": "account",
+     "auditor": "text",
+     "conf": "low",
+     "why": "Permit record number, treated like application ID; guide silent."
+    }
+   ]
+  },
+  "pos:balance_labeled": {
+   "n": 50,
+   "kind_agree": 1.0,
+   "sensitive_disagree": 0.0,
+   "format_type_disagree": 0.0,
+   "flip_to_keep": 0,
+   "flip_to_sensitive": 0,
+   "flip_high_conf": 0,
+   "auditor_kinds": {
+    "balance_labeled": 50
+   },
+   "flips": []
+  },
+  "pos:balance_unlabeled": {
+   "n": 50,
+   "kind_agree": 0.14,
+   "sensitive_disagree": 0.0,
+   "format_type_disagree": 0.0,
+   "flip_to_keep": 0,
+   "flip_to_sensitive": 0,
+   "flip_high_conf": 0,
+   "auditor_kinds": {
+    "balance_labeled": 43,
+    "balance_unlabeled": 7
+   },
+   "flips": []
+  },
+  "pos:card": {
+   "n": 50,
+   "kind_agree": 1.0,
+   "sensitive_disagree": 0.0,
+   "format_type_disagree": 0.0,
+   "flip_to_keep": 0,
+   "flip_to_sensitive": 0,
+   "flip_high_conf": 0,
+   "auditor_kinds": {
+    "card": 50
+   },
+   "flips": []
+  },
+  "pos:email": {
+   "n": 50,
+   "kind_agree": 1.0,
+   "sensitive_disagree": 0.0,
+   "format_type_disagree": 0.0,
+   "flip_to_keep": 0,
+   "flip_to_sensitive": 0,
+   "flip_high_conf": 0,
+   "auditor_kinds": {
+    "email": 50
+   },
+   "flips": []
+  },
+  "pos:id_number": {
+   "n": 50,
+   "kind_agree": 1.0,
+   "sensitive_disagree": 0.0,
+   "format_type_disagree": 0.0,
+   "flip_to_keep": 0,
+   "flip_to_sensitive": 0,
+   "flip_high_conf": 0,
+   "auditor_kinds": {
+    "id_number": 50
+   },
+   "flips": []
+  },
+  "pos:input_value": {
+   "n": 50,
+   "kind_agree": 0.98,
+   "sensitive_disagree": 0.02,
+   "format_type_disagree": 0.0,
+   "flip_to_keep": 1,
+   "flip_to_sensitive": 0,
+   "flip_high_conf": 1,
+   "auditor_kinds": {
+    "input_value": 49,
+    "label": 1
+   },
+   "flips": [
+    {
+     "item": "q0440",
+     "z4": "input_value",
+     "auditor": "label",
+     "conf": "high",
+     "why": "Field label."
+    }
+   ]
+  },
+  "pos:notification_text": {
+   "n": 50,
+   "kind_agree": 1.0,
+   "sensitive_disagree": 0.0,
+   "format_type_disagree": 0.0,
+   "flip_to_keep": 0,
+   "flip_to_sensitive": 0,
+   "flip_high_conf": 0,
+   "auditor_kinds": {
+    "notification_text": 50
+   },
+   "flips": []
+  },
+  "pos:password": {
+   "n": 50,
+   "kind_agree": 1.0,
+   "sensitive_disagree": 0.0,
+   "format_type_disagree": 0.0,
+   "flip_to_keep": 0,
+   "flip_to_sensitive": 0,
+   "flip_high_conf": 0,
+   "auditor_kinds": {
+    "password": 50
+   },
+   "flips": []
+  },
+  "pos:phone": {
+   "n": 50,
+   "kind_agree": 0.96,
+   "sensitive_disagree": 0.0,
+   "format_type_disagree": 0.04,
+   "flip_to_keep": 0,
+   "flip_to_sensitive": 0,
+   "flip_high_conf": 0,
+   "auditor_kinds": {
+    "phone": 48,
+    "pii_value": 2
+   },
+   "flips": []
+  },
+  "pos:pii_value": {
+   "n": 50,
+   "kind_agree": 1.0,
+   "sensitive_disagree": 0.0,
+   "format_type_disagree": 0.0,
+   "flip_to_keep": 0,
+   "flip_to_sensitive": 0,
+   "flip_high_conf": 0,
+   "auditor_kinds": {
+    "pii_value": 50
+   },
+   "flips": []
+  }
+ }
+}

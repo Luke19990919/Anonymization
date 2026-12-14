@@ -1,0 +1,230 @@
+[
+ {
+  "kind": "phone",
+  "shape": "分機",
+  "n": 539,
+  "miss": {
+   "main-6k": 523,
+   "logo-z2-6k": 523,
+   "logo-z3-6k": 498
+  },
+  "layouts": {
+   "z4_employee_roster": 247,
+   "z4_employee_profile_drawer": 149,
+   "z4_org_chart": 116,
+   "z4_hr_ticket_inbox": 11
+  }
+ },
+ {
+  "kind": "account",
+  "shape": "登入帳號（英文小寫）",
+  "n": 1154,
+  "miss": {
+   "main-6k": 327,
+   "logo-z2-6k": 338,
+   "logo-z3-6k": 315
+  },
+  "layouts": {
+   "z4_access_audit_log": 154,
+   "z4_user_console": 92,
+   "z4_role_permission_matrix": 35,
+   "z4_employee_roster": 20,
+   "z4_offboarding_tracker": 18,
+   "z4_mfa_security": 8
+  }
+ },
+ {
+  "kind": "account",
+  "shape": "其他代號形狀",
+  "n": 1065,
+  "miss": {
+   "logo-z2-6k": 135,
+   "main-6k": 142,
+   "logo-z3-6k": 152
+  },
+  "layouts": {
+   "z4_user_console": 22,
+   "z4_leave_queue": 19,
+   "z4_onboarding_checklist": 15,
+   "z4_access_audit_log": 11,
+   "z4_payroll_batch": 10,
+   "z4_parking_permits": 10,
+   "z4_hr_dashboard": 8,
+   "z4_employee_profile_drawer": 7,
+   "z4_expense_review": 5,
+   "z4_shift_schedule": 4,
+   "z4_mfa_security": 4,
+   "z4_employee_roster": 4,
+   "z4_role_permission_matrix": 4,
+   "z4_foreign_staff_docs": 4,
+   "z4_org_chart": 3,
+   "z4_overtime_review_modal": 3,
+   "z4_meal_card_admin": 3,
+   "z4_benefits_enrolment": 2,
+   "z4_attendance_report": 2,
+   "z4_profile_edit_form": 1,
+   "z4_bulk_import_preview": 1
+  }
+ },
+ {
+  "kind": "account",
+  "shape": "停車證號",
+  "n": 510,
+  "miss": {
+   "main-6k": 111,
+   "logo-z2-6k": 107,
+   "logo-z3-6k": 107
+  },
+  "layouts": {
+   "z4_parking_permits": 111
+  }
+ },
+ {
+  "kind": "account",
+  "shape": "句中或長字串",
+  "n": 502,
+  "miss": {
+   "logo-z2-6k": 65,
+   "main-6k": 75,
+   "logo-z3-6k": 83
+  },
+  "layouts": {
+   "z4_hr_dashboard": 29,
+   "z4_access_audit_log": 17,
+   "z4_role_permission_matrix": 15,
+   "z4_profile_edit_form": 7,
+   "z4_hr_ticket_inbox": 5,
+   "z4_onboarding_checklist": 2
+  }
+ },
+ {
+  "kind": "card",
+  "shape": "無遮蔽標記的末四碼",
+  "n": 66,
+  "miss": {
+   "main-6k": 60,
+   "logo-z2-6k": 60,
+   "logo-z3-6k": 55
+  },
+  "layouts": {
+   "z4_expense_review": 60
+  }
+ },
+ {
+  "kind": "account",
+  "shape": "員工或卡片代號（字母＋數字）",
+  "n": 5134,
+  "miss": {
+   "main-6k": 45,
+   "logo-z2-6k": 45,
+   "logo-z3-6k": 45
+  },
+  "layouts": {
+   "z4_foreign_staff_docs": 43,
+   "z4_shift_schedule": 1,
+   "z4_org_chart": 1
+  }
+ },
+ {
+  "kind": "account",
+  "shape": "網域帳號（CORP\\…）",
+  "n": 370,
+  "miss": {
+   "main-6k": 22,
+   "logo-z2-6k": 48,
+   "logo-z3-6k": 18
+  },
+  "layouts": {
+   "z4_employee_roster": 6,
+   "z4_user_console": 5,
+   "z4_offboarding_tracker": 3,
+   "z4_role_permission_matrix": 2,
+   "z4_mfa_security": 2,
+   "z4_profile_edit_form": 2,
+   "z4_access_audit_log": 2
+  }
+ },
+ {
+  "kind": "id_number",
+  "shape": "—",
+  "n": 2047,
+  "miss": {
+   "main-6k": 14,
+   "logo-z2-6k": 14,
+   "logo-z3-6k": 14
+  },
+  "layouts": {
+   "z4_foreign_staff_docs": 14
+  }
+ },
+ {
+  "kind": "card",
+  "shape": "帶遮蔽標記或句中的卡號",
+  "n": 171,
+  "miss": {
+   "main-6k": 11,
+   "logo-z2-6k": 12,
+   "logo-z3-6k": 14
+  },
+  "layouts": {
+   "z4_expense_review": 11
+  }
+ },
+ {
+  "kind": "phone",
+  "shape": "完整電話（含遮蔽、句中）",
+  "n": 1568,
+  "miss": {
+   "main-6k": 10,
+   "logo-z2-6k": 10,
+   "logo-z3-6k": 10
+  },
+  "layouts": {
+   "z4_employee_roster": 6,
+   "z4_employee_profile_drawer": 3,
+   "z4_org_chart": 1
+  }
+ },
+ {
+  "kind": "account",
+  "shape": "純數字編號（卡號、帳號）",
+  "n": 2374,
+  "miss": {
+   "main-6k": 10,
+   "logo-z2-6k": 10,
+   "logo-z3-6k": 10
+  },
+  "layouts": {
+   "z4_payroll_batch": 4,
+   "z4_employee_profile_drawer": 4,
+   "z4_benefits_enrolment": 1,
+   "z4_foreign_staff_docs": 1
+  }
+ },
+ {
+  "kind": "email",
+  "shape": "—",
+  "n": 1732,
+  "miss": {
+   "main-6k": 1,
+   "logo-z2-6k": 1,
+   "logo-z3-6k": 1
+  },
+  "layouts": {
+   "z4_onboarding_checklist": 1
+  }
+ },
+ {
+  "kind": "password",
+  "shape": "—",
+  "n": 269,
+  "miss": {
+   "main-6k": 1,
+   "logo-z2-6k": 1,
+   "logo-z3-6k": 2
+  },
+  "layouts": {
+   "z4_mfa_security": 1
+  }
+ }
+]
