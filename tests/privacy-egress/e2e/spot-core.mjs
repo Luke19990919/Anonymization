@@ -1,0 +1,96 @@
+/**
+ * viewerSpot 的比對核心：用 QA 自己的 viewer 像素，檢查「探針影格中文字為空的框」是否真的被蓋住。
+ *
+ * 這兩個函式都不能引用外部變數：strict-e2e.mjs 會把它們的原始碼字串注入 viewer 頁面執行，
+ * 單元測試（test/spot-core.test.ts）則直接在 Node 裡呼叫。
+ *
+ * 參數：d = 顯示影格的 RGBA 像素；W、H = 影格尺寸（探針座標是 1920×1080，依此縮放）；
+ * cands = 探針影格 [{ key, masks: [x,y,w,h][], empty: [x,y,w,h][] }]；done = 已處理過的 key（Set，會被修改）。
+ *
+ * 「對上」的條件：某個探針影格的每個遮罩矩形（內縮 3 px、每 3 px 取樣）亮色像素 < 0.5%。
+ * 限制：如果實際畫面的遮罩缺口大到超過 0.5%，該幀根本對不上，這裡就看不到；
+ * 這種情況由主要判定（紅色像素）和 geometry（探針資料）負責。
+ */
+
+/** 舊版（2026-12-14～12-15，round 4 之前）：第一個對上的探針影格就算數。保留作為回歸比較。 */
+export function spotEvaluateLegacy(d, W, H, cands, done) {
+  const sx = W / 1920, sy = H / 1080;
+  const scan = (r, inset, step) => {
+    let bright = 0, red = 0, total = 0;
+    const x0 = Math.max(0, Math.round((r[0] + inset) * sx)), y0 = Math.max(0, Math.round((r[1] + inset) * sy));
+    const x1 = Math.min(W, Math.round((r[0] + r[2] - inset) * sx)), y1 = Math.min(H, Math.round((r[1] + r[3] - inset) * sy));
+    for (let y = y0; y < y1; y += step) for (let x = x0; x < x1; x += step) {
+      const i = (y * W + x) * 4; total++;
+      const l = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+      if (l > 170) bright++;
+      if (d[i] > 150 && d[i + 1] < 80 && d[i + 2] < 80 && d[i] - d[i + 1] > 100) red++;
+    }
+    return { bright, red, total };
+  };
+  const out = { matched: 0, emptyBoxes: 0, bright: 0, red: 0, bad: [] };
+  for (const e of cands) {
+    if (done.has(e.key) || e.empty.length === 0 || e.masks.length === 0) continue;
+    let ok = true;
+    for (const m of e.masks) { const r = scan(m, 3, 3); if (r.total && r.bright / r.total >= 0.005) { ok = false; break; } }
+    if (!ok) continue;
+    done.add(e.key); out.matched++;
+    for (const b of e.empty) {
+      out.emptyBoxes++;
+      const r = scan(b, 2, 1);
+      out.bright += r.bright; out.red += r.red;
+      if ((r.bright || r.red) && out.bad.length < 5) out.bad.push({ box: b, ...r });
+    }
+  }
+  return out;
+}
+
+/**
+ * 新版：先找出這個顯示影格對上的「所有」探針影格。
+ * - 紅色像素：只要落在任何一個對上影格的空文字框內就計入（保守）。
+ * - 亮色像素：只有落在「每一個」對上影格的空文字框內才算確認（brightConfirmed）；
+ *   其餘計入 brightUnconfirmed，表示對上的影格之間意見不一，無法判斷是哪一幀。
+ * 只對上一個影格時，兩者相同於舊版。
+ */
+export function spotEvaluate(d, W, H, cands, done) {
+  const sx = W / 1920, sy = H / 1080;
+  const region = (r, inset) => [
+    Math.max(0, Math.round((r[0] + inset) * sx)), Math.max(0, Math.round((r[1] + inset) * sy)),
+    Math.min(W, Math.round((r[0] + r[2] - inset) * sx)), Math.min(H, Math.round((r[1] + r[3] - inset) * sy)),
+  ];
+  const brightAt = (i) => 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2] > 170;
+  const redAt = (i) => d[i] > 150 && d[i + 1] < 80 && d[i + 2] < 80 && d[i] - d[i + 1] > 100;
+  const matches = (e) => {
+    for (const m of e.masks) {
+      const [x0, y0, x1, y1] = region(m, 3);
+      let bright = 0, total = 0;
+      for (let y = y0; y < y1; y += 3) for (let x = x0; x < x1; x += 3) { total++; if (brightAt((y * W + x) * 4)) bright++; }
+      if (total && bright / total >= 0.005) return false;
+    }
+    return true;
+  };
+  // unconfirmedBoxes：有未確認亮色的框（給 harness 追蹤「同一個框重複出現」）
+  const out = { matched: 0, unique: false, emptyBoxes: 0, brightConfirmed: 0, brightUnconfirmed: 0, red: 0, bad: [], unconfirmedBoxes: [] };
+  const hit = cands.filter((e) => !done.has(e.key) && e.empty.length > 0 && e.masks.length > 0 && matches(e));
+  if (hit.length === 0) return out;
+  for (const e of hit) done.add(e.key);
+  out.matched = hit.length; out.unique = hit.length === 1;
+  const regionsOf = hit.map((e) => e.empty.map((b) => region(b, 2)));
+  const inAll = (x, y) => regionsOf.every((rs) => rs.some((q) => x >= q[0] && x < q[2] && y >= q[1] && y < q[3]));
+  const seen = new Set();
+  hit.forEach((e, k) => e.empty.forEach((b, j) => {
+    out.emptyBoxes++;
+    const [x0, y0, x1, y1] = regionsOf[k][j];
+    let conf = 0, unconf = 0, red = 0, total = 0;
+    for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) {
+      const p = y * W + x; total++;
+      if (seen.has(p)) continue;
+      const i = p * 4;
+      if (redAt(i)) { seen.add(p); red++; continue; }
+      if (brightAt(i)) { seen.add(p); if (inAll(x, y)) conf++; else unconf++; }
+    }
+    out.brightConfirmed += conf; out.brightUnconfirmed += unconf; out.red += red;
+    if ((conf || red) && out.bad.length < 5) out.bad.push({ box: b, brightConfirmed: conf, brightUnconfirmed: unconf, red, total, matched: hit.length });
+    if (unconf) out.unconfirmedBoxes.push({ box: b, px: unconf });
+  }));
+  return out;
+}
