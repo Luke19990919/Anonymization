@@ -37,6 +37,7 @@ ap.add_argument('--layers', type=int, default=4)
 ap.add_argument('--heads', type=int, default=8)
 ap.add_argument('--maxlen', type=int, default=16, help='每框最多字元 token')
 ap.add_argument('--maxboxes', type=int, default=512)
+ap.add_argument('--box-budget', type=int, default=4096, help='一次前向最多幾個（含 padding 的）方框；超過就拆成小批並累積梯度，數學上等同整批（避免 MPS 記憶體不足）')
 ap.add_argument('--pos-weight', type=float, default=2.0)
 ap.add_argument('--no-rule', action='store_true', help='模型輸入不含規則判定與理由代碼')
 ap.add_argument('--seed', type=int, default=0)
@@ -93,6 +94,15 @@ def encode_pages(pages, reason_vocab, grow):
             y=np.array([b['y_'] for b in bx], np.float32), opt=np.array([b['opt'] for b in bx], np.int64),
             kind=[b['kind'] for b in bx], source=pg['source'], layout=pg['layout'],
         ))
+    return out
+
+def chunks(batch):
+    """依方框數拆小批：每小批的 頁數 × 最大框數 ≤ --box-budget（至少一頁）。"""
+    out, cur = [], []
+    for p in sorted(batch, key=lambda p: len(p['ids'])):
+        if cur and (len(cur) + 1) * len(p['ids']) > a.box_budget: out.append(cur); cur = []
+        cur.append(p)
+    if cur: out.append(cur)
     return out
 
 def collate(batch):
@@ -184,10 +194,13 @@ SENS_KINDS_ORDER = ['id_number', 'phone', 'email', 'account', 'card', 'password'
 def predict(model, data):
     model.eval(); probs = []
     for i in range(0, len(data), 32):
-        b = data[i: i + 32]; t = {k: v.to(DEV) for k, v in collate(b).items()}
-        lg = model(t['ids'], t['tmask'], t['geo'], t['cxy'], t['fr'], t['rule'], t['rid'], t['bmask'], not a.no_rule)
-        pr = torch.sigmoid(lg).float().cpu().numpy()
-        for j, p in enumerate(b): probs.append(pr[j, : len(p['ids'])])
+        got = {}
+        for c in chunks(data[i: i + 32]):
+            t = {k: v.to(DEV) for k, v in collate(c).items()}
+            lg = model(t['ids'], t['tmask'], t['geo'], t['cxy'], t['fr'], t['rule'], t['rid'], t['bmask'], not a.no_rule)
+            pr = torch.sigmoid(lg).float().cpu().numpy()
+            for j, p in enumerate(c): got[id(p)] = pr[j, : len(p['ids'])]
+        for p in data[i: i + 32]: probs.append(got[id(p)])
     model.train(); return probs
 
 def score(data, probs, th):
@@ -263,17 +276,24 @@ def main():
             order = np.random.RandomState(a.seed * 1000 + ep).permutation(len(train))
             for bi in range(within, spe):
                 b = [train[i] for i in order[bi * a.bs: (bi + 1) * a.bs]]
-                t = {k: v.to(DEV) for k, v in collate(b).items()}
-                lg = model(t['ids'], t['tmask'], t['geo'], t['cxy'], t['fr'], t['rule'], t['rid'], t['bmask'], not a.no_rule)
-                w = torch.where(t['y'] > 0, a.pos_weight, 1.0) * t['lmask'].float()
-                loss = (F.binary_cross_entropy_with_logits(lg, t['y'], reduction='none') * w).sum() / w.sum().clamp(min=1)
-                loss.backward(); torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
+                # 整批的權重總和先算好，各小批的損失除以同一個分母，梯度累積起來就等於整批一次算
+                tb = [collate(c) for c in chunks(b)]
+                wsum = sum((torch.where(c['y'] > 0, a.pos_weight, 1.0) * c['lmask'].float()).sum() for c in tb).clamp(min=1).item()
+                loss = 0.0
+                for c in tb:
+                    t = {k: v.to(DEV) for k, v in c.items()}
+                    lg = model(t['ids'], t['tmask'], t['geo'], t['cxy'], t['fr'], t['rule'], t['rid'], t['bmask'], not a.no_rule)
+                    w = torch.where(t['y'] > 0, a.pos_weight, 1.0) * t['lmask'].float()
+                    part = (F.binary_cross_entropy_with_logits(lg, t['y'], reduction='none') * w).sum() / wsum
+                    part.backward(); loss = loss + part.detach()
+                torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
                 opt.step(); sch.step(); opt.zero_grad(); step += 1; done_steps += 1; run_loss += loss.item()
                 if step % a.log_every == 0:
                     el = time.time() - t0
                     print(f'ep {ep} step {step}/{total} loss {run_loss/a.log_every:.4f} {el:.0f}s ({el/done_steps:.2f}s/step, eta {(total-step)*el/done_steps/60:.1f} min)', flush=True); run_loss = 0.0
                 last = step >= total or (a.max_steps and done_steps >= a.max_steps)
                 if step % a.ckpt_every == 0 or bi == spe - 1 or last:
+                    if DEV.type == 'mps': torch.mps.empty_cache()
                     save_ckpt(dict(model=model.state_dict(), opt=opt.state_dict(), sch=sch.state_dict(), step=step, total=total,
                                    rng_torch=torch.get_rng_state(), rng_mps=(torch.mps.get_rng_state() if DEV.type == 'mps' else None), rng_py=random.getstate(), rng_np=np.random.get_state(),
                                    reason_vocab=reason_vocab, cfg=cfg, args=vars(a)))

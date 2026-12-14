@@ -1,0 +1,29 @@
+[20:31] 前端、核心工程師、QA 皆確認無量測；PM 放行（f756b64 之後）
+[20:31] start main-3k
+[20:33] FAIL main-3k
+[20:33] start logo-a-3k
+[20:34] main-3k 在 step ~600 MPS 記憶體不足（z3 大頁 × bs16）；logo-a-3k 被我中止。train_page.py 加 --box-budget 4096（小批累積梯度，數學等價），從 checkpoint 接續
+[20:34] start main-3k
+[20:47] end main-3k
+[20:47] start logo-a-3k
+[21:00] end logo-a-3k
+[21:00] start logo-b-3k
+[21:14] end logo-b-3k
+[21:14] start logo-x-3k
+[21:28] end logo-x-3k
+[21:28] start logo-y-3k
+[21:42] end logo-y-3k
+[21:42] start logo-z1-3k
+[21:54] end logo-z1-3k
+[21:54] start logo-z2-3k
+[22:09] end logo-z2-3k
+[22:09] start logo-z3-3k
+[22:21] end logo-z3-3k
+[22:21] phase logo done
+[22:22] start main-6k
+[23:02] end main-6k
+[23:02] start logo-z3-6k
+[23:31] end logo-z3-6k
+[23:31] start logo-z2-6k
+[00:01] end logo-z2-6k
+[00:01] phase scale done

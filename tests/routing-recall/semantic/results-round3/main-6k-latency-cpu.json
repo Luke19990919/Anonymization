@@ -1,0 +1,18 @@
+{
+ "boxes": 400,
+ "maxlen": 16,
+ "threads": 4,
+ "params": 8170529,
+ "fp32": {
+  "size_mb": 32.76,
+  "p50_ms": 29.0,
+  "max_ms": 32.8,
+  "max_abs_diff_vs_torch": 9.238719940185547e-07
+ },
+ "int8": {
+  "size_mb": 8.37,
+  "p50_ms": 27.3,
+  "max_ms": 39.3,
+  "max_abs_diff_vs_torch": 0.06987419724464417
+ }
+}

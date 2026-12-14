@@ -1,7 +1,7 @@
 // 語意整頁模型的瀏覽器延遲量測（onnxruntime-web 1.31.1，與 apps/web 同版）。
 // 用法：
 //   node bench.mjs                          → 量 WebGPU／WASM 的 p50／p95，結果寫到 bench-result.json
-//   node bench.mjs --loop [--minutes 10] [--model fp32|int8（預設 fp32：WebGPU 上 int8 的 MatMulInteger 會退回 CPU）] [--boxes 400]
+//   node bench.mjs --loop [--minutes 10] [--cases fp16] [--model fp32|fp16|int8（預設 fp32：WebGPU 上 int8 的 MatMulInteger 會退回 CPU）] [--boxes 400]
 //                                           → 持續負載：WebGPU 推論一直迴圈（給 QA 量「同時跑」對自檢 p95 的影響）
 // Chrome 啟動參數與 tests/privacy-egress/e2e/strict-e2e.mjs 第 298–300 行相同。只綁 127.0.0.1，不連外。
 import { createRequire } from 'node:module';
@@ -29,7 +29,11 @@ try {
       warm: 5, runs: Number(arg('--runs', '30')),
       // 400 框（每框隨機 1–16 token）；1500 字的密集頁（150 框×10 token）；1500 框（每框隨機 1–16 token，上限情境）
       sizes: [{ name: '400框', N: 400 }, { name: '1500字(150框×10tok)', N: 150, tok: 10 }, { name: '1500框(上限)', N: 1500 }],
-      cases: [
+      // --cases fp16：只量第三輪的 fp16（部署候選，Workers 單檔 ≤ 25 MiB）與 fp32 對照
+      cases: arg('--cases', '') === 'fp16' ? [
+        { model: 'fp16', ep: 'webgpu' }, { model: 'fp32', ep: 'webgpu' },
+        { model: 'fp16', ep: 'wasm', threads: 4 }, { model: 'fp32', ep: 'wasm', threads: 4 },
+      ] : [
         { model: 'int8', ep: 'webgpu' }, { model: 'fp32', ep: 'webgpu' },
         { model: 'int8', ep: 'wasm', threads: 1 }, { model: 'fp32', ep: 'wasm', threads: 1 },
         { model: 'int8', ep: 'wasm', threads: 4 },
