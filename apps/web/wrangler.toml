@@ -1,0 +1,10 @@
+# Cloudflare Pages 專案設定（部署由 PM／使用者執行，不要在開發流程中自動部署）
+# Pages 儀表板設定：
+#   Root directory:        apps/web
+#   Build command:         pnpm install --frozen-lockfile && pnpm --filter web build
+#   Build output directory: dist
+#   Env (build time):      VITE_SIGNALING_URL=wss://anonymization-signaling.<account>.workers.dev
+# 或以 CLI：pnpm --filter web build && pnpm --filter web exec wrangler pages deploy dist --project-name anonymization
+name = "anonymization"
+pages_build_output_dir = "dist"
+compatibility_date = "2026-12-01"

@@ -1,0 +1,286 @@
+<!doctype html>
+<html lang="zh-Hant-TW">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="referrer" content="no-referrer" />
+    <title>畫面去識別化（試用版）</title>
+    <link rel="stylesheet" href="/src/styles/tokens.css" />
+    <link rel="stylesheet" href="/src/styles/base.css" />
+  </head>
+  <body class="page page--sender">
+    <svg class="visually-hidden" width="0" height="0" aria-hidden="true" focusable="false">
+      <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3l8 3v6c0 4.5-3.4 8.3-8 9-4.6-.7-8-4.5-8-9V6l8-3z"/><path d="M8.5 12l2.5 2.5 4.5-5"/></symbol>
+      <symbol id="i-lock" viewBox="0 0 24 24"><rect x="4.5" y="10.5" width="15" height="10" rx="2"/><path d="M8 10.5V7a4 4 0 0 1 8 0v3.5"/></symbol>
+      <symbol id="i-filter" viewBox="0 0 24 24"><path d="M4 5h16l-6 8v6l-4-2v-4z"/></symbol>
+      <symbol id="i-eyeoff" viewBox="0 0 24 24"><path d="M3 3l18 18"/><path d="M10.6 6.1A9.7 9.7 0 0 1 12 6c5 0 9 6 9 6a16 16 0 0 1-3.1 3.6M6.3 7.8A16 16 0 0 0 3 12s4 6 9 6c1.3 0 2.5-.3 3.6-.8"/></symbol>
+      <symbol id="i-eye" viewBox="0 0 24 24"><path d="M3 12s4-6 9-6 9 6 9 6-4 6-9 6-9-6-9-6z"/><circle cx="12" cy="12" r="2.5"/></symbol>
+      <symbol id="i-stop" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2"/></symbol>
+      <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 4l9 16H3z"/><path d="M12 10v4M12 17h.01"/></symbol>
+      <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></symbol>
+    </svg>
+
+    <header class="topbar">
+      <div class="topbar__brand">
+        <svg class="icon" aria-hidden="true"><use href="#i-shield" /></svg>
+        <span data-copy="common.brand" data-copy-en="none"></span>
+        <span class="status topbar__badge" data-tone="warning" data-copy="common.badge" data-copy-en="none"></span>
+      </div>
+    </header>
+    <div class="banner" data-tone="warning">
+      <svg class="icon" aria-hidden="true"><use href="#i-alert" /></svg>
+      <p data-copy="common.banner.sender"></p>
+    </div>
+
+    <main>
+      <ol class="steps" id="steps" data-copy-aria="a11y.steps">
+        <li class="steps__item" data-copy="common.steps.1" data-copy-en="none"></li>
+        <li class="steps__item" data-copy="common.steps.2" data-copy-en="none"></li>
+        <li class="steps__item" data-copy="common.steps.3" data-copy-en="none"></li>
+        <li class="steps__item" data-copy="common.steps.4" data-copy-en="none"></li>
+      </ol>
+
+      <!-- S1 隱私揭露 -->
+      <section class="screen" data-screen="disclosure" aria-labelledby="s1-title">
+        <header class="screen__header">
+          <h1 class="screen__title" id="s1-title" tabindex="-1" data-copy="sender.disclosure.title"></h1>
+          <p class="screen__lead" data-copy="sender.disclosure.lead"></p>
+        </header>
+        <div class="screen__body stack">
+          <figure class="boundary">
+            <div class="boundary__zone" data-zone="local">
+              <p class="boundary__label" data-copy="sender.disclosure.diagram.local"></p>
+              <div class="boundary__screen" aria-hidden="true">
+                <div class="boundary__line"><span class="skeleton" data-w=".7"></span></div>
+                <div class="boundary__line"><span class="skeleton" data-w=".35"></span><span class="mask-chip" data-w=".4"></span></div>
+                <div class="boundary__line"><span class="skeleton" data-w=".5"></span><span class="skeleton" data-w=".3"></span></div>
+                <div class="boundary__line"><span class="skeleton" data-w=".3"></span><span class="mask-chip" data-w=".3"></span></div>
+              </div>
+              <p class="boundary__note" data-copy="sender.disclosure.diagram.local.note" data-copy-en="none"></p>
+            </div>
+            <div class="boundary__arrow" aria-hidden="true"></div>
+            <div class="boundary__zone" data-zone="cloud">
+              <p class="boundary__label" data-copy="sender.disclosure.diagram.cloud"></p>
+              <p class="boundary__note" data-copy="sender.disclosure.diagram.cloud.note" data-copy-en="none"></p>
+            </div>
+            <div class="boundary__arrow" aria-hidden="true"></div>
+            <div class="boundary__zone" data-zone="viewer">
+              <p class="boundary__label" data-copy="sender.disclosure.diagram.viewer"></p>
+              <div class="boundary__screen" aria-hidden="true">
+                <div class="boundary__line"><span class="skeleton" data-w=".7"></span></div>
+                <div class="boundary__line"><span class="skeleton" data-w=".35"></span><span class="mask-chip" data-w=".4"></span></div>
+                <div class="boundary__line"><span class="skeleton" data-w=".5"></span><span class="skeleton" data-w=".3"></span></div>
+                <div class="boundary__line"><span class="skeleton" data-w=".3"></span><span class="mask-chip" data-w=".3"></span></div>
+              </div>
+              <p class="boundary__note" data-copy="sender.disclosure.diagram.viewer.note" data-copy-en="none"></p>
+            </div>
+            <figcaption class="boundary__caption" data-copy="sender.disclosure.diagram.caption"></figcaption>
+          </figure>
+
+          <ul class="promise">
+            <li class="promise__item"><span class="promise__icon" data-tone="local"><svg class="icon" aria-hidden="true"><use href="#i-lock" /></svg></span>
+              <div><p class="promise__title" data-copy="sender.disclosure.promise.1.title"></p><p class="promise__text" data-copy="sender.disclosure.promise.1.text" data-copy-en="none"></p></div></li>
+            <li class="promise__item"><span class="promise__icon" data-tone="local"><svg class="icon" aria-hidden="true"><use href="#i-filter" /></svg></span>
+              <div><p class="promise__title" data-copy="sender.disclosure.promise.2.title"></p><p class="promise__text" data-copy="sender.disclosure.promise.2.text" data-copy-en="none"></p></div></li>
+            <li class="promise__item"><span class="promise__icon" data-tone="local"><svg class="icon" aria-hidden="true"><use href="#i-eyeoff" /></svg></span>
+              <div><p class="promise__title" data-copy="sender.disclosure.promise.3.title"></p><p class="promise__text" data-copy="sender.disclosure.promise.3.text" data-copy-en="none"></p></div></li>
+            <li class="promise__item"><span class="promise__icon" data-tone="neutral"><svg class="icon" aria-hidden="true"><use href="#i-eye" /></svg></span>
+              <div><p class="promise__title" data-copy="sender.disclosure.promise.4.title"></p><p class="promise__text" data-copy="sender.disclosure.promise.4.text" data-copy-en="none"></p></div></li>
+            <li class="promise__item"><span class="promise__icon" data-tone="local"><svg class="icon" aria-hidden="true"><use href="#i-stop" /></svg></span>
+              <div><p class="promise__title" data-copy="sender.disclosure.promise.5.title"></p><p class="promise__text" data-copy="sender.disclosure.promise.5.text" data-copy-en="none"></p></div></li>
+          </ul>
+
+          <div class="alert" data-tone="warning">
+            <svg class="icon" aria-hidden="true"><use href="#i-alert" /></svg>
+            <p class="alert__title" data-copy="sender.disclosure.limits.title"></p>
+            <ul class="alert__body">
+              <li data-copy="sender.disclosure.limits.1" data-copy-en="none"></li>
+              <li data-copy="sender.disclosure.limits.2" data-copy-en="none"></li>
+              <li data-copy="sender.disclosure.limits.3" data-copy-en="none"></li>
+              <li data-copy="sender.disclosure.limits.4" data-copy-en="none"></li>
+            </ul>
+          </div>
+          <div class="alert" data-tone="info">
+            <svg class="icon" aria-hidden="true"><use href="#i-info" /></svg>
+            <p class="alert__title" data-copy="sender.disclosure.extensions.title"></p>
+            <p class="alert__body" data-copy="sender.disclosure.extensions.text" data-copy-en="none"></p>
+          </div>
+
+          <label class="consent"><input type="checkbox" id="consent" /><span data-copy="sender.disclosure.consent"></span></label>
+        </div>
+        <div class="screen__actions">
+          <button class="btn btn--primary" type="button" id="btn-start" disabled data-copy="sender.disclosure.cta" data-copy-en="inline"></button>
+        </div>
+      </section>
+
+      <!-- S2 環境自檢 -->
+      <section class="screen" data-screen="selfcheck" aria-labelledby="s2-title" hidden>
+        <header class="screen__header">
+          <h1 class="screen__title" id="s2-title" tabindex="-1" data-copy="sender.selfcheck.title"></h1>
+          <p class="screen__lead" data-copy="sender.selfcheck.lead"></p>
+        </header>
+        <ul class="checklist" role="status">
+          <li class="checklist__item" data-check="browser" data-state="pending"><span class="checklist__label" data-copy="sender.selfcheck.browser" data-copy-en="none"></span><span class="checklist__detail"></span></li>
+          <li class="checklist__item" data-check="compute" data-state="pending"><span class="checklist__label" data-copy="sender.selfcheck.compute" data-copy-en="none"></span><span class="checklist__detail"></span></li>
+          <li class="checklist__item" data-check="model" data-state="pending"><span class="checklist__label" data-copy="sender.selfcheck.model" data-copy-en="none"></span><span class="checklist__detail"></span></li>
+          <li class="checklist__item" data-check="perf" data-state="pending"><span class="checklist__label" data-copy="sender.selfcheck.perf" data-copy-en="none"></span><span class="checklist__detail"></span></li>
+          <li class="checklist__item" data-check="network" data-state="pending"><span class="checklist__label" data-copy="sender.selfcheck.network" data-copy-en="none"></span><span class="checklist__detail"></span></li>
+        </ul>
+        <div class="screen__actions">
+          <button class="btn btn--primary" type="button" id="btn-next" hidden data-copy="sender.selfcheck.next" data-copy-en="inline"></button>
+          <button class="btn btn--secondary" type="button" id="btn-retry" hidden data-copy="sender.selfcheck.retry" data-copy-en="inline"></button>
+        </div>
+      </section>
+
+      <!-- S3 選擇分享螢幕 -->
+      <section class="screen" data-screen="select" aria-labelledby="s3-title" hidden>
+        <header class="screen__header">
+          <h1 class="screen__title" id="s3-title" tabindex="-1" data-copy="sender.select.title"></h1>
+        </header>
+        <div class="screen__body stack">
+          <div class="card">
+            <h2 class="card__title" data-copy="sender.select.step1.title"></h2>
+            <div class="copyfield">
+              <input class="copyfield__input" id="room-link" readonly data-copy-aria="a11y.inviteLink" />
+              <button class="btn btn--secondary copyfield__btn" type="button" id="btn-copy" data-copy="sender.select.copy" data-copy-en="none"></button>
+            </div>
+            <p class="fine-print" data-copy="sender.select.step1.note"></p>
+            <p class="visually-hidden" role="status" id="copy-announce"></p>
+          </div>
+          <div class="card">
+            <h2 class="card__title" data-copy="sender.select.step2.title"></h2>
+            <p class="muted" data-copy="sender.select.step2.text" data-copy-en="none"></p>
+            <div id="select-alert-slot"></div>
+            <div class="screen__actions">
+              <button class="btn btn--primary" type="button" id="btn-pick" data-copy="sender.select.cta" data-copy-en="inline"></button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- S4 本機準備 -->
+      <section class="screen" data-screen="preparing" aria-labelledby="s4-title" hidden>
+        <header class="screen__header">
+          <h1 class="screen__title" id="s4-title" tabindex="-1" data-copy="sender.preparing.title"></h1>
+          <p class="screen__lead" data-copy="sender.preparing.lead"></p>
+        </header>
+        <div class="screen__body stack">
+          <ul class="checklist" role="status">
+            <li class="checklist__item" data-check="warmup" data-state="running"><span class="checklist__label" data-copy="sender.preparing.warmup" data-copy-en="none"></span><span class="checklist__detail" data-copy="sender.preparing.warmup.note" data-copy-en="none"></span></li>
+            <li class="checklist__item" data-check="viewer" data-state="pending"><span class="checklist__label" data-copy="sender.preparing.viewer" data-copy-en="none"></span><span class="checklist__detail"></span></li>
+            <li class="checklist__item" data-check="connect" data-state="pending"><span class="checklist__label" data-copy="sender.preparing.connect" data-copy-en="none"></span><span class="checklist__detail"></span></li>
+          </ul>
+          <div class="copyfield">
+            <input class="copyfield__input" id="room-link-2" readonly data-copy-aria="a11y.inviteLink" />
+          </div>
+          <div class="alert" data-tone="info" id="viewer-timeout" hidden>
+            <svg class="icon" aria-hidden="true"><use href="#i-info" /></svg>
+            <p class="alert__body" data-copy="sender.preparing.error.viewerTimeout"></p>
+          </div>
+        </div>
+        <div class="screen__actions">
+          <button class="btn btn--secondary" type="button" id="btn-cancel" data-copy="sender.preparing.cancel" data-copy-en="inline"></button>
+        </div>
+      </section>
+
+      <!-- S5 分享中 -->
+      <section class="screen" data-screen="sharing" aria-labelledby="s5-title" hidden>
+        <header class="screen__header">
+          <div><span class="status status--hero" id="share-status" data-tone="success" data-live="true" role="status"><span class="status__dot"></span><span id="share-status-text"></span></span></div>
+          <h1 class="screen__title visually-hidden" id="s5-title" tabindex="-1" data-copy="sender.sharing.title"></h1>
+          <p class="screen__lead" data-copy="sender.sharing.lead"></p>
+        </header>
+        <div class="hud">
+          <div class="hud__row"><span class="hud__label" data-copy="sender.sharing.hud.processing" data-copy-en="none"></span>
+            <span class="hud__value"><span class="status" data-tone="local"><svg class="icon" aria-hidden="true"><use href="#i-lock" /></svg><span data-copy="sender.sharing.hud.processing.value" data-copy-en="none"></span></span></span></div>
+          <div class="hud__row"><span class="hud__label" data-copy="sender.sharing.hud.latency" data-copy-en="none"></span>
+            <span class="hud__value"><span id="hud-latency" aria-hidden="true"></span>
+              <span class="meter" id="hud-meter" data-tone="success" role="meter" aria-valuemin="0" aria-valuemax="2" aria-valuenow="0" data-copy-aria="a11y.latencyMeter"></span></span></div>
+          <div class="hud__row"><span class="hud__label" data-copy="sender.sharing.hud.release" data-copy-en="none"></span>
+            <span class="hud__value"><span class="status" id="hud-release" data-tone="success"><span class="status__dot"></span><span id="hud-release-short"></span></span>
+              <span class="fine-print" id="hud-release-long"></span></span></div>
+          <div class="hud__row"><span class="hud__label" data-copy="sender.sharing.hud.connection" data-copy-en="none"></span>
+            <span class="hud__value" data-copy="sender.sharing.hud.connection.value" data-copy-en="none"></span></div>
+          <div class="hud__row"><span class="hud__label" data-copy="sender.sharing.hud.elapsed" data-copy-en="none"></span>
+            <span class="hud__value" id="hud-elapsed">00:00</span></div>
+        </div>
+        <div class="screen__actions">
+          <button class="btn btn--stop btn--block" type="button" id="btn-stop"><svg class="icon" aria-hidden="true"><use href="#i-stop" /></svg><span data-copy="sender.sharing.stop" data-copy-en="inline"></span></button>
+        </div>
+        <p class="fine-print" data-copy="sender.sharing.keepOpen"></p>
+      </section>
+
+      <!-- S6 已停止 -->
+      <section class="screen" data-screen="stopped" aria-labelledby="s6-title" hidden>
+        <header class="screen__header">
+          <h1 class="screen__title" id="s6-title" tabindex="-1" data-copy="sender.stopped.title"></h1>
+          <p class="screen__lead" id="stopped-lead"></p>
+        </header>
+        <div class="screen__body stack">
+          <div class="card card--emphasis">
+            <h2 class="card__title" data-copy="sender.stopped.summary.title"></h2>
+            <ul class="promise">
+              <li class="promise__item"><span class="promise__icon" data-tone="local"><svg class="icon" aria-hidden="true"><use href="#i-lock" /></svg></span><p data-copy="sender.stopped.summary.local" data-copy-en="none"></p></li>
+              <li class="promise__item"><span class="promise__icon" data-tone="local"><svg class="icon" aria-hidden="true"><use href="#i-filter" /></svg></span><p data-copy="sender.stopped.summary.cleared" data-copy-en="none"></p></li>
+              <li class="promise__item"><span class="promise__icon" data-tone="local"><svg class="icon" aria-hidden="true"><use href="#i-stop" /></svg></span><p data-copy="sender.stopped.summary.noRecording" data-copy-en="none"></p></li>
+            </ul>
+          </div>
+          <p class="muted" id="close-fallback" hidden data-copy="sender.stopped.closeFallback"></p>
+        </div>
+        <div class="screen__actions">
+          <button class="btn btn--primary" type="button" data-action="restart" data-copy="sender.stopped.again" data-copy-en="inline"></button>
+          <button class="btn btn--secondary" type="button" id="btn-close" data-copy="sender.stopped.close" data-copy-en="inline"></button>
+        </div>
+      </section>
+
+      <!-- S7 異常終止 -->
+      <section class="screen" data-screen="terminated" aria-labelledby="s7-title" role="alert" hidden>
+        <header class="screen__header">
+          <h1 class="screen__title" id="s7-title" tabindex="-1" data-copy="sender.terminated.title"></h1>
+          <p class="screen__lead" data-copy="sender.terminated.lead"></p>
+        </header>
+        <div class="screen__body stack">
+          <div class="alert" data-tone="warning">
+            <svg class="icon" aria-hidden="true"><use href="#i-info" /></svg>
+            <p class="alert__title" id="terminated-reason"></p>
+            <p class="alert__body" data-copy="sender.terminated.tip"></p>
+          </div>
+          <div class="card card--emphasis">
+            <h2 class="card__title" data-copy="sender.stopped.summary.title"></h2>
+            <ul class="promise">
+              <li class="promise__item"><span class="promise__icon" data-tone="local"><svg class="icon" aria-hidden="true"><use href="#i-lock" /></svg></span><p data-copy="sender.stopped.summary.local" data-copy-en="none"></p></li>
+              <li class="promise__item"><span class="promise__icon" data-tone="local"><svg class="icon" aria-hidden="true"><use href="#i-filter" /></svg></span><p data-copy="sender.terminated.summary.destroyed" data-copy-en="none"></p></li>
+              <li class="promise__item"><span class="promise__icon" data-tone="local"><svg class="icon" aria-hidden="true"><use href="#i-stop" /></svg></span><p data-copy="sender.stopped.summary.noRecording" data-copy-en="none"></p></li>
+            </ul>
+          </div>
+          <p class="muted" data-copy="sender.terminated.next"></p>
+        </div>
+        <div class="screen__actions">
+          <button class="btn btn--primary" type="button" data-action="restart" data-copy="sender.terminated.again" data-copy-en="inline"></button>
+        </div>
+      </section>
+
+      <!-- S8 連線中斷 -->
+      <section class="screen" data-screen="lost" aria-labelledby="s8-title" hidden>
+        <header class="screen__header">
+          <h1 class="screen__title" id="s8-title" tabindex="-1" data-copy="sender.lost.title"></h1>
+          <p class="screen__lead" data-copy="sender.lost.lead"></p>
+        </header>
+        <div class="screen__body">
+          <div class="card card--emphasis">
+            <h2 class="card__title" data-copy="sender.stopped.summary.title"></h2>
+            <ul class="promise">
+              <li class="promise__item"><span class="promise__icon" data-tone="local"><svg class="icon" aria-hidden="true"><use href="#i-lock" /></svg></span><p data-copy="sender.stopped.summary.local" data-copy-en="none"></p></li>
+              <li class="promise__item"><span class="promise__icon" data-tone="local"><svg class="icon" aria-hidden="true"><use href="#i-filter" /></svg></span><p data-copy="sender.stopped.summary.cleared" data-copy-en="none"></p></li>
+              <li class="promise__item"><span class="promise__icon" data-tone="local"><svg class="icon" aria-hidden="true"><use href="#i-stop" /></svg></span><p data-copy="sender.stopped.summary.noRecording" data-copy-en="none"></p></li>
+            </ul>
+          </div>
+        </div>
+        <div class="screen__actions">
+          <button class="btn btn--primary" type="button" data-action="restart" data-copy="sender.lost.again" data-copy-en="inline"></button>
+        </div>
+      </section>
+    </main>
+    <script type="module" src="/src/sender/main.ts"></script>
+  </body>
+</html>

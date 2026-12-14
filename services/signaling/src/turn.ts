@@ -1,0 +1,133 @@
+// GET /turn-credentials?room=<roomId>：Cloudflare Realtime TURN 短效憑證；未設定時只回 STUN。
+// ADR-002 §4：只對格式正確的 roomId 發放、TTL 600 秒、依 IP 限速。
+import { isOriginAllowed, isValidRoomId } from './protocol';
+
+export type IceServer = { urls: string | string[]; username?: string; credential?: string };
+
+export const STUN_ONLY: IceServer[] = [{ urls: ['stun:stun.cloudflare.com:3478'] }];
+export const TURN_TTL_SECONDS = 600;
+/** 每個 IP 每分鐘最多幾次（沒有 Rate Limiting binding 時的記憶體內備援值）。 */
+export const TURN_RATE_LIMIT = { limit: 10, periodMs: 60_000 };
+
+export type TurnEnv = {
+  TURN_KEY_ID?: string;
+  TURN_KEY_API_TOKEN?: string;
+  ALLOWED_ORIGINS?: string;
+  /** Workers Rate Limiting binding（wrangler.toml [[ratelimits]]）。 */
+  TURN_RATE_LIMITER?: { limit(opts: { key: string }): Promise<{ success: boolean }> };
+};
+
+export interface RateLimiterLike {
+  allow(key: string, now: number): Promise<boolean>;
+}
+
+/** isolate 內的備援限速（不跨 isolate／機房，只是最後一道保險）。 */
+export class MemoryRateLimiter implements RateLimiterLike {
+  private hits = new Map<string, { start: number; count: number }>();
+  constructor(
+    private readonly limit = TURN_RATE_LIMIT.limit,
+    private readonly periodMs = TURN_RATE_LIMIT.periodMs,
+  ) {}
+  async allow(key: string, now: number): Promise<boolean> {
+    const h = this.hits.get(key);
+    if (!h || now - h.start >= this.periodMs) {
+      if (this.hits.size > 10_000) this.hits.clear();
+      this.hits.set(key, { start: now, count: 1 });
+      return true;
+    }
+    h.count += 1;
+    return h.count <= this.limit;
+  }
+}
+
+export type TurnDeps = {
+  fetch: typeof fetch;
+  limiter: RateLimiterLike;
+  now: () => number;
+};
+
+const fallbackLimiter = new MemoryRateLimiter();
+
+export function defaultTurnDeps(env: TurnEnv): TurnDeps {
+  const binding = env.TURN_RATE_LIMITER;
+  return {
+    fetch: (...a) => fetch(...a),
+    limiter: binding
+      ? { allow: async (key) => (await binding.limit({ key })).success }
+      : fallbackLimiter,
+    now: () => Date.now(),
+  };
+}
+
+export async function getIceServers(
+  env: TurnEnv,
+  fetchImpl: typeof fetch = fetch,
+): Promise<{ iceServers: IceServer[]; turn: boolean; ttl?: number }> {
+  if (!env.TURN_KEY_ID || !env.TURN_KEY_API_TOKEN) {
+    return { iceServers: STUN_ONLY, turn: false };
+  }
+  const url = `https://rtc.live.cloudflare.com/v1/turn/keys/${encodeURIComponent(
+    env.TURN_KEY_ID,
+  )}/credentials/generate-ice-servers`;
+  let res: Response;
+  try {
+    res = await fetchImpl(url, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${env.TURN_KEY_API_TOKEN}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ ttl: TURN_TTL_SECONDS }),
+    });
+  } catch {
+    return { iceServers: STUN_ONLY, turn: false };
+  }
+  if (!res.ok) {
+    // 取不到 TURN 時退回 STUN，不把錯誤細節回給前端
+    return { iceServers: STUN_ONLY, turn: false };
+  }
+  const body = (await res.json()) as { iceServers?: IceServer | IceServer[] };
+  const list = Array.isArray(body.iceServers) ? body.iceServers : body.iceServers ? [body.iceServers] : [];
+  if (list.length === 0) return { iceServers: STUN_ONLY, turn: false };
+  return { iceServers: list, turn: true, ttl: TURN_TTL_SECONDS };
+}
+
+export function corsHeaders(req: Request, env: TurnEnv): Record<string, string> {
+  const origin = req.headers.get('Origin');
+  const h: Record<string, string> = {
+    'Access-Control-Allow-Methods': 'GET, OPTIONS',
+    'Access-Control-Max-Age': '600',
+    Vary: 'Origin',
+  };
+  if (!(env.ALLOWED_ORIGINS ?? '').trim()) h['Access-Control-Allow-Origin'] = '*';
+  else if (origin && isOriginAllowed(origin, env.ALLOWED_ORIGINS)) h['Access-Control-Allow-Origin'] = origin;
+  return h;
+}
+
+export function json(body: unknown, status: number, extra: Record<string, string> = {}): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...extra },
+  });
+}
+
+/** /turn-credentials 處理函式；env 與 deps 可注入，方便測試。 */
+export async function handleTurnCredentials(
+  req: Request,
+  env: TurnEnv,
+  deps: TurnDeps = defaultTurnDeps(env),
+): Promise<Response> {
+  const cors = corsHeaders(req, env);
+  if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors });
+  if (req.method !== 'GET') return json({ error: 'method_not_allowed' }, 405, cors);
+  if (!isOriginAllowed(req.headers.get('Origin'), env.ALLOWED_ORIGINS)) {
+    return json({ error: 'forbidden_origin' }, 403, cors);
+  }
+  const room = new URL(req.url).searchParams.get('room') ?? '';
+  if (!isValidRoomId(room)) return json({ error: 'invalid_room' }, 400, cors);
+  const ip = req.headers.get('CF-Connecting-IP') ?? 'unknown';
+  if (!(await deps.limiter.allow(`turn:${ip}`, deps.now()))) {
+    return json({ error: 'rate_limited' }, 429, { ...cors, 'Retry-After': '60' });
+  }
+  return json(await getIceServers(env, deps.fetch), 200, cors);
+}

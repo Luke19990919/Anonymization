@@ -1,0 +1,328 @@
+<!DOCTYPE html>
+<html lang="zh-Hant-TW">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>UI 元件與狀態預覽・畫面去識別化</title>
+<link rel="stylesheet" href="../../apps/web/src/styles/tokens.css">
+<link rel="stylesheet" href="../../apps/web/src/styles/base.css">
+<style>
+  /* 僅限預覽頁的排版，不屬於產品樣式 */
+  .pv-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(30rem, 100%), 1fr)); gap: var(--space-6); padding: var(--space-6) var(--space-3); }
+  .pv-frame { border: 1px dashed var(--color-border-strong); border-radius: var(--radius-lg); overflow: hidden; background: var(--color-bg); }
+  .pv-frame > .pv-tag { margin: 0; padding: var(--space-2) var(--space-4); font: 600 var(--text-sm)/1.4 var(--font-mono); color: var(--color-text-muted); background: var(--color-surface-2); border-bottom: 1px dashed var(--color-border-strong); }
+  .pv-frame .screen { padding: var(--space-5); }
+  .pv-head { display: flex; justify-content: space-between; align-items: center; gap: var(--space-4); padding: var(--space-5); }
+  .pv-mock { width: 100%; height: 100%; display: flex; flex-direction: column; gap: 0.6rem; padding: 6%; background: #f4f5f7; }
+  .pv-mock .boundary__line { gap: 0.5rem; }
+  .pv-mock .skeleton { background: #c3cad3; height: 0.6rem; }
+  .pv-mock .mask-chip { background: var(--mask-fill); height: calc(0.6rem + 2px); }
+</style>
+</head>
+<body class="page">
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3l8 3v6c0 4.5-3.4 8.3-8 9-4.6-.7-8-4.5-8-9V6l8-3z"/><path d="M8.5 12l2.5 2.5 4.5-5"/></symbol>
+  <symbol id="i-lock" viewBox="0 0 24 24"><rect x="4.5" y="10.5" width="15" height="10" rx="2"/><path d="M8 10.5V7a4 4 0 0 1 8 0v3.5"/></symbol>
+  <symbol id="i-filter" viewBox="0 0 24 24"><path d="M4 5h16l-6 8v6l-4-2v-4z"/></symbol>
+  <symbol id="i-eyeoff" viewBox="0 0 24 24"><path d="M3 3l18 18"/><path d="M10.6 6.1A9.7 9.7 0 0 1 12 6c5 0 9 6 9 6a16 16 0 0 1-3.1 3.6M6.3 7.8A16 16 0 0 0 3 12s4 6 9 6c1.3 0 2.5-.3 3.6-.8"/></symbol>
+  <symbol id="i-eye" viewBox="0 0 24 24"><path d="M3 12s4-6 9-6 9 6 9 6-4 6-9 6-9-6-9-6z"/><circle cx="12" cy="12" r="2.5"/></symbol>
+  <symbol id="i-stop" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2"/></symbol>
+  <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 4l9 16H3z"/><path d="M12 10v4M12 17h.01"/></symbol>
+  <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></symbol>
+</svg>
+
+<header class="topbar">
+  <div class="topbar__brand">
+    <svg class="icon" aria-hidden="true"><use href="#i-shield"/></svg>
+    畫面去識別化
+    <span class="status topbar__badge" data-tone="warning">試用版</span>
+  </div>
+  <div class="cluster">
+    <span class="fine-print">設計預覽（非產品頁）</span>
+    <button class="btn btn--secondary" type="button" id="theme">切換主題：跟隨系統</button>
+  </div>
+</header>
+<div class="banner" data-tone="warning">
+  <svg class="icon" aria-hidden="true"><use href="#i-alert"/></svg>
+  <p>試用版：遮蔽尚未通過正式隱私驗收，可能會漏遮。請使用測試帳號或假資料，不要顯示真實的餘額或證件號碼。<span class="en" lang="en">Preview build: masking has not passed formal privacy validation and may miss items. Please use test accounts or dummy data.</span></p>
+</div>
+
+<main class="pv-grid">
+
+  <!-- ================= S1 ================= -->
+  <div class="pv-frame">
+    <p class="pv-tag">S1 sender · disclosure</p>
+    <section class="screen" data-screen="disclosure" aria-labelledby="s1-title">
+      <ol class="steps" aria-label="步驟">
+        <li class="steps__item" aria-current="step">了解處理方式</li>
+        <li class="steps__item">環境檢查</li>
+        <li class="steps__item">選擇螢幕</li>
+        <li class="steps__item">分享</li>
+      </ol>
+      <header class="screen__header">
+        <h1 class="screen__title" id="s1-title" tabindex="-1">開始前，先說明你的畫面會怎麼被處理<span class="en" lang="en">Before you start: how your screen is handled</span></h1>
+        <p class="screen__lead">遮蔽在你這台電腦的瀏覽器裡完成，原始畫面不會離開你的電腦。管理者只會收到遮蔽後的畫面。</p>
+      </header>
+      <div class="screen__body">
+        <figure class="boundary">
+          <div class="boundary__zone" data-zone="local">
+            <p class="boundary__label">你的電腦<span class="en" lang="en">Your computer</span></p>
+            <div class="boundary__screen" aria-hidden="true">
+              <div class="boundary__line"><span class="skeleton" style="--w:.7"></span></div>
+              <div class="boundary__line"><span class="skeleton" style="--w:.35"></span><span class="mask-chip" style="--w:.4"></span></div>
+              <div class="boundary__line"><span class="skeleton" style="--w:.5"></span><span class="skeleton" style="--w:.3"></span></div>
+              <div class="boundary__line"><span class="skeleton" style="--w:.3"></span><span class="mask-chip" style="--w:.3"></span></div>
+            </div>
+            <p class="boundary__note">在這裡完成遮蔽</p>
+          </div>
+          <div class="boundary__arrow" aria-hidden="true"></div>
+          <div class="boundary__zone" data-zone="cloud">
+            <p class="boundary__label">連線服務<span class="en" lang="en">Relay service</span></p>
+            <p class="boundary__note">只傳連線資訊與加密後的遮蔽畫面</p>
+          </div>
+          <div class="boundary__arrow" aria-hidden="true"></div>
+          <div class="boundary__zone" data-zone="viewer">
+            <p class="boundary__label">管理者<span class="en" lang="en">Facilitator</span></p>
+            <div class="boundary__screen" aria-hidden="true">
+              <div class="boundary__line"><span class="skeleton" style="--w:.7"></span></div>
+              <div class="boundary__line"><span class="skeleton" style="--w:.35"></span><span class="mask-chip" style="--w:.4"></span></div>
+              <div class="boundary__line"><span class="skeleton" style="--w:.5"></span><span class="skeleton" style="--w:.3"></span></div>
+              <div class="boundary__line"><span class="skeleton" style="--w:.3"></span><span class="mask-chip" style="--w:.3"></span></div>
+            </div>
+            <p class="boundary__note">只看得到遮蔽後的畫面</p>
+          </div>
+          <figcaption class="boundary__caption">原始畫面只在「你的電腦」框內處理。灰色方塊代表遮罩。</figcaption>
+        </figure>
+
+        <ul class="promise">
+          <li class="promise__item"><span class="promise__icon" data-tone="local"><svg class="icon" aria-hidden="true"><use href="#i-lock"/></svg></span>
+            <div><p class="promise__title">原始畫面不離開這台電腦</p><p class="promise__text">畫面只在這個分頁的記憶體中處理，不上傳、不存檔。關閉分頁後就會清除。</p></div></li>
+          <li class="promise__item"><span class="promise__icon" data-tone="local"><svg class="icon" aria-hidden="true"><use href="#i-filter"/></svg></span>
+            <div><p class="promise__title">只送出已完成遮蔽的畫面</p><p class="promise__text">每一張畫面都要先通過遮蔽檢查才會送出。來不及處理的畫面直接捨棄，不會送出。</p></div></li>
+          <li class="promise__item"><span class="promise__icon" data-tone="local"><svg class="icon" aria-hidden="true"><use href="#i-eyeoff"/></svg></span>
+            <div><p class="promise__title">會被遮蔽的內容</p><p class="promise__text">個人資料欄位（例如姓名、身分證字號、電話、Email、地址）、帳號與密碼欄、帳戶餘額，以及通知的訊息內容（保留 App 圖示）。</p></div></li>
+          <li class="promise__item"><span class="promise__icon" data-tone="neutral"><svg class="icon" aria-hidden="true"><use href="#i-eye"/></svg></span>
+            <div><p class="promise__title">管理者看得到的內容</p><p class="promise__text">你的操作、一般頁面內容和一般金額（例如商品價格）不會被遮蔽，這樣管理者才能引導測試。</p></div></li>
+          <li class="promise__item"><span class="promise__icon" data-tone="local"><svg class="icon" aria-hidden="true"><use href="#i-stop"/></svg></span>
+            <div><p class="promise__title">不錄影，隨時可以停止</p><p class="promise__text">試用版不提供錄影。按「停止分享」或瀏覽器的「停止共用」，分享就會立即結束。</p></div></li>
+        </ul>
+
+        <div class="alert" data-tone="warning">
+          <svg class="icon" aria-hidden="true"><use href="#i-alert"/></svg>
+          <p class="alert__title">試用版的限制<span class="en" lang="en">Preview limitations</span></p>
+          <ul class="alert__body">
+            <li>遮蔽尚未通過正式驗收，可能會漏遮。請使用測試帳號或假資料。</li>
+            <li>網頁版無法讀取其他 App 的欄位資訊，只能依畫面上的文字判斷，準確度低於桌面版。</li>
+            <li>分享期間沒有畫面預覽。系統會自動遮蔽，你不需要逐一確認。</li>
+            <li>管理者如果用其他方式（例如用手機拍攝）記錄畫面，本工具無法收回。</li>
+          </ul>
+        </div>
+
+        <div class="alert" data-tone="info">
+          <svg class="icon" aria-hidden="true"><use href="#i-info"/></svg>
+          <p class="alert__title">建議使用沒有擴充功能的視窗<span class="en" lang="en">Use a window without extensions</span></p>
+          <p class="alert__body">瀏覽器擴充功能可以讀取分頁內容。建議開一個無痕視窗（並確認擴充功能沒有在無痕模式中啟用），或另開一個沒有安裝擴充功能的瀏覽器設定檔，再開啟這個頁面。</p>
+        </div>
+
+        <label class="consent"><input type="checkbox" id="consent"><span>我已了解畫面的處理方式與試用版的限制<span class="en" lang="en">I understand how my screen is processed and the limits of this preview</span></span></label>
+      </div>
+      <div class="screen__actions">
+        <button class="btn btn--primary" type="button" id="cta" disabled>開始環境檢查</button>
+      </div>
+    </section>
+  </div>
+
+  <!-- ================= S2 ================= -->
+  <div class="pv-frame">
+    <p class="pv-tag">S2 sender · selfcheck（pass / pass / running / fail / pending 混合示範）</p>
+    <section class="screen" data-screen="selfcheck" aria-labelledby="s2-title">
+      <ol class="steps" aria-label="步驟">
+        <li class="steps__item" data-state="done">了解處理方式</li>
+        <li class="steps__item" aria-current="step">環境檢查</li>
+        <li class="steps__item">選擇螢幕</li>
+        <li class="steps__item">分享</li>
+      </ol>
+      <header class="screen__header">
+        <h1 class="screen__title" id="s2-title" tabindex="-1">檢查這台電腦能否安全分享<span class="en" lang="en">Checking that this computer can share safely</span></h1>
+        <p class="screen__lead">我們會用內建的測試畫面試跑一次遮蔽，不會讀取你的螢幕。大約需要 30 秒。</p>
+      </header>
+      <ul class="checklist" role="status">
+        <li class="checklist__item" data-state="pass"><span class="checklist__label">瀏覽器支援螢幕分享</span><span class="checklist__detail">支援</span></li>
+        <li class="checklist__item" data-state="pass"><span class="checklist__label">本機運算能力</span><span class="checklist__detail">可以使用 GPU 加速</span></li>
+        <li class="checklist__item" data-state="running"><span class="checklist__label">下載遮蔽程式到本機</span><span class="checklist__detail">只會下載程式，不會上傳任何資料。</span></li>
+        <li class="checklist__item" data-state="fail"><span class="checklist__label">遮蔽速度測試</span><span class="checklist__detail">處理速度不足。為了避免送出沒遮好的畫面，這台電腦目前無法開始分享。可以先關閉其他程式再試一次。</span></li>
+        <li class="checklist__item" data-state="pending"><span class="checklist__label">連線服務</span><span class="checklist__detail">等待中</span></li>
+      </ul>
+      <div class="screen__actions">
+        <button class="btn btn--primary" type="button">重新檢查</button>
+        <button class="btn btn--secondary" type="button" aria-busy="true" disabled>檢查中…</button>
+      </div>
+    </section>
+  </div>
+
+  <!-- ================= S3 ================= -->
+  <div class="pv-frame">
+    <p class="pv-tag">S3 sender · select（含 error.display 提示，ADR-004）</p>
+    <section class="screen" data-screen="select" aria-labelledby="s3-title">
+      <header class="screen__header">
+        <h1 class="screen__title" id="s3-title" tabindex="-1">選擇要分享的螢幕<span class="en" lang="en">Choose the screen to share</span></h1>
+      </header>
+      <div class="screen__body">
+        <div class="card">
+          <h2 class="card__title">1. 把這個連結傳給管理者</h2>
+          <div class="copyfield">
+            <input class="copyfield__input" readonly value="https://example.invalid/view#room-placeholder" aria-label="邀請連結">
+            <button class="btn btn--secondary copyfield__btn" type="button">複製連結</button>
+          </div>
+          <p class="fine-print">這個連結只能用在這次分享，分享結束後就會失效。</p>
+        </div>
+        <div class="card">
+          <h2 class="card__title">2. 選擇「整個螢幕」</h2>
+          <p class="muted">按下按鈕後，瀏覽器會請你選擇要分享的內容。請選「整個螢幕」，不要選單一視窗或分頁，這樣跳出的通知才會一起被遮蔽。如果你有多個螢幕，請選這個瀏覽器視窗所在的那一個。不需要分享音訊。</p>
+          <div class="alert" data-tone="warning" role="alert">
+            <svg class="icon" aria-hidden="true"><use href="#i-alert"/></svg>
+            <p class="alert__title">這個螢幕的文字太小，無法可靠辨識</p>
+            <div class="alert__body stack" style="--stack-gap: var(--space-2)">
+              <p>為了確保個資能被正確遮蔽，系統必須看得清楚螢幕上最小的字。以這個螢幕目前的設定，文字在分析時太小，所以已取消分享，沒有送出任何畫面。</p>
+              <p><strong>可以用下面任一種方式調整，再按一次「選擇螢幕」：</strong></p>
+              <ol style="margin:0;padding-left:1.2em">
+                <li>把這個螢幕的顯示縮放調到 200% 以上。<br><span class="muted">Windows：設定 → 系統 → 顯示器 →「縮放」。</span></li>
+                <li>改用 1920×1080 的螢幕（縮放 100% 即可）。</li>
+              </ol>
+              <p class="fine-print">目前螢幕：3840×2160，縮放 150%</p>
+            </div>
+          </div>
+          <div class="screen__actions"><button class="btn btn--primary" type="button">選擇螢幕</button></div>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <!-- ================= S5 ================= -->
+  <div class="pv-frame">
+    <p class="pv-tag">S5 sender · sharing（release = slow：p95 &gt; 1000 ms）</p>
+    <section class="screen" data-screen="sharing" aria-labelledby="s5-title">
+      <header class="screen__header">
+        <div><span class="status status--hero" data-tone="success" data-live="true" role="status"><span class="status__dot"></span>分享中</span></div>
+        <h1 class="screen__title visually-hidden" id="s5-title" tabindex="-1">分享中</h1>
+        <p class="screen__lead">管理者看到的是遮蔽後的畫面，大約比你的操作晚 1–2 秒。</p>
+      </header>
+      <div class="hud">
+        <div class="hud__row"><span class="hud__label">遮蔽處理</span><span class="hud__value"><span class="status" data-tone="local"><svg class="icon" aria-hidden="true"><use href="#i-lock"/></svg>在這台電腦上進行</span></span></div>
+        <div class="hud__row"><span class="hud__label">送出延遲</span><span class="hud__value">約 1.7 秒<div class="meter" data-tone="warning" style="--value:.85" role="meter" aria-valuemin="0" aria-valuemax="2" aria-valuenow="1.7" aria-valuetext="約 1.7 秒" aria-label="送出延遲"></div></span></div>
+        <div class="hud__row"><span class="hud__label">畫面放行</span><span class="hud__value"><span class="status" data-tone="warning"><span class="status__dot"></span>處理較慢</span><span class="fine-print">畫面送出的時間變長，管理者那邊會比較延遲或不流暢。來不及遮蔽的畫面會直接捨棄，不會送出。</span></span></div>
+        <div class="hud__row"><span class="hud__label">連線</span><span class="hud__value">管理者已連線</span></div>
+        <div class="hud__row"><span class="hud__label">已分享時間</span><span class="hud__value">12:34</span></div>
+      </div>
+      <div class="screen__actions">
+        <button class="btn btn--stop btn--block" type="button"><svg class="icon" aria-hidden="true"><use href="#i-stop"/></svg>停止分享<span class="en en--inline" lang="en">Stop sharing</span></button>
+      </div>
+      <p class="fine-print">請保持這個分頁開啟；關閉分頁也會結束分享。你可以切換到其他視窗繼續測試。</p>
+    </section>
+  </div>
+
+  <!-- ================= S7 ================= -->
+  <div class="pv-frame">
+    <p class="pv-tag">S7 sender · terminated（privacy_failure）</p>
+    <section class="screen" data-screen="terminated" aria-labelledby="s7-title" role="alert">
+      <header class="screen__header">
+        <h1 class="screen__title" id="s7-title" tabindex="-1">為保護你的隱私，分享已自動停止<span class="en" lang="en">Sharing stopped automatically to protect your privacy</span></h1>
+        <p class="screen__lead">本機的遮蔽處理沒能在時限內安全完成，所以系統停止了分享，而不是送出可能沒遮好的畫面。</p>
+      </header>
+      <div class="screen__body">
+        <div class="alert" data-tone="warning">
+          <svg class="icon" aria-hidden="true"><use href="#i-info"/></svg>
+          <p class="alert__title">原因：遮蔽處理逾時</p>
+          <p class="alert__body">關閉其他耗用效能的程式（例如影片或遊戲），可能會有幫助。</p>
+        </div>
+        <div class="card card--emphasis">
+          <h2 class="card__title">本次結果</h2>
+          <ul class="promise">
+            <li class="promise__item"><span class="promise__icon" data-tone="local"><svg class="icon" aria-hidden="true"><use href="#i-lock"/></svg></span><p>原始畫面沒有離開你的電腦</p></li>
+            <li class="promise__item"><span class="promise__icon" data-tone="local"><svg class="icon" aria-hidden="true"><use href="#i-filter"/></svg></span><p>尚未送出的畫面已全部銷毀</p></li>
+            <li class="promise__item"><span class="promise__icon" data-tone="local"><svg class="icon" aria-hidden="true"><use href="#i-stop"/></svg></span><p>本次未啟用錄影</p></li>
+          </ul>
+        </div>
+        <p class="muted">如果要再試一次，需要重新完成環境檢查。</p>
+      </div>
+      <div class="screen__actions"><button class="btn btn--primary" type="button">重新檢查並分享</button></div>
+    </section>
+  </div>
+
+  <!-- ================= Viewer live ================= -->
+  <div class="pv-frame" style="grid-column: 1 / -1">
+    <p class="pv-tag">viewer · .stage[data-state=live]（示意影格只有灰條和遮罩塊，沒有任何字）</p>
+    <div class="viewer">
+      <div class="stage" data-state="live">
+        <span class="stage__badge"><svg class="icon" aria-hidden="true"><use href="#i-shield"/></svg>已遮蔽畫面 · 約延遲 1–2 秒</span>
+        <div class="stage__video pv-mock" role="img" aria-label="受測者的遮蔽後畫面（示意）">
+          <div class="boundary__line"><span class="skeleton" style="--w:.25"></span><span class="skeleton" style="--w:.75"></span></div>
+          <div class="boundary__line"><span class="skeleton" style="--w:.4"></span><span class="mask-chip" style="--w:.25"></span><span class="skeleton" style="--w:.35"></span></div>
+          <div class="boundary__line"><span class="skeleton" style="--w:.6"></span></div>
+          <div class="boundary__line"><span class="skeleton" style="--w:.2"></span><span class="mask-chip" style="--w:.3"></span><span class="skeleton" style="--w:.5"></span></div>
+          <div class="boundary__line"><span class="skeleton" style="--w:.45"></span><span class="skeleton" style="--w:.15"></span></div>
+        </div>
+        <div class="stage__overlay"></div>
+        <p class="stage__notice">受測者電腦正在處理，畫面更新暫時變慢。</p>
+      </div>
+      <div class="viewer__meta">
+        <span class="status" data-tone="success" data-live="true"><span class="status__dot"></span>觀看中</span>
+        <span class="fine-print">已觀看 12:34</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- ================= Viewer waiting ================= -->
+  <div class="pv-frame">
+    <p class="pv-tag">viewer · data-state=waiting</p>
+    <div class="viewer">
+      <div class="stage" data-state="waiting">
+        <div class="stage__overlay" role="status">
+          <span class="spinner" aria-hidden="true"></span>
+          <p class="stage__overlay-title">等待受測者開始分享<span class="en" lang="en">Waiting for the participant to start sharing</span></p>
+          <p class="muted">受測者完成環境檢查並選好螢幕後，畫面就會自動出現。</p>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ================= Viewer terminated ================= -->
+  <div class="pv-frame">
+    <p class="pv-tag">viewer · data-state=terminated（video 已從 DOM 移除）</p>
+    <div class="viewer">
+      <div class="stage" data-state="terminated">
+        <div class="stage__overlay" role="alert">
+          <p class="stage__overlay-title" tabindex="-1">分享因隱私處理異常而結束<span class="en" lang="en">Sharing ended due to a privacy-processing error</span></p>
+          <div class="result">
+            <p class="muted">受測者電腦上的遮蔽處理無法安全完成，系統已自動停止分享並移除畫面。</p>
+            <p class="result__row">本次未啟用錄影</p>
+            <p class="muted">這個頁面不會自動重新連線。如需繼續，請受測者重新完成環境檢查後，開始新的分享。</p>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</main>
+
+<script>
+  // 預覽頁專用：主題切換與同意勾選
+  const order = ['auto', 'light', 'dark'];
+  const label = { auto: '跟隨系統', light: '淺色', dark: '深色' };
+  let i = 0;
+  document.getElementById('theme').addEventListener('click', (e) => {
+    i = (i + 1) % order.length;
+    const t = order[i];
+    if (t === 'auto') document.documentElement.removeAttribute('data-theme');
+    else document.documentElement.setAttribute('data-theme', t);
+    e.currentTarget.textContent = '切換主題：' + label[t];
+  });
+  const params = new URLSearchParams(location.search);
+  if (params.get('theme')) { document.documentElement.setAttribute('data-theme', params.get('theme')); }
+  document.getElementById('consent').addEventListener('change', (e) => {
+    document.getElementById('cta').disabled = !e.target.checked;
+  });
+</script>
+</body>
+</html>

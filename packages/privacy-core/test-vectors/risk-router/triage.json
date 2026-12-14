@@ -1,0 +1,1235 @@
+{
+ "spec": "risk-router triage v1 (architecture-v0.2 §4.1). input = deepMerge(base, patch): objects merge recursively; arrays, primitives and null replace. Route: any RISK reason → RISK; else any UNKNOWN reason → UNKNOWN; else CACHE_VALID (L1) or SAFE (L2). reasons are sorted in TRIAGE_REASONS order. reprocessTiles is 'ALL' or sorted row-major tile indices that cannot reuse prior results. Expected values written by hand.",
+ "base": {
+  "nowMs": 1000,
+  "versions": {
+   "source": "display:1",
+   "geometry": 7,
+   "dpiScale": 2,
+   "window": "w1",
+   "crop": "c0",
+   "policy": "p1",
+   "model": "m1",
+   "permission": "granted"
+  },
+  "health": {
+   "coordinatesValid": true,
+   "timingValid": true,
+   "pipelineHealthy": true
+  },
+  "events": {
+   "inputField": "ABSENT",
+   "notification": "ABSENT",
+   "sceneChange": "ABSENT"
+  },
+  "tiles": {
+   "expectedCount": 4,
+   "status": [
+    "IDENTICAL",
+    "IDENTICAL",
+    "IDENTICAL",
+    "IDENTICAL"
+   ]
+  },
+  "text": {
+   "status": "COMPLETE",
+   "nativeResolution": true,
+   "candidates": []
+  },
+  "page": {
+   "status": "OK",
+   "safeScore": 0.5,
+   "safeThreshold": null,
+   "acceptedScenario": true,
+   "outOfDistribution": false,
+   "checksConsistent": true
+  },
+  "cache": {
+   "versions": {
+    "source": "display:1",
+    "geometry": 7,
+    "dpiScale": 2,
+    "window": "w1",
+    "crop": "c0",
+    "policy": "p1",
+    "model": "m1",
+    "permission": "granted"
+   },
+   "analyzedAtMs": 900,
+   "maxAgeMs": 500,
+   "eventsContinuous": true
+  }
+ },
+ "cases": [
+  {
+   "name": "base_cache_valid",
+   "patch": {},
+   "expect": {
+    "route": "CACHE_VALID",
+    "reasons": [
+     "CACHE_PIXEL_IDENTICAL"
+    ],
+    "reprocessTiles": [],
+    "versionChanges": []
+   }
+  },
+  {
+   "name": "cache_valid_reuses_prior_masks_even_with_candidates",
+   "patch": {
+    "text": {
+     "candidates": [
+      {
+       "kind": "pii_suspect",
+       "resolved": true,
+       "verifiedNonSensitiveIdentical": false
+      },
+      {
+       "kind": "amount",
+       "resolved": true,
+       "verifiedNonSensitiveIdentical": false
+      }
+     ]
+    }
+   },
+   "expect": {
+    "route": "CACHE_VALID",
+    "reasons": [
+     "CACHE_PIXEL_IDENTICAL"
+    ],
+    "reprocessTiles": [],
+    "versionChanges": []
+   },
+   "note": "pixels identical to the fully analysed frame: its masks are reused"
+  },
+  {
+   "name": "cache_age_exactly_max_is_valid",
+   "patch": {
+    "nowMs": 1400
+   },
+   "expect": {
+    "route": "CACHE_VALID",
+    "reasons": [
+     "CACHE_PIXEL_IDENTICAL"
+    ],
+    "reprocessTiles": [],
+    "versionChanges": []
+   }
+  },
+  {
+   "name": "first_frame_uncalibrated",
+   "patch": {
+    "cache": null,
+    "tiles": {
+     "status": []
+    }
+   },
+   "expect": {
+    "route": "UNKNOWN",
+    "reasons": [
+     "CLASSIFIER_UNCALIBRATED",
+     "NO_CACHE"
+    ],
+    "reprocessTiles": "ALL",
+    "versionChanges": []
+   }
+  },
+  {
+   "name": "first_frame_blank_calibrated_safe",
+   "patch": {
+    "cache": null,
+    "tiles": {
+     "status": []
+    },
+    "page": {
+     "safeThreshold": 0.8,
+     "safeScore": 0.95
+    }
+   },
+   "expect": {
+    "route": "SAFE",
+    "reasons": [
+     "NO_CACHE",
+     "SAFE_ALL_CHECKS_PASSED"
+    ],
+    "reprocessTiles": "ALL",
+    "versionChanges": []
+   }
+  },
+  {
+   "name": "first_frame_text_cannot_be_verified",
+   "patch": {
+    "cache": null,
+    "tiles": {
+     "status": []
+    },
+    "page": {
+     "safeThreshold": 0.8,
+     "safeScore": 0.95
+    },
+    "text": {
+     "candidates": [
+      {
+       "kind": "text",
+       "resolved": true,
+       "verifiedNonSensitiveIdentical": true
+      }
+     ]
+    }
+   },
+   "expect": {
+    "route": "RISK",
+    "reasons": [
+     "NEW_TEXT",
+     "NO_CACHE"
+    ],
+    "reprocessTiles": "ALL",
+    "versionChanges": []
+   }
+  },
+  {
+   "name": "tile_changed_uncalibrated",
+   "patch": {
+    "tiles": {
+     "status": [
+      "IDENTICAL",
+      "IDENTICAL",
+      "CHANGED",
+      "IDENTICAL"
+     ]
+    }
+   },
+   "expect": {
+    "route": "UNKNOWN",
+    "reasons": [
+     "CLASSIFIER_UNCALIBRATED",
+     "TILES_CHANGED"
+    ],
+    "reprocessTiles": [
+     2
+    ],
+    "versionChanges": []
+   }
+  },
+  {
+   "name": "tile_changed_calibrated_no_text_safe",
+   "patch": {
+    "tiles": {
+     "status": [
+      "IDENTICAL",
+      "IDENTICAL",
+      "CHANGED",
+      "IDENTICAL"
+     ]
+    },
+    "page": {
+     "safeThreshold": 0.8,
+     "safeScore": 0.95
+    }
+   },
+   "expect": {
+    "route": "SAFE",
+    "reasons": [
+     "TILES_CHANGED",
+     "SAFE_ALL_CHECKS_PASSED"
+    ],
+    "reprocessTiles": [
+     2
+    ],
+    "versionChanges": []
+   }
+  },
+  {
+   "name": "tile_changed_verified_text_safe",
+   "patch": {
+    "tiles": {
+     "status": [
+      "IDENTICAL",
+      "IDENTICAL",
+      "CHANGED",
+      "IDENTICAL"
+     ]
+    },
+    "page": {
+     "safeThreshold": 0.8,
+     "safeScore": 0.95
+    },
+    "text": {
+     "candidates": [
+      {
+       "kind": "text",
+       "resolved": true,
+       "verifiedNonSensitiveIdentical": true
+      },
+      {
+       "kind": "digit",
+       "resolved": true,
+       "verifiedNonSensitiveIdentical": true
+      },
+      {
+       "kind": "amount",
+       "resolved": true,
+       "verifiedNonSensitiveIdentical": true
+      }
+     ]
+    }
+   },
+   "expect": {
+    "route": "SAFE",
+    "reasons": [
+     "TILES_CHANGED",
+     "SAFE_ALL_CHECKS_PASSED"
+    ],
+    "reprocessTiles": [
+     2
+    ],
+    "versionChanges": []
+   }
+  },
+  {
+   "name": "unverified_amount_without_balance_label_is_risk",
+   "patch": {
+    "tiles": {
+     "status": [
+      "IDENTICAL",
+      "IDENTICAL",
+      "CHANGED",
+      "IDENTICAL"
+     ]
+    },
+    "page": {
+     "safeThreshold": 0.8,
+     "safeScore": 0.95
+    },
+    "text": {
+     "candidates": [
+      {
+       "kind": "amount",
+       "resolved": true,
+       "verifiedNonSensitiveIdentical": false
+      }
+     ]
+    }
+   },
+   "expect": {
+    "route": "RISK",
+    "reasons": [
+     "UNVERIFIED_AMOUNT",
+     "TILES_CHANGED"
+    ],
+    "reprocessTiles": [
+     2
+    ],
+    "versionChanges": []
+   }
+  },
+  {
+   "name": "new_digits_risk",
+   "patch": {
+    "tiles": {
+     "status": [
+      "IDENTICAL",
+      "IDENTICAL",
+      "CHANGED",
+      "IDENTICAL"
+     ]
+    },
+    "page": {
+     "safeThreshold": 0.8,
+     "safeScore": 0.95
+    },
+    "text": {
+     "candidates": [
+      {
+       "kind": "digit",
+       "resolved": true,
+       "verifiedNonSensitiveIdentical": false
+      }
+     ]
+    }
+   },
+   "expect": {
+    "route": "RISK",
+    "reasons": [
+     "NEW_DIGITS",
+     "TILES_CHANGED"
+    ],
+    "reprocessTiles": [
+     2
+    ],
+    "versionChanges": []
+   }
+  },
+  {
+   "name": "new_text_risk",
+   "patch": {
+    "tiles": {
+     "status": [
+      "IDENTICAL",
+      "IDENTICAL",
+      "CHANGED",
+      "IDENTICAL"
+     ]
+    },
+    "page": {
+     "safeThreshold": 0.8,
+     "safeScore": 0.95
+    },
+    "text": {
+     "candidates": [
+      {
+       "kind": "text",
+       "resolved": true,
+       "verifiedNonSensitiveIdentical": false
+      }
+     ]
+    }
+   },
+   "expect": {
+    "route": "RISK",
+    "reasons": [
+     "NEW_TEXT",
+     "TILES_CHANGED"
+    ],
+    "reprocessTiles": [
+     2
+    ],
+    "versionChanges": []
+   }
+  },
+  {
+   "name": "unresolved_text_risk_even_if_marked_verified",
+   "patch": {
+    "tiles": {
+     "status": [
+      "IDENTICAL",
+      "IDENTICAL",
+      "CHANGED",
+      "IDENTICAL"
+     ]
+    },
+    "page": {
+     "safeThreshold": 0.8,
+     "safeScore": 0.95
+    },
+    "text": {
+     "candidates": [
+      {
+       "kind": "text",
+       "resolved": false,
+       "verifiedNonSensitiveIdentical": true
+      }
+     ]
+    }
+   },
+   "expect": {
+    "route": "RISK",
+    "reasons": [
+     "UNRESOLVED_TEXT",
+     "TILES_CHANGED"
+    ],
+    "reprocessTiles": [
+     2
+    ],
+    "versionChanges": []
+   }
+  },
+  {
+   "name": "pii_suspect_always_risk",
+   "patch": {
+    "tiles": {
+     "status": [
+      "IDENTICAL",
+      "IDENTICAL",
+      "CHANGED",
+      "IDENTICAL"
+     ]
+    },
+    "page": {
+     "safeThreshold": 0.8,
+     "safeScore": 0.95
+    },
+    "text": {
+     "candidates": [
+      {
+       "kind": "pii_suspect",
+       "resolved": true,
+       "verifiedNonSensitiveIdentical": true
+      }
+     ]
+    }
+   },
+   "expect": {
+    "route": "RISK",
+    "reasons": [
+     "PII_SUSPECT",
+     "TILES_CHANGED"
+    ],
+    "reprocessTiles": [
+     2
+    ],
+    "versionChanges": []
+   }
+  },
+  {
+   "name": "unverified_tile_blocks_cache",
+   "patch": {
+    "tiles": {
+     "status": [
+      "IDENTICAL",
+      "IDENTICAL",
+      "UNVERIFIED",
+      "IDENTICAL"
+     ]
+    }
+   },
+   "expect": {
+    "route": "UNKNOWN",
+    "reasons": [
+     "CLASSIFIER_UNCALIBRATED",
+     "TILES_UNVERIFIED"
+    ],
+    "reprocessTiles": [
+     2
+    ],
+    "versionChanges": []
+   },
+   "note": "hardware dirty-region hints without full pixel compare are UNVERIFIED"
+  },
+  {
+   "name": "unverified_tile_calibrated_safe",
+   "patch": {
+    "tiles": {
+     "status": [
+      "IDENTICAL",
+      "IDENTICAL",
+      "UNVERIFIED",
+      "IDENTICAL"
+     ]
+    },
+    "page": {
+     "safeThreshold": 0.8,
+     "safeScore": 0.95
+    }
+   },
+   "expect": {
+    "route": "SAFE",
+    "reasons": [
+     "TILES_UNVERIFIED",
+     "SAFE_ALL_CHECKS_PASSED"
+    ],
+    "reprocessTiles": [
+     2
+    ],
+    "versionChanges": []
+   }
+  },
+  {
+   "name": "tile_coverage_incomplete_blocks_cache",
+   "patch": {
+    "tiles": {
+     "status": [
+      "IDENTICAL",
+      "IDENTICAL",
+      "IDENTICAL"
+     ]
+    }
+   },
+   "expect": {
+    "route": "UNKNOWN",
+    "reasons": [
+     "CLASSIFIER_UNCALIBRATED",
+     "TILE_COVERAGE_INCOMPLETE"
+    ],
+    "reprocessTiles": "ALL",
+    "versionChanges": []
+   }
+  },
+  {
+   "name": "tile_coverage_zero_expected",
+   "patch": {
+    "tiles": {
+     "expectedCount": 0,
+     "status": []
+    }
+   },
+   "expect": {
+    "route": "UNKNOWN",
+    "reasons": [
+     "CLASSIFIER_UNCALIBRATED",
+     "TILE_COVERAGE_INCOMPLETE"
+    ],
+    "reprocessTiles": "ALL",
+    "versionChanges": []
+   }
+  },
+  {
+   "name": "input_field_present_identical_pixels",
+   "patch": {
+    "events": {
+     "inputField": "PRESENT"
+    }
+   },
+   "expect": {
+    "route": "RISK",
+    "reasons": [
+     "CLASSIFIER_UNCALIBRATED",
+     "INPUT_FIELD_PRESENT"
+    ],
+    "reprocessTiles": "ALL",
+    "versionChanges": []
+   }
+  },
+  {
+   "name": "input_field_present_calibrated",
+   "patch": {
+    "page": {
+     "safeThreshold": 0.8,
+     "safeScore": 0.95
+    },
+    "events": {
+     "inputField": "PRESENT"
+    }
+   },
+   "expect": {
+    "route": "RISK",
+    "reasons": [
+     "INPUT_FIELD_PRESENT"
+    ],
+    "reprocessTiles": "ALL",
+    "versionChanges": []
+   }
+  },
+  {
+   "name": "notification_present",
+   "patch": {
+    "page": {
+     "safeThreshold": 0.8,
+     "safeScore": 0.95
+    },
+    "events": {
+     "notification": "PRESENT"
+    }
+   },
+   "expect": {
+    "route": "RISK",
+    "reasons": [
+     "NOTIFICATION_PRESENT"
+    ],
+    "reprocessTiles": "ALL",
+    "versionChanges": []
+   }
+  },
+  {
+   "name": "scene_changed",
+   "patch": {
+    "page": {
+     "safeThreshold": 0.8,
+     "safeScore": 0.95
+    },
+    "events": {
+     "sceneChange": "PRESENT"
+    }
+   },
+   "expect": {
+    "route": "RISK",
+    "reasons": [
+     "SCENE_CHANGED"
+    ],
+    "reprocessTiles": "ALL",
+    "versionChanges": []
+   }
+  },
+  {
+   "name": "ax_unavailable_web_edition",
+   "patch": {
+    "page": {
+     "safeThreshold": 0.8,
+     "safeScore": 0.95
+    },
+    "tiles": {
+     "status": [
+      "IDENTICAL",
+      "IDENTICAL",
+      "CHANGED",
+      "IDENTICAL"
+     ]
+    },
+    "events": {
+     "inputField": "UNAVAILABLE"
+    }
+   },
+   "expect": {
+    "route": "UNKNOWN",
+    "reasons": [
+     "INPUT_FIELD_CHECK_UNAVAILABLE",
+     "TILES_CHANGED"
+    ],
+    "reprocessTiles": "ALL",
+    "versionChanges": []
+   },
+   "note": "no accessibility tree and no image-based input-field check: never fast path"
+  },
+  {
+   "name": "notification_check_unavailable",
+   "patch": {
+    "events": {
+     "notification": "UNAVAILABLE"
+    }
+   },
+   "expect": {
+    "route": "UNKNOWN",
+    "reasons": [
+     "NOTIFICATION_CHECK_UNAVAILABLE",
+     "CLASSIFIER_UNCALIBRATED"
+    ],
+    "reprocessTiles": "ALL",
+    "versionChanges": []
+   }
+  },
+  {
+   "name": "scene_check_unavailable",
+   "patch": {
+    "page": {
+     "safeThreshold": 0.8,
+     "safeScore": 0.95
+    },
+    "events": {
+     "sceneChange": "UNAVAILABLE"
+    }
+   },
+   "expect": {
+    "route": "UNKNOWN",
+    "reasons": [
+     "SCENE_CHECK_UNAVAILABLE"
+    ],
+    "reprocessTiles": "ALL",
+    "versionChanges": []
+   }
+  },
+  {
+   "name": "version_changed",
+   "patch": {
+    "page": {
+     "safeThreshold": 0.8,
+     "safeScore": 0.95
+    },
+    "versions": {
+     "dpiScale": 1,
+     "window": "w2"
+    }
+   },
+   "expect": {
+    "route": "RISK",
+    "reasons": [
+     "VERSION_CHANGED"
+    ],
+    "reprocessTiles": "ALL",
+    "versionChanges": [
+     "dpiScale",
+     "window"
+    ]
+   }
+  },
+  {
+   "name": "version_changed_invalidates_prior_text_verification",
+   "patch": {
+    "page": {
+     "safeThreshold": 0.8,
+     "safeScore": 0.95
+    },
+    "versions": {
+     "geometry": 8
+    },
+    "text": {
+     "candidates": [
+      {
+       "kind": "text",
+       "resolved": true,
+       "verifiedNonSensitiveIdentical": true
+      }
+     ]
+    }
+   },
+   "expect": {
+    "route": "RISK",
+    "reasons": [
+     "VERSION_CHANGED",
+     "NEW_TEXT"
+    ],
+    "reprocessTiles": "ALL",
+    "versionChanges": [
+     "geometry"
+    ]
+   }
+  },
+  {
+   "name": "all_version_fields_tracked",
+   "patch": {
+    "page": {
+     "safeThreshold": 0.8,
+     "safeScore": 0.95
+    },
+    "versions": {
+     "source": "display:2",
+     "crop": "c1",
+     "policy": "p2",
+     "model": "m2",
+     "permission": "revoked"
+    }
+   },
+   "expect": {
+    "route": "RISK",
+    "reasons": [
+     "VERSION_CHANGED"
+    ],
+    "reprocessTiles": "ALL",
+    "versionChanges": [
+     "source",
+     "crop",
+     "policy",
+     "model",
+     "permission"
+    ]
+   }
+  },
+  {
+   "name": "cache_expired",
+   "patch": {
+    "nowMs": 1401
+   },
+   "expect": {
+    "route": "UNKNOWN",
+    "reasons": [
+     "CACHE_EXPIRED",
+     "CLASSIFIER_UNCALIBRATED"
+    ],
+    "reprocessTiles": "ALL",
+    "versionChanges": []
+   }
+  },
+  {
+   "name": "cache_expired_invalidates_prior_text_verification",
+   "patch": {
+    "page": {
+     "safeThreshold": 0.8,
+     "safeScore": 0.95
+    },
+    "nowMs": 1401,
+    "text": {
+     "candidates": [
+      {
+       "kind": "digit",
+       "resolved": true,
+       "verifiedNonSensitiveIdentical": true
+      }
+     ]
+    }
+   },
+   "expect": {
+    "route": "RISK",
+    "reasons": [
+     "CACHE_EXPIRED",
+     "NEW_DIGITS"
+    ],
+    "reprocessTiles": "ALL",
+    "versionChanges": []
+   }
+  },
+  {
+   "name": "cache_max_age_zero_is_expired",
+   "patch": {
+    "page": {
+     "safeThreshold": 0.8,
+     "safeScore": 0.95
+    },
+    "cache": {
+     "maxAgeMs": 0
+    }
+   },
+   "expect": {
+    "route": "UNKNOWN",
+    "reasons": [
+     "CACHE_EXPIRED"
+    ],
+    "reprocessTiles": "ALL",
+    "versionChanges": []
+   }
+  },
+  {
+   "name": "clock_anomaly",
+   "patch": {
+    "page": {
+     "safeThreshold": 0.8,
+     "safeScore": 0.95
+    },
+    "nowMs": 800
+   },
+   "expect": {
+    "route": "UNKNOWN",
+    "reasons": [
+     "CLOCK_ANOMALY"
+    ],
+    "reprocessTiles": "ALL",
+    "versionChanges": []
+   }
+  },
+  {
+   "name": "events_discontinuous",
+   "patch": {
+    "page": {
+     "safeThreshold": 0.8,
+     "safeScore": 0.95
+    },
+    "cache": {
+     "eventsContinuous": false
+    }
+   },
+   "expect": {
+    "route": "UNKNOWN",
+    "reasons": [
+     "EVENTS_DISCONTINUOUS"
+    ],
+    "reprocessTiles": "ALL",
+    "versionChanges": []
+   }
+  },
+  {
+   "name": "text_check_failed",
+   "patch": {
+    "page": {
+     "safeThreshold": 0.8,
+     "safeScore": 0.95
+    },
+    "text": {
+     "status": "FAILED"
+    }
+   },
+   "expect": {
+    "route": "UNKNOWN",
+    "reasons": [
+     "TEXT_CHECK_FAILED"
+    ],
+    "reprocessTiles": "ALL",
+    "versionChanges": []
+   }
+  },
+  {
+   "name": "text_check_incomplete",
+   "patch": {
+    "page": {
+     "safeThreshold": 0.8,
+     "safeScore": 0.95
+    },
+    "text": {
+     "status": "INCOMPLETE"
+    }
+   },
+   "expect": {
+    "route": "UNKNOWN",
+    "reasons": [
+     "TEXT_CHECK_INCOMPLETE"
+    ],
+    "reprocessTiles": "ALL",
+    "versionChanges": []
+   }
+  },
+  {
+   "name": "text_check_not_native_resolution",
+   "patch": {
+    "page": {
+     "safeThreshold": 0.8,
+     "safeScore": 0.95
+    },
+    "text": {
+     "nativeResolution": false
+    }
+   },
+   "expect": {
+    "route": "UNKNOWN",
+    "reasons": [
+     "TEXT_CHECK_NOT_NATIVE"
+    ],
+    "reprocessTiles": "ALL",
+    "versionChanges": []
+   }
+  },
+  {
+   "name": "coordinates_invalid",
+   "patch": {
+    "page": {
+     "safeThreshold": 0.8,
+     "safeScore": 0.95
+    },
+    "health": {
+     "coordinatesValid": false
+    }
+   },
+   "expect": {
+    "route": "UNKNOWN",
+    "reasons": [
+     "COORDINATES_INVALID"
+    ],
+    "reprocessTiles": "ALL",
+    "versionChanges": []
+   }
+  },
+  {
+   "name": "timing_invalid",
+   "patch": {
+    "page": {
+     "safeThreshold": 0.8,
+     "safeScore": 0.95
+    },
+    "health": {
+     "timingValid": false
+    }
+   },
+   "expect": {
+    "route": "UNKNOWN",
+    "reasons": [
+     "TIMING_INVALID"
+    ],
+    "reprocessTiles": "ALL",
+    "versionChanges": []
+   }
+  },
+  {
+   "name": "pipeline_unhealthy",
+   "patch": {
+    "page": {
+     "safeThreshold": 0.8,
+     "safeScore": 0.95
+    },
+    "health": {
+     "pipelineHealthy": false
+    }
+   },
+   "expect": {
+    "route": "UNKNOWN",
+    "reasons": [
+     "PIPELINE_UNHEALTHY"
+    ],
+    "reprocessTiles": "ALL",
+    "versionChanges": []
+   }
+  },
+  {
+   "name": "classifier_low_confidence",
+   "patch": {
+    "tiles": {
+     "status": [
+      "IDENTICAL",
+      "IDENTICAL",
+      "CHANGED",
+      "IDENTICAL"
+     ]
+    },
+    "page": {
+     "safeThreshold": 0.8,
+     "safeScore": 0.7
+    }
+   },
+   "expect": {
+    "route": "UNKNOWN",
+    "reasons": [
+     "CLASSIFIER_LOW_CONFIDENCE",
+     "TILES_CHANGED"
+    ],
+    "reprocessTiles": [
+     2
+    ],
+    "versionChanges": []
+   }
+  },
+  {
+   "name": "classifier_score_equal_threshold_safe",
+   "patch": {
+    "tiles": {
+     "status": [
+      "IDENTICAL",
+      "IDENTICAL",
+      "CHANGED",
+      "IDENTICAL"
+     ]
+    },
+    "page": {
+     "safeThreshold": 0.8,
+     "safeScore": 0.8
+    }
+   },
+   "expect": {
+    "route": "SAFE",
+    "reasons": [
+     "TILES_CHANGED",
+     "SAFE_ALL_CHECKS_PASSED"
+    ],
+    "reprocessTiles": [
+     2
+    ],
+    "versionChanges": []
+   }
+  },
+  {
+   "name": "page_classifier_failed",
+   "patch": {
+    "tiles": {
+     "status": [
+      "IDENTICAL",
+      "IDENTICAL",
+      "CHANGED",
+      "IDENTICAL"
+     ]
+    },
+    "page": {
+     "safeThreshold": 0.8,
+     "safeScore": 0.95,
+     "status": "FAILED"
+    }
+   },
+   "expect": {
+    "route": "UNKNOWN",
+    "reasons": [
+     "PAGE_CLASSIFIER_FAILED",
+     "TILES_CHANGED"
+    ],
+    "reprocessTiles": [
+     2
+    ],
+    "versionChanges": []
+   }
+  },
+  {
+   "name": "out_of_distribution",
+   "patch": {
+    "tiles": {
+     "status": [
+      "IDENTICAL",
+      "IDENTICAL",
+      "CHANGED",
+      "IDENTICAL"
+     ]
+    },
+    "page": {
+     "safeThreshold": 0.8,
+     "safeScore": 0.95,
+     "outOfDistribution": true
+    }
+   },
+   "expect": {
+    "route": "UNKNOWN",
+    "reasons": [
+     "OUT_OF_DISTRIBUTION",
+     "TILES_CHANGED"
+    ],
+    "reprocessTiles": [
+     2
+    ],
+    "versionChanges": []
+   }
+  },
+  {
+   "name": "scenario_not_accepted",
+   "patch": {
+    "tiles": {
+     "status": [
+      "IDENTICAL",
+      "IDENTICAL",
+      "CHANGED",
+      "IDENTICAL"
+     ]
+    },
+    "page": {
+     "safeThreshold": 0.8,
+     "safeScore": 0.95,
+     "acceptedScenario": false
+    }
+   },
+   "expect": {
+    "route": "UNKNOWN",
+    "reasons": [
+     "SCENARIO_NOT_ACCEPTED",
+     "TILES_CHANGED"
+    ],
+    "reprocessTiles": [
+     2
+    ],
+    "versionChanges": []
+   }
+  },
+  {
+   "name": "check_conflict",
+   "patch": {
+    "tiles": {
+     "status": [
+      "IDENTICAL",
+      "IDENTICAL",
+      "CHANGED",
+      "IDENTICAL"
+     ]
+    },
+    "page": {
+     "safeThreshold": 0.8,
+     "safeScore": 0.95,
+     "checksConsistent": false
+    }
+   },
+   "expect": {
+    "route": "UNKNOWN",
+    "reasons": [
+     "CHECK_CONFLICT",
+     "TILES_CHANGED"
+    ],
+    "reprocessTiles": [
+     2
+    ],
+    "versionChanges": []
+   }
+  },
+  {
+   "name": "risk_outranks_unknown_and_reasons_sorted",
+   "patch": {
+    "tiles": {
+     "status": [
+      "IDENTICAL",
+      "IDENTICAL",
+      "CHANGED",
+      "IDENTICAL"
+     ]
+    },
+    "events": {
+     "inputField": "PRESENT",
+     "notification": "UNAVAILABLE"
+    },
+    "text": {
+     "status": "FAILED",
+     "candidates": [
+      {
+       "kind": "pii_suspect",
+       "resolved": true,
+       "verifiedNonSensitiveIdentical": false
+      },
+      {
+       "kind": "text",
+       "resolved": true,
+       "verifiedNonSensitiveIdentical": false
+      }
+     ]
+    }
+   },
+   "expect": {
+    "route": "RISK",
+    "reasons": [
+     "NOTIFICATION_CHECK_UNAVAILABLE",
+     "TEXT_CHECK_FAILED",
+     "CLASSIFIER_UNCALIBRATED",
+     "INPUT_FIELD_PRESENT",
+     "PII_SUSPECT",
+     "NEW_TEXT",
+     "TILES_CHANGED"
+    ],
+    "reprocessTiles": "ALL",
+    "versionChanges": []
+   }
+  }
+ ]
+}

@@ -1,0 +1,21 @@
+node_modules/
+dist/
+.wrangler/
+.dev.vars
+.env*
+*.log
+# 隱私：禁止提交真實畫面、錄影、模型權重
+*.mp4
+*.mov
+*.webm
+recordings/
+models/weights/
+*.onnx
+*.gguf
+
+# 合成資料由生成器以固定 seed 重新產生，不提交（holdout 也不進 repo）
+datasets/synthetic/out/
+
+# Rust
+/target/
+tests/routing-recall/out/

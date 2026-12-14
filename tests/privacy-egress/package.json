@@ -1,0 +1,16 @@
+{
+  "name": "privacy-egress",
+  "private": true,
+  "type": "module",
+  "description": "Static privacy-egress rules for apps/web and services/signaling, plus signaling conformance and CSP checks.",
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc -p .",
+    "check": "vitest run --reporter=verbose"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.8",
+    "typescript": "^5.9.0",
+    "vitest": "^3.2.0"
+  }
+}

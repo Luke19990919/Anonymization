@@ -1,0 +1,673 @@
+// 擁有者：AI 科學家（src/policy/）。
+/**
+ * 敏感資訊判斷政策（policy-engine，architecture-v0.2 §4.1 L3、§6、§7）。
+ *
+ * 輸入只有 OCR 文字框（網頁版沒有無障礙樹，見 ADR-001），所以全部依文字與版面位置判斷：
+ *   1. 通知卡片：寄件者／標題／內文 → notification_text；App 名稱與時間保留；圖示沒有文字框，本來就不會產生候選。
+ *   2. 個資樣式：身分證（含檢查碼）、email、卡號（Luhn）、手機／市話、帳號。
+ *   3. 欄位標籤旁的值：姓名、地址、生日、密碼、身分證字號……
+ *   4. 個資填寫頁：判定後預遮所有輸入欄位的值。
+ *   5. 金額：只遮餘額。標籤 → 表格欄標題 → 帳戶卡片／價格情境 → 金融頁大字主金額；都判斷不了的是 unknown，預設遮蔽。
+ *
+ * 不確定時預設遮蔽（contracts §2）。一般金額絕不輸出為 Candidate（planMasks 會遮所有 Candidate）。
+ * 畫面文字只當資料處理，不執行、不影響政策。
+ */
+import type { Candidate, Category, Rect, TextBox } from '../types.js';
+import type { PageContext } from './context.js';
+import {
+  ACCOUNT_CONTEXT_CUES,
+  BALANCE_LABELS,
+  FORM_CUES,
+  GENERIC_FORM_LABELS,
+  NON_SENSITIVE_NUMBER_LABELS,
+  NOTIF_APP_NAMES,
+  NOTIF_TIME_RE,
+  OTHER_AMOUNT_LABELS,
+  PII_LABELS,
+  PLACEHOLDER_CUES,
+  PRICE_CONTEXT_CUES,
+  QUANTITY_LABELS,
+  PROMO_CUES,
+  ASSET_PAGE_CUES,
+  WEAK_OTHER_LABELS,
+  COMMERCE_PAGE_CUES,
+  STRONG_OTHER_AMOUNT_LABELS,
+  type PiiField,
+} from './lexicon.js';
+import { KEEP_REASONS, REASON_CODES } from './reasons.js';
+import { compact, containsEmbeddedName, containsSecret, detectPattern, looksLikeAddress, looksLikeName, findTerm, isNumericLike, lower, parseAmount, type AmountParse, type PatternHit } from './text.js';
+
+export type AmountSemantic = 'balance' | 'other_amount' | 'unknown';
+
+export type Decision = {
+  boxId: string;
+  action: 'mask' | 'keep';
+  /** action 為 mask 時才有。 */
+  category?: Category;
+  reason: string;
+  confidence: number;
+  /** 金額方框的語意判斷（非金額方框不填）。 */
+  amount?: AmountSemantic;
+};
+
+export type PageAnalysis = { isPiiForm: boolean; notificationBoxIds: string[] };
+
+type Info = {
+  box: TextBox;
+  r: Rect;
+  cx: number;
+  cy: number;
+  lower: string;
+  compact: string;
+  pattern: PatternHit | undefined;
+  amount: AmountParse | undefined;
+  numeric: boolean;
+  piiLabel: PiiField | undefined;
+  inlinePii: PiiField | undefined;
+  formLabel: boolean;
+  placeholder: boolean;
+};
+
+const PII_FIELD_CATEGORY: Record<PiiField, Category> = {
+  id: 'id_number',
+  phone: 'phone',
+  email: 'email',
+  account: 'account',
+  card: 'card',
+  password: 'password_field',
+  name: 'unknown_sensitive',
+  address: 'unknown_sensitive',
+  birthday: 'unknown_sensitive',
+  pii_other: 'unknown_sensitive',
+};
+
+const PII_FIELD_REASON: Record<PiiField, string> = {
+  id: REASON_CODES.LABEL_ADJ_ID,
+  phone: REASON_CODES.LABEL_ADJ_PHONE,
+  email: REASON_CODES.LABEL_ADJ_EMAIL,
+  account: REASON_CODES.LABEL_ADJ_ACCOUNT,
+  card: REASON_CODES.LABEL_ADJ_CARD,
+  password: REASON_CODES.PASSWORD_LABEL_ADJ,
+  name: REASON_CODES.LABEL_ADJ_NAME,
+  address: REASON_CODES.LABEL_ADJ_ADDRESS,
+  birthday: REASON_CODES.LABEL_ADJ_BIRTHDAY,
+  pii_other: REASON_CODES.LABEL_ADJ_PII_OTHER,
+};
+
+const PATTERN_CATEGORY: Record<PatternHit['kind'], Category> = {
+  id: 'id_number',
+  email: 'email',
+  card: 'card',
+  phone: 'phone',
+  account: 'account',
+  password: 'password_field',
+};
+
+// ---------------- 標籤判斷 ----------------
+const MAX_LABEL_LEN = 28;
+
+function piiFieldOf(text: string): PiiField | undefined {
+  for (const [field, terms] of PII_LABELS) if (findTerm(text, terms)) return field;
+  return undefined;
+}
+
+function isPlaceholder(text: string): boolean {
+  const l = lower(text);
+  return PLACEHOLDER_CUES.some((c) => l.startsWith(c) || (c.length > 3 && l.includes(c)));
+}
+
+/** 同框「標籤：值」→ 標籤部分的欄位 */
+function inlinePiiField(text: string): PiiField | undefined {
+  const m = /^\s*\*?\s*([^:]{1,20}?)\s*:\s*(.+)$/.exec(lower(text));
+  if (m) {
+    const value = (m[2] as string).trim();
+    if (!value || isPlaceholder(value)) return undefined;
+    return piiFieldOf(m[1] as string);
+  }
+  // 沒有冒號：「Acct 5241337」「保單號碼 L514098279」「收款人 王小明」
+  const t = text.normalize('NFKC').trim();
+  const sp = /^(\S{1,12}?)(?:\s+|(?<=[\u4e00-\u9fff])(?=[A-Za-z0-9*]))(.+)$/.exec(t);
+  if (!sp) return undefined;
+  const head = sp[1] as string;
+  const rest = (sp[2] as string).trim();
+  const field = piiFieldOf(head);
+  if (!field || isPlaceholder(rest)) return undefined;
+  if (field === 'name') return looksLikeName(rest) ? field : undefined;
+  if (field === 'address') return looksLikeAddress(rest) ? field : undefined;
+  if (/\d/.test(rest) && /[\d*]{3,}/.test(rest.replace(/[\s-]/g, ''))) return field;
+  return undefined;
+}
+
+function buildInfo(b: TextBox): Info {
+  const l = lower(b.text);
+  const c = compact(b.text);
+  const pattern = detectPattern(b.text);
+  let amount = pattern ? undefined : parseAmount(b.text);
+  // 同框餘額標籤＋沒有幣別的數字（「購物金餘額 936」「紅利點數 12,000」）
+  if (!pattern && !amount && /\d/.test(b.text)) {
+    const m = /(\d[\d,]*(?:\.\d+)?)/.exec(b.text.normalize('NFKC'));
+    const residue = b.text.normalize('NFKC').replace(/\d[\d,]*(?:\.\d+)?/, ' ').trim();
+    if (m && /\d{2,}/.test(m[1] as string) && residue && findTerm(residue, BALANCE_LABELS) && !findTerm(residue, STRONG_OTHER_AMOUNT_LABELS)) amount = { amountText: m[1] as string, residue, masked: false };
+  }
+  const placeholder = isPlaceholder(b.text);
+  const shortLabel = !placeholder && b.fontPx <= 22 && c.length > 0 && c.length <= MAX_LABEL_LEN && !/\d{3,}/.test(c) && !pattern && !amount;
+  const inlinePii = inlinePiiField(b.text);
+  const piiLabel = shortLabel && !inlinePii ? piiFieldOf(b.text) : undefined;
+  const formLabel =
+    shortLabel &&
+    !inlinePii &&
+    (piiLabel !== undefined ||
+      findTerm(b.text, GENERIC_FORM_LABELS) !== undefined ||
+      /[:]\s*$/.test(l) ||
+      /^\s*\*/.test(l) ||
+      /\*\s*$/.test(l));
+  return {
+    box: b,
+    r: b.rect,
+    cx: b.rect.x + b.rect.w / 2,
+    cy: b.rect.y + b.rect.h / 2,
+    lower: l,
+    compact: c,
+    pattern,
+    amount,
+    numeric: isNumericLike(b.text) || amount !== undefined,
+    piiLabel,
+    inlinePii,
+    formLabel,
+    placeholder,
+  };
+}
+
+// ---------------- 幾何 ----------------
+function sameRow(a: Info, b: Info): boolean {
+  return Math.abs(a.cy - b.cy) <= 0.5 * Math.max(a.r.h, b.r.h);
+}
+function xOverlap(a: Rect, b: Rect): number {
+  return Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x);
+}
+function vGapBelow(top: Rect, bottom: Rect): number {
+  return bottom.y - (top.y + top.h);
+}
+
+/** 標籤右側同列的方框，依距離排序。 */
+function rightOf(all: Info[], a: Info, maxGap: number): Info[] {
+  return all
+    .filter((o) => o !== a && sameRow(a, o) && o.r.x >= a.r.x + a.r.w - 4 && o.r.x - (a.r.x + a.r.w) <= maxGap)
+    .sort((p, q) => p.r.x - q.r.x);
+}
+/** 左側同列的方框，由近到遠。 */
+function leftOf(all: Info[], a: Info, maxGap: number): Info[] {
+  return all
+    .filter((o) => o !== a && sameRow(a, o) && o.r.x + o.r.w <= a.r.x + 4 && a.r.x - (o.r.x + o.r.w) <= maxGap)
+    .sort((p, q) => q.r.x + q.r.w - (p.r.x + p.r.w));
+}
+/** 下方、左對齊或水平重疊的方框，由近到遠。 */
+function below(all: Info[], a: Info, maxGap: number): Info[] {
+  return all
+    .filter((o) => o !== a && vGapBelow(a.r, o.r) >= -4 && vGapBelow(a.r, o.r) <= maxGap && (xOverlap(a.r, o.r) > 0 || Math.abs(o.r.x - a.r.x) <= 40))
+    .sort((p, q) => p.r.y - q.r.y);
+}
+/** 上方、左對齊或水平重疊的方框，由近到遠。 */
+function above(all: Info[], a: Info, maxGap: number): Info[] {
+  return all
+    .filter((o) => o !== a && vGapBelow(o.r, a.r) >= -4 && vGapBelow(o.r, a.r) <= maxGap && (xOverlap(a.r, o.r) > 0 || Math.abs(o.r.x - a.r.x) <= 40))
+    .sort((p, q) => q.r.y - p.r.y);
+}
+
+function isAnyLabel(i: Info): boolean {
+  return i.formLabel || i.piiLabel !== undefined;
+}
+
+/** 找標籤對應的值：先右側同列，再下方。 */
+function valueFor(all: Info[], label: Info): Info | undefined {
+  const fp = Math.max(label.box.fontPx, label.r.h / 1.2);
+  const first = rightOf(all, label, Math.max(28 * fp, 480))[0];
+  const d = below(all, label, 2.6 * label.r.h + 10)[0];
+  const rightGap = first ? first.r.x - (label.r.x + label.r.w) : Infinity;
+  const downGap = d ? d.r.y - (label.r.y + label.r.h) : Infinity;
+  // 兩欄式表單：右邊較遠的方框通常是另一欄的標籤，取較近者
+  const order = rightGap <= Math.max(downGap * 3, 2 * fp) ? [first, d] : [d, first];
+  for (const c of order) {
+    if (!c) continue;
+    if (c.placeholder) return undefined;
+    if (!isAnyLabel(c)) return c;
+  }
+  return undefined;
+}
+
+/** 標籤旁的值是否像該欄位的值（避免把表格中的其他格、按鈕當成值）。 */
+function plausibleValue(field: PiiField, v: Info): boolean {
+  const t = v.box.text.normalize('NFKC');
+  const digits = t.replace(/[^0-9]/g, '').length;
+  const stars = /[*●•○]/.test(t);
+  switch (field) {
+    case 'phone':
+      return digits >= 7 || (stars && digits >= 3);
+    case 'email':
+      return t.includes('@') || stars;
+    case 'id':
+      return (/[A-Za-z]/.test(t) && digits >= 4) || (stars && digits >= 2) || /^[A-Za-z0-9._@-]{4,}$/.test(t.trim());
+    case 'card':
+      return digits >= 4 || stars;
+    case 'account':
+      return digits >= 4 || stars || /^[A-Za-z0-9._@-]{4,}$/.test(t.trim());
+    case 'birthday':
+      return digits >= 2 || /[年月]/.test(t);
+    case 'name':
+      return !v.amount && digits < 3 && !/[:]/.test(v.lower) && v.compact.length <= 30 && findTerm(t, FORM_CUES) === undefined;
+    case 'address':
+      return looksLikeAddress(t) || (/\d/.test(t) && v.compact.length >= 6) || stars;
+    default:
+      return !v.amount && findTerm(t, FORM_CUES) === undefined;
+  }
+}
+
+// ---------------- 通知 ----------------
+/** 瀏覽器通知的來源網域（social.example.org）；完整網址（含 http 或路徑）不算。 */
+function isDomain(t: string): boolean {
+  return /^(?!https?:)[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(t) && !/^\d+(\.\d+)+$/.test(t);
+}
+
+function isNotifMeta(i: Info): boolean {
+  const tokens = i.lower.split(/[\s·•|,，、]+/).filter(Boolean);
+  if (tokens.length === 0) return false;
+  return tokens.every((t) => {
+    const c = compact(t);
+    return c === '' || NOTIF_TIME_RE.test(c) || NOTIF_APP_NAMES.includes(c) || isDomain(t);
+  });
+}
+
+function inside(r: Rect, region: Rect): boolean {
+  const cx = r.x + r.w / 2;
+  const cy = r.y + r.h / 2;
+  return cx >= region.x && cx <= region.x + region.w && cy >= region.y && cy <= region.y + region.h;
+}
+
+function detectNotifications(all: Info[], ctx: PageContext): Map<string, 'text' | 'meta'> {
+  const out = new Map<string, 'text' | 'meta'>();
+  const W = ctx.frameWidth;
+  const H = ctx.frameHeight;
+
+  // (a) 呼叫端提供的通知區（桌面版 OS 事件；網頁版沒有）
+  for (const region of ctx.notificationRegions ?? []) {
+    for (const i of all) if (inside(i.r, region)) out.set(i.box.id, isNotifMeta(i) ? 'meta' : 'text');
+  }
+
+  // (b) 影像偵測：畫面右側角落、含時間或 App 名稱線索的小卡片群
+  // 通知可能出現在右上（macOS）、右下（Windows）、或瀏覽器通知的左下／右下
+  const right = (i: Info): boolean => i.r.x >= 0.55 * W && i.r.y >= 0.03 * H;
+  const bottom = (i: Info): boolean => i.r.y >= 0.6 * H;
+  const seedOk = (i: Info): boolean => {
+    if (!isNotifMeta(i) || i.compact.length > 24) return false;
+    const domainOnly = i.lower.split(/[\s·•|]+/).filter(Boolean).every((t) => isDomain(t));
+    return domainOnly ? true : right(i) || bottom(i);
+  };
+  const seeds = all.filter(seedOk);
+  for (const seed of seeds) {
+    if (out.has(seed.box.id)) continue;
+    // 標頭列：與種子同一列、水平 320px 內的方框（App 名稱、時間、網域）
+    const header = all.filter((o) => sameRow(seed, o) && Math.abs(o.cx - seed.cx) <= 320);
+    // 表格中的時間欄（上下對齊還有其他時間）不是通知標頭；通知標頭最多 3 個方框
+    const timeColumn = all.some((o) => o !== seed && isNotifMeta(o) && Math.abs(o.r.x - seed.r.x) < 10 && Math.abs(o.cy - seed.cy) < 4 * seed.r.h);
+    if (timeColumn || header.length > 3) continue;
+    const x0 = Math.min(...header.map((o) => o.r.x));
+    const headerBottom = Math.max(...header.map((o) => o.r.y + o.r.h));
+    // 內文：在標頭下方、與標頭左緣對齊（±14px）的連續行，最多 4 行，行距不超過一個行高
+    const body: Info[] = [];
+    let bottomEdge = headerBottom;
+    for (let line = 0; line < 4; line++) {
+      const next = all
+        .filter((o) => !header.includes(o) && !body.includes(o) && Math.abs(o.r.x - x0) <= 14 && o.r.y >= bottomEdge - 2 && o.r.y - bottomEdge <= Math.max(1.6 * o.r.h, 14))
+        .sort((p, q) => p.r.y - q.r.y)[0];
+      if (!next) break;
+      // 同一行可能被 OCR 切成數塊：一起納入
+      const row = all.filter((o) => sameRow(next, o) && o.r.x >= x0 - 4 && o.r.x <= x0 + 480);
+      if (row.length > 2) break; // 通知內文是一段文字，不是表格列
+      body.push(...row);
+      bottomEdge = Math.max(...row.map((o) => o.r.y + o.r.h));
+    }
+    const bodyText = body.filter((m) => !isNotifMeta(m) || true);
+    if (bodyText.length === 0) continue;
+    // 通知卡片很小：內文行數多於 4 或寬度過大的不是通知（避免吸入頁面表格）
+    const width = Math.max(...[...header, ...body].map((o) => o.r.x + o.r.w)) - Math.min(...[...header, ...body].map((o) => o.r.x));
+    if (width > 560) continue;
+    for (const m of header) out.set(m.box.id, isNotifMeta(m) ? 'meta' : 'text');
+    for (const m of body) out.set(m.box.id, 'text');
+  }
+  return out;
+}
+
+// ---------------- 個資填寫頁 ----------------
+function detectPiiForm(all: Info[]): boolean {
+  const fields = new Set<PiiField>();
+  for (const i of all) {
+    const f = i.piiLabel ?? i.inlinePii;
+    if (f && f !== 'password') fields.add(f);
+  }
+  const hasCue = all.some((i) => i.compact.length <= 24 && findTerm(i.box.text, FORM_CUES) !== undefined);
+  const placeholders = all.filter((i) => i.placeholder).length;
+  const requiredMarks = all.filter((i) => i.formLabel && /^\s*\*|\*\s*$/.test(i.lower)).length;
+  // 只有展示（例如會員資料頁）不算填寫頁：需要有輸入線索（按鈕、提示文字、必填星號）
+  return fields.size >= 2 && (hasCue || placeholders >= 1 || requiredMarks >= 1);
+}
+
+// ---------------- 表頭列 ----------------
+type HeaderRow = { y: number; bottom: number; cells: Info[] };
+
+/** 同一列 3 個以上短文字（非數字）方框，且下方有對齊的數字 → 表頭列。 */
+function detectHeaderRows(all: Info[], medianFont: number): HeaderRow[] {
+  const cand = all.filter((i) => !isCell(i) && i.compact.length > 0 && i.compact.length <= 20 && i.box.fontPx <= 1.3 * medianFont && !i.amount);
+  const rows: HeaderRow[] = [];
+  const used = new Set<Info>();
+  for (const c of cand.slice().sort((p, q) => p.cy - q.cy)) {
+    if (used.has(c)) continue;
+    const row = cand.filter((o) => !used.has(o) && Math.abs(o.cy - c.cy) <= 0.4 * Math.max(o.r.h, c.r.h)).sort((p, q) => p.r.x - q.r.x);
+    if (row.length < 3) continue;
+    const bottom = Math.max(...row.map((o) => o.r.y + o.r.h));
+    // 下方 3 行內要有落在某個表頭欄下的數字
+    const hasNumbersBelow = all.some((o) => isCell(o) && o.r.y > bottom && o.r.y - bottom < 4 * c.r.h && row.some((h) => xOverlap(h.r, o.r) > 0 || Math.abs(h.r.x - o.r.x) < 40));
+    if (!hasNumbersBelow) continue;
+    row.forEach((o) => used.add(o));
+    rows.push({ y: Math.min(...row.map((o) => o.r.y)), bottom, cells: row });
+  }
+  return rows.sort((p, q) => p.y - q.y);
+}
+
+/** 金額所屬欄的表頭（最近的上方表頭列中，水平位置對應的那一格）。 */
+function headerCellFor(rows: HeaderRow[], a: Info): Info | undefined {
+  const above = rows.filter((r) => r.bottom <= a.r.y + 2 && a.r.y - r.bottom <= 1000);
+  // 由近到遠：資料列也可能長得像表頭（日期、描述、備註），取第一個「該欄有語意」的表頭列
+  for (let k = above.length - 1; k >= 0; k--) {
+    const row = above[k] as HeaderRow;
+    let best: Info | undefined;
+    let bestScore = -Infinity;
+    for (const h of row.cells) {
+      const ov = xOverlap(h.r, a.r);
+      const score = ov > 0 ? 1000 + ov : -Math.min(Math.abs(h.r.x - a.r.x), Math.abs(h.r.x + h.r.w - (a.r.x + a.r.w)), Math.abs(h.cx - a.cx));
+      if (score > bestScore) {
+        bestScore = score;
+        best = h;
+      }
+    }
+    if (best && bestScore > -120 && baseLabelSemantic(best.box.text) !== undefined) return best;
+  }
+  return undefined;
+}
+
+// ---------------- 金額語意 ----------------
+type AmountVerdict = { sem: AmountSemantic; reason: string; confidence: number };
+
+function baseLabelSemantic(text: string): 'balance' | 'other_amount' | 'quantity' | undefined {
+  if (findTerm(text, QUANTITY_LABELS)) return 'quantity';
+  if (findTerm(text, STRONG_OTHER_AMOUNT_LABELS)) return 'other_amount';
+  if (findTerm(text, BALANCE_LABELS)) return 'balance';
+  if (findTerm(text, OTHER_AMOUNT_LABELS)) return 'other_amount';
+  return undefined;
+}
+
+function isCell(i: Info): boolean {
+  return i.numeric || i.pattern !== undefined || /^[\d\s\/:.\-+%]+$/.test(i.lower);
+}
+
+function classifyAmount(all: Info[], a: Info, financePage: boolean, medianFont: number, headerRows: HeaderRow[], commercePage: boolean, assetPage: boolean): AmountVerdict {
+  // 資產總覽頁：「金額」「保險」這類弱標籤代表的是持有部位
+  const labelSemantic = (text: string): ReturnType<typeof baseLabelSemantic> => {
+    const s = baseLabelSemantic(text);
+    if (assetPage && s === 'other_amount' && WEAK_OTHER_LABELS.includes(compact(text).replace(/twd|ntd|usd|nt\$|元/g, ''))) return 'balance';
+    return s;
+  };
+  // 1) 同框標籤
+  if (a.amount && a.amount.residue) {
+    if (findTerm(a.amount.residue, PROMO_CUES) && !findTerm(a.amount.residue, ['餘額', 'balance', '可用', 'available'])) {
+      return { sem: 'other_amount', reason: KEEP_REASONS.OTHER_AMOUNT_PRICE_CONTEXT, confidence: 0.7 };
+    }
+    const s = labelSemantic(a.amount.residue);
+    if (s === 'balance') return { sem: 'balance', reason: REASON_CODES.BALANCE_LABEL_INLINE, confidence: 0.95 };
+    if (s === 'other_amount') return { sem: 'other_amount', reason: KEEP_REASONS.OTHER_AMOUNT_LABEL_INLINE, confidence: 0.9 };
+    if (s === 'quantity') return { sem: 'other_amount', reason: KEEP_REASONS.QUANTITY_NOT_AMOUNT, confidence: 0.85 };
+    if (findTerm(a.amount.residue, PRICE_CONTEXT_CUES)) return { sem: 'other_amount', reason: KEEP_REASONS.OTHER_AMOUNT_PRICE_CONTEXT, confidence: 0.8 };
+    // 句子中的金額（聊天、通知以外的自由文字）：沒有餘額類詞彙就視為一般金額
+    if (a.amount.residue.replace(/[^\p{L}]/gu, '').length >= 4) return { sem: 'other_amount', reason: KEEP_REASONS.OTHER_AMOUNT_FREE_TEXT, confidence: 0.6 };
+  }
+
+  const h = a.r.h;
+  const columnMates = all.filter((o) => o !== a && o.amount && xOverlap(o.r, a.r) > 0 && Math.abs(o.cy - a.cy) <= 4.5 * h);
+  const inColumn = columnMates.length > 0;
+
+  const byLabel = (): AmountVerdict | undefined => {
+    // 左側同列最近的非數字方框（只看最近一個，避免抓到表格中遠處的描述）
+    // 列中沒有日期（不是交易明細）時，允許較寬的「標籤 …… 金額」間距
+    const rowHasDate = all.some((o) => o !== a && sameRow(a, o) && /\d{1,4}[\/.-]\d{1,2}([\/.-]\d{1,4})?|\d{1,2}:\d{2}|\d+月\d+日/.test(o.lower));
+    const left = leftOf(all, a, rowHasDate ? Math.max(14 * a.box.fontPx, 260) : 600).filter((o) => !isCell(o))[0];
+    if (left) {
+      const s = labelSemantic(left.box.text);
+      if (s === 'balance') return { sem: 'balance', reason: REASON_CODES.BALANCE_LABEL_ADJ, confidence: 0.9 };
+      if (s === 'other_amount') return { sem: 'other_amount', reason: KEEP_REASONS.OTHER_AMOUNT_LABEL_ADJ, confidence: 0.9 };
+      if (s === 'quantity') return { sem: 'other_amount', reason: KEEP_REASONS.QUANTITY_NOT_AMOUNT, confidence: 0.85 };
+    }
+    // 正上方最近的非數字方框（標籤在上、值在下）
+    const up = above(all, a, 2.5 * h + 12).filter((o) => !isCell(o))[0];
+    if (up) {
+      const s = labelSemantic(up.box.text);
+      if (s === 'balance') return { sem: 'balance', reason: REASON_CODES.BALANCE_LABEL_ADJ, confidence: 0.88 };
+      if (s === 'other_amount') return { sem: 'other_amount', reason: KEEP_REASONS.OTHER_AMOUNT_LABEL_ADJ, confidence: 0.88 };
+      if (s === 'quantity') return { sem: 'other_amount', reason: KEEP_REASONS.QUANTITY_NOT_AMOUNT, confidence: 0.85 };
+    }
+    // 右側緊鄰的單位／標註（例如「元／股」「/月」）
+    const right = rightOf(all, a, 3 * a.box.fontPx)[0];
+    if (right && findTerm(right.box.text, PRICE_CONTEXT_CUES) && right.compact.length <= 6) {
+      return { sem: 'other_amount', reason: KEEP_REASONS.OTHER_AMOUNT_PRICE_CONTEXT, confidence: 0.8 };
+    }
+    return undefined;
+  };
+
+  const byColumn = (): AmountVerdict | undefined => {
+    const ups = all
+      .filter((o) => o !== a && o.r.y + o.r.h <= a.r.y + 4 && a.r.y - o.r.y <= 900 && xOverlap(o.r, a.r) > 0.3 * Math.min(o.r.w, a.r.w))
+      .sort((p, q) => q.r.y - p.r.y);
+    let lastTop = a.r.y;
+    for (const o of ups) {
+      // 欄位要連續：與上一個走訪到的方框距離太大就停止（避免掃到導覽列）
+      if (lastTop - (o.r.y + o.r.h) > 3.5 * h + 8) return undefined;
+      lastTop = Math.min(lastTop, o.r.y);
+      if (isCell(o)) continue;
+      const s = labelSemantic(o.box.text);
+      if (s === 'balance') return { sem: 'balance', reason: REASON_CODES.BALANCE_COLUMN_HEADER, confidence: 0.88 };
+      if (s === 'other_amount') return { sem: 'other_amount', reason: KEEP_REASONS.OTHER_AMOUNT_COLUMN_HEADER, confidence: 0.88 };
+      if (s === 'quantity') return { sem: 'other_amount', reason: KEEP_REASONS.QUANTITY_NOT_AMOUNT, confidence: 0.85 };
+      return undefined; // 第一個非數字方框就是欄標題；不屬於任何詞彙 → 交給上下文
+    }
+    return undefined;
+  };
+
+  const byHeaderRow = (): AmountVerdict | undefined => {
+    const hc = headerCellFor(headerRows, a);
+    if (!hc) return undefined;
+    const s = labelSemantic(hc.box.text);
+    if (s === 'balance') return { sem: 'balance', reason: REASON_CODES.BALANCE_COLUMN_HEADER, confidence: 0.88 };
+    if (s === 'other_amount') return { sem: 'other_amount', reason: KEEP_REASONS.OTHER_AMOUNT_COLUMN_HEADER, confidence: 0.88 };
+    if (s === 'quantity') return { sem: 'other_amount', reason: KEEP_REASONS.QUANTITY_NOT_AMOUNT, confidence: 0.85 };
+    return undefined;
+  };
+
+  const nearLeft = leftOf(all, a, Math.max(8 * a.box.fontPx, 140)).filter((o) => !isCell(o))[0];
+  const keyValue = nearLeft !== undefined && labelSemantic(nearLeft.box.text) !== undefined;
+  const first = keyValue ? byLabel() : inColumn ? byHeaderRow() ?? byColumn() ?? byLabel() : byLabel() ?? byHeaderRow() ?? byColumn();
+  if (first) return first;
+  // 帶正負號、位於有日期／時間的列表中 → 交易金額
+  if (/^[-−+]/.test(a.lower.trim()) && inColumn) {
+    return { sem: 'other_amount', reason: KEEP_REASONS.OTHER_AMOUNT_SIGNED_LIST, confidence: 0.6 };
+  }
+
+  // 1b) 鍵值版面：左側同列緊鄰一個「不是餘額類、也不是帳戶線索」的短標籤，且該列沒有日期（不是交易明細）
+  //     → 一般金額（例如薪資單、帳單明細項）。資產總覽頁不適用。
+  if (!assetPage) {
+    const rowBoxes = all.filter((o) => o !== a && sameRow(a, o));
+    const hasDate = rowBoxes.some((o) => /\d{1,4}[\/.-]\d{1,2}([\/.-]\d{1,4})?|\d{1,2}:\d{2}|[a-z]{3} \d{1,2},? \d{4}|\d+月\d+日/i.test(o.lower));
+    const left = leftOf(all, a, 600)[0];
+    if (!hasDate && left && !isCell(left) && left.compact.length <= 24 && labelSemantic(left.box.text) === undefined &&
+        findTerm(left.box.text, ACCOUNT_CONTEXT_CUES) === undefined && left.pattern === undefined) {
+      return { sem: 'other_amount', reason: KEEP_REASONS.OTHER_AMOUNT_NONBALANCE_LABEL, confidence: 0.55 };
+    }
+  }
+
+  // 2) 卡片上下文（帶正負號的列表金額已在上面判為交易金額）：附近（上方 260px、下方 120px、左右 260px）的帳戶線索 vs 價格線索，取最近者
+  let bestAcct = Infinity;
+  let bestPrice = Infinity;
+  for (const o of all) {
+    if (o === a) continue;
+    const dy = o.cy - a.cy;
+    if (dy < -260 || dy > 120) continue;
+    if (o.r.x + o.r.w < a.r.x - 260 || o.r.x > a.r.x + a.r.w + 260) continue;
+    const d = Math.hypot(o.cx - a.cx, dy);
+    const acct = findTerm(o.box.text, ACCOUNT_CONTEXT_CUES) !== undefined || (o.pattern?.kind === 'account');
+    const price = findTerm(o.box.text, PRICE_CONTEXT_CUES) !== undefined;
+    if (acct) bestAcct = Math.min(bestAcct, d);
+    if (price) bestPrice = Math.min(bestPrice, d);
+  }
+  if (bestAcct < bestPrice) return { sem: 'balance', reason: REASON_CODES.UNLABELED_ACCOUNT_CARD, confidence: 0.75 };
+  if (bestPrice < bestAcct) return { sem: 'other_amount', reason: KEEP_REASONS.OTHER_AMOUNT_PRICE_CONTEXT, confidence: 0.7 };
+  // 整頁是購物／報價情境，且附近沒有帳戶線索 → 一般金額
+  if (bestAcct === Infinity && commercePage) return { sem: 'other_amount', reason: KEEP_REASONS.OTHER_AMOUNT_PAGE_COMMERCE, confidence: 0.6 };
+
+  // 3) 金融頁上的大字主金額
+  if (financePage && a.box.fontPx >= 1.35 * medianFont) {
+    return { sem: 'balance', reason: REASON_CODES.UNLABELED_HERO_AMOUNT, confidence: 0.65 };
+  }
+  // 4) 不明 → 預設遮蔽
+  return { sem: 'unknown', reason: REASON_CODES.UNKNOWN_AMOUNT_DEFAULT_MASK, confidence: 0.3 };
+}
+
+// ---------------- 主流程 ----------------
+function digitFixed(i: Info): string {
+  return i.box.text.normalize('NFKC').replace(/[Oo]/g, '0').replace(/[lI|]/g, '1');
+}
+
+function median(xs: number[]): number {
+  if (xs.length === 0) return 0;
+  const s = xs.slice().sort((a, b) => a - b);
+  return s[Math.floor(s.length / 2)] as number;
+}
+
+/** 逐框判定（含保留判定與理由），供評測與除錯；classify 只取其中要遮的。 */
+export function explain(boxes: readonly TextBox[], ctx: PageContext): { decisions: Decision[]; page: PageAnalysis } {
+  const all = boxes.map(buildInfo);
+  const byId = new Map(all.map((i) => [i.box.id, i]));
+  const decided = new Map<string, Decision>();
+  const mask = (i: Info, category: Category, reason: string, confidence: number, amount?: AmountSemantic): void => {
+    if (decided.get(i.box.id)?.action === 'mask') return; // 先到先贏（優先序由呼叫順序決定）
+    const d: Decision = { boxId: i.box.id, action: 'mask', category, reason, confidence };
+    if (amount) d.amount = amount;
+    decided.set(i.box.id, d);
+  };
+  const keep = (i: Info, reason: string, confidence: number, amount?: AmountSemantic): void => {
+    if (decided.has(i.box.id)) return;
+    const d: Decision = { boxId: i.box.id, action: 'keep', reason, confidence };
+    if (amount) d.amount = amount;
+    decided.set(i.box.id, d);
+  };
+
+  const medianFontEarly = median(all.map((i) => i.box.fontPx));
+  const headerRowsEarly = detectHeaderRows(all, medianFontEarly);
+
+  // 1) 通知
+  const notif = detectNotifications(all, ctx);
+  for (const [id, role] of notif) {
+    const i = byId.get(id) as Info;
+    if (role === 'text') mask(i, 'notification_text', ctx.notificationRegions?.some((r) => inside(i.r, r)) ? REASON_CODES.NOTIF_REGION_TEXT : REASON_CODES.NOTIF_TEXT, 0.9);
+    else keep(i, KEEP_REASONS.NOTIF_META, 0.8);
+  }
+
+  // 2) 個資樣式
+  for (const i of all) {
+    const p = i.pattern;
+    if (!p) continue;
+    // 範例提示（e.g. 0912-345-678）不是使用者資料
+    if (i.placeholder) {
+      keep(i, KEEP_REASONS.NO_RULE, 0.5);
+      continue;
+    }
+    // 0800／080x 免付費客服專線是公司電話
+    if ((p.kind === 'phone' || p.kind === 'account') && /(?<!\d)080\d[\s-]?\d{3}[\s-]?\d{3}(?!\d)/.test(digitFixed(i))) {
+      keep(i, KEEP_REASONS.NON_SENSITIVE_NUMBER_LABEL, 0.7);
+      continue;
+    }
+    if (!i.inlinePii && findTerm(i.box.text, ['帳戶', '帳號', 'account', 'acct']) === undefined && (p.reason === 'ACCOUNT_LONG_DIGITS' || p.reason === 'ACCOUNT_PATTERN' || p.reason === 'CARD_LUHN')) {
+      // 訂單編號、發票號碼等：鄰近或同框標籤為非敏感編號時不遮
+      const near = [leftOf(all, i, 400)[0], above(all, i, 2.5 * i.r.h + 12)[0]].filter((x): x is Info => x !== undefined);
+      const nonSensitive =
+        findTerm(i.box.text.replace(/\d/g, ' '), NON_SENSITIVE_NUMBER_LABELS) !== undefined ||
+        near.some((n) => n.piiLabel === undefined && findTerm(n.box.text, NON_SENSITIVE_NUMBER_LABELS) !== undefined);
+      if (nonSensitive) {
+        keep(i, KEEP_REASONS.NON_SENSITIVE_NUMBER_LABEL, 0.6);
+        continue;
+      }
+    }
+    const freeText = i.compact.length > 30;
+    mask(i, PATTERN_CATEGORY[p.kind], freeText ? REASON_CODES.FREE_TEXT_PII : p.reason, p.reason.endsWith('FORMAT') || p.reason === 'ACCOUNT_LONG_DIGITS' ? 0.7 : 0.97);
+  }
+
+  // 2b) 啟發式：地址、人名、自由文字中的密碼
+  for (const i of all) {
+    if (decided.has(i.box.id) || i.placeholder || i.piiLabel) continue;
+    if (containsSecret(i.box.text)) mask(i, 'password_field', REASON_CODES.FREE_TEXT_SECRET, 0.8);
+    else if (looksLikeAddress(i.box.text)) mask(i, 'unknown_sensitive', REASON_CODES.ADDRESS_PATTERN, 0.75);
+    else if (!i.amount && looksLikeName(i.box.text)) mask(i, 'unknown_sensitive', REASON_CODES.NAME_PATTERN, 0.6);
+    else if (!i.amount && containsEmbeddedName(i.box.text)) mask(i, 'unknown_sensitive', REASON_CODES.NAME_EMBEDDED, 0.6);
+  }
+
+  // 3) 欄位標籤旁的值、同框「標籤：值」
+  for (const i of all) {
+    if (i.inlinePii) mask(i, PII_FIELD_CATEGORY[i.inlinePii], PII_FIELD_REASON[i.inlinePii], 0.85);
+    if (!i.piiLabel) continue;
+    const v = valueFor(all, i);
+    if (!v || !plausibleValue(i.piiLabel, v)) continue;
+    // 表頭列的「姓名」欄：只遮看起來像人名的格子（避免把股票名稱當人名）
+    if (i.piiLabel === 'name' && headerRowsEarly.some((r) => r.cells.includes(i)) && !looksLikeName(v.box.text)) continue;
+    // 標籤旁是一般金額或已判為不敏感的編號時，不因標籤而遮
+    if (decided.get(v.box.id)?.reason === KEEP_REASONS.NON_SENSITIVE_NUMBER_LABEL) continue;
+    mask(v, PII_FIELD_CATEGORY[i.piiLabel], PII_FIELD_REASON[i.piiLabel], 0.85);
+  }
+
+  // 4) 個資填寫頁 → 預遮所有輸入欄位的值
+  const isPiiForm = detectPiiForm(all);
+  if (isPiiForm) {
+    for (const i of all) {
+      if (!i.formLabel) continue;
+      const v = valueFor(all, i);
+      if (v && !v.placeholder && !(v.compact.length <= 8 && findTerm(v.box.text, FORM_CUES) !== undefined)) mask(v, 'input_field', REASON_CODES.FORM_PAGE_INPUT, 0.8);
+    }
+    for (const field of ctx.knownInputFields ?? []) {
+      for (const i of all) if (inside(i.r, field) && !i.placeholder) mask(i, 'input_field', REASON_CODES.FORM_KNOWN_INPUT_FIELD, 0.9);
+    }
+  }
+
+  // 5) 金額
+  const financePage = all.some((i) => i.compact.length <= 20 && findTerm(i.box.text, ACCOUNT_CONTEXT_CUES) !== undefined);
+  const medianFont = median(all.map((i) => i.box.fontPx));
+  const headerRows = detectHeaderRows(all, medianFont);
+  const assetPage = all.some((i) => i.compact.length <= 30 && findTerm(i.box.text, ASSET_PAGE_CUES) !== undefined);
+  const commercePage = all.filter((i) => i.compact.length <= 40 && findTerm(i.box.text, COMMERCE_PAGE_CUES) !== undefined).length >= 2;
+  for (const i of all) {
+    if (!i.amount || decided.has(i.box.id)) continue;
+    const v = classifyAmount(all, i, financePage, medianFont, headerRows, commercePage, assetPage);
+    if (v.sem === 'balance') mask(i, 'balance', v.reason, v.confidence, 'balance');
+    else if (v.sem === 'unknown') mask(i, 'unknown_sensitive', v.reason, v.confidence, 'unknown');
+    else keep(i, v.reason, v.confidence, 'other_amount');
+  }
+
+  for (const i of all) keep(i, KEEP_REASONS.NO_RULE, 0.5);
+
+  const decisions = all.map((i) => decided.get(i.box.id) as Decision);
+  return { decisions, page: { isPiiForm, notificationBoxIds: [...notif.keys()] } };
+}
+
+/** contracts §2：回傳需遮蔽的候選。一般金額不會出現在結果中。 */
+export function classify(boxes: readonly TextBox[], ctx: PageContext): Candidate[] {
+  const { decisions } = explain(boxes, ctx);
+  const out: Candidate[] = [];
+  for (const d of decisions) {
+    if (d.action === 'mask' && d.category) out.push({ boxId: d.boxId, category: d.category, reason: d.reason, confidence: d.confidence });
+  }
+  return out;
+}

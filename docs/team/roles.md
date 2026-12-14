@@ -1,0 +1,18 @@
+# 團隊與職責（PM 指派）
+
+| Session | 職位 | 負責目錄（只改自己的目錄） | 第一個任務 |
+|---|---|---|---|
+| anonymization-b1 | **PM**（產品經理） | `docs/`、`README.md`、整合與 commit | 拆任務、驗收、整合、對使用者回報 |
+| 開發者角色與 PM 任務指派 [2cbed9] | **前端／雲端工程師**（Web + Cloudflare） | `apps/web/`、`services/signaling/` | 網頁版 MVP 與 Worker 信令 |
+| 開發者角色與 PM 指派 [6a0b0f] | **核心系統工程師**（privacy-core，之後是 Rust／桌面） | `packages/privacy-core/`，之後是 `crates/`、`native/`、`apps/desktop/` | 共用核心：型別、遮罩幾何、release gate、錄影狀態機 |
+| AI 科學家角色設定 [504582] | **AI 科學家**（偵測與語意） | `packages/privacy-core/src/policy/`（與核心工程師協調）、`datasets/`、`tests/routing-recall/` | 個資／餘額規則、合成假資料、召回率評測 |
+| UIUX 設計師角色設定 [c124c5] | **UI／UX 設計師** | `docs/design/`、`apps/web/src/styles/` | 受測者控制頁、管理者觀看頁、錯誤／終止狀態 |
+| Doctor health check [25a138] | **QA／DevSecOps 工程師** | `.github/workflows/`、`tests/privacy-egress/`、`docs/security/` | CI、隱私出口測試、專案健康檢查 |
+
+## 共同規則
+
+- 共用工作目錄：`/Users/luke0919/Training/Side Project/Anonymization`
+- **不要 git commit 或 push**，由 PM 整合後統一提交。
+- 不得提交真實畫面、截圖、個資或模型權重，測試只用合成假資料。
+- 介面契約以 `docs/architecture/contracts.md` 為準；要改契約請先通知 PM。
+- 完成後回報：改了哪些檔、怎麼驗證、還有什麼沒做完。

@@ -1,0 +1,83 @@
+// 擁有者：AI 科學家（src/policy/）。
+/**
+ * 穩定的理由代碼。每個 Candidate.reason 必須取自這裡；遙測只記錄代碼，不記錄文字內容。
+ * 以 UNKNOWN_ 開頭的代碼表示「已預設遮蔽，但語意尚未確定」（見 isUnresolved）。
+ */
+export const REASON_CODES = {
+  // 身分證
+  ID_TW_CHECKSUM: 'ID_TW_CHECKSUM', // 台灣身分證／新式居留證，檢查碼正確
+  ID_TW_FORMAT: 'ID_TW_FORMAT', // 格式相符但檢查碼不符（可能是 OCR 誤讀），保守遮蔽
+  ID_TW_PARTIAL: 'ID_TW_PARTIAL', // 部分遮蔽的身分證（A12****789）
+  // 電話
+  PHONE_MOBILE: 'PHONE_MOBILE',
+  PHONE_LANDLINE: 'PHONE_LANDLINE',
+  PHONE_MASKED: 'PHONE_MASKED',
+  // email
+  EMAIL_PATTERN: 'EMAIL_PATTERN',
+  // 卡號
+  CARD_LUHN: 'CARD_LUHN',
+  CARD_FORMAT: 'CARD_FORMAT', // 4-4-4-4 分組但 Luhn 不符（OCR 誤讀），保守遮蔽
+  CARD_MASKED: 'CARD_MASKED',
+  // 帳號
+  ACCOUNT_PATTERN: 'ACCOUNT_PATTERN', // 連字號分組的長數字
+  ACCOUNT_LONG_DIGITS: 'ACCOUNT_LONG_DIGITS', // 10–16 位連續數字，無反證標籤
+  ACCOUNT_MASKED: 'ACCOUNT_MASKED', // ****1234
+  // 標籤旁的值
+  LABEL_ADJ_ID: 'LABEL_ADJ_ID',
+  LABEL_ADJ_PHONE: 'LABEL_ADJ_PHONE',
+  LABEL_ADJ_EMAIL: 'LABEL_ADJ_EMAIL',
+  LABEL_ADJ_ACCOUNT: 'LABEL_ADJ_ACCOUNT',
+  LABEL_ADJ_CARD: 'LABEL_ADJ_CARD',
+  LABEL_ADJ_NAME: 'LABEL_ADJ_NAME',
+  LABEL_ADJ_ADDRESS: 'LABEL_ADJ_ADDRESS',
+  LABEL_ADJ_BIRTHDAY: 'LABEL_ADJ_BIRTHDAY',
+  LABEL_ADJ_PII_OTHER: 'LABEL_ADJ_PII_OTHER',
+  // 密碼
+  PASSWORD_LABEL_ADJ: 'PASSWORD_LABEL_ADJ',
+  PASSWORD_DOTS: 'PASSWORD_DOTS',
+  // 個資填寫頁預遮
+  FORM_PAGE_INPUT: 'FORM_PAGE_INPUT',
+  FORM_KNOWN_INPUT_FIELD: 'FORM_KNOWN_INPUT_FIELD',
+  // 金額
+  BALANCE_LABEL_INLINE: 'BALANCE_LABEL_INLINE', // 同一方框內「可用餘額 12,345」
+  BALANCE_LABEL_ADJ: 'BALANCE_LABEL_ADJ', // 鄰近標籤
+  BALANCE_COLUMN_HEADER: 'BALANCE_COLUMN_HEADER', // 表格欄標題是餘額類
+  UNLABELED_ACCOUNT_CARD: 'UNLABELED_ACCOUNT_CARD', // 無標籤，但位於帳戶卡片／帳戶上下文
+  UNLABELED_HERO_AMOUNT: 'UNLABELED_HERO_AMOUNT', // 無標籤，金融頁上的大字主金額
+  UNKNOWN_AMOUNT_DEFAULT_MASK: 'UNKNOWN_AMOUNT_DEFAULT_MASK', // 語意不明，預設遮蔽
+  // 通知
+  NOTIF_TEXT: 'NOTIF_TEXT', // 通知卡片內的寄件者／標題／內文
+  NOTIF_REGION_TEXT: 'NOTIF_REGION_TEXT', // 由 ctx.notificationRegions 提供的通知區
+  // 啟發式
+  ADDRESS_PATTERN: 'ADDRESS_PATTERN', // 台灣地址樣式（縣市＋區＋路街）
+  NAME_PATTERN: 'NAME_PATTERN', // 單獨的人名方框（常見姓氏＋1–3 字，或英文「名 姓」）
+  NAME_EMBEDDED: 'NAME_EMBEDDED', // 句子中的人名（轉帳給 X、X 回覆了你）
+  FREE_TEXT_SECRET: 'FREE_TEXT_SECRET', // 句子中的密碼／驗證碼
+  // 一般個資樣式出現在自由文字中
+  FREE_TEXT_PII: 'FREE_TEXT_PII',
+} as const;
+
+export type ReasonCode = (typeof REASON_CODES)[keyof typeof REASON_CODES];
+
+/** 保留（不遮）判定的理由代碼，只出現在 explain() 的結果中，不會成為 Candidate。 */
+export const KEEP_REASONS = {
+  OTHER_AMOUNT_LABEL_INLINE: 'OTHER_AMOUNT_LABEL_INLINE',
+  OTHER_AMOUNT_LABEL_ADJ: 'OTHER_AMOUNT_LABEL_ADJ',
+  OTHER_AMOUNT_COLUMN_HEADER: 'OTHER_AMOUNT_COLUMN_HEADER',
+  OTHER_AMOUNT_PRICE_CONTEXT: 'OTHER_AMOUNT_PRICE_CONTEXT',
+  NON_SENSITIVE_NUMBER_LABEL: 'NON_SENSITIVE_NUMBER_LABEL', // 訂單編號、發票號碼等
+  QUANTITY_NOT_AMOUNT: 'QUANTITY_NOT_AMOUNT', // 股數、數量欄
+  OTHER_AMOUNT_PAGE_COMMERCE: 'OTHER_AMOUNT_PAGE_COMMERCE', // 整頁是購物／報價情境
+  OTHER_AMOUNT_NONBALANCE_LABEL: 'OTHER_AMOUNT_NONBALANCE_LABEL', // 鍵值版面，左側標籤不是餘額類
+  OTHER_AMOUNT_FREE_TEXT: 'OTHER_AMOUNT_FREE_TEXT', // 句子中的金額，沒有餘額類詞彙
+  OTHER_AMOUNT_SIGNED_LIST: 'OTHER_AMOUNT_SIGNED_LIST', // 列表中帶正負號的交易金額
+  NOTIF_META: 'NOTIF_META', // 通知的 App 名稱與時間
+  NO_RULE: 'NO_RULE',
+} as const;
+
+export type KeepReason = (typeof KEEP_REASONS)[keyof typeof KEEP_REASONS];
+
+/** 已預設遮蔽，但語意仍未確定；依 architecture §6，期限內仍無法確定時應拒絕該影格。 */
+export function isUnresolved(reason: string): boolean {
+  return reason.startsWith('UNKNOWN_');
+}

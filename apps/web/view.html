@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="zh-Hant-TW">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="referrer" content="no-referrer" />
+    <title>等待分享・畫面去識別化</title>
+    <link rel="stylesheet" href="/src/styles/tokens.css" />
+    <link rel="stylesheet" href="/src/styles/base.css" />
+  </head>
+  <body class="page page--viewer">
+    <svg class="visually-hidden" width="0" height="0" aria-hidden="true" focusable="false">
+      <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3l8 3v6c0 4.5-3.4 8.3-8 9-4.6-.7-8-4.5-8-9V6l8-3z"/><path d="M8.5 12l2.5 2.5 4.5-5"/></symbol>
+      <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 4l9 16H3z"/><path d="M12 10v4M12 17h.01"/></symbol>
+    </svg>
+    <header class="topbar">
+      <div class="topbar__brand">
+        <svg class="icon" aria-hidden="true"><use href="#i-shield" /></svg>
+        <span data-copy="common.brand" data-copy-en="none"></span>
+        <span class="status topbar__badge" data-tone="warning" data-copy="common.badge" data-copy-en="none"></span>
+      </div>
+    </header>
+    <div class="banner" data-tone="warning">
+      <svg class="icon" aria-hidden="true"><use href="#i-alert" /></svg>
+      <p data-copy="common.banner.viewer"></p>
+    </div>
+    <main class="viewer">
+      <!-- video.stage__video 由程式在收到串流時建立；結束時從 DOM 移除 -->
+      <div class="stage" id="stage" data-state="waiting">
+        <span class="stage__badge"><svg class="icon" aria-hidden="true"><use href="#i-shield" /></svg><span data-copy="viewer.live.badge" data-copy-en="none"></span></span>
+        <div class="stage__overlay" id="stage-overlay" role="status">
+          <span class="spinner" id="stage-spinner" aria-hidden="true"></span>
+          <p class="stage__overlay-title" id="overlay-title" tabindex="-1"></p>
+          <div class="result" id="overlay-result"></div>
+        </div>
+        <p class="stage__notice" data-copy="viewer.slow.notice" data-copy-en="none"></p>
+      </div>
+      <div class="viewer__meta" id="viewer-meta" hidden>
+        <span class="status" data-tone="success" data-live="true" role="status"><span class="status__dot"></span><span data-copy="viewer.live.status" data-copy-en="none"></span></span>
+        <span class="fine-print" id="viewer-elapsed"></span>
+      </div>
+      <details class="card" id="viewer-guide" open>
+        <summary class="card__title" data-copy="viewer.guide.title" data-copy-en="none"></summary>
+        <ul>
+          <li data-copy="viewer.guide.1" data-copy-en="none"></li>
+          <li data-copy="viewer.guide.2" data-copy-en="none"></li>
+          <li data-copy="viewer.guide.3" data-copy-en="none"></li>
+          <li data-copy="viewer.guide.4" data-copy-en="none"></li>
+        </ul>
+      </details>
+    </main>
+    <script type="module" src="/src/viewer/main.ts"></script>
+  </body>
+</html>

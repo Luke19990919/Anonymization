@@ -1,0 +1,112 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # 不讓任何工具把遙測或除錯資料送出去（架構 §10）
+  DO_NOT_TRACK: "1"
+  VITEST_TELEMETRY: "0"
+
+# 所有 action 都以 commit SHA 釘選（tag 可被移動）。升級時一併更新 SHA 與註解裡的版本。
+jobs:
+  hygiene:
+    name: Forbidden files (media / weights / secrets)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - name: Scan for media, screenshots, model weights and secrets
+        run: node .github/scripts/check-forbidden-files.mjs
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      # 以下兩支設計檢查由設計師維護（docs/design/tools），只用標準庫、不讀畫面或個資、不連網。
+      # 執行時間不到 1 秒，所以每次都跑，不做路徑過濾。-I 隔離模式：不從工作目錄載入模組。
+      - name: WCAG AA contrast check (design tokens, light/dark/stage)
+        shell: bash
+        run: |
+          # 失敗時也要把表格寫進 job summary，所以先記下 exit code 再結束
+          status=0
+          python -I docs/design/tools/contrast-check.py apps/web/src/styles/tokens.css > contrast-report.md 2>&1 || status=$?
+          cat contrast-report.md
+          { echo '### WCAG contrast (design tokens)'; cat contrast-report.md; } >> "$GITHUB_STEP_SUMMARY"
+          exit "$status"
+      # 失敗時：執行 python3 -I docs/design/tools/copy-export.py 重新產生，不要手改 JSON
+      - name: UI copy JSON matches ui-spec.md §5
+        run: python -I docs/design/tools/copy-export.py --check
+
+  build:
+    name: Install / privacy egress / typecheck / test / build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+      # 安裝腳本只允許 pnpm-workspace.yaml 的 allowBuilds 清單
+      - name: Install
+        run: pnpm install --frozen-lockfile
+      - name: Privacy egress rules (static rules, signaling conformance, CSP)
+        run: pnpm --filter privacy-egress test
+      - name: Typecheck
+        run: pnpm -r --if-present typecheck
+      - name: Test
+        run: pnpm -r --if-present --filter '!privacy-egress' test
+      - name: Build
+        run: pnpm -r --if-present build
+
+  rust:
+    name: Rust (fmt / clippy / test incl. compile_fail doctests)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      CARGO_TERM_COLOR: always
+      CARGO_INCREMENTAL: "0"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # 用 runner 內建的 rustup，依根目錄 rust-toolchain.toml 安裝（版本、元件、profile 都以該檔為準），
+      # 不引入第三方 toolchain action
+      - name: Install Rust toolchain (from rust-toolchain.toml)
+        run: |
+          rustup toolchain install
+          rustup show active-toolchain
+          rustc --version && cargo --version && cargo fmt --version && cargo clippy --version
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index/
+            ~/.cargo/registry/cache/
+            ~/.cargo/git/db/
+            target/
+          key: cargo-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}
+          restore-keys: |
+            cargo-${{ runner.os }}-
+      - name: cargo fmt --check
+        run: cargo fmt --all --check
+      - name: cargo clippy
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      # 不加 --all-targets：那會跳過 doctest，而 compile_fail doctest 是型別層級的隱私保證
+      - name: cargo test (unit, integration vs packages/privacy-core/test-vectors, doctests)
+        run: cargo test --workspace --locked
