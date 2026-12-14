@@ -80,17 +80,25 @@ export function spotEvaluate(d, W, H, cands, done) {
   hit.forEach((e, k) => e.empty.forEach((b, j) => {
     out.emptyBoxes++;
     const [x0, y0, x1, y1] = regionsOf[k][j];
-    let conf = 0, unconf = 0, red = 0, total = 0;
+    let conf = 0, unconf = 0, red = 0, total = 0, ux0 = Infinity, uy0 = Infinity, ux1 = -1, uy1 = -1, first = null;
     for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) {
       const p = y * W + x; total++;
       if (seen.has(p)) continue;
       const i = p * 4;
       if (redAt(i)) { seen.add(p); red++; continue; }
-      if (brightAt(i)) { seen.add(p); if (inAll(x, y)) conf++; else unconf++; }
+      if (brightAt(i)) {
+        seen.add(p);
+        if (inAll(x, y)) conf++;
+        else { unconf++; first ??= [x, y]; ux0 = Math.min(ux0, x); ux1 = Math.max(ux1, x); uy0 = Math.min(uy0, y); uy1 = Math.max(uy1, y); }
+      }
     }
     out.brightConfirmed += conf; out.brightUnconfirmed += unconf; out.red += red;
     if ((conf || red) && out.bad.length < 5) out.bad.push({ box: b, brightConfirmed: conf, brightUnconfirmed: unconf, red, total, matched: hit.length });
-    if (unconf) out.unconfirmedBoxes.push({ box: b, px: unconf });
+    if (unconf) {
+      // 診斷資料：未確認亮色的範圍（探針座標），以及每個對上影格是否認為該處必須遮（取第一個未確認像素判斷）
+      const verdicts = hit.map((h, kk) => ({ key: h.key, mustMask: regionsOf[kk].some((q) => first[0] >= q[0] && first[0] < q[2] && first[1] >= q[1] && first[1] < q[3]) }));
+      out.unconfirmedBoxes.push({ box: b, px: unconf, bbox: [ux0 / sx, uy0 / sy, (ux1 + 1 - ux0) / sx, (uy1 + 1 - uy0) / sy].map(Math.round), verdicts });
+    }
   }));
   return out;
 }

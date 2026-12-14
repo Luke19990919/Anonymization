@@ -73,7 +73,14 @@ describe('viewerSpot 核心：round 4 flood 的誤報不再計入', () => {
     expect(next.unique).toBe(false);
     expect(next.brightConfirmed).toBe(0); // 修改後：不計入
     expect(next.brightUnconfirmed).toBe(legacy.bright); // 但仍然列出，不會悄悄消失
-    expect(next.unconfirmedBoxes).toEqual([{ box: A.empty[0], px: legacy.bright }]); // 並指出是哪個框，供 harness 追蹤重複
+    // 並指出是哪個框、亮色範圍，以及哪個對上影格認為要遮（A 要遮、B 不用），供 harness 追蹤與調查
+    expect(next.unconfirmedBoxes).toHaveLength(1);
+    const u = next.unconfirmedBoxes[0];
+    expect(u.box).toEqual(A.empty[0]);
+    expect(u.px).toBe(legacy.bright);
+    expect(u.bbox[0]).toBeGreaterThanOrEqual(1700);
+    expect(u.bbox[0] + u.bbox[2]).toBeLessThanOrEqual(1717);
+    expect(u.verdicts).toEqual([{ key: 'A', mustMask: true }, { key: 'B', mustMask: false }]);
   });
 
   it('已處理過的影格不重複計算', () => {
