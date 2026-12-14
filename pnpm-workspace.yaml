@@ -9,3 +9,5 @@ allowBuilds:
   esbuild: true
   workerd: true
   tesseract.js: false
+  # onnxruntime-web 間接相依；postinstall 只是版本提示，不需要執行
+  protobufjs: false
