@@ -1,0 +1,198 @@
+{
+ "a": {
+  "pages": 6000,
+  "pagesAugmented": 2386,
+  "groups": {
+   "敏感:chip": 567,
+   "對照:chip": 610,
+   "對照:card": 606,
+   "對照:sentence": 598,
+   "敏感:sentence": 633,
+   "敏感:card": 612,
+   "對照:row": 569,
+   "敏感:row": 597
+  },
+  "shapes": {
+   "敏感:letters+digits": 481,
+   "敏感:digits": 482,
+   "敏感:prefix+digits": 492,
+   "對照:prefix+digits": 495,
+   "對照:letters-digits": 460,
+   "敏感:digits-digits": 453,
+   "對照:digits": 495,
+   "敏感:letters-digits": 501,
+   "對照:digits-digits": 473,
+   "對照:letters+digits": 460
+  },
+  "boxesAdded": 8769,
+  "placementFailed": 0
+ },
+ "b": {
+  "pages": 6000,
+  "pagesAugmented": 2371,
+  "groups": {
+   "敏感:row": 581,
+   "敏感:sentence": 646,
+   "對照:card": 594,
+   "敏感:chip": 613,
+   "對照:chip": 614,
+   "對照:row": 588,
+   "敏感:card": 602,
+   "對照:sentence": 571
+  },
+  "shapes": {
+   "敏感:prefix+digits": 474,
+   "敏感:letters-digits": 481,
+   "對照:digits-digits": 457,
+   "敏感:digits": 486,
+   "對照:prefix+digits": 498,
+   "對照:letters-digits": 495,
+   "敏感:letters+digits": 496,
+   "對照:letters+digits": 454,
+   "敏感:digits-digits": 505,
+   "對照:digits": 463
+  },
+  "boxesAdded": 8723,
+  "placementFailed": 0
+ },
+ "x": {
+  "pages": 6000,
+  "pagesAugmented": 2420,
+  "groups": {
+   "對照:chip": 595,
+   "敏感:chip": 623,
+   "敏感:sentence": 555,
+   "對照:row": 613,
+   "對照:card": 615,
+   "敏感:row": 600,
+   "對照:sentence": 582,
+   "敏感:card": 636
+  },
+  "shapes": {
+   "對照:letters-digits": 482,
+   "敏感:letters+digits": 450,
+   "敏感:digits-digits": 477,
+   "敏感:prefix+digits": 515,
+   "對照:prefix+digits": 472,
+   "敏感:letters-digits": 482,
+   "對照:digits-digits": 498,
+   "對照:letters+digits": 470,
+   "對照:digits": 483,
+   "敏感:digits": 490
+  },
+  "boxesAdded": 8876,
+  "placementFailed": 89
+ },
+ "y": {
+  "pages": 6000,
+  "pagesAugmented": 2401,
+  "groups": {
+   "敏感:sentence": 544,
+   "對照:card": 558,
+   "敏感:row": 586,
+   "敏感:card": 585,
+   "對照:chip": 647,
+   "對照:row": 575,
+   "對照:sentence": 617,
+   "敏感:chip": 644
+  },
+  "shapes": {
+   "敏感:digits-digits": 455,
+   "對照:digits": 451,
+   "敏感:digits": 448,
+   "敏感:prefix+digits": 475,
+   "對照:letters+digits": 499,
+   "對照:prefix+digits": 508,
+   "敏感:letters-digits": 492,
+   "對照:digits-digits": 474,
+   "對照:letters-digits": 465,
+   "敏感:letters+digits": 489
+  },
+  "boxesAdded": 8551,
+  "placementFailed": 90
+ },
+ "z1": {
+  "pages": 6000,
+  "pagesAugmented": 2318,
+  "groups": {
+   "敏感:row": 569,
+   "敏感:card": 613,
+   "敏感:chip": 586,
+   "敏感:sentence": 495,
+   "對照:card": 619,
+   "對照:sentence": 546,
+   "對照:chip": 594,
+   "對照:row": 551
+  },
+  "shapes": {
+   "敏感:digits": 451,
+   "敏感:prefix+digits": 454,
+   "敏感:letters-digits": 441,
+   "敏感:letters+digits": 475,
+   "敏感:digits-digits": 442,
+   "對照:letters-digits": 455,
+   "對照:digits-digits": 498,
+   "對照:letters+digits": 463,
+   "對照:digits": 442,
+   "對照:prefix+digits": 452
+  },
+  "boxesAdded": 8427,
+  "placementFailed": 250
+ },
+ "z2": {
+  "pages": 6000,
+  "pagesAugmented": 2363,
+  "groups": {
+   "對照:chip": 585,
+   "敏感:chip": 591,
+   "對照:sentence": 582,
+   "敏感:card": 580,
+   "敏感:sentence": 540,
+   "敏感:row": 636,
+   "對照:row": 567,
+   "對照:card": 596
+  },
+  "shapes": {
+   "對照:letters+digits": 452,
+   "敏感:digits-digits": 472,
+   "對照:digits": 497,
+   "敏感:digits": 501,
+   "敏感:letters-digits": 434,
+   "敏感:letters+digits": 448,
+   "敏感:prefix+digits": 492,
+   "對照:letters-digits": 460,
+   "對照:prefix+digits": 485,
+   "對照:digits-digits": 436
+  },
+  "boxesAdded": 8587,
+  "placementFailed": 103
+ },
+ "z3": {
+  "pages": 6000,
+  "pagesAugmented": 2363,
+  "groups": {
+   "對照:row": 596,
+   "敏感:sentence": 526,
+   "對照:chip": 583,
+   "對照:card": 565,
+   "敏感:row": 577,
+   "對照:sentence": 598,
+   "敏感:card": 602,
+   "敏感:chip": 597
+  },
+  "shapes": {
+   "對照:prefix+digits": 472,
+   "敏感:digits": 457,
+   "對照:digits": 496,
+   "敏感:prefix+digits": 503,
+   "對照:letters-digits": 453,
+   "敏感:letters-digits": 407,
+   "對照:digits-digits": 460,
+   "敏感:digits-digits": 479,
+   "敏感:letters+digits": 456,
+   "對照:letters+digits": 461
+  },
+  "boxesAdded": 8463,
+  "placementFailed": 217
+ }
+}

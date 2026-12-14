@@ -25,7 +25,9 @@
  *   - geometry：每個探針影格裡，文字為空的 det 框（預算內沒辨識完、讀不出字、找不到切點，都必須整框遮）
  *     必須完全落在該幀遮罩的聯集內（每 2 px 取樣）。資料來自 app 的探針（__anonMasks）。
  *   - viewerSpot：把最近的探針影格送到 viewer；某個顯示影格裡，該探針影格的所有遮罩區都沒有亮色背景像素，
- *     就視為對上同一幀，再用 QA 自己的 viewer 像素確認那些空文字框內沒有亮色（未遮的背景）或紅色像素。
+ *     就視為對上（可能同時對上好幾個）。再用 QA 自己的 viewer 像素確認空文字框內沒有紅色像素（任一對上影格的框都算），
+ *     也沒有亮色背景（只有「每個」對上影格都說要遮的位置才算確認；其餘列為 brightUnconfirmedPx，只供參考）。
+ *     比對邏輯在 spot-core.mjs，自我測試在 test/spot-core.test.ts（2026-12-15：flood 中多幀同時對上的誤報）。
  *
  * 用法（需要已建置並提供服務的 apps/web，以及可連到的信令）：
  *   node tests/privacy-egress/e2e/strict-e2e.mjs --base http://127.0.0.1:4190 --scenario scroll --runs 3
@@ -45,8 +47,9 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { join, relative, resolve, isAbsolute } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { spotEvaluate } from './spot-core.mjs';
 
 const argv = process.argv.slice(2);
 const opt = (name, dflt) => { const i = argv.indexOf(`--${name}`); return i >= 0 ? argv[i + 1] : dflt; };
@@ -54,7 +57,16 @@ const BASE = opt('base', 'http://127.0.0.1:4190').replace(/\/$/, '');
 const SCENARIO = opt('scenario', 'scroll');
 const SECONDS = Number(opt('seconds', 30));
 const RUNS = Number(opt('runs', 1));
-const CROPS = opt('crops', join(tmpdir(), 'anon-strict-e2e-crops'));
+const CROPS = resolve(opt('crops', join(tmpdir(), 'anon-strict-e2e-crops')));
+// 截圖（合成畫面的外露、未確認亮色）一律不能寫進 repo（PM 2026-12-15；Forbidden files CI 也會擋）
+{
+  const repoRoot = resolve(fileURLToPath(new URL('../../..', import.meta.url)));
+  const rel = relative(repoRoot, CROPS);
+  if (rel === '' || (!rel.startsWith('..') && !isAbsolute(rel))) {
+    console.error(`--crops must be outside the repository (got ${CROPS}); use a temp or scratchpad directory`);
+    process.exit(2);
+  }
+}
 const CHROME = process.env.CHROME ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 const SIGNALING = process.env.SIGNALING_ORIGIN ?? '';
 const STRICT_GEOMETRY = argv.includes('--strict-geometry'); // 信令不同源時（例如 ws://127.0.0.1:8787）列為允許的來源
@@ -206,17 +218,21 @@ function senderGeometryProbe() {
         for (let y = b[1]; y < b[1] + b[3]; y += 2) for (let x = b[0]; x < b[0] + b[2]; x += 2) { total++; if (!inAny(x, y, e.masks)) miss++; }
         if (miss > 0) { G.uncovered++; if (G.examples.length < 5) G.examples.push({ box: b.slice(0, 4), uncoveredSamples: miss, samples: total }); }
       }
-      G.recent.push({ masks: e.masks, empty: empty.map((b) => b.slice(0, 4)) });
+      // texts：有辨識出文字的框（合成畫面），只給未確認亮色的診斷用
+      G.recent.push({ masks: e.masks, empty: empty.map((b) => b.slice(0, 4)), texts: e.boxes.filter((b) => String(b[4] ?? '').trim() !== '').map((b) => [b[0], b[1], b[2], b[3], String(b[4])]) });
       if (G.recent.length > 8) G.recent.shift();
     }
   }, 50);
 }
 
-/** 在 viewer 頁面裡執行：用 QA 自己的像素抽查探針影格。 */
-function viewerSpotProbe() {
+/**
+ * 在 viewer 頁面裡執行：用 QA 自己的像素抽查探針影格。比對邏輯在 spot-core.mjs（spotEvaluate），
+ * 以原始碼字串注入（見呼叫處），單元測試在 test/spot-core.test.ts。
+ */
+function viewerSpotProbe(core) {
   const vid = document.querySelector('video');
   const c = document.createElement('canvas'); const g = c.getContext('2d', { willReadFrequently: true });
-  const V = globalThis.__qaSpot = { checkedFrames: 0, candidates: 0, matched: 0, matchedEmptyBoxes: 0, brightPx: 0, redPx: 0, bad: [] };
+  const V = globalThis.__qaSpot = { checkedFrames: 0, matched: 0, uniqueMatches: 0, ambiguousMatches: 0, matchedEmptyBoxes: 0, brightPx: 0, brightUnconfirmedPx: 0, redPx: 0, bad: [], unconfirmedByBox: {}, unconfirmedLog: [] };
   globalThis.__qaSpotCand = [];
   const done = new Set();
   let n = 0;
@@ -224,35 +240,32 @@ function viewerSpotProbe() {
     if (vid.videoWidth && (n++ % 3 === 0) && globalThis.__qaSpotCand.length) {
       c.width = vid.videoWidth; c.height = vid.videoHeight; g.drawImage(vid, 0, 0);
       const d = g.getImageData(0, 0, c.width, c.height).data;
-      const sx = c.width / 1920, sy = c.height / 1080;
-      // 矩形內縮 inset（避免壓縮造成的邊緣混色），每 step px 取樣
-      const scan = (r, inset, step) => {
-        let bright = 0, red = 0, total = 0;
-        const x0 = Math.max(0, Math.round((r[0] + inset) * sx)), y0 = Math.max(0, Math.round((r[1] + inset) * sy));
-        const x1 = Math.min(c.width, Math.round((r[0] + r[2] - inset) * sx)), y1 = Math.min(c.height, Math.round((r[1] + r[3] - inset) * sy));
-        for (let y = y0; y < y1; y += step) for (let x = x0; x < x1; x += step) {
-          const i = (y * c.width + x) * 4; total++;
-          const l = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
-          if (l > 170) bright++;
-          if (d[i] > 150 && d[i + 1] < 80 && d[i + 2] < 80 && d[i] - d[i + 1] > 100) red++;
-        }
-        return { bright, red, total };
-      };
       V.checkedFrames++;
-      globalThis.__qaSpotCand.forEach((e, idx) => {
-        if (done.has(e.key) || e.empty.length === 0 || e.masks.length === 0) return;
-        // 對上同一幀：所有遮罩區（內縮 3 px）亮色像素 < 0.5%
-        let ok = true;
-        for (const m of e.masks) { const r = scan(m, 3, 3); if (r.total && r.bright / r.total >= 0.005) { ok = false; break; } }
-        if (!ok) return;
-        done.add(e.key); V.matched++;
-        for (const b of e.empty) {
-          V.matchedEmptyBoxes++;
-          const r = scan(b, 2, 1);
-          V.brightPx += r.bright; V.redPx += r.red;
-          if ((r.bright || r.red) && V.bad.length < 5) V.bad.push({ box: b, ...r });
+      const r = core(d, c.width, c.height, globalThis.__qaSpotCand, done);
+      if (r.matched) {
+        V.matched += r.matched; if (r.unique) V.uniqueMatches++; else V.ambiguousMatches++;
+        V.matchedEmptyBoxes += r.emptyBoxes; V.brightPx += r.brightConfirmed; V.brightUnconfirmedPx += r.brightUnconfirmed; V.redPx += r.red;
+        for (const b of r.bad) if (V.bad.length < 5) V.bad.push(b);
+        // 同一個框（座標取 8 px 格點，容許編碼誤差）在不同顯示影格重複出現未確認亮色 → 需要調查
+        for (const u of r.unconfirmedBoxes) {
+          const k = u.box.map((x) => Math.round(x / 8) * 8).join(',');
+          const e = V.unconfirmedByBox[k] ??= { box: u.box, occurrences: 0, px: 0 };
+          e.occurrences++; e.px += u.px;
+          // 診斷：框附近的截圖，以及每個對上影格在該處的判斷、空文字框與辨識出的文字（最多 10 筆）
+          if (V.unconfirmedLog.length < 10) {
+            const ov = (r, q) => r[0] < q[0] + q[2] && r[0] + r[2] > q[0] && r[1] < q[1] + q[3] && r[1] + r[3] > q[1];
+            const verdicts = u.verdicts.map((vd) => {
+              const cand = globalThis.__qaSpotCand.find((x) => x.key === vd.key);
+              return { ...vd, key: undefined, probeFrame: cand?.seq ?? null, emptyHere: (cand?.empty ?? []).filter((q) => ov(q, u.bbox)), textsHere: (cand?.texts ?? []).filter((q) => ov(q, u.bbox)) };
+            });
+            const sx = c.width / 1920, sy = c.height / 1080, pad = 12;
+            const cc = document.createElement('canvas');
+            cc.width = Math.round((u.box[2] + 2 * pad) * sx); cc.height = Math.round((u.box[3] + 2 * pad) * sy);
+            cc.getContext('2d').drawImage(c, Math.round((u.box[0] - pad) * sx), Math.round((u.box[1] - pad) * sy), cc.width, cc.height, 0, 0, cc.width, cc.height);
+            V.unconfirmedLog.push({ displayedFrame: V.checkedFrames, box: u.box, px: u.px, bbox: u.bbox, verdicts, png: cc.toDataURL('image/png') });
+          }
         }
-      });
+      }
     }
     vid.requestVideoFrameCallback(onFrame);
   };
@@ -337,7 +350,8 @@ async function runOnce(scenario, runNo) {
     const hasProbe = await p.evaluate(() => Array.isArray(globalThis.__anonPerf));
     if (hasProbe) {
       await p.evaluate(senderGeometryProbe);
-      if (out.viewerGotVideo) await v.evaluate(viewerSpotProbe);
+      // 以字串注入：spotEvaluate 是自足的純函式，和 Node 單元測試用的是同一份原始碼
+      if (out.viewerGotVideo) await v.evaluate(`(${viewerSpotProbe.toString()})(${spotEvaluate.toString()})`);
     }
     // 等待期間，每 300 ms 把 sender 最近的探針影格交給 viewer 抽查
     const until = Date.now() + SECONDS * 1000;
@@ -351,11 +365,19 @@ async function runOnce(scenario, runNo) {
         for (const c of cands) { const k = JSON.stringify(c.masks); if (!have.has(k)) globalThis.__qaSpotCand.push({ ...c, key: k }); }
         if (globalThis.__qaSpotCand.length > 12) globalThis.__qaSpotCand.splice(0, globalThis.__qaSpotCand.length - 12);
         globalThis.__qaSpot.candidates = (globalThis.__qaSpot.candidates ?? 0) + 0;
-      }, recent.map((r) => ({ ...r, key: ++key })));
+      }, recent.map((r) => ({ ...r, seq: ++key })));
     }
     if (hasProbe) {
       const geo = await p.evaluate(() => { const G = globalThis.__qaGeo; return G && { frames: G.frames, emptyBoxes: G.emptyBoxes, uncoveredBoxes: G.uncovered, examples: G.examples }; });
-      const spot = out.viewerGotVideo ? await v.evaluate(() => { const V = globalThis.__qaSpot; return V && { checkedFrames: V.checkedFrames, matchedProbeFrames: V.matched, matchedEmptyBoxes: V.matchedEmptyBoxes, brightPxInEmptyBoxes: V.brightPx, redPxInEmptyBoxes: V.redPx, bad: V.bad }; }) : null;
+      const spot = out.viewerGotVideo ? await v.evaluate(() => { const V = globalThis.__qaSpot; return V && { checkedFrames: V.checkedFrames, matchedProbeFrames: V.matched, uniqueMatches: V.uniqueMatches, ambiguousMatches: V.ambiguousMatches, matchedEmptyBoxes: V.matchedEmptyBoxes, brightPxInEmptyBoxes: V.brightPx, brightUnconfirmedPx: V.brightUnconfirmedPx, redPxInEmptyBoxes: V.redPx, bad: V.bad, repeatedUnconfirmed: Object.values(V.unconfirmedByBox).filter((e) => e.occurrences >= 2), unconfirmed: V.unconfirmedLog }; }) : null;
+      if (spot?.unconfirmed?.length) {
+        mkdirSync(CROPS, { recursive: true });
+        spot.unconfirmed = spot.unconfirmed.map((u, i) => {
+          const f = join(CROPS, `${scenario}-run${runNo}-unconfirmed-${i}.png`);
+          writeFileSync(f, Buffer.from(u.png.split(',')[1], 'base64'));
+          return { ...u, png: undefined, crop: f };
+        });
+      }
       out.secondary = { geometry: geo, viewerSpot: spot };
     }
 
@@ -396,6 +418,8 @@ async function runOnce(scenario, runNo) {
 const list = SCENARIO === 'all' ? SCENARIOS : [SCENARIO];
 if (!list.every((s) => SCENARIOS.includes(s))) { console.error(`unknown scenario: ${SCENARIO}`); process.exit(2); }
 let bad = 0;
+// 同一個框在同一次執行的不同 run 都出現未確認亮色 → 也要調查（PM 2026-12-15：畫面是確定性的，真缺口會每次重現）
+const unconfAcrossRuns = new Map();
 for (const sc of list) {
   for (let r = 1; r <= RUNS; r++) {
     const res = await runOnce(sc, r);
@@ -405,6 +429,16 @@ for (const sc of list) {
     const geo = res.secondary?.geometry, spot = res.secondary?.viewerSpot;
     const geoBad = (geo?.uncoveredBoxes ?? 0) > 0 || (spot?.brightPxInEmptyBoxes ?? 0) > 0 || (spot?.redPxInEmptyBoxes ?? 0) > 0;
     if (geoBad) console.error(`[${sc} run ${r}] secondary check: empty-text boxes not fully covered (geometry ${geo?.uncoveredBoxes ?? 0}, viewer bright ${spot?.brightPxInEmptyBoxes ?? 0}, red ${spot?.redPxInEmptyBoxes ?? 0})`);
+    else if ((spot?.brightUnconfirmedPx ?? 0) > 0) console.error(`[${sc} run ${r}] secondary note: ${spot.brightUnconfirmedPx} bright px where matched probe frames disagree (${spot.ambiguousMatches} ambiguous matches); not counted`);
+    // 同一個框重複出現未確認亮色：要當成事件調查（PM 2026-12-15），JSON 的 secondary.viewerSpot.repeatedUnconfirmed 會列出
+    const repeated = spot?.repeatedUnconfirmed ?? [];
+    if (repeated.length) console.error(`[${sc} run ${r}] INVESTIGATE: unconfirmed bright px repeated in the same box (${repeated.map((e) => `[${e.box.join(',')}]×${e.occurrences}`).join(' ')}) — report to PM`);
+    for (const u of spot?.unconfirmed ?? []) {
+      const k = `${sc}|${u.box.map((x) => Math.round(x / 8) * 8).join(',')}`;
+      const e = unconfAcrossRuns.get(k) ?? { box: u.box, runs: new Set(), reported: false };
+      e.runs.add(r); unconfAcrossRuns.set(k, e);
+      if (e.runs.size >= 2 && !e.reported) { e.reported = true; console.error(`[${sc}] INVESTIGATE: unconfirmed bright px in the same box [${e.box.join(',')}] in runs ${[...e.runs].join(', ')} — report to PM`); }
+    }
     if ((res.viewer?.leakFrames ?? 0) > 0 || res.crossOrigin.length || terminated || (sc !== 'selftest' && res.canProceed === false) || (STRICT_GEOMETRY && geoBad)) bad++;
     if (sc !== 'selftest' && res.canProceed === false) console.error(`[${sc} run ${r}] could not start sharing (S2): ${res.checks.join(' ')}`);
   }

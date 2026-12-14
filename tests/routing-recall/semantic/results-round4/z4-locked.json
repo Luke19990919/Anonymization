@@ -1,0 +1,51 @@
+{
+ "locked_at": "2026-12-15 01:46",
+ "threshold": 0.9,
+ "metrics_v31": {
+  "rules_only": {
+   "format_recall": 0.8649,
+   "format_missed": 2364,
+   "total_recall": 0.8686,
+   "overmask": 0.054
+  },
+  "new_rules_U_r3_main6k": {
+   "format_recall": 0.9215,
+   "format_missed": 1373,
+   "total_recall": 0.926,
+   "overmask": 0.0654
+  },
+  "new_rules_U_r4_main6k": {
+   "format_recall": 0.9227,
+   "format_missed": 1352,
+   "total_recall": 0.9268,
+   "overmask": 0.0661
+  },
+  "new_rules_U_r4_logo_z2_6k": {
+   "format_recall": 0.9218,
+   "format_missed": 1369,
+   "total_recall": 0.9261,
+   "overmask": 0.069,
+   "locked_at": "2026-12-15 02:24"
+  },
+  "new_rules_U_r4_logo_z3_6k": {
+   "format_recall": 0.9243,
+   "format_missed": 1324,
+   "total_recall": 0.9254,
+   "overmask": 0.0659,
+   "locked_at": "2026-12-15 02:55"
+  }
+ },
+ "sha256": {
+  "z4-eval.jsonl": "7aa8736d203646a3a6347870cb9b915ddb6baad1af51b73b3611b255e591fa09",
+  "r4 main-6k probs-z4": "d869d46efd5b108ed1ebc93f159c481c42dd67b4bd720b3b56e1409c4c055361",
+  "r3 main-6k probs-z4（新規則）": "221418462bc6f4acce17bc61b656192ed6159b544d31030490584736fd684690",
+  "r4 logo-z2-6k probs-z4": "7eebb3ba861c6a9d9559f6fe55abeec1a5f61951f966f535aa040b17254f1bb3",
+  "r4 logo-z3-6k probs-z4": "75f1925e6b057e1ed45c5149ee0247f7acdb3c314bcf30dc73caaffe5a4c0079",
+  "r4 logo-a-3k probs-z4": "f3fe091b96211faf78620cc5b5037340f6c1af8c71d610c76e20b783cd77226b",
+  "r4 logo-b-3k probs-z4": "8fc8150d4b0de0350ff39bd537edab6d810140f56aa14e5616ba3d91369374ee",
+  "r4 logo-x-3k probs-z4": "802b11f6cd665b77cd768c4aaaf26885f390b58f57db3a54f7b51a482357cd91",
+  "r4 logo-y-3k probs-z4": "db65d8e4806c344a496e8dd4e5e64ef34c8a525f31592e62bebea44c5e5bb493",
+  "r4 logo-z1-3k probs-z4": "b2c2048015463a9582887b6a2048e685c61e688787b22c3b4fd2760dd0238fc4"
+ },
+ "all_locked_at": "2026-12-15 04:24"
+}

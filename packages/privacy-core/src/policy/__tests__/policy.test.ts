@@ -336,3 +336,29 @@ describe('ADR-014 補充 B：第三輪規則修正（R0a–R0c、R1–R7、第 9
     for (const t of ['E61564', 'Q87805', '20240315', '12345', 'COVID-19', 'CX-61561']) expect(alone(t), t).toBe(false);
   });
 });
+
+describe('第四輪規則（§K；ADR-014 §7）', () => {
+  const alone = (t: string) => maskedIds([box(t, 100, 100)]).size === 1;
+  it('P：句中的保單代號要遮；「Privacy Policy」「Policy updated」不遮', () => {
+    for (const t of ['您好，保單 GM-981239 已續約', 'Your policy CX-206939 was renewed', 'policy #KX48213 renewal notice']) expect(alone(t), t).toBe(true);
+    for (const t of ['Privacy Policy', 'Policy updated on 2026/12/01', 'Refund policy', 'Policy 2024 changes']) expect(alone(t), t).toBe(false);
+  });
+  it('E、F：OCR 多一個空白的號碼、u 開頭的使用者代號', () => {
+    for (const t of ['6 5617787', '4 08696', 'u0558897', 'U6054748']) expect(alone(t), t).toBe(true);
+    for (const t of ['3 items', '12 345', 'u2', 'up 1234567']) expect(alone(t), t).toBe(false);
+  });
+  it('Bn：1–3 字母＋4–5 碼的代號，同一列或同一張卡片有人名才遮；旁邊是商品名稱就不遮', () => {
+    const row = [box('陳雅婷', 100, 100), box('E74053', 220, 100)];
+    expect(maskedIds(row).has(row[1]!.id)).toBe(true);
+    const card = [box('Kevin Chen', 100, 100), box('KX4821', 100, 130)];
+    expect(maskedIds(card).has(card[1]!.id)).toBe(true);
+    const product = [box('Standing desk', 100, 100), box('SD4821', 100, 130)];
+    expect(maskedIds(product).has(product[1]!.id)).toBe(false);
+    expect(alone('E74053')).toBe(false);
+  });
+  it('員工／職員編號的標籤變體與黏在一起的密碼', () => {
+    const col = [box('Staff no.', 100, 100), box('E23781', 100, 130)];
+    expect(maskedIds(col).has(col[1]!.id)).toBe(true);
+    for (const t of ['Pas5word659843', 'Matriculation no. B10668313']) expect(alone(t), t).toBe(true);
+  });
+});
