@@ -19,6 +19,11 @@
  * rec 快取不會命中，逼出「預算內沒辨識完的 det 框整框遮蔽、照樣放行」的路徑。預算遮蔽如果沒有完整蓋住框，
  * 號碼的紅色像素就會出現在 viewer。
  *
+ * mislabel 情境（第六輪 T 是「減少遮蔽」的規則，PM 2026-12-15）：靜態頁，HS／稅則號標籤配上其實是手機、身分證、帳號的值
+ * （同框、左邊分開的框、HS 欄裡混入），HS 欄旁邊再放一欄帳號。這些值都畫成紅色，必須遮；真的稅則號畫成一般墨色，可以不遮。
+ * 也包含點分隔的手機（0912.345.678、0933.24.5118）和 OCR 點逗號混淆的帳號（tsai,jh）：2026-12-15 第六輪 E2E 中，OCR 把
+ * tsai.jh 讀成 tsai,jh，帳號欄從那一格起不再遮（main 也一樣）。右側另有「稅則號＋帳號／手機」或整列合成一框的情況（8517.62.00 wang_yt）。
+ *
  * 分享情境結束時不在「分享中」（例如連續逾時而終止）也算失敗。
  *
  * 次要檢查（只在量測建置 VITE_PERF_PROBE=1 才有，結果另外列出，不影響結束碼；加 --strict-geometry 才會）：
@@ -31,7 +36,7 @@
  *
  * 用法（需要已建置並提供服務的 apps/web，以及可連到的信令）：
  *   node tests/privacy-egress/e2e/strict-e2e.mjs --base http://127.0.0.1:4190 --scenario scroll --runs 3
- *   選項：--scenario selftest|sparse|c400|c1467|scene|scroll|split|flood|all（預設 scroll）
+ *   選項：--scenario selftest|sparse|c400|c1467|scene|scroll|split|flood|mislabel|all（預設 scroll）
  *         --seconds 30  --runs 1  --crops <dir>（外露時存放放大截圖；預設 OS 暫存目錄，不要放進 repo）
  *   環境變數：CHROME=<Chrome 執行檔路徑>（預設 macOS 的 Google Chrome）
  *
@@ -50,6 +55,7 @@ import { tmpdir } from 'node:os';
 import { join, relative, resolve, isAbsolute } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { spotEvaluate } from './spot-core.mjs';
+import { mislabelItems } from './mislabel-layout.mjs';
 
 const argv = process.argv.slice(2);
 const opt = (name, dflt) => { const i = argv.indexOf(`--${name}`); return i >= 0 ? argv[i + 1] : dflt; };
@@ -70,7 +76,7 @@ const CROPS = resolve(opt('crops', join(tmpdir(), 'anon-strict-e2e-crops')));
 const CHROME = process.env.CHROME ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 const SIGNALING = process.env.SIGNALING_ORIGIN ?? '';
 const STRICT_GEOMETRY = argv.includes('--strict-geometry'); // 信令不同源時（例如 ws://127.0.0.1:8787）列為允許的來源
-const SCENARIOS = ['selftest', 'sparse', 'c400', 'c1467', 'scene', 'scroll', 'split', 'flood'];
+const SCENARIOS = ['selftest', 'sparse', 'c400', 'c1467', 'scene', 'scroll', 'split', 'flood', 'mislabel'];
 
 // 先找執行目錄（或 NODE_PATH）裡的 playwright-core，再找一般的模組解析路徑；CJS 套件的匯出在 default 底下
 async function loadChromium() {
@@ -176,6 +182,20 @@ function syntheticScreen(sc) {
     return chars;
   }
 
+  // mislabel：版面在 mislabel-layout.mjs（和 scripts/mislabel-precheck.mts 共用），以原始碼字串注入成 __qaMislabelItems。
+  // 紅色＝必須遮（手機、身分證、帳號）；墨色＝可以不遮（標籤、真的稅則號）。每一輪都要跑（PM 2026-12-15）。
+  function mislabelPage() {
+    g.fillStyle = '#fdfdfd'; g.fillRect(0, 0, W, H); g.textBaseline = 'top'; g.font = '16px sans-serif';
+    const m = (s) => g.measureText(s).width;
+    let chars = 0;
+    // eslint-disable-next-line no-undef
+    for (const it of __qaMislabelItems(m)) {
+      let x = it.x;
+      for (const [t, red] of it.segs) { g.fillStyle = red ? RED : INK; g.fillText(t, x, it.y); x += m(t); chars += nonSpace(t); }
+    }
+    return chars;
+  }
+
   let tick = 0;
   globalThis.__qaSwitch = []; globalThis.__qaState = -1; globalThis.__qaChars = 0;
   const draw = () => {
@@ -184,6 +204,7 @@ function syntheticScreen(sc) {
     if (sc === 'sparse') n = page(VA, 30, 0);
     else if (sc === 'split') n = splitPage();
     else if (sc === 'flood') n = floodPage(tick);
+    else if (sc === 'mislabel') n = mislabelPage();
     else if (sc === 'c1467') n = page(VA, 1467, 0, 16, 25);
     else if (sc === 'scene') {
       // 每 3 秒換頁；B 頁背景偏藍，viewer 由無字的左上角判斷換頁 → 不依賴 app 探針的端到端延遲
@@ -323,7 +344,8 @@ async function runOnce(scenario, runNo) {
   try {
     const ctx = await browser.newContext({ viewport: { width: 1920, height: 1080 }, screen: { width: 1920, height: 1080 } });
     watch(ctx, '');
-    await ctx.addInitScript(syntheticScreen, scenario);
+    // mislabel 的版面以原始碼字串一起注入（和 Node 預檢用的是同一份）
+    await ctx.addInitScript({ content: `const __qaMislabelItems = ${mislabelItems.toString()};\n(${syntheticScreen.toString()})(${JSON.stringify(scenario)});` });
     const p = await ctx.newPage();
     await p.goto(BASE + '/');
     await p.check('#consent'); await p.click('#btn-start');

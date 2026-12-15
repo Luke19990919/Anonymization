@@ -26,6 +26,15 @@
 pnpm --filter privacy-egress e2e -- --base <url> --scenario split  --runs 3
 pnpm --filter privacy-egress e2e -- --base <url> --scenario scroll --runs 3
 pnpm --filter privacy-egress e2e -- --base <url> --scenario flood  --runs 3
+pnpm --filter privacy-egress e2e -- --base <url> --scenario mislabel --runs 3
 ```
+
+改到 policy（privacy-core/src/policy）時，跑 mislabel 之前要先做 box 層級的預檢。預檢涵蓋 OCR 黏字、吃空白、點讀成逗號等變體，任何一個紅色值沒遮，就以結束碼 1 失敗：
+
+```
+pnpm --filter privacy-egress mislabel-precheck
+```
+
+預檢通過不等於實跑通過，實跑仍以 viewer 端的像素為準（2026-12-15 起，第六輪兩次 E2E 失敗後加上）。
 
 判定標準：每幀外露 ≥ 1 px 即失敗；分享中斷即失敗。最後由 QA 用自己的量測工具獨立確認，不採信開發者自己的數字。
