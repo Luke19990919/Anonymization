@@ -38,6 +38,34 @@ export const PERSON_ISSUED_LABELS = [
   'permitno', 'permitnumber', 'permit#', 'parkingpermitno', 'accesscardno', 'accesscardnumber', 'badgeno', 'badgenumber', 'badge#', 'mealcardno', 'mealcardnumber', 'nhicardno', 'nhicardnumber', 'workpermitno', 'workpermitnumber',
 ];
 
+/**
+ * 第六輪 I（指引 v3.3 第 3、9 條）：裝置識別碼（IMEI／ICCID／S/N／車機 ID）、司機與外包人員代號、員編 → account。
+ * 只放「欄位名稱本身就說明是識別碼」的詞；交易序號、發票號、資產標籤、型號不在這裡（指引：text）。
+ */
+export const V33_PERSON_LABELS = [
+  '員編', '司機編號', '司機代號', '司機id', '外包人員編號', '承攬人編號', '承攬人代號', '車機序號', '車機編號', '車機id', '裝置序號', '設備序號', '機身序號', '裝置識別碼',
+  'driverid', 'driverno', 'drivercode', 'contractorid', 'courierid', 'riderid', 'telematicsid', 'imei', 'iccid', 'meid', 'deviceid', 'deviceserial', 'devicesn', 'serialno', 'serialnumber', 's/n', 'emp.id',
+];
+
+/**
+ * 第六輪 G：欄頭是「人」的欄位（使用者、操作者、對象）。只當欄頭用（classify.ts 3g），不當鍵值標籤：
+ * strong 欄頭下接受任何帳號名稱（userToken loose）；weak 欄頭（對象、Target、Badge…可能是物件名稱）只接受明確的帳號形狀或人員代號形狀。
+ */
+export const USER_COLUMN_HEADERS_STRONG = [
+  '使用者', '操作者', '操作人員', '執行者', '登入者', '建立者', '經辦人', '承辦人', '處理人員', '異動者', '修改者', '申請人', '使用者帳號', '帳號名稱', '登入帳號',
+  'actor', 'user', 'operator', 'performedby', 'initiator', 'requester', 'requestedby', 'assignee', 'loginuser', 'signedinuser', 'changedby', 'modifiedby', 'createdby', 'updatedby', 'approvedby',
+];
+export const USER_COLUMN_HEADERS_WEAK = ['對象', '目標', '被操作者', '受影響使用者', 'target', 'subject', 'affecteduser', 'badge', '識別證', '識別', 'accesscard', '門禁卡'];
+
+/** 第六輪 K：卡片背面的安全碼的通用說法（從「安全碼」類別出發，ADR-014 §11 的限制）→ password。 */
+export const CARD_BACK_CODE_LABELS = [
+  '背面末三碼', '背面後三碼', '背面三碼', '背面三位數', '背面末3碼', '背面後3碼', '卡背末三碼', '卡背三碼', '卡片背面末三碼', '卡片背面三碼', '卡片背面後三碼', '卡片檢查碼', '卡片驗證碼', '信用卡驗證碼', '信用卡檢查碼',
+  'cvv2', 'cvc2', 'csc', 'cardsecuritycode', 'cardverificationcode', 'cardverificationvalue', '3-digitcode', '3digitcode', 'threedigitcode',
+];
+
+/** 第六輪 T：HS 稅則號的欄位名稱（指引 v3.3 第 9 條：HS code → text）。只在標籤或欄頭明說時不遮。 */
+export const HS_CODE_LABELS = ['hscode', 'hs', 'hs編碼', 'hs碼', '稅則', '稅則號別', '稅則號列', '稅則號碼', '貨品分類號列', '商品分類號列', '貨品分類', 'tariffcode', 'tariff', 'tariffno', 'harmonizedcode', 'ccccode', 'ccc碼', 'ccc號列'];
+
 /** 個資填寫頁上常見的「非個資」輸入欄位標籤；頁面被判為填寫頁時其值也要預遮。 */
 export const GENERIC_FORM_LABELS = [
   '職業', '職稱', '公司名稱', '服務單位', '年收入', '收入', '學歷', '婚姻', '婚姻狀況', '國籍', '性別', '血型', '推薦人',

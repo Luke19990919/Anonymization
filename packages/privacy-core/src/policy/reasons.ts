@@ -80,6 +80,7 @@ export const KEEP_REASONS = {
   OTHER_AMOUNT_PRICE_CONTEXT: 'OTHER_AMOUNT_PRICE_CONTEXT',
   NON_SENSITIVE_NUMBER_LABEL: 'NON_SENSITIVE_NUMBER_LABEL', // 訂單編號、發票號碼等（只作用在非格式型的數字；見 classify 第 2 步的 fail-closed 說明）
   TOLL_FREE_NUMBER: 'TOLL_FREE_NUMBER', // 0800／080x 免付費客服專線（標註指引：不算個人電話）
+  HS_CODE_LABEL: 'HS_CODE_LABEL', // 第六輪 T：標籤或欄頭明說是 HS／稅則號、值是帶點的稅則號形狀、樣式只命中帳號（指引 v3.3 第 9 條）
   QUANTITY_NOT_AMOUNT: 'QUANTITY_NOT_AMOUNT', // 股數、數量欄
   OTHER_AMOUNT_PAGE_COMMERCE: 'OTHER_AMOUNT_PAGE_COMMERCE', // 整頁是購物／報價情境
   OTHER_AMOUNT_NONBALANCE_LABEL: 'OTHER_AMOUNT_NONBALANCE_LABEL', // 鍵值版面，左側標籤不是餘額類
