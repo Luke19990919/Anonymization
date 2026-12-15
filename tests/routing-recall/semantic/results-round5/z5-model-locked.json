@@ -1,0 +1,134 @@
+{
+ "locked_at": "2026-12-15 11:33",
+ "note": "z5 模型數字鎖定（門檻 0.9；v3.2 原生標註為準）。鎖定前沒有看任何 z5 失敗實例；之後才做標註稽核與誤遮分析。",
+ "z5_eval_sha256": "beea09e1ede764e39f95fc13dc4ba8300d28545c96b36f37fcd0ac2437c58583",
+ "z5_lock_json_sha256": "8c8e829ee9a48c21b0c431bb382e580f6acafb8ee9c690e72fcb2e0a75251bc1",
+ "models": {
+  "main-6k": {
+   "probs_sha256": "afb8ad5b68c17903471d865b65e108919827d948fb2dfc58511ee05c5036c9df",
+   "ckpt_sha256": "bc695e4141697d92e067a44637ddf1f2381f2db10c2c149f1e56cf25b042660f",
+   "r5rules_r5model": {
+    "format_recall": 0.9700153999456472,
+    "format_missed": 331.0,
+    "format_total": 11039,
+    "total_recall": 0.9569862761352123,
+    "overmask": 0.20577963432171473,
+    "rules_overmask": 0.18494487434088885
+   },
+   "overlay": {
+    "format_recall": 0.9701828664084317,
+    "format_missed": 331.0,
+    "format_total": 11101,
+    "total_recall": 0.9571087435709037,
+    "overmask": 0.20493573264781492,
+    "rules_overmask": 0.18407883461868038
+   },
+   "r4rules_r4model": {
+    "format_recall": 0.911948546063955,
+    "format_missed": 972.0,
+    "format_total": 11039,
+    "total_recall": 0.9205121120014738,
+    "overmask": 0.19831541464082722,
+    "rules_overmask": 0.18494487434088885
+   },
+   "r5rules_r4model": {
+    "format_recall": 0.9559742730319776,
+    "format_missed": 486.0,
+    "format_total": 11039,
+    "total_recall": 0.942893985447177,
+    "overmask": 0.19848661233993015,
+    "rules_overmask": 0.18494487434088885
+   },
+   "format_recall_other_thresholds": {
+    "0.3": 0.9875894555666274,
+    "0.5": 0.9836035872814567,
+    "0.7": 0.9789836035872814,
+    "0.98": 0.9617718996285896
+   }
+  },
+  "logo-z2-6k": {
+   "probs_sha256": "44b42bf675495d407c26f3e518e4d4d7eb24039a4b26aaa673021a47fc2427d2",
+   "ckpt_sha256": "d9a806a42f48a64e0d93802356d0a5a89bae975acb0005e5c7dcc252519bced8",
+   "r5rules_r5model": {
+    "format_recall": 0.9663918833227647,
+    "format_missed": 371.0,
+    "format_total": 11039,
+    "total_recall": 0.9556967854840195,
+    "overmask": 0.2110011641443539,
+    "rules_overmask": 0.18494487434088885
+   },
+   "overlay": {
+    "format_recall": 0.9665795874245563,
+    "format_missed": 371.0,
+    "format_total": 11101,
+    "total_recall": 0.9558229243203527,
+    "overmask": 0.21016281062553557,
+    "rules_overmask": 0.18407883461868038
+   },
+   "r4rules_r4model": {
+    "format_recall": 0.9080532656943564,
+    "format_missed": 1015.0,
+    "format_total": 11039,
+    "total_recall": 0.9174265450861195,
+    "overmask": 0.19978771485311236,
+    "rules_overmask": 0.18494487434088885
+   },
+   "r5rules_r4model": {
+    "format_recall": 0.9531660476492436,
+    "format_missed": 517.0,
+    "format_total": 11039,
+    "total_recall": 0.940361057382334,
+    "overmask": 0.19980483462302268,
+    "rules_overmask": 0.18494487434088885
+   },
+   "format_recall_other_thresholds": {
+    "0.3": 0.9874988676510553,
+    "0.5": 0.9845094664371773,
+    "0.7": 0.9784400760938491,
+    "0.98": 0.9556119213696893
+   }
+  },
+  "logo-z3-6k": {
+   "probs_sha256": "345cbcf442b695ae8af5aae23325a4f7b473685a418769641f7f84726b81f298",
+   "ckpt_sha256": "672f446e1876a3a913f896a94df54f71d7d87504d067dfde65f0c393edd0ee5e",
+   "r5rules_r5model": {
+    "format_recall": 0.9736389165685297,
+    "format_missed": 291.0,
+    "format_total": 11039,
+    "total_recall": 0.9607626416137054,
+    "overmask": 0.21990344449770596,
+    "rules_overmask": 0.18494487434088885
+   },
+   "overlay": {
+    "format_recall": 0.973786145392307,
+    "format_missed": 291.0,
+    "format_total": 11101,
+    "total_recall": 0.9608743570903747,
+    "overmask": 0.21907455012853472,
+    "rules_overmask": 0.18407883461868038
+   },
+   "r4rules_r4model": {
+    "format_recall": 0.900262704955159,
+    "format_missed": 1101.0,
+    "format_total": 11039,
+    "total_recall": 0.9117159436308373,
+    "overmask": 0.2041874957200575,
+    "rules_overmask": 0.18494487434088885
+   },
+   "r5rules_r4model": {
+    "format_recall": 0.9528036959869554,
+    "format_missed": 521.0,
+    "format_total": 11039,
+    "total_recall": 0.9384268214055448,
+    "overmask": 0.204683969047456,
+    "rules_overmask": 0.18494487434088885
+   },
+   "format_recall_other_thresholds": {
+    "0.3": 0.9871365159887671,
+    "0.5": 0.984056526859317,
+    "0.7": 0.9805235981520065,
+    "0.98": 0.9631307183621705
+   }
+  }
+ }
+}

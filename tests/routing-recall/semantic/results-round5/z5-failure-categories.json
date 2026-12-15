@@ -1,0 +1,166 @@
+{
+ "by_kind_shape": {
+  "account | 含 4 碼以上數字": 238,
+  "account | 其他（英文字母或少數字）": 59,
+  "phone | fragment": 13,
+  "phone | 其他（英文字母或少數字）": 7,
+  "account | fragment": 5,
+  "password | password": 4,
+  "phone | 短數字（2–6 碼）": 2,
+  "card | fragment": 2,
+  "card | 短數字（2–6 碼）": 1
+ },
+ "examples": {
+  "password | password": [
+   "hk_live_zn5T9Edk77r2EwJgetivk4",
+   "hk_live_yCJCZCz6NrJRgAg26LuKwn",
+   "hk_live_ZvvVj5yzaAGeXWFhT8jW5E",
+   "hk_live_SZSCJUftLnP4eLtYu86GaV"
+  ],
+  "account | 含 4 碼以上數字": [
+   "B19546",
+   "B01354",
+   "B85976",
+   "B32828",
+   "D72780"
+  ],
+  "account | 其他（英文字母或少數字）": [
+   "ythsu",
+   "ytwu",
+   "登入者：wtchen",
+   "Created by shhuang",
+   "Created by ops_wu93"
+  ],
+  "phone | 其他（英文字母或少數字）": [
+   "Return batch issue: call stock",
+   "退貨批次有問題請找倉管 #604",
+   "退貨批次有問題請找倉管 #333",
+   "Return batch issue: call stock",
+   "退貨批次有問題請找倉管 #919"
+  ],
+  "account | fragment": [
+   "Created…",
+   "B394",
+   "Created by o…",
+   "Created b…",
+   "B634"
+  ],
+  "phone | 短數字（2–6 碼）": [
+   "#390",
+   "#143"
+  ],
+  "card | fragment": [
+   "Mastercard 99…",
+   "Mastercard 69…"
+  ],
+  "phone | fragment": [
+   "Return batch issue: call stock",
+   "09**-*",
+   "+886 9",
+   "0945-*",
+   "+886-9"
+  ],
+  "card | 短數字（2–6 碼）": [
+   "1923"
+  ]
+ },
+ "layouts": [
+  [
+   "z5_shift_handover",
+   86
+  ],
+  [
+   "z5_admin_audit_log",
+   79
+  ],
+  [
+   "z5_driver_roster",
+   42
+  ],
+  [
+   "z5_route_plan",
+   18
+  ],
+  [
+   "z5_waybill_create_form",
+   15
+  ],
+  [
+   "z5_vehicle_detail",
+   13
+  ],
+  [
+   "z5_driver_onboard_form",
+   11
+  ],
+  [
+   "z5_driver_detail",
+   11
+  ],
+  [
+   "z5_pod_record",
+   8
+  ],
+  [
+   "z5_damage_claim",
+   8
+  ],
+  [
+   "z5_admin_integrations",
+   7
+  ],
+  [
+   "z5_cod_recon",
+   7
+  ],
+  [
+   "z5_pick_pack",
+   7
+  ],
+  [
+   "z5_dispatch_board",
+   4
+  ],
+  [
+   "z5_admin_devices",
+   3
+  ],
+  [
+   "z5_returns_rma",
+   3
+  ],
+  [
+   "z5_customs_realname_form",
+   2
+  ],
+  [
+   "z5_failed_queue",
+   2
+  ],
+  [
+   "z5_monthly_billing",
+   1
+  ],
+  [
+   "z5_wh_receiving",
+   1
+  ],
+  [
+   "z5_customs_queue",
+   1
+  ],
+  [
+   "z5_fleet_tracking",
+   1
+  ],
+  [
+   "z5_admin_users",
+   1
+  ]
+ ],
+ "prob_bins": {
+  "0.7–0.9": 99,
+  "0.3–0.7": 95,
+  "<0.3": 137
+ }
+}

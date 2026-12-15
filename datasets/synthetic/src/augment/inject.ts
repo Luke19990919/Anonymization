@@ -13,7 +13,7 @@
  * 只能用在訓練 seed（dump_pages.ts 會檢查）。真值照指引 v3.1 標：句子裡含代號的框整框標 account 並加 inline。
  * 只用假資料（fake.ts 的姓名產生器、隨機代號）。
  */
-import { Rng, fakeName, fakeNameEn, textWidth } from '../fake.js';
+import { Rng, fakeBankAccount, fakeEmail, fakeMobile, fakeName, fakeNameEn, fakeTwId, textWidth } from '../fake.js';
 import type { Rect, Scene, TextBox, Truth, TruthKind } from '../schema.js';
 
 export type AugmentOptions = {
@@ -25,8 +25,10 @@ export type AugmentOptions = {
   maxBoxesPerPage: number;
   /** 代號帶 OCR 混淆（O/0、l/1、S/5、B/8）的機率。 */
   confuse: number;
+  /** r4：第四輪的組合（預設，可重現第四輪的訓練檔）；r5：第五輪的組合（§L，ADR-014 §9 第 3 條）。 */
+  profile: 'r4' | 'r5';
 };
-export const AUGMENT_DEFAULTS: AugmentOptions = { rate: 0.4, maxGroups: 3, maxBoxesPerPage: 760, confuse: 0.12 };
+export const AUGMENT_DEFAULTS: AugmentOptions = { rate: 0.4, maxGroups: 3, maxBoxesPerPage: 760, confuse: 0.12, profile: 'r4' };
 
 export type AugmentStats = {
   pages: number;
@@ -118,9 +120,9 @@ function sensitiveGroup(r: Rng, c: string, f: number): Group {
   return { name: 'chip', items: [{ text: r.pick([`${name} · ${c}`, `${name}（${c}）`, `${name} ${c}`]), dx: 0, dy: 0, font: f, kind: 'account', extra: { inline: true } }] };
 }
 
-/** 對照組：同樣形狀的代號指向物品或交易，照指引不遮。 */
-function contrastGroup(r: Rng, c: string, f: number): Group {
-  const kind = r.int(0, 3);
+/** 對照組：同樣形狀的代號指向物品或交易，照指引不遮。forced 只給 r5 用（指定情境，降低「列」的比例）；r4 不傳，亂數消耗和第四輪相同。 */
+function contrastGroup(r: Rng, c: string, f: number, forced?: number): Group {
+  const kind = forced ?? r.int(0, 3);
   if (kind === 0) {
     const thing = r.chance(0.6) ? r.pick(PRODUCTS) : `${r.pick(PLACES)} ${r.int(1, 30)}`;
     const items: Item[] = [
@@ -156,6 +158,141 @@ function contrastGroup(r: Rng, c: string, f: number): Group {
   const thing = r.chance(0.6) ? r.pick(PRODUCTS) : `${r.pick(PLACES)} ${r.int(1, 30)}`;
   return { name: 'chip', items: [{ text: r.pick([`${thing} · ${c}`, `${thing}（${c}）`, `${thing} ${c}`]), dx: 0, dy: 0, font: f, kind: 'text' }] };
 }
+
+// ---------- 第五輪（profile r5）：新類別（ADR-014 §9 第 3 條；指引 v3.2） ----------
+// 參考的是類別（第四輪 §K.8、§K.9 的失敗分類），不是實例：字串、版型都自己寫，人名、號碼都用 fake.ts 或隨機產生。
+/** 敏感 60%、對照 40%。對照組的「列」從第四輪的約 12.5% 降到 4%。 */
+const R5_MIX: ReadonlyArray<readonly [string, number]> = [
+  ['敏感:r4', 20], ['敏感:cvc', 6], ['敏感:fragment', 7], ['敏感:glued', 7], ['敏感:username_col', 7], ['敏感:leave_reason', 6], ['敏感:noname_row', 7],
+  ['對照:card', 8], ['對照:sentence', 8], ['對照:chip', 6], ['對照:row', 4], ['對照:short_number', 4], ['對照:host_col', 4], ['對照:leave_type', 3], ['對照:glued', 3],
+];
+const CONTRAST_SCENES: Record<string, number> = { card: 0, row: 1, sentence: 2, chip: 3 };
+
+function weighted(r: Rng, table: ReadonlyArray<readonly [string, number]>): string {
+  const total = table.reduce((a, [, w]) => a + w, 0);
+  let x = r.next() * total;
+  for (const [k, w] of table) { if ((x -= w) < 0) return k; }
+  return (table[table.length - 1] as readonly [string, number])[0];
+}
+
+const SURNAMES = ['chen', 'lin', 'wang', 'huang', 'lee', 'wu', 'tsai', 'liu', 'yang', 'hsu', 'chang', 'ko', 'yeh', 'chou', 'hsieh', 'kuo', 'lai', 'tseng', 'su', 'lu'];
+const GIVEN = ['amy', 'ken', 'mei', 'jason', 'grace', 'eric', 'tina', 'owen', 'iris', 'leo', 'vivian', 'hank', 'nina', 'ryan', 'sean', 'wendy'];
+function username(r: Rng): string {
+  const sn = r.pick(SURNAMES), gv = r.pick(GIVEN), ini = letters(r, r.int(1, 2)).toLowerCase();
+  switch (r.int(0, 6)) {
+    case 0: return `${ini[0]}${sn}`;
+    case 1: return `${sn}.${ini}`;
+    case 2: return `${sn}_${ini}`;
+    case 3: return `${sn}${r.digits(r.int(2, 4))}`;
+    case 4: return `${r.pick(['CORP', 'HQ', 'AD'])}\\${gv}.${sn}`;
+    case 5: return `${gv}.${sn}`;
+    default: return `${ini}${sn}${r.digits(2)}`;
+  }
+}
+function memberNo(r: Rng, confuse: number): string {
+  return r.chance(0.5) ? code(r, r.pick(SHAPES), confuse) : `${r.pick(['M', 'VIP', 'C', 'NO.'])}${r.digits(r.int(6, 9))}`;
+}
+function dateText(r: Rng): string { return r.chance(0.5) ? `2026-${String(r.int(1, 12)).padStart(2, '0')}-${String(r.int(1, 28)).padStart(2, '0')}` : `${r.int(1, 12)}/${r.int(1, 28)} ${String(r.int(8, 19)).padStart(2, '0')}:${String(r.int(0, 59)).padStart(2, '0')}`; }
+
+type Cell = { text: string; kind: TruthKind; extra?: Partial<Truth> };
+/** 沒有表頭的幾列（表頭已捲出畫面）：欄寬取該欄最寬的格子。 */
+function rowsGroup(name: string, rows: Cell[][], f: number): Group {
+  const ncol = Math.max(...rows.map((row) => row.length));
+  const colW: number[] = [];
+  for (let c = 0; c < ncol; c++) colW.push(Math.max(...rows.map((row) => (row[c] ? textWidth(row[c]!.text, f) : 0))));
+  const items: Item[] = [];
+  rows.forEach((row, ri) => {
+    let x = 0;
+    row.forEach((cell, ci) => {
+      items.push({ text: cell.text, dx: x, dy: Math.round(ri * f * 1.9), font: f, kind: cell.kind, extra: cell.extra });
+      x += (colW[ci] as number) + Math.round(f * 2);
+    });
+  });
+  return { name, items };
+}
+/** 標籤在左（同列）或在上，值在旁邊；或標籤和值在同一框（值的 kind、inline）。 */
+function labelValue(name: string, label: string, value: string, kind: TruthKind, f: number, r: Rng, extra: Partial<Truth> = {}): Group {
+  const a = r.int(0, 2);
+  if (a === 2) return { name, items: [{ text: `${label} ${value}`, dx: 0, dy: 0, font: f, kind, extra: { ...extra, ...(kind === 'text' ? {} : { inline: true }) } }] };
+  const lw = textWidth(label, f);
+  return {
+    name,
+    items: [
+      { text: label, dx: 0, dy: 0, font: f, kind: 'label' },
+      a === 0 ? { text: value, dx: lw + Math.round(f * r.int(1, 4)), dy: 0, font: f, kind, extra } : { text: value, dx: 0, dy: Math.round(f * 1.6), font: f, kind, extra },
+    ],
+  };
+}
+
+const LEAVE_TYPES = ['病假', '事假', '特休', '產假', '婚假', '喪假', '家庭照顧假', '生理假', 'Sick leave', 'Personal leave', 'Annual leave', 'Family care leave'];
+const LEAVE_REASONS = [
+  '腸胃炎就醫', '住院開刀', '產檢', '復健治療', '牙齒手術', '小孩發燒需照顧', '陪同母親回診', '確診流感在家休養', '術後回診', '心理諮商',
+  '家中長輩住院', '辦理離婚手續', '參加告別式', '搬家', '處理房屋過戶', 'Migraine, seeing a doctor', 'Prenatal checkup', 'Dental surgery', 'Physiotherapy session', 'Child is sick at home',
+];
+const HOSTS = (r: Rng) => r.pick([`web-0${r.int(1, 9)}`, `db-prod-${r.int(1, 4)}`, 'svc-backup', `ci-runner-${r.int(1, 12)}`, 'gateway', 'redis-cache', 'api-gw', 'batch-job', 'admin', 'viewer', 'editor', 'readonly', 'deploy-bot']);
+const ROLES5 = ['Admin', 'Viewer', 'Editor', '管理員', '一般使用者', '稽核', 'HR', 'Finance', 'Owner', 'Guest'];
+
+const R5_GEN: Record<string, (r: Rng, f: number, confuse: number) => Group> = {
+  // 短安全碼（password）：3 碼為主，美國運通 4 碼
+  cvc: (r, f) => labelValue('cvc', r.pick(['安全碼', 'CVC', 'CVV', 'Security code', '卡片背面末三碼', 'CVC/CVV']), r.chance(0.8) ? r.digits(3) : r.digits(4), 'password', f, r),
+  // 截斷片段（≥ 5 個字元，fragment：kind 照完整值；指引 v3.1 第 1 條，必須遮）
+  fragment: (r, f) => {
+    const k = r.int(0, 3);
+    const full = k === 0 ? fakeMobile(r) : k === 1 ? fakeEmail(r) : k === 2 ? fakeBankAccount(r) : fakeTwId(r);
+    const kind: TruthKind = (['phone', 'email', 'account', 'id_number'] as const)[k] as TruthKind;
+    const keep = Math.max(5, Math.min(full.length - 2, r.int(5, Math.max(5, full.length - 2))));
+    const text = r.chance(0.6) ? `${full.slice(0, keep)}…` : r.chance(0.5) ? `…${full.slice(full.length - keep)}` : full.slice(full.length - keep);
+    if (r.chance(0.5)) return { name: 'fragment', items: [{ text, dx: 0, dy: 0, font: f, kind, extra: { fragment: true } }] };
+    const label = (k === 0 ? ['手機', 'Mobile'] : k === 1 ? ['Email', '電子郵件'] : k === 2 ? ['帳號', 'Account'] : ['身分證字號', 'ID'])[r.int(0, 1)] as string;
+    return labelValue('fragment', label, text, kind, f, r, { fragment: true });
+  },
+  // 標籤黏著值（OCR 漏了空白或冒號）：整框是值的 kind、inline
+  glued: (r, f, confuse) => {
+    const pairs: Array<[string, () => string, TruthKind]> = [
+      ['電話', () => fakeMobile(r), 'phone'], ['手機', () => fakeMobile(r).replace(/-/g, ''), 'phone'], ['Tel', () => fakeMobile(r), 'phone'],
+      ['Email', () => fakeEmail(r), 'email'], ['帳號', () => fakeBankAccount(r), 'account'], ['會員編號', () => memberNo(r, confuse), 'account'],
+      ['EmpID', () => `E${r.digits(r.int(5, 6))}`, 'account'], ['身分證', () => fakeTwId(r), 'id_number'], ['User', () => username(r), 'account'], ['ID', () => fakeTwId(r), 'id_number'],
+    ];
+    const [label, gen, kind] = r.pick(pairs);
+    return { name: 'glued', items: [{ text: `${label}${r.chance(0.4) ? ':' : ''}${gen()}`, dx: 0, dy: 0, font: f, kind, extra: { inline: true } }] };
+  },
+  // 沒有標籤的登入帳號欄（表頭不在畫面上）：帳號｜角色｜最後登入
+  username_col: (r, f) => rowsGroup('username_col', Array.from({ length: r.int(3, 5) }, () => [
+    { text: username(r), kind: 'account' as TruthKind }, { text: r.pick(ROLES5), kind: 'text' as TruthKind }, { text: dateText(r), kind: 'text' as TruthKind },
+  ]), f),
+  // 請假原因（指引 v3.2 第 7 條）：假別 → text，事由的自由文字 → pii_value
+  leave_reason: (r, f) => {
+    if (r.chance(0.3)) return labelValue('leave_reason', r.pick(['事由', '請假原因', 'Reason']), r.pick(LEAVE_REASONS), 'pii_value', f, r);
+    const withName = r.chance(0.5);
+    return rowsGroup('leave_reason', Array.from({ length: r.int(2, 4) }, () => [
+      ...(withName ? [{ text: personName(r), kind: 'pii_value' as TruthKind }] : []),
+      { text: r.pick(LEAVE_TYPES), kind: 'text' as TruthKind }, { text: r.pick(LEAVE_REASONS), kind: 'pii_value' as TruthKind },
+    ]), f);
+  },
+  // 只有 email 或會員編號、沒有人名的敏感列
+  noname_row: (r, f, confuse) => rowsGroup('noname_row', Array.from({ length: r.int(2, 4) }, () => [
+    r.chance(0.5) ? { text: fakeEmail(r), kind: 'email' as TruthKind } : { text: memberNo(r, confuse), kind: 'account' as TruthKind },
+    { text: r.pick(PERSON_STATUS), kind: 'text' as TruthKind }, { text: dateText(r), kind: 'text' as TruthKind },
+  ]), f),
+  // 對照：標籤旁的短數字（數量、房號、桌號、頁碼）
+  short_number: (r, f) => labelValue('short_number', r.pick(['數量', 'Qty', '房號', 'Room', '樓層', 'Gate', '桌號', 'Table', '頁', 'Page', '座位', 'Seat', '分數', 'Score']), String(r.chance(0.7) ? r.int(100, 999) : r.int(1000, 9999)), 'text', f, r),
+  // 對照：主機、服務帳號、角色名稱欄
+  host_col: (r, f) => rowsGroup('host_col', Array.from({ length: r.int(3, 5) }, () => [
+    { text: HOSTS(r), kind: 'text' as TruthKind }, { text: r.pick(['production', 'staging', 'dev', '正式環境', '測試環境', 'internal']), kind: 'text' as TruthKind }, { text: dateText(r), kind: 'text' as TruthKind },
+  ]), f),
+  // 對照：只有假別、日期、時數（沒有事由）
+  leave_type: (r, f) => rowsGroup('leave_type', Array.from({ length: r.int(2, 4) }, () => [
+    { text: r.pick(LEAVE_TYPES), kind: 'text' as TruthKind }, { text: dateText(r), kind: 'text' as TruthKind }, { text: `${r.int(1, 8)} ${r.pick(['小時', 'hr'])}`, kind: 'text' as TruthKind },
+  ]), f),
+  // 對照：標籤黏著不敏感的值（訂單、數量、房號、SKU）
+  glued_contrast: (r, f, confuse) => {
+    const [label, v] = r.pick<[string, string]>([
+      ['訂單編號', code(r, r.pick(SHAPES), confuse)], ['Order#', r.digits(r.int(6, 9))], ['數量', String(r.int(1, 99))], ['Qty', String(r.int(1, 99))],
+      ['Room', String(r.int(101, 1299))], ['房號', String(r.int(101, 1299))], ['SKU', `${letters(r, 2)}-${r.digits(4)}`], ['型號', `${letters(r, 2)}${r.digits(3)}`],
+    ]);
+    return { name: 'glued', items: [{ text: `${label}${r.chance(0.4) ? ':' : ''}${v}`, dx: 0, dy: 0, font: f, kind: 'text' }] };
+  },
+};
 
 // ---------- 放置 ----------
 function overlaps(a: Rect, b: Rect, pad: number): boolean {
@@ -195,24 +332,40 @@ export function augmentScenes(scenes: Scene[], seed: number, opts: Partial<Augme
     const n = r.int(1, o.maxGroups);
     for (let gi = 0; gi < n; gi++) {
       if (sc.boxes.length + 3 > o.maxBoxesPerPage) break;
-      const shape = r.pick(SHAPES);
-      const sens = r.chance(0.5);
-      const c = code(r, shape, o.confuse);
-      const g = sens ? sensitiveGroup(r, c, f) : contrastGroup(r, c, f);
+      let g: Group, sens: boolean, shape: string;
+      if (o.profile === 'r5') {
+        const [side, what] = weighted(r, R5_MIX).split(':') as [string, string];
+        sens = side === '敏感';
+        if (what === 'r4' || what in CONTRAST_SCENES) {
+          const sh = r.pick(SHAPES);
+          const c = code(r, sh, o.confuse);
+          g = sens ? sensitiveGroup(r, c, f) : contrastGroup(r, c, f, CONTRAST_SCENES[what]);
+          shape = sh;
+        } else {
+          g = (R5_GEN[sens || what !== 'glued' ? what : 'glued_contrast'] as (r: Rng, f: number, confuse: number) => Group)(r, f, o.confuse);
+          shape = '—';
+        }
+        if (sc.boxes.length + g.items.length > o.maxBoxesPerPage) break;
+      } else {
+        shape = r.pick(SHAPES);
+        sens = r.chance(0.5);
+        const c = code(r, shape as Shape, o.confuse);
+        g = sens ? sensitiveGroup(r, c, f) : contrastGroup(r, c, f);
+      }
       const rs = place(r, sc, g, taken);
       if (!rs) { stats.placementFailed++; continue; }
       g.items.forEach((it, i) => {
         const rect = rs[i] as Rect;
         const id = `${sc.id}-aug${k++}`;
         const box: TextBox = { id, text: it.text, rect, confidence: Math.round((0.82 + r.next() * 0.17) * 1000) / 1000, fontPx: it.font };
-        const sensitive = it.kind === 'account' || it.kind === 'pii_value';
+        const sensitive = !['text', 'label', 'placeholder', 'other_amount', 'notification_meta'].includes(it.kind);
         sc.boxes.push(box);
         sc.truth[id] = { sensitive, kind: it.kind, ...(it.extra ?? {}) };
         taken.push(rect);
         stats.boxesAdded++;
       });
       inc(stats.groups, `${sens ? '敏感' : '對照'}:${g.name}`);
-      inc(stats.shapes, `${sens ? '敏感' : '對照'}:${shape}`);
+      if (shape !== '—') inc(stats.shapes, `${sens ? '敏感' : '對照'}:${shape}`);
       any = true;
     }
     if (any) stats.pagesAugmented++;

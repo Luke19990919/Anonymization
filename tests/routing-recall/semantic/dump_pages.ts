@@ -8,8 +8,11 @@
  *   b    ：src/holdout-b（標註者 B）——同上。
  *   x, y ：src/train-x、src/train-y（第二輪新增的獨立撰寫者，只看過標註指引、schema、fake）。
  *   z1, z2, z3：src/train-z1／z2／z3（第三輪新增的獨立撰寫者：通訊與通知／填寫中的表單／自由版面；隔離條件同上）。
- *   z4   ：src/train-z4（第四輪的盲測撰寫者：HR／後台管理）。**只用來評估**：不進訓練、不調規則（seed 6801）。
- * --augment [比例]：第四輪資料擴充（src/augment/inject.ts），只允許用在訓練 seed；統計寫到 <out>.augment.json。
+ *   z4   ：src/train-z4（第四輪的盲測撰寫者：HR／後台管理）。第五輪起不再是盲測（ADR-014 §9）：訓練 seed 7801，
+ *          規則調校 7811、驗證 7821；eval 6801 保留為參考集（看過失敗分析，不能用來結案）。
+ *   z5   ：src/train-z5（第五輪的盲測撰寫者：物流營運後台）。**只用來評估**：不進訓練、不調規則（seed 6901）。
+ * --augment [比例]：資料擴充（src/augment/inject.ts），只允許用在訓練 seed；統計寫到 <out>.augment.json。
+ * --augment-profile r4|r5：擴充的內容組合（預設 r4，可重現第四輪；第五輪用 r5）。
  * holdout-C 的生成器永遠不讀（凍結，語意模型完成後才在 holdout-C 上驗收一次）。
  *
  * 用法：
@@ -60,6 +63,8 @@ async function load(): Promise<{ source: string; scenes: Scene[] }> {
     case 'z3': return { source, scenes: (await import('../../../datasets/synthetic/src/train-z3/generate.js')).generateTrainZ3(seed, count) };
     // @ts-ignore 第四輪盲測撰寫者，檔案可能尚未存在
     case 'z4': return { source, scenes: (await import('../../../datasets/synthetic/src/train-z4/generate.js')).generateTrainZ4(seed, count) };
+    // @ts-ignore 第五輪盲測撰寫者，檔案可能尚未存在
+    case 'z5': return { source, scenes: (await import('../../../datasets/synthetic/src/train-z5/generate.js')).generateTrainZ5(seed, count) };
     default: throw new Error(`未知來源 ${source}（holdout-C 的生成器不可讀）`);
   }
 }
@@ -89,14 +94,17 @@ function shortFragment(sc: Scene, b: TextBox): boolean {
 }
 const { source, scenes } = await load();
 // 第四輪資料擴充：只能用在訓練 seed（評估、dev、交叉驗證、規則調校／驗證的檔案必須和第三輪逐位元組相同）
-const TRAIN_SEEDS: Record<string, number> = { a: 5101, b: 5201, x: 5301, y: 5401, z1: 7501, z2: 7601, z3: 7701 };
+// 第五輪：z4 加入訓練（seed 7801，ADR-014 §9）；z5 是盲測撰寫者，沒有訓練 seed
+const TRAIN_SEEDS: Record<string, number> = { a: 5101, b: 5201, x: 5301, y: 5401, z1: 7501, z2: 7601, z3: 7701, z4: 7801 };
 if (args.includes('--augment')) {
   const seed = Number(arg('--seed'));
   if (TRAIN_SEEDS[source] !== seed || arg('--file')) throw new Error(`--augment 只能用在訓練 seed（${source} 的訓練 seed 是 ${TRAIN_SEEDS[source] ?? '無：不進訓練'}），收到 ${seed}`);
   const rateArg = arg('--augment');
   const rate = rateArg && /^[0-9.]+$/.test(rateArg) ? Number(rateArg) : undefined;
   const { augmentScenes } = await import('../../../datasets/synthetic/src/augment/inject.js');
-  const { stats } = augmentScenes(scenes, seed, rate === undefined ? {} : { rate });
+  const profile = arg('--augment-profile') ?? 'r4';
+  if (profile !== 'r4' && profile !== 'r5') throw new Error(`未知的 --augment-profile ${profile}`);
+  const { stats } = augmentScenes(scenes, seed, { ...(rate === undefined ? {} : { rate }), profile });
   writeFileSync(out + '.augment.json', JSON.stringify(stats, null, 1));
   console.error(`[${source}] augment: ${stats.pagesAugmented}/${stats.pages} pages, +${stats.boxesAdded} boxes, placement failed ${stats.placementFailed}`);
 }

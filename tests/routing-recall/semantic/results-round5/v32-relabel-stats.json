@@ -1,0 +1,220 @@
+{
+ "note": "v32_relabel.py 修正 \\bmc\\b 之前產生；card4 在這些檔案裡都是 0 框，所以修正前後相同。z5 用原生標註（不改寫）。",
+ "a-eval": {
+  "file": "$S/r5/train/a-eval.jsonl",
+  "relabelled": {},
+  "examples": {}
+ },
+ "a": {
+  "file": "$S/r5/train/a.jsonl",
+  "relabelled": {},
+  "examples": {}
+ },
+ "b-eval": {
+  "file": "$S/r5/train/b-eval.jsonl",
+  "relabelled": {},
+  "examples": {}
+ },
+ "b": {
+  "file": "$S/r5/train/b.jsonl",
+  "relabelled": {},
+  "examples": {}
+ },
+ "dev-eval": {
+  "file": "$S/r5/train/dev-eval.jsonl",
+  "relabelled": {},
+  "examples": {}
+ },
+ "x-eval": {
+  "file": "$S/r5/train/x-eval.jsonl",
+  "relabelled": {},
+  "examples": {}
+ },
+ "x": {
+  "file": "$S/r5/train/x.jsonl",
+  "relabelled": {},
+  "examples": {}
+ },
+ "y-eval": {
+  "file": "$S/r5/train/y-eval.jsonl",
+  "relabelled": {
+   "ext": 19,
+   "ip": 41
+  },
+  "examples": {
+   "ip": [
+    "account_security｜text→account｜198.51.100.242",
+    "account_security｜text→account｜203.0.113.67",
+    "account_security｜text→account｜192.0.2.39",
+    "account_security｜text→account｜192.0.2.150",
+    "account_security｜text→account｜192.0.2.190",
+    "account_security｜text→account｜192.0.2.194",
+    "account_security｜text→account｜192.0.2.212",
+    "account_security｜text→account｜192.0.2.156"
+   ],
+   "ext": [
+    "email_inbox｜text→phone｜分機 227",
+    "email_inbox｜text→phone｜分機 273",
+    "email_open｜text→phone｜分機 469",
+    "email_open｜text→phone｜ext. 681",
+    "email_inbox｜text→phone｜分機 316",
+    "email_open｜text→phone｜分機 402",
+    "email_inbox｜text→phone｜分機 527",
+    "email_inbox｜text→phone｜ext. 221"
+   ]
+  }
+ },
+ "y": {
+  "file": "$S/r5/train/y.jsonl",
+  "relabelled": {
+   "ext": 189,
+   "ip": 410
+  },
+  "examples": {
+   "ip": [
+    "account_security｜text→account｜192.0.2.85",
+    "account_security｜text→account｜203.0.113.120",
+    "account_security｜text→account｜203.0.113.162",
+    "account_security｜text→account｜198.51.100.126",
+    "account_security｜text→account｜192.0.2.118",
+    "account_security｜text→account｜198.51.100.98",
+    "account_security｜text→account｜198.51.100.195",
+    "account_security｜text→account｜192.0.2.252"
+   ],
+   "ext": [
+    "email_open｜text→phone｜分機 445",
+    "email_mobile｜text→phone｜分機 727",
+    "email_inbox｜text→phone｜ext. 122",
+    "email_open｜text→phone｜ext. 361",
+    "email_inbox｜text→phone｜ext. 889",
+    "email_open｜text→phone｜分機 272",
+    "email_inbox｜text→phone｜分機 759",
+    "email_open｜text→phone｜分機 892"
+   ]
+  }
+ },
+ "z1-eval": {
+  "file": "$S/r5/train/z1-eval.jsonl",
+  "relabelled": {},
+  "examples": {}
+ },
+ "z1": {
+  "file": "$S/r5/train/z1.jsonl",
+  "relabelled": {},
+  "examples": {}
+ },
+ "z2-eval": {
+  "file": "$S/r5/train/z2-eval.jsonl",
+  "relabelled": {},
+  "examples": {}
+ },
+ "z2": {
+  "file": "$S/r5/train/z2.jsonl",
+  "relabelled": {},
+  "examples": {}
+ },
+ "z3-eval": {
+  "file": "$S/r5/train/z3-eval.jsonl",
+  "relabelled": {},
+  "examples": {}
+ },
+ "z3": {
+  "file": "$S/r5/train/z3.jsonl",
+  "relabelled": {},
+  "examples": {}
+ },
+ "z4-eval": {
+  "file": "$S/r5/train/z4-eval.jsonl",
+  "relabelled": {
+   "ip": 1027,
+   "label_fix": 1,
+   "leave_reason": 355,
+   "permit": 203
+  },
+  "examples": {
+   "ip": [
+    "z4_access_audit_log｜text→account｜IP 10.22.189.217 · Edge / Windows",
+    "z4_access_audit_log｜text→account｜IP 10.11.119.7 · Safari / macOS",
+    "z4_access_audit_log｜text→account｜IP 10.5.118.43 · Chrome 131 / Windows",
+    "z4_access_audit_log｜text→account｜IP 10.36.96.66 · Chrome 131 / Windows",
+    "z4_access_audit_log｜text→account｜IP 10.19.183.5 · Edge / Windows",
+    "z4_access_audit_log｜text→account｜IP 192.168.4.87 · Safari / macOS",
+    "z4_access_audit_log｜text→account｜IP 192.168.17.77 · Chrome 131 / Windows",
+    "z4_access_audit_log｜text→account｜IP 10.13.184.80 · Safari / macOS"
+   ],
+   "leave_reason": [
+    "z4_leave_queue｜text→pii_value｜搬家",
+    "z4_leave_queue｜text→pii_value｜搬家",
+    "z4_leave_queue｜text→pii_value｜辦理證件",
+    "z4_leave_queue｜text→pii_value｜參加婚禮",
+    "z4_leave_queue｜text→pii_value｜辦理證件",
+    "z4_leave_queue｜text→pii_value｜陪同家人",
+    "z4_leave_queue｜text→pii_value｜出國旅遊",
+    "z4_leave_queue｜text→pii_value｜辦理證件"
+   ],
+   "permit": [
+    "z4_foreign_staff_docs｜text→account｜勞動發事字第 4566669531 號",
+    "z4_foreign_staff_docs｜text→account｜勞動發事字第 3344716899 號",
+    "z4_foreign_staff_docs｜text→account｜勞動發事字第 4233642003 號",
+    "z4_foreign_staff_docs｜text→account｜勞動發事字第 9628423689 號",
+    "z4_foreign_staff_docs｜text→account｜勞動發事字第 1733779045 號",
+    "z4_foreign_staff_docs｜text→account｜勞動發事字第 9258632681 號",
+    "z4_foreign_staff_docs｜text→account｜勞動發事字第 7093245673 號",
+    "z4_foreign_staff_docs｜text→account｜勞動發事字第 4773255200 號"
+   ],
+   "label_fix": [
+    "z4_profile_edit_form｜input_value→label｜New phone number"
+   ]
+  }
+ },
+ "z4": {
+  "file": "$S/r5/train/z4.jsonl",
+  "relabelled": {
+   "ip": 10176,
+   "label_fix": 7,
+   "leave_reason": 4411,
+   "permit": 3101
+  },
+  "examples": {
+   "ip": [
+    "z4_access_audit_log｜text→account｜IP 10.1.69.114 · Safari / macOS",
+    "z4_access_audit_log｜text→account｜IP 10.16.251.62 · Chrome 131 / Windows",
+    "z4_access_audit_log｜text→account｜IP 10.19.114.96 · Edge / Windows",
+    "z4_access_audit_log｜text→account｜IP 10.18.82.67 · API token",
+    "z4_access_audit_log｜text→account｜IP 192.168.8.96 · Chrome 131 / Windows",
+    "z4_access_audit_log｜text→account｜IP 10.23.228.197 · Chrome 131 / Windows",
+    "z4_access_audit_log｜text→account｜IP 10.31.192.137 · Safari / macOS",
+    "z4_access_audit_log｜text→account｜IP 192.168.19.28 · Safari / macOS"
+   ],
+   "permit": [
+    "z4_foreign_staff_docs｜text→account｜勞動發事字第 0278424730 號",
+    "z4_foreign_staff_docs｜text→account｜勞動發事字第 3780908347 號",
+    "z4_foreign_staff_docs｜text→account｜勞動發事字第 7402593079 號",
+    "z4_foreign_staff_docs｜text→account｜勞動發事字第 9668015685 號",
+    "z4_foreign_staff_docs｜text→account｜勞動發事字第 7072741181 號",
+    "z4_foreign_staff_docs｜text→account｜勞動發事字第 8691721104 號",
+    "z4_foreign_staff_docs｜text→account｜勞動發事字第 5412429143 號",
+    "z4_foreign_staff_docs｜text→account｜勞動發事字第 6976623146 號"
+   ],
+   "leave_reason": [
+    "z4_leave_queue｜text→pii_value｜Wedding",
+    "z4_leave_queue｜text→pii_value｜Vacation",
+    "z4_leave_queue｜text→pii_value｜Wedding",
+    "z4_leave_queue｜text→pii_value｜Wedding",
+    "z4_leave_queue｜text→pii_value｜Wedding",
+    "z4_leave_queue｜text→pii_value｜陪同家人",
+    "z4_leave_queue｜text→pii_value｜年度休假",
+    "z4_leave_queue｜text→pii_value｜陪同家人"
+   ],
+   "label_fix": [
+    "z4_profile_edit_form｜input_value→label｜New phone number",
+    "z4_profile_edit_form｜input_value→label｜New phone number",
+    "z4_profile_edit_form｜input_value→label｜New phone number",
+    "z4_profile_edit_form｜input_value→label｜New phone number",
+    "z4_profile_edit_form｜input_value→label｜New phone number",
+    "z4_profile_edit_form｜input_value→label｜New phone number",
+    "z4_profile_edit_form｜input_value→label｜New phone number"
+   ]
+  }
+ }
+}
