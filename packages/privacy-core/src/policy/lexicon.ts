@@ -23,6 +23,21 @@ export const PII_LABELS: ReadonlyArray<readonly [PiiField, readonly string[]]> =
   ['pii_other', ['配偶', '緊急聯絡', '健保卡號', '車牌號碼', '車牌', '車號', 'licenseplate', 'plateno', '主診斷', '次診斷', '診斷名稱', '病名', '傷病名稱', '症狀', '傷病經過', '事故經過', '病因', 'diagnosis', 'symptoms']],
 ];
 
+/**
+ * 第五輪（指引 v3.2）：只在「標籤旁」或「同一欄的欄頭」才算數的短值標籤。值本身太短（#537、6918、0953），單看形狀不能判斷。
+ * X 分機欄、L 付款方式欄（完整末四碼）。由 classify.ts 第 3f 步使用。
+ */
+export const EXT_LABELS = ['分機號碼', '分機', 'ext', 'extension', 'extno'];
+export const CARD_TAIL_LABELS = ['付款方式', '支付方式', '付款卡', '扣款卡', '公司卡', '卡片', '卡別', '末四碼', '末4碼', '信用卡', 'paymentmethod', 'paidwith', 'paymentcard', 'payment', 'card', 'cardused', 'corporatecard', 'companycard', 'last4', 'lastfour', 'cardending'];
+/**
+ * 第五輪 N（指引 v3.2 第 3 條）：發給特定個人的編號 → account。只收「編號／號碼」型的標籤（停車證號、Permit no.），
+ * 不收單獨的「停車證」「門禁」，避免申請頁標題（「車位／停車證申請」）把旁邊的按鈕或日期當成值。
+ */
+export const PERSON_ISSUED_LABELS = [
+  '停車證號碼', '停車證號', '車證號碼', '門禁卡號', '門禁卡卡號', '識別證號', '員工證號', '餐卡號', '餐卡卡號', '工作許可文號', '工作許可號碼', '許可文號', '居留許可文號',
+  'permitno', 'permitnumber', 'permit#', 'parkingpermitno', 'accesscardno', 'accesscardnumber', 'badgeno', 'badgenumber', 'badge#', 'mealcardno', 'mealcardnumber', 'nhicardno', 'nhicardnumber', 'workpermitno', 'workpermitnumber',
+];
+
 /** 個資填寫頁上常見的「非個資」輸入欄位標籤；頁面被判為填寫頁時其值也要預遮。 */
 export const GENERIC_FORM_LABELS = [
   '職業', '職稱', '公司名稱', '服務單位', '年收入', '收入', '學歷', '婚姻', '婚姻狀況', '國籍', '性別', '血型', '推薦人',

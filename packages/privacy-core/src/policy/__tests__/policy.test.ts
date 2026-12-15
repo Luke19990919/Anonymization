@@ -362,3 +362,85 @@ describe('第四輪規則（§K；ADR-014 §7）', () => {
     for (const t of ['Pas5word659843', 'Matriculation no. B10668313']) expect(alone(t), t).toBe(true);
   });
 });
+
+describe('第五輪規則（指引 v3.2；ADR-014 §8、§10；§L）', () => {
+  const alone = (t: string) => maskedIds([box(t, 100, 100)]).size === 1;
+  const cat = (t: string) => classify([box(t, 100, 100)], ctx)[0]?.category;
+  const reason = (t: string) => explain([box(t, 100, 100)], ctx).decisions[0]?.reason;
+  it('V：IPv4（含私有網段、CIDR、port）、IPv6、MAC → account', () => {
+    for (const t of ['192.168.1.10', '10.0.0.1/8', '172.16.4.20:8080', 'IP 10.22.189.217 · Edge / Windows', 'Sign-in from 203.0.113.67', 'DNS 8.8.8.8', 'IP: 1.2.3.4', 'fe80::1ff:fe23:4567:890a', '2001:db8::1', 'aa:bb:cc:dd:ee:ff', 'AA-BB-CC-DD-EE-0F', '10.3B.62.240'])
+      expect(cat(t), t).toBe('account');
+  });
+  it('V 的誤遮探針：版本號、章節編號、OID、時間、瀏覽器版本不會被 V 當成 IP', () => {
+    // 其中幾個（「版本 1.2.3.4」「OID 2.5.4.3」「1.3.6.1…」）原本就會被第一輪的「語意不明金額預設遮蔽」遮掉，那不是 V 造成的；這裡只驗 V 不觸發
+    for (const t of ['v1.2.3.4', '版本 1.2.3.4', 'Version 2.10.3.100', '第 1.2.3.4 節', '§1.2.3.4', '1.2.3.4 適用範圍', 'Section 1.2.3.4', '1.3.6.1.4.1.311.21.7', 'OID 2.5.4.3', '01:40:11', '12:30', 'Chrome 131.0.6778.86', '8.8.8.8', '1.2.3.4'])
+      expect(reason(t), t).not.toBe(REASON_CODES.ACCOUNT_NETWORK_ADDRESS);
+    for (const t of ['Section 1.2.3.4', '1.2.3.4 適用範圍', '01:40:11', '12:30']) expect(alone(t), t).toBe(false);
+  });
+  it('X：同框分機 → phone；單獨的工單號、發票號、數量不遮', () => {
+    for (const t of ['分機 6918', 'ext. 2231', 'Ext 681', 'Extension: 21', '人資窗口：郭翰明（分機 6523）', '分機 1o83']) expect(cat(t), t).toBe('phone');
+    for (const t of ['#123', '#6585', '[工單 #52108] 已有新回覆', 'Invoice #48213', 'Corner Mart #2281', 'x30', 'Laundry pods x30', '星耀 X12 128GB', '分機 2', '1234'])
+      expect(alone(t), t).toBe(false);
+  });
+  it('X：分機欄、分機標籤旁的「#537」「6918」→ phone；人名卡片裡的「#537」→ phone', () => {
+    const col = [box('分機 Ext.', 100, 100), box('#537', 100, 130), box('6918', 100, 160), box('736Z', 100, 190)];
+    const m = classify(col, ctx);
+    expect(m.filter((c) => c.category === 'phone').map((c) => c.boxId).sort()).toEqual([col[1]!.id, col[2]!.id, col[3]!.id].sort());
+    const kv = [box('Ext.', 100, 100), box('#244', 100, 130)];
+    expect(maskedIds(kv).has(kv[1]!.id)).toBe(true);
+    const card = [box('Kevin Chen', 100, 100), box('Senior Engineer', 100, 125), box('#1878', 100, 150)];
+    expect(maskedIds(card).has(card[2]!.id)).toBe(true);
+  });
+  it('X 的誤遮探針：工單列表同一列的「#6585｜申請人」、看板卡片的 5 碼工單號不遮', () => {
+    const ticketRow = [box('#6585', 100, 100), box('印表機卡紙', 180, 100), box('陳雅婷', 360, 100)];
+    expect(maskedIds(ticketRow).has(ticketRow[0]!.id)).toBe(false);
+    const kanban = [box('Kevin Chen', 100, 100), box('#82654', 100, 125)];
+    expect(maskedIds(kanban).has(kanban[1]!.id)).toBe(false);
+  });
+  it('L：卡別＋完整末四碼、付款方式欄的 4 碼 → card；年份、金額、股票代號、數量不遮', () => {
+    for (const t of ['Visa 0953', 'Mastercard •• 4410', '信用卡 0953', 'JCB ending in 1234']) expect(cat(t), t).toBe('card');
+    for (const t of ['信用卡 1200 元', 'Visa 2026 年度回饋']) expect(reason(t), t).not.toBe(REASON_CODES.CARD_LAST4); // 「1200 元」原本就會被語意不明金額遮
+    for (const t of ['2330', '1234', 'Qty 1234']) expect(alone(t), t).toBe(false);
+    const col = [box('付款方式', 100, 100), box('0953', 100, 130), box('現金', 100, 160), box('Visa 4410', 100, 190)];
+    const m = classify(col, ctx);
+    expect(m.filter((c) => c.category === 'card').map((c) => c.boxId).sort()).toEqual([col[1]!.id, col[3]!.id].sort());
+    const qty = [box('數量', 100, 100), box('1234', 100, 130)];
+    expect(maskedIds(qty).has(qty[1]!.id)).toBe(false);
+  });
+  it('H：欄頭是帳號類標籤、右邊緊鄰別的欄頭（「帳號｜狀態」）時仍是欄頭；3 字元帳號與網域帳號要遮', () => {
+    const t = [box('帳號', 100, 100), box('狀態', 260, 100), box('最後登入', 400, 100), box('clu', 100, 140), box('停用', 260, 140), box('2026-03-01', 400, 140),
+      box('CORP\\hank.lee', 100, 180), box('啟用', 260, 180), box('2026-03-02', 400, 180), box('wang.yt', 100, 220), box('啟用', 260, 220), box('2026-03-03', 400, 220)];
+    const m = maskedIds(t);
+    for (const k of [3, 6, 9]) expect(m.has(t[k]!.id), t[k]!.text).toBe(true);
+    for (const k of [1, 2, 4, 7, 10]) expect(m.has(t[k]!.id), t[k]!.text).toBe(false);
+  });
+  it('H 的誤遮探針：鍵值清單（「Policy no.｜GM-981239」下一列「Policyholder｜王小明」）不當成表格欄', () => {
+    const kv = [box('Policy no.', 100, 100), box('GM-981239', 260, 100), box('Policyholder', 100, 140), box('王小明', 260, 140), box('Insured', 100, 180), box('王小華', 260, 180)];
+    const m = maskedIds(kv);
+    expect(m.has(kv[2]!.id)).toBe(false);
+    expect(m.has(kv[4]!.id)).toBe(false);
+  });
+  it('H 的誤遮探針：帳號欄裡的常見非個資短值（N/A、Yes/No、是/否、—、TBD、狀態詞）不遮', () => {
+    const probes = ['N/A', 'Yes', 'No', '是', '否', '—', 'TBD', 'Active', 'Off', 'none', '停用', 'Pending'];
+    // 第一列是真正的帳號名稱（對照：確認欄頭有接上），下面每一列是一個探針
+    const t = [box('Username', 100, 100), box('Role', 260, 100), box('Updated', 400, 100), box('clu', 100, 140), box('Viewer', 260, 140), box('03/01', 400, 140)];
+    probes.forEach((p, i) => { t.push(box(p, 100, 180 + 40 * i), box('Viewer', 260, 180 + 40 * i), box('03/01', 400, 180 + 40 * i)); });
+    const m = maskedIds(t);
+    expect(m.has(t[3]!.id), 'clu').toBe(true);
+    for (let i = 0; i < probes.length; i++) expect(m.has(t[6 + 3 * i]!.id), probes[i]).toBe(false);
+  });
+  it('H：雙語表頭「員工編號 Emp. ID」是標籤，不是值', () => {
+    expect(maskedIds([box('員工編號 Emp. ID', 100, 100)]).size).toBe(0);
+    const col = [box('員工編號 Emp. ID', 100, 100), box('N1387S4', 100, 140), box('E072l7', 100, 180)];
+    const m = maskedIds(col);
+    expect(m.has(col[0]!.id)).toBe(false);
+    expect(m.has(col[1]!.id) && m.has(col[2]!.id)).toBe(true);
+  });
+  it('N：發給個人的編號（停車證號、Permit no.、工作許可函號）→ account；申請頁標題「停車證申請」不帶動旁邊的值', () => {
+    const col = [box('Permit no.', 100, 100), box('P2026-5859', 100, 130)];
+    expect(maskedIds(col).has(col[1]!.id)).toBe(true);
+    expect(cat('勞動發事字第 1015804217 號')).toBe('account');
+    const title = [box('車位／停車證申請', 100, 100), box('Submit', 100, 140)];
+    expect(maskedIds(title).has(title[1]!.id)).toBe(false);
+  });
+});

@@ -32,10 +32,13 @@ import {
   WEAK_OTHER_LABELS,
   COMMERCE_PAGE_CUES,
   STRONG_OTHER_AMOUNT_LABELS,
+  EXT_LABELS,
+  CARD_TAIL_LABELS,
+  PERSON_ISSUED_LABELS,
   type PiiField,
 } from './lexicon.js';
 import { KEEP_REASONS, REASON_CODES } from './reasons.js';
-import { NO_LABEL_RULES, compact, containsEmbeddedName, containsSecret, detectPattern, detectPatternWide, looksLikeAddress, looksLikeName, findTerm, PLATE_RE, fuzzyFindTerm, isNumericLike, lower, parseAmount, type AmountParse, type PatternHit } from './text.js';
+import { NO_LABEL_RULES, shortDigitsValue, isLabelOnlyWithH, compact, containsEmbeddedName, containsSecret, detectPattern, detectPatternWide, looksLikeAddress, looksLikeName, findTerm, PLATE_RE, fuzzyFindTerm, isNumericLike, lower, parseAmount, type AmountParse, type PatternHit } from './text.js';
 
 export type AmountSemantic = 'balance' | 'other_amount' | 'unknown';
 
@@ -111,6 +114,8 @@ const MAX_LABEL_LEN = 28;
 const MAX_LABEL_FONT = 28;
 
 function piiFieldOf(text: string): PiiField | undefined {
+  // 第五輪 N：發給個人的編號（停車證號、門禁卡號、Permit no.、Badge no.）→ account；放在最前面，避免「門禁卡號」先命中卡號
+  if (NO_LABEL_RULES.N && findTerm(text, PERSON_ISSUED_LABELS)) return 'account';
   for (const [field, terms] of PII_LABELS) if (findTerm(text, terms)) return field;
   // R1：OCR 把標籤裡的字母讀成數字（Security c0de、M0bile、EmaiI、Pers0nal）時，換回字母再比一次
   const unconf = letterFix(text);
@@ -271,6 +276,19 @@ function valueFor(all: Info[], label: Info, accept?: (v: Info) => boolean): Info
     return c;
   }
   return undefined;
+}
+
+/** 第五輪 H：常見的非個資短值（狀態、是否、空值），帳號欄裡出現時不當成帳號。 */
+const NON_PII_SHORT = /^(?:n\/?a|na|nil|null|none|yes|no|y|n|on|off|ok|tbd|tba|todo|new|old|all|any|add|set|run|end|top|low|mid|max|min|avg|sum|qty|vip|ceo|cfo|cto|hr|it|pm|qa|ui|ux|ops|dev|uat|prd|sit|api|sso|mfa|otp|sms|pdf|csv|xls|doc|zip|jpg|png|svg|log|bak|tmp|usd|twd|ntd|jpy|eur|gbp|mon|tue|wed|thu|fri|sat|sun|jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec|am|pm|pass|fail|done|open|lock|live|beta|test|demo|edit|view|read|save|copy|more|less|next|prev|back|exit|stop|wait|hold|sick|lost|void|paid|due|sent)$/i;
+/**
+ * 第五輪 H：帳號欄（欄頭是帳號類標籤）裡的值：3 字元以上的帳號名稱（clu、sko、wang.yt）或網域帳號（CORP\hank.lee）。
+ * 排除 NON_PII_SHORT、全中文、純標點、只有大寫縮寫（HR、VIP）。
+ */
+function columnAccountValue(text: string): boolean {
+  const t = text.normalize('NFKC').trim();
+  if (/^[A-Za-z][A-Za-z0-9-]{1,15}\\[A-Za-z0-9._-]{2,}$/.test(t)) return true;
+  if (!/^[A-Za-z0-9][A-Za-z0-9._@-]{2,}$/.test(t) || !/[a-z]/.test(t)) return false;
+  return !NON_PII_SHORT.test(t);
 }
 
 /** 標籤旁的值是否像該欄位的值（避免把表格中的其他格、按鈕當成值）。 */
@@ -701,6 +719,8 @@ export function explain(rawBoxes: readonly TextBox[], rawCtx: PageContext): { de
 
   // 3b) 欄標題是個資標籤（客戶編號、Member ID、保單號碼…）：沿同欄往上找，遇到個資標籤就遮（ADR-014）。
   //     只穿過「緊密排列的格子」（相鄰兩格的垂直間隔 ≤ 4 行高），表格外的標籤不算。
+  //     第五輪 H：帳號欄的值另外接受 3 字元的帳號名稱（clu、sko）與網域帳號（CORP\hank.lee），但排除常見的非個資短值。
+  const colPlausible = (field: PiiField, v: Info): boolean => plausibleValue(field, v) || (NO_LABEL_RULES.H && field === 'account' && columnAccountValue(v.box.text));
   for (const o of all) {
     if (decided.get(o.box.id)?.action === 'mask' || o.placeholder || isAnyLabel(o) || o.compact.length === 0 || o.compact.length > 40) continue;
     const colAbove = all.filter((c) => c !== o && c.r.y + c.r.h <= o.r.y + 2 && xOverlap(c.r, o.r) > Math.min(8, 0.3 * Math.min(c.r.w, o.r.w))).sort((p, q) => q.r.y - p.r.y);
@@ -721,13 +741,28 @@ export function explain(rawBoxes: readonly TextBox[], rawCtx: PageContext): { de
       const strongValue = ['account', 'id', 'phone', 'email', 'card', 'password', 'name'].includes(c.piiLabel) || (c.piiLabel === 'birthday' && /\d{1,4}[\/.-]\d{1,2}[\/.-]\d{1,4}|\d+年\d+月/.test(o.box.text));
       if (crossedHeader && !strongValue) break;
       const field = c.piiLabel;
-      if (c.compact.length > 14 || !plausibleValue(field, o)) break;
+      if (c.compact.length > 14 || !colPlausible(field, o)) break;
+      // H 只用在值的形狀判準強的欄位；密碼、其他個資欄的值判準太寬（任何單一詞都算），不放寬
+      const hField = NO_LABEL_RULES.H && ['account', 'id', 'phone', 'email', 'card', 'birthday'].includes(field);
+      let usedH = !plausibleValue(field, o) || between.some((b) => !plausibleValue(field, b));
       // 鍵值式標籤（同列右邊緊接著就有值，例如「Passcode｜797298」）不是欄標題
       const fpc = Math.max(c.box.fontPx, c.r.h / 1.2);
-      if (rightOf(all, c, 8 * fpc).some((r) => !isAnyLabel(r) && Math.abs(r.r.h - c.r.h) <= 0.5 * c.r.h)) break;
+      // 第五輪 H：右邊緊鄰的格子如果自己底下也有一欄、而且和這一欄的第一格同列，它是另一個欄頭（「帳號｜狀態｜最後登入」），不是值。
+      // 鍵值清單（「Policy no.｜GM-981239」下一列「Policyholder｜王小明」）不算：欄頭列要有 3 格以上，而且右鄰本身不像值（沒有格式型樣式、數字少於 3 個）
+      const firstCell = between[between.length - 1] ?? o;
+      const headerRowSize = all.filter((q) => q !== c && sameRow(q, c) && Math.abs(q.r.h - c.r.h) <= 0.5 * c.r.h).length + 1;
+      const isOtherHeader = (r: Info) => headerRowSize >= 3 && !r.pattern && (r.box.text.match(/\d/g) ?? []).length < 3 &&
+        all.some((q) => q !== r && q !== firstCell && q.r.y >= r.r.y + r.r.h - 2 && xOverlap(q.r, r.r) > 0 && sameRow(q, firstCell));
+      const kvRight = rightOf(all, c, 8 * fpc).filter((r) => !isAnyLabel(r) && Math.abs(r.r.h - c.r.h) <= 0.5 * c.r.h);
+      if (kvRight.some((r) => !(hField && isOtherHeader(r)))) break;
+      if (kvRight.length > 0) usedH = true;
+      if (usedH && !hField) break;
+      // 只靠 H 才接上的帳號欄（放寬了值或欄頭判準，或欄頭是 H 才重新成為標籤的雙語表頭）：含空白的格子
+      // （表尾的「3,659 results」、說明列「資料更新時間 2026/10/08 02:00」）要本身符合格式型樣式才遮。H 關閉時本來就接得上的欄不受影響。
+      if ((usedH || (NO_LABEL_RULES.H && isLabelOnlyWithH(c.box.text))) && field === 'account' && !o.pattern && /\s/.test(o.box.text.trim())) break;
       if (field === 'name' && !looksLikeName(o.box.text)) break;
       // 同質欄：中間每一格也都要像同一種值（避免穿過別的區塊接到遠處的標籤）
-      if (between.some((b) => isAnyLabel(b) || !plausibleValue(field, b) || (field === 'name' && !looksLikeName(b.box.text)))) break;
+      if (between.some((b) => isAnyLabel(b) || !colPlausible(field, b) || (field === 'name' && !looksLikeName(b.box.text)))) break;
       // 欄標題下方第一格要對齊（左緣、右緣或中心差 < 2 個字寬）
       const first = between[between.length - 1] ?? o;
       const tol = 2 * Math.max(c.box.fontPx, first.box.fontPx);
@@ -798,20 +833,66 @@ export function explain(rawBoxes: readonly TextBox[], rawCtx: PageContext): { de
 
   // 3e) 第四輪 Bn（窄化版形狀 B）：整框是 1–3 個大寫字母接 4–5 碼（E74053），而且同一列（右邊或左邊 ≤ 25 字寬）
   //     或同一張卡片（正上方或正下方 ≤ 3 行高、左緣對齊或水平重疊）有一個人名框，才當成可識別個人的代號。
+  const nameLike = (o: Info) => !o.placeholder && ((decided.get(o.box.id)?.reason ?? '').includes('NAME') || looksLikeName(o.box.text.trim()));
+  /** 同一列（左右 ≤ rowChars 字寬）或同一張卡片（正上方或正下方 ≤ stackLines 行高、左緣對齊或水平重疊）有人名框。 */
+  const nearPersonName = (i: Info, rowChars: number, stackLines: number): boolean => {
+    const f = i.box.fontPx || i.r.h / 1.2;
+    return all.some((o) => {
+      if (o === i || !nameLike(o)) return false;
+      const vOverlap = Math.min(o.r.y + o.r.h, i.r.y + i.r.h) - Math.max(o.r.y, i.r.y) > 0.4 * Math.min(o.r.h, i.r.h);
+      const sameRow = rowChars > 0 && vOverlap && Math.min(Math.abs(i.r.x - (o.r.x + o.r.w)), Math.abs(o.r.x - (i.r.x + i.r.w))) <= rowChars * f;
+      const stacked = (Math.abs(o.r.x - i.r.x) <= 2 * f || xOverlap(o.r, i.r) > 0) && Math.abs((o.r.y + o.r.h / 2) - (i.r.y + i.r.h / 2)) <= stackLines * 1.2 * f;
+      return sameRow || stacked;
+    });
+  };
   if (NO_LABEL_RULES.Bn) {
-    const nameLike = (o: Info) => !o.placeholder && ((decided.get(o.box.id)?.reason ?? '').includes('NAME') || looksLikeName(o.box.text.trim()));
     for (const i of all) {
       if (decided.get(i.box.id)?.action === 'mask') continue;
       if (!/^[A-Z]{1,3}\d{4,5}$/.test(i.box.text.trim())) continue;
-      const f = i.box.fontPx || i.r.h / 1.2;
-      const near = all.some((o) => {
-        if (o === i || !nameLike(o)) return false;
-        const vOverlap = Math.min(o.r.y + o.r.h, i.r.y + i.r.h) - Math.max(o.r.y, i.r.y) > 0.4 * Math.min(o.r.h, i.r.h);
-        const sameRow = vOverlap && Math.min(Math.abs(i.r.x - (o.r.x + o.r.w)), Math.abs(o.r.x - (i.r.x + i.r.w))) <= 25 * f;
-        const stacked = (Math.abs(o.r.x - i.r.x) <= 2 * f || xOverlap(o.r, i.r) > 0) && Math.abs((o.r.y + o.r.h / 2) - (i.r.y + i.r.h / 2)) <= 3 * 1.2 * f;
-        return sameRow || stacked;
-      });
-      if (near) mask(i, 'account', REASON_CODES.ACCOUNT_SHAPE_NEAR_NAME, 0.6);
+      if (nearPersonName(i, 25, 3)) mask(i, 'account', REASON_CODES.ACCOUNT_SHAPE_NEAR_NAME, 0.6);
+    }
+  }
+
+  // 3f) 第五輪 X、L（指引 v3.2 第 1、2 條）：分機欄、付款方式欄的短值（#537、6918、0953）。值的形狀本身不帶答案，
+  //     只在標籤旁（右邊或下方）或同一欄的欄頭是這類標籤時才遮。欄內往下走，遇到別的標籤或連續 3 格不像值就停。
+  //     付款方式欄常混著「現金」「轉帳」，所以 L 容許連續 8 格不像值；分機欄 3 格。
+  const shortRules: Array<{ on: boolean; labels: readonly string[]; kind: 'ext' | 'last4'; cat: Category; reason: string; maxMisses: number }> = [
+    { on: NO_LABEL_RULES.X, labels: EXT_LABELS, kind: 'ext', cat: 'phone', reason: REASON_CODES.PHONE_EXTENSION, maxMisses: 3 },
+    { on: NO_LABEL_RULES.L, labels: CARD_TAIL_LABELS, kind: 'last4', cat: 'card', reason: REASON_CODES.CARD_LAST4, maxMisses: 8 },
+  ];
+  for (const rule of shortRules) {
+    if (!rule.on) continue;
+    const ok = (v: Info) => !v.placeholder && shortDigitsValue(v.box.text, rule.kind);
+    for (const h of all) {
+      if (h.compact.length === 0 || h.compact.length > 24 || /\d{2,}/.test(h.compact) || h.placeholder || !findTerm(h.box.text, rule.labels)) continue;
+      const v = valueFor(all, h, ok);
+      if (v && ok(v)) mask(v, rule.cat, rule.reason, 0.8);
+      const col = all
+        .filter((o) => o !== h && o.r.y >= h.r.y + h.r.h - 2 && xOverlap(o.r, h.r) > Math.min(8, 0.3 * Math.min(o.r.w, h.r.w)))
+        .sort((p, q) => p.r.y - q.r.y);
+      let prevBottom = h.r.y + h.r.h;
+      let misses = 0;
+      for (const o of col.slice(0, 80)) {
+        if (o.r.y - prevBottom > 4 * Math.max(o.r.h, h.r.h)) break;
+        prevBottom = Math.max(prevBottom, o.r.y + o.r.h);
+        if (ok(o)) {
+          mask(o, rule.cat, rule.reason, 0.75);
+          misses = 0;
+          continue;
+        }
+        if (isAnyLabel(o) || findTerm(o.box.text, rule.labels)) break;
+        if (++misses >= rule.maxMisses) break;
+      }
+    }
+  }
+  // 3g) 第五輪 X：人名卡片裡單獨的「#537」「#1878」（3–4 碼）。只看同一張卡片（正上方或正下方 ≤ 4 行高），
+  //     不看同一列，避免把工單列表「#6585｜申請人」的工單號當成分機。
+  if (NO_LABEL_RULES.X) {
+    for (const i of all) {
+      if (decided.get(i.box.id)?.action === 'mask') continue;
+      const t = i.box.text.normalize('NFKC').trim();
+      if (!/^#\s?[\dOolISBZ]{3,4}$/.test(t) || (t.match(/\d/g) ?? []).length < 3) continue;
+      if (nearPersonName(i, 0, 4)) mask(i, 'phone', REASON_CODES.PHONE_EXTENSION, 0.6);
     }
   }
 

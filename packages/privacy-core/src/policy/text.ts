@@ -87,9 +87,9 @@ export function twIdValid(id: string): boolean {
 export type PatternHit =
   | { kind: 'id'; reason: 'ID_TW_CHECKSUM' | 'ID_TW_FORMAT' | 'ID_TW_PARTIAL' | 'ID_FOREIGN_FORMAT' }
   | { kind: 'email'; reason: 'EMAIL_PATTERN' }
-  | { kind: 'card'; reason: 'CARD_LUHN' | 'CARD_FORMAT' | 'CARD_MASKED' }
-  | { kind: 'phone'; reason: 'PHONE_MOBILE' | 'PHONE_LANDLINE' | 'PHONE_MASKED' }
-  | { kind: 'account'; reason: 'ACCOUNT_PATTERN' | 'ACCOUNT_LONG_DIGITS' | 'ACCOUNT_MASKED' | 'ACCOUNT_SHAPE' }
+  | { kind: 'card'; reason: 'CARD_LUHN' | 'CARD_FORMAT' | 'CARD_MASKED' | 'CARD_LAST4' }
+  | { kind: 'phone'; reason: 'PHONE_MOBILE' | 'PHONE_LANDLINE' | 'PHONE_MASKED' | 'PHONE_EXTENSION' }
+  | { kind: 'account'; reason: 'ACCOUNT_PATTERN' | 'ACCOUNT_LONG_DIGITS' | 'ACCOUNT_MASKED' | 'ACCOUNT_SHAPE' | 'ACCOUNT_NETWORK_ADDRESS' | 'ACCOUNT_PERSON_ISSUED' }
   | { kind: 'password'; reason: 'PASSWORD_DOTS' };
 
 export function luhnValid(digits: string): boolean {
@@ -158,6 +158,14 @@ export function detectPatternWide(raw: string, opts: { noLabelIds?: boolean } = 
   const t = raw.normalize('NFKC');
   // R1：數字環境裡的字母混淆（971.5SS.0133、0943-SSB-398、末四碼 SS77）；email 網域的 c0m／0rg
   const fixed = numericRunFix(t);
+  // 第五輪 V（指引 v3.2 第 4、9 條）：IP 與 MAC 位址。原本只有總位數 ≥ 10 的 IP 會被當成帳號樣式，短的 IP 會被當成金額
+  if (NO_LABEL_RULES.V && (hasNetworkAddress(t) || (fixed !== t && hasNetworkAddress(fixed)))) return { kind: 'account', reason: 'ACCOUNT_NETWORK_ADDRESS' };
+  // 第五輪 X（指引 v3.2 第 1 條）：同框的分機（「分機 6918」「ext. 2231」「（分機 1o83）」）
+  if (NO_LABEL_RULES.X && EXT_INLINE_RE.test(fixed)) return { kind: 'phone', reason: 'PHONE_EXTENSION' };
+  // 第五輪 L（指引 v3.2 第 2 條）：卡別＋完整末四碼（「Visa 0953」「信用卡 0953」「Mastercard •• 4410」）
+  if (NO_LABEL_RULES.L && CARD_LAST4_INLINE_RE.test(fixed)) return { kind: 'card', reason: 'CARD_LAST4' };
+  // 第五輪 N（指引 v3.2 第 3 條）：工作許可、居留許可的函號（「勞動發事字第 1015804217 號」）
+  if (NO_LABEL_RULES.N && /勞動發事字第\s*\d{6,}\s*號|(?:work\s?permit|residence\s?permit)\s*(?:no\.?|number|#)\s*[:：]?\s*[A-Z0-9-]{6,}/i.test(fixed)) return { kind: 'account', reason: 'ACCOUNT_PERSON_ISSUED' };
   const emailFixed = fixed.replace(/@([A-Za-z0-9.-]+)/g, (_m, d: string) => '@' + d.replace(/0/g, 'o').replace(/[1|]/g, 'l'));
   for (const v of [fixed, emailFixed]) {
     if (v === t) continue;
@@ -198,7 +206,9 @@ export function detectPatternWide(raw: string, opts: { noLabelIds?: boolean } = 
   if (handle && ((handle[1] as string).match(/[a-z]/gi)?.length ?? 0) >= 1 && (handle[1] as string).length >= 4 && !/^\d{1,2}(?:am|pm)$/i.test(handle[1] as string) && !/@[a-z0-9-]+\.(?:com|org|net|tw|io)\b/i.test(t)) return { kind: 'account', reason: 'ACCOUNT_PATTERN' };
   if (/(?:add\s?me\b|加我|我的帳號(?:是)?|帳號是|my\s(?:user\s?name|handle|id)\s+is|account\s?id\s*(?:is)?)\s*[:：]?\s*@?[A-Za-z0-9][\w.-]{2,}/i.test(t)) return { kind: 'account', reason: 'ACCOUNT_PATTERN' };
   // R0b：句中或同框的「可識別個人編號」標籤＋值（employee id E46727、member # CX-428055、Member no.3379165604、Medical record no.：MRN-…）
-  if (/(?:\b(?:travel\s+document|passport|employee|staff|student|member(?:ship)?|loyalty(?:\sprogram)?|badge|household(?:\sregistration)?|enrollment|matriculation|medical\srecord|patient|customer|policy)\s*(?:id|n[o0]\.?|number|#)|職員編號|員工編號|學號|會員號|會員編號|病歷號碼?|保單號碼?|客編)\s*[:：]?\s*(?:[A-Z]{0,4}[-\s]?\d{4,}|[a-z0-9][\w.]{2,}(?:[._]|\d)[\w.]*)/i.test(fixed)) return { kind: 'account', reason: 'ACCOUNT_PATTERN' };
+  // 第五輪 H：雙語表頭「員工編號 Emp. ID」的「Emp.」不是值（原本會把表頭當成帳號遮掉，表頭也就不再是標籤）。
+  //   值的「. 或 _」後面要接英數字或是框尾（「員工編號 ken.」被截斷時仍算）；中文標籤後面可以再接英文標籤（「員工編號 Emp. IDE03B30」）
+  if (r0bLabelValue(fixed, NO_LABEL_RULES.H)) return { kind: 'account', reason: 'ACCOUNT_PATTERN' };
   // 同上，值是純字母的帳號名稱（員工編號 ihuang、Member no. esato）：值必須是框的最後一個 token
   if (/(?:\b(?:employee|staff|student|member(?:ship)?|badge|customer)\s*(?:id|n[o0]\.?|number|#)|職員編號|員工編號|會員編號|客編)\s*[:：]?\s*[a-z]{4,20}\s*$/i.test(fixed) && !/\b(?:required|optional|none|n\/a|edit|copy|hidden|unknown)\s*$/i.test(fixed)) return { kind: 'account', reason: 'ACCOUNT_PATTERN' };
   // 欄位驗證錯誤訊息回顯使用者輸入（"309-55S-" is not valid、0936 985 82 is not a valid phone number、「hsinpo」格式不符）：
@@ -240,6 +250,66 @@ export function detectPatternWide(raw: string, opts: { noLabelIds?: boolean } = 
   return undefined;
 }
 
+// ---------------- 第五輪：網路位址、分機、末四碼（指引 v3.2）----------------
+const IPV4_RE = /(?<![\d.])(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})(?:\/\d{1,2}|:\d{1,5})?(?![\d]|\.\d)/g;
+/** 點分數字前面緊接這些詞時是版本號或章節編號，不是 IP。 */
+const DOTTED_NOT_IP_BEFORE = /(?:\bv|\bver\.?|\bversion|版本|版號|\bbuild|\bfirmware|\bfw|\brelease|\bapp|\bsdk|\bapi|第|§|\bsection|\bsec\.?|\bclause|\bitem|\brule|\brfc|\boid|\bchapter|\bch\.?|條|章|節)\s*[:：]?\s*$/i;
+const DOTTED_NOT_IP_AFTER = /^\s*(?:節|條|章|款|項)/;
+/** 四段都是個位數（1.2.3.4）時，多半是版本號或章節編號：框裡要有 IP 的線索詞才算。 */
+const IP_CUE_RE = /\bip\b|ip\s?位址|位址|\baddress\b|\bhost\b|\bserver\b|\bfrom\b|來源|登入|\bdns\b|\bgateway\b|閘道/i;
+const IPV6_RE = /(?<![0-9a-f:])(?:(?:[0-9a-f]{1,4}:){7}[0-9a-f]{1,4}|(?:[0-9a-f]{1,4}:){1,7}:|(?:[0-9a-f]{1,4}:){1,6}:[0-9a-f]{1,4}|(?:[0-9a-f]{1,4}:){1,5}(?::[0-9a-f]{1,4}){1,2}|(?:[0-9a-f]{1,4}:){1,4}(?::[0-9a-f]{1,4}){1,3}|(?:[0-9a-f]{1,4}:){1,3}(?::[0-9a-f]{1,4}){1,4}|(?:[0-9a-f]{1,4}:){1,2}(?::[0-9a-f]{1,4}){1,5}|[0-9a-f]{1,4}:(?::[0-9a-f]{1,4}){1,6}|:(?::[0-9a-f]{1,4}){1,7})(?![0-9a-f:])/gi;
+const MAC_RE = /(?<![0-9a-f:-])[0-9a-f]{2}([:-])(?:[0-9a-f]{2}\1){4}[0-9a-f]{2}(?![0-9a-f:-])/i;
+
+/** IPv4（四段都 ≤ 255，可帶 /CIDR 或 :port）、IPv6、MAC。版本號、章節編號、OID（超過四段）、時間（01:40:11）不算。 */
+export function hasNetworkAddress(t: string): boolean {
+  if (MAC_RE.test(t)) return true;
+  for (const m of t.matchAll(IPV4_RE)) {
+    const oct = [m[1], m[2], m[3], m[4]].map(Number);
+    if (oct.some((o) => o > 255)) continue;
+    const before = t.slice(0, m.index);
+    if (DOTTED_NOT_IP_BEFORE.test(before) || DOTTED_NOT_IP_AFTER.test(t.slice((m.index ?? 0) + m[0].length))) continue;
+    if (oct.every((o) => o <= 9) && !IP_CUE_RE.test(t)) continue;
+    return true;
+  }
+  for (const m of t.matchAll(IPV6_RE)) {
+    const s = m[0];
+    if ((s.match(/:/g) ?? []).length >= 3 && (s.includes('::') || /[a-f]/i.test(s))) return true;
+  }
+  return false;
+}
+
+/** 同框分機：「分機 6918」「ext. 2231」「Extension: 21」「02-2345-6789 轉 123」。「x30」「X12」（數量、型號）不算。 */
+const EXT_INLINE_RE = /(?:分機|\bext\b\.?|\bextension\b|(?<=\d)\s*轉)\s*(?:no\.?|號碼)?\s*[:：#]?\s*(?=(?:[OolISBZ]*\d){2})[\dOolISBZ]{2,6}(?![\dA-Za-z]|[/.-]\d)/i;
+const CARD_BRANDS = '(?:\\bvisa\\b|master\\s?card|\\bjcb\\b|\\bamex\\b|american\\s?express|union\\s?pay|銀聯|\\bdiscover\\b|\\bdiners\\b|信用卡|金融卡|簽帳卡|公司卡|\\bdebit\\s?card\\b|\\bcredit\\s?card\\b|\\bcorporate\\s?card\\b)';
+/** 卡別＋完整末四碼；後面接年、元、點數的（「Visa 2026 年度回饋」「信用卡 1200 元」）不算。 */
+const CARD_LAST4_INLINE_RE = new RegExp(`${CARD_BRANDS}\\s*(?:[•●*·xX]{1,8}\\s*|ending(?:\\s?in)?\\s*|末四碼\\s*|尾號\\s*)?[-:：]?\\s*\\d{4}(?![\\d,.])(?!\\s*(?:年|元|點|points?\\b|pts\\b|ntd|twd|usd))`, 'i');
+/** 第五輪 X、L 的「短值」：去掉前綴後只剩 2–6（分機）或 4（末四碼）個類數字字元，OCR 混淆字母（O、l、I、S、B、Z）可以有，但真正的數字要占多數。 */
+export function shortDigitsValue(raw: string, kind: 'ext' | 'last4'): boolean {
+  // OCR 在短號碼中間多切一個空白（「8 000」「#6 691」）：去掉一個內部空白再比
+  const t = raw.normalize('NFKC').trim().replace(/^(#?\s?[\dOolIS|BZ]{1,4}) ([\dOolIS|BZ]{1,4})$/, '$1$2');
+  const body = kind === 'ext'
+    ? t.replace(/^(?:#|ext\.?|分機|x)\s*/i, '')
+    : t.replace(new RegExp(`^${CARD_BRANDS}\\s*`, 'i'), '').replace(/^(?:[•●*·xX]{1,8}|ending(?:\s?in)?|末四碼|尾號)\s*/i, '');
+  const n = kind === 'ext' ? /^[\dOolIS|BZ]{2,6}$/.test(body) : /^[\dOolIS|BZ]{4}$/.test(body);
+  if (!n) return false;
+  const digits = (body.match(/\d/g) ?? []).length;
+  return digits >= Math.max(2, body.length - 1);
+}
+export { CARD_BRANDS };
+
+const R0B_LABELS = '(?:\\b(?:travel\\s+document|passport|employee|staff|student|member(?:ship)?|loyalty(?:\\sprogram)?|badge|household(?:\\sregistration)?|enrollment|matriculation|medical\\srecord|patient|customer|policy)\\s*(?:id|n[o0]\\.?|number|#)|職員編號|員工編號|學號|會員號|會員編號|病歷號碼?|保單號碼?|客編)';
+const R0B_OLD = new RegExp(`${R0B_LABELS}\\s*[:：]?\\s*(?:[A-Z]{0,4}[-\\s]?\\d{4,}|[a-z0-9][\\w.]{2,}(?:[._]|\\d)[\\w.]*)`, 'i');
+const R0B_H = new RegExp(`${R0B_LABELS}\\s*[:：]?\\s*(?:emp(?:loyee)?\\.?\\s*(?:id|n[o0]\\.?|number)\\s*[:：]?\\s*)?(?:[A-Z]{0,4}[-\\s]?\\d{4,}|[a-z0-9][\\w.]{2,}(?:[._](?=\\w|\\s*$)|\\d)[\\w.]*)`, 'i');
+/** R0b：句中或同框的「可識別個人編號」標籤＋值。h = 第五輪 H 的版本（見 detectPatternWide 的註解）。 */
+function r0bLabelValue(fixed: string, h: boolean): boolean {
+  return (h ? R0B_H : R0B_OLD).test(fixed);
+}
+/** 第五輪 H：這個框在 H 關閉時會被 R0b 當成「標籤＋值」，H 開啟後才是單純的標籤（雙語表頭「員工編號 Emp. ID」）。 */
+export function isLabelOnlyWithH(raw: string): boolean {
+  const fixed = numericRunFix(raw.normalize('NFKC'));
+  return R0B_OLD.test(fixed) && !R0B_H.test(fixed);
+}
+
 function isPlausibleDate(s: string): boolean {
   const m = /^(\d{1,4})-(\d{1,2})-(\d{1,4})$/.exec(s);
   if (!m) return false;
@@ -248,10 +318,14 @@ function isPlausibleDate(s: string): boolean {
 }
 
 /** 不看標籤的形狀規則開關（PM 裁定啟用 A、C、D；量測用，可個別關掉）。 */
-export const NO_LABEL_RULES: { A: boolean; C: boolean; D: boolean; P: boolean; E: boolean; F: boolean; Bn: boolean } = {
+export const NO_LABEL_RULES: { A: boolean; C: boolean; D: boolean; P: boolean; E: boolean; F: boolean; Bn: boolean; X: boolean; L: boolean; V: boolean; N: boolean; H: boolean } = {
   A: true, C: true, D: true,
   // 第四輪候選（§K）：P 句中保單代號、E 多一個空白的號碼、F 使用者代號、Bn 窄化版形狀 B（旁邊有人名才遮，在 classify.ts）
   P: true, E: true, F: true, Bn: true,
+  // 第五輪（指引 v3.2，§L）：X 分機、L 完整末四碼、V IP／MAC 位址、N 發給個人的編號（同框的部分在這裡，標籤與欄頭的部分在 classify.ts）
+  X: true, L: true, V: true, N: true,
+  // 第五輪 H：欄頭是個資標籤時的欄位推導修正（classify.ts 3b）與雙語表頭「員工編號 Emp. ID」不再被當成值（PM 判準見 §L）
+  H: true,
 };
 /** 舊開關：只控制 C（連字號版本）。 */
 export function setNoLabelIdHyphen(v: boolean): void { NO_LABEL_RULES.C = v; }
