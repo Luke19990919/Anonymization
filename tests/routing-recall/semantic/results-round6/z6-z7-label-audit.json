@@ -1,0 +1,512 @@
+{
+ "design": {
+  "auditors": 4,
+  "items": 889,
+  "judged": 889,
+  "seed": 20261215,
+  "reads": "GUIDE v3.3 與自己的題目；不看標註、規則、模型",
+  "strata_per_set": {
+   "miss:account": 100,
+   "miss:password": 100,
+   "pos (each sensitive kind)": 15,
+   "neg:format_shaped": 60,
+   "neg:other": 20
+  }
+ },
+ "category_definition": {
+  "1": "稽核者判成不遮的類別（標註約定差異）",
+  "1b": "稽核者判成要遮但標 optional",
+  "2": "稽核者判成要遮且 p < 0.5（規則缺口）",
+  "3": "稽核者判成要遮且 0.5 ≤ p < 0.9（模型邊緣）"
+ },
+ "missed_strata": {
+  "z6/miss:account": {
+   "sampled": 100,
+   "total_missed": 611,
+   "categories": {
+    "1": {
+     "n": 0,
+     "auditor_kinds": {},
+     "low_confidence": 0,
+     "top10_templates": []
+    },
+    "1b": {
+     "n": 0,
+     "auditor_kinds": {},
+     "low_confidence": 0,
+     "top10_templates": []
+    },
+    "2": {
+     "n": 71,
+     "auditor_kinds": {
+      "account": 71
+     },
+     "low_confidence": 0,
+     "top10_templates": [
+      [
+       "9{3}A9{5}",
+       40
+      ],
+      [
+       "A-9{4}",
+       3
+      ],
+      [
+       "a9{7}",
+       3
+      ],
+      [
+       "9{4}A9{4}",
+       2
+      ],
+      [
+       "a.a{3}",
+       2
+      ],
+      [
+       "A9A9{3}A{2}",
+       1
+      ],
+      [
+       "9{2}:9{2}:9A:A9",
+       1
+      ],
+      [
+       "A{2}:A{2}:9{2}:9{2}",
+       1
+      ],
+      [
+       "{\"a{2}\":\"9{4}-9{2}-9{2}A9{2}:9{2}:9{2}A\",\"a{5}\":\"a.a{3}9{2}\",",
+       1
+      ],
+      [
+       "9{4}-9{2}-9{2} 9{2}:9{2}:9{2} a{3}=A9{6} A{4} a{7}",
+       1
+      ]
+     ],
+     "p_lt_0.1": 52,
+     "p_0.1_0.5": 19
+    },
+    "3": {
+     "n": 29,
+     "auditor_kinds": {
+      "account": 29
+     },
+     "low_confidence": 1,
+     "top10_templates": [
+      [
+       "a9{7}",
+       9
+      ],
+      [
+       "9{4}A9{4}",
+       9
+      ],
+      [
+       "A-9{4}",
+       2
+      ],
+      [
+       "9{3}A{3}9{2}",
+       1
+      ],
+      [
+       "9{2}:9{2}:9{2}  中{2} a9{7} a{5} a{7}",
+       1
+      ],
+      [
+       "9{4}-9{2}-9{2} 9{2}:9{2}:9{2} a{3}=A9{5} A{4} a{7}",
+       1
+      ],
+      [
+       "a.a{3}",
+       1
+      ],
+      [
+       "9{2}A9{5}",
+       1
+      ],
+      [
+       "9{2}:9{2}:9{2}  aA9{6} a{8} a{3} (9)",
+       1
+      ],
+      [
+       "A9{3}-9{4}",
+       1
+      ]
+     ]
+    }
+   }
+  },
+  "z6/miss:password": {
+   "sampled": 100,
+   "total_missed": 139,
+   "categories": {
+    "1": {
+     "n": 4,
+     "auditor_kinds": {
+      "text": 4
+     },
+     "low_confidence": 4,
+     "top10_templates": [
+      [
+       "9{8}A9",
+       2
+      ],
+      [
+       "9{7}A{2}9",
+       2
+      ]
+     ]
+    },
+    "1b": {
+     "n": 0,
+     "auditor_kinds": {},
+     "low_confidence": 0,
+     "top10_templates": []
+    },
+    "2": {
+     "n": 74,
+     "auditor_kinds": {
+      "password": 74
+     },
+     "low_confidence": 21,
+     "top10_templates": [
+      [
+       "9{4}",
+       44
+      ],
+      [
+       "中{3}，中{3} 9{4}",
+       9
+      ],
+      [
+       "《中{5}》 中{3} A-9{2} · 中{3} 9{6}",
+       6
+      ],
+      [
+       "9{8}A9",
+       3
+      ],
+      [
+       "《中{6}》 中{3} A-9{2} · 中{3} 9{6}",
+       2
+      ],
+      [
+       "9 9{3}",
+       2
+      ],
+      [
+       "《中{8}》 中{3} A-9{2} · 中{3} 9{6}",
+       1
+      ],
+      [
+       "-----A{5} A{7} A{3}----- A{4}9{4}a9a9a9…",
+       1
+      ],
+      [
+       "Aa{5} a{12} a{4} 9A{2}9-9A9A-9{2}A{2}",
+       1
+      ],
+      [
+       "-----A{5} A{7} A{3}----- A{4}a9{6}a9{2}…",
+       1
+      ]
+     ],
+     "p_lt_0.1": 37,
+     "p_0.1_0.5": 37
+    },
+    "3": {
+     "n": 22,
+     "auditor_kinds": {
+      "password": 22
+     },
+     "low_confidence": 4,
+     "top10_templates": [
+      [
+       "9{4}",
+       21
+      ],
+      [
+       "9A9{2}",
+       1
+      ]
+     ]
+    }
+   }
+  },
+  "z7/miss:account": {
+   "sampled": 100,
+   "total_missed": 3158,
+   "categories": {
+    "1": {
+     "n": 0,
+     "auditor_kinds": {},
+     "low_confidence": 0,
+     "top10_templates": []
+    },
+    "1b": {
+     "n": 0,
+     "auditor_kinds": {},
+     "low_confidence": 0,
+     "top10_templates": []
+    },
+    "2": {
+     "n": 92,
+     "auditor_kinds": {
+      "account": 92
+     },
+     "low_confidence": 7,
+     "top10_templates": [
+      [
+       "A-9{2}A-9",
+       14
+      ],
+      [
+       "A中9{2}A-9",
+       13
+      ],
+      [
+       "A9{2}-9",
+       10
+      ],
+      [
+       "A-9{3}",
+       10
+      ],
+      [
+       "9{2}A-9",
+       8
+      ],
+      [
+       "A中9A-9",
+       7
+      ],
+      [
+       "9A-9",
+       6
+      ],
+      [
+       "A9-9",
+       6
+      ],
+      [
+       "9A-9 中{4}",
+       2
+      ],
+      [
+       "A{2}9{3}",
+       2
+      ]
+     ],
+     "p_lt_0.1": 73,
+     "p_0.1_0.5": 19
+    },
+    "3": {
+     "n": 8,
+     "auditor_kinds": {
+      "account": 8
+     },
+     "low_confidence": 0,
+     "top10_templates": [
+      [
+       "A9{5}",
+       2
+      ],
+      [
+       "A-9{3}",
+       1
+      ],
+      [
+       "A9{4}",
+       1
+      ],
+      [
+       "A9{2}-9",
+       1
+      ],
+      [
+       "A中9{2}A-9 中{3}",
+       1
+      ],
+      [
+       "A9-9",
+       1
+      ],
+      [
+       "9{2}A9A{2}9{5}A9{2}",
+       1
+      ]
+     ]
+    }
+   }
+  },
+  "z7/miss:password": {
+   "sampled": 100,
+   "total_missed": 112,
+   "categories": {
+    "1": {
+     "n": 0,
+     "auditor_kinds": {},
+     "low_confidence": 0,
+     "top10_templates": []
+    },
+    "1b": {
+     "n": 0,
+     "auditor_kinds": {},
+     "low_confidence": 0,
+     "top10_templates": []
+    },
+    "2": {
+     "n": 61,
+     "auditor_kinds": {
+      "password": 61
+     },
+     "low_confidence": 0,
+     "top10_templates": [
+      [
+       "中{2}：中{7} 9{4} (中 9{4})",
+       22
+      ],
+      [
+       "中{2}：中{7} 9{4} (中 9{3})",
+       17
+      ],
+      [
+       "9{3} 9{3}",
+       12
+      ],
+      [
+       "9{4}",
+       10
+      ]
+     ],
+     "p_lt_0.1": 47,
+     "p_0.1_0.5": 14
+    },
+    "3": {
+     "n": 39,
+     "auditor_kinds": {
+      "password": 39
+     },
+     "low_confidence": 0,
+     "top10_templates": [
+      [
+       "9{4}",
+       18
+      ],
+      [
+       "9{3} 9{3}",
+       13
+      ],
+      [
+       "Aa{7}: a{4} a{4} a{5} a{2} 9{4} (Aa 9{4})",
+       5
+      ],
+      [
+       "Aa{7}: a{4} a{4} a{5} a{2} 9{4} (Aa 9{3})",
+       3
+      ]
+     ]
+    }
+   }
+  }
+ },
+ "estimate_boxes": {
+  "z6": {
+   "1": 5.5600000000000005,
+   "1b": 0.0,
+   "2": 536.67,
+   "3": 207.77
+  },
+  "z7": {
+   "1": 0.0,
+   "1b": 0.0,
+   "2": 2973.6800000000003,
+   "3": 296.32
+  }
+ },
+ "disagreement_general_strata": {
+  "z6": {
+   "n": 244,
+   "sens_disagree": 0.00819672131147541,
+   "fmt_disagree": 0.00819672131147541,
+   "pos_to_keep": 0,
+   "neg_to_sens": 2
+  },
+  "z7": {
+   "n": 245,
+   "sens_disagree": 0.0653061224489796,
+   "fmt_disagree": 0.0,
+   "pos_to_keep": 16,
+   "neg_to_sens": 0
+  }
+ },
+ "shape_groups": {
+  "unit_number/z6": {
+   "n": 5,
+   "writer_kinds": {
+    "account": 5
+   },
+   "auditor_kinds": {
+    "account": 5
+   },
+   "item_agreement": 5,
+   "confidence": {
+    "medium": 5
+   },
+   "says_guide_unclear": 0,
+   "citations": {
+    "v3.2第3條": 5
+   }
+  },
+  "unit_number/z7": {
+   "n": 85,
+   "writer_kinds": {
+    "account": 78,
+    "input_value": 3,
+    "text": 4
+   },
+   "auditor_kinds": {
+    "account": 78,
+    "input_value": 3,
+    "text": 4
+   },
+   "item_agreement": 85,
+   "confidence": {
+    "medium": 69,
+    "low": 9,
+    "high": 7
+   },
+   "says_guide_unclear": 9,
+   "citations": {
+    "v3第1條": 51,
+    "v31": 19,
+    "v3.2第3條": 6,
+    "v3.23": 4,
+    "v3.3第1條": 2,
+    "v3.3第3條": 2,
+    "v3.31": 1
+   }
+  },
+  "student_exam_id/z6": {
+   "n": 65,
+   "writer_kinds": {
+    "account": 65
+   },
+   "auditor_kinds": {
+    "account": 65
+   },
+   "item_agreement": 65,
+   "confidence": {
+    "high": 65
+   },
+   "says_guide_unclear": 0,
+   "citations": {
+    "v3第1條": 49,
+    "v31": 16
+   }
+  }
+ },
+ "template_legend": "9 = 數字、A = 大寫、a = 小寫、中 = 漢字；{n} = 連續 n 個"
+}

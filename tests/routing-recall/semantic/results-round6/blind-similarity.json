@@ -1,0 +1,58 @@
+{
+ "old_generators": [
+  "dev",
+  "holdout",
+  "holdout-b",
+  "train-x",
+  "train-y",
+  "train-z1",
+  "train-z2",
+  "train-z3",
+  "train-z4",
+  "train-z5",
+  "scratchpad/gen_backup.ts"
+ ],
+ "n_old_strings": 7431,
+ "train-z6": {
+  "n_strings": 805,
+  "string_overlap_ratio": 0.1478,
+  "n_idents": 474,
+  "ident_in_y_ratio": 0.1814,
+  "ident_jaccard_y": 0.0783,
+  "by_source": {
+   "dev": 0.0062,
+   "holdout": 0.0236,
+   "holdout-b": 0.0348,
+   "train-x": 0.0286,
+   "train-y": 0.0609,
+   "train-z1": 0.0311,
+   "train-z2": 0.036,
+   "train-z3": 0.0509,
+   "train-z4": 0.0609,
+   "train-z5": 0.0472,
+   "gen_backup.ts": 0.0559
+  }
+ },
+ "train-z7": {
+  "n_strings": 1049,
+  "string_overlap_ratio": 0.1754,
+  "n_idents": 779,
+  "ident_in_y_ratio": 0.1913,
+  "ident_jaccard_y": 0.1111,
+  "by_source": {
+   "dev": 0.0029,
+   "holdout": 0.0257,
+   "holdout-b": 0.0353,
+   "train-x": 0.0133,
+   "train-y": 0.061,
+   "train-z1": 0.061,
+   "train-z2": 0.0467,
+   "train-z3": 0.0601,
+   "train-z4": 0.0686,
+   "train-z5": 0.0696,
+   "gen_backup.ts": 0.0591
+  }
+ },
+ "rule": "降級條件：z7 自述讀過舊生成器，或 z7 的字串重疊比例 > 2 × z6",
+ "z7_over_2x_z6": false
+}

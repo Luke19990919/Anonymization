@@ -1,0 +1,47 @@
+{
+ "note": "模型數字 19:05 鎖定之後才改（§M.2）：z6 私鑰標頭改成執行期拼接；z6、z7 只改型別（exactOptionalPropertyTypes、Lang[]）。重新匯出的 eval 逐位元組相同。",
+ "changed": {
+  "datasets/synthetic/src/train-z6/generate.ts": {
+   "before": "1ac7d4afe9a0da5fd1f6b67ea4e04101d017816adc1140aa83a7e366ae273478",
+   "after": "f17a97f7608ce0ddd58062a7007c6fed722d37a3df8dd056ffdc128363249db5"
+  },
+  "datasets/synthetic/src/train-z7/core.ts": {
+   "before": "5d3dc7b949db8060218639882686027155275dcb6f3b8acd69318346bfabe548",
+   "after": "42cc3ca994f7b1d4e92dff4ff2c5ec2a31423f85ee12e9e0f41fa2adeffc2fb1"
+  },
+  "datasets/synthetic/src/train-z7/generate.ts": {
+   "before": "5d02f049441aa91203b802971d40f40c841a6499135476ae91d1c9e8cf3184d6",
+   "after": "26c9c238090a9fa62b74e66ea502d4685196d8193f45a12e159d6ee4b3c540a2"
+  }
+ },
+ "unchanged": [
+  "datasets/synthetic/src/train-z6/README.md",
+  "datasets/synthetic/src/train-z6/cli.ts",
+  "datasets/synthetic/src/train-z7/README.md",
+  "datasets/synthetic/src/train-z7/cli.ts",
+  "datasets/synthetic/src/train-z7/community.ts",
+  "datasets/synthetic/src/train-z7/community2.ts",
+  "datasets/synthetic/src/train-z7/community3.ts",
+  "datasets/synthetic/src/train-z7/data.ts",
+  "datasets/synthetic/src/train-z7/hotel.ts",
+  "datasets/synthetic/src/train-z7/hotel2.ts",
+  "datasets/synthetic/src/train-z7/hotel3.ts",
+  "datasets/synthetic/src/train-z7/shell.ts"
+ ],
+ "eval_v32_sha256_identical": {
+  "z6-eval (8601, 600 pages, 55004 boxes)": "d2453b184351efd2cb47a2ed69ff5fcb08698bb1e57c9b4e90428b47e4fea27e",
+  "z7-eval (8701, 600 pages, 74465 boxes)": "d1dff440f0fc3fe57524c7b12be136477d4d8ca1b3c298b015615c820471f6ca"
+ },
+ "tsc_errors": {
+  "before": {
+   "z5 (baseline)": 0,
+   "z6": 2,
+   "z7": 8
+  },
+  "after": {
+   "z5 (baseline)": 0,
+   "z6": 0,
+   "z7": 0
+  }
+ }
+}

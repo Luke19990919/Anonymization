@@ -25,8 +25,8 @@ export type AugmentOptions = {
   maxBoxesPerPage: number;
   /** 代號帶 OCR 混淆（O/0、l/1、S/5、B/8）的機率。 */
   confuse: number;
-  /** r4：第四輪的組合（預設，可重現第四輪的訓練檔）；r5：第五輪的組合（§L，ADR-014 §9 第 3 條）。 */
-  profile: 'r4' | 'r5';
+  /** r4：第四輪的組合（預設，可重現第四輪的訓練檔）；r5：第五輪的組合（§L，ADR-014 §9 第 3 條）；r6：第六輪（§M.5，ADR-014 §11）。 */
+  profile: 'r4' | 'r5' | 'r6';
 };
 export const AUGMENT_DEFAULTS: AugmentOptions = { rate: 0.4, maxGroups: 3, maxBoxesPerPage: 760, confuse: 0.12, profile: 'r4' };
 
@@ -294,6 +294,81 @@ const R5_GEN: Record<string, (r: Rng, f: number, confuse: number) => Group> = {
   },
 };
 
+// ---------- 第六輪（profile r6）：上下文對照與指引 v3.3 的類別（§M.5；ADR-014 §11） ----------
+// 參考的是類別，不是實例：句子、標籤、號碼都自己寫或隨機產生；不使用 dev、z2、z6、z7 的任何字串。
+// r5 的組合照舊（權重縮成約 70%），加上：
+//   對照 chat_pair：一則帶個資的訊息（敏感、inline）旁邊接一則一般回覆（text）——一般回覆不該因為鄰近個資而被遮
+//   對照 audit_pair：同句型的稽核行，操作者是使用者帳號（account、inline）或系統／排程（text）
+//   敏感 v33：裝置識別碼（account）、取件碼與交貨 PIN（password）、加油卡與車隊卡（card）、API 金鑰（password）
+//   對照 v33_thing：資產標籤、型號、HS 稅則號、授權碼、車隊編號（text）
+const R6_MIX: ReadonlyArray<readonly [string, number]> = [
+  ...R5_MIX.map(([k, w]) => [k, w * 0.7] as const),
+  ['對照:chat_pair', 8], ['對照:audit_pair', 7], ['敏感:v33', 8], ['對照:v33_thing', 7],
+];
+const REPLIES = [
+  '收到，謝謝', '好喔，我晚點看', '沒問題，週五前處理', '了解，已轉給同事', '可以，照這樣辦', '我這邊確認過了', '辛苦了！', '稍等，我查一下',
+  'OK, thanks!', 'Got it, will check later', 'Sounds good to me', 'Noted, I will follow up', 'Sure, no problem', 'Thanks, received', 'Let me look into it',
+  '明早開會再討論', '先這樣，有問題再說', '已更新，麻煩再看一次', '這週比較忙，下週回覆', '同意這個做法',
+];
+function piiMessage(r: Rng, confuse: number): Cell {
+  switch (r.int(0, 4)) {
+    case 0: return { text: r.pick(['我的手機是 ', '電話 ', 'Call me at ', '聯絡電話：']) + fakeMobile(r), kind: 'phone', extra: { inline: true } };
+    case 1: return { text: r.pick(['寄到 ', 'Email me at ', '信箱：', 'my email is ']) + fakeEmail(r), kind: 'email', extra: { inline: true } };
+    case 2: return { text: r.pick(['匯到 ', '帳號 ', 'Account no. ', '轉帳到 ']) + fakeBankAccount(r), kind: 'account', extra: { inline: true } };
+    case 3: return { text: r.pick(['會員編號 ', 'Member ID ', '我的編號是 ']) + memberNo(r, confuse), kind: 'account', extra: { inline: true } };
+    default: return { text: r.pick(['身分證 ', 'ID: ', '證號 ']) + fakeTwId(r), kind: 'id_number', extra: { inline: true } };
+  }
+}
+const PERMS = ['匯出報表', '管理排班', '檢視薪資', 'Edit roster', 'Export data', 'Approve leave', '重設密碼', 'Manage devices'];
+const ROLES6 = ['管理員', '稽核人員', '一般使用者', 'Supervisor', 'Read-only', 'Operator'];
+const SYSTEM_ACTORS = ['系統', '排程工作', '自動同步', 'System', 'Scheduler', 'Auto-sync', 'Batch job', 'Integration'];
+function auditLine(r: Rng, actor: string, d: string): string {
+  switch (r.int(0, 3)) {
+    case 0: return `${actor} 於 ${d} 將「${r.pick(PERMS)}」加入「${r.pick(ROLES6)}」`;
+    case 1: return `${d} ${actor} ${r.pick(['exported', 'updated', 'archived', 'approved'])} ${r.int(2, 40)} ${r.pick(['records', 'reports', 'items'])}`;
+    case 2: return `${actor} ${r.pick(['停用了', '啟用了', '更新了'])}「${r.pick(PERMS)}」權限`;
+    default: return `[${d}] ${actor}: ${r.pick(['login ok', 'export done', 'role changed', 'sync completed'])}`;
+  }
+}
+/** HS 稅則的章（01–97）。 */
+function hsChapter(r: Rng): string { return String(r.int(1, 97)).padStart(2, '0'); }
+const R6_GEN: Record<string, (r: Rng, f: number, confuse: number) => Group> = {
+  chat_pair: (r, f, confuse) => {
+    const rows: Cell[][] = [];
+    const n = r.int(2, 3);
+    const piiAt = r.int(0, n - 1);
+    for (let i = 0; i < n; i++) rows.push([i === piiAt ? piiMessage(r, confuse) : { text: r.pick(REPLIES), kind: 'text' }]);
+    return rowsGroup('chat_pair', rows, f);
+  },
+  audit_pair: (r, f) => rowsGroup('audit_pair', Array.from({ length: r.int(2, 4) }, () => {
+    const user = r.chance(0.5);
+    const text = auditLine(r, user ? username(r) : r.pick(SYSTEM_ACTORS), dateText(r));
+    return [user ? { text, kind: 'account' as TruthKind, extra: { inline: true } } : { text, kind: 'text' as TruthKind }];
+  }), f),
+  v33: (r, f) => {
+    switch (r.int(0, 3)) {
+      case 0: {
+        const [label, value] = r.pick<[string, () => string]>([
+          ['IMEI', () => `35${r.digits(13)}`], ['ICCID', () => `8988${r.digits(r.int(15, 16))}`], ['裝置序號', () => `${letters(r, 2)}${r.digits(6)}${letters(r, 2)}`],
+          ['S/N', () => `${letters(r, 3)}${r.digits(7)}`], ['車機 ID', () => `TU-${r.digits(6)}`], ['Device ID', () => `${letters(r, 2)}${r.digits(8)}`],
+        ]);
+        return labelValue('v33', label, value(), 'account', f, r);
+      }
+      case 1: return labelValue('v33', r.pick(['取件碼', '取貨密碼', '交貨 PIN', 'Pickup code', 'Locker PIN']), r.digits(r.int(4, 6)), 'password', f, r);
+      case 2: return labelValue('v33', r.pick(['加油卡', '車隊卡', 'Fleet card', 'Fuel card']), r.chance(0.5) ? `${r.digits(4)} ${r.digits(4)} ${r.digits(4)} ${r.digits(4)}` : `•••• ${r.digits(4)}`, 'card', f, r);
+      default: return labelValue('v33', r.pick(['API key', 'Secret key', 'Token', '金鑰']), r.chance(0.5) ? `sk_live_${letters(r, 6)}${r.digits(6)}`.toLowerCase() : `key_••••••${letters(r, 2)}${r.digits(2)}`, 'password', f, r);
+    }
+  },
+  v33_thing: (r, f) => {
+    const [label, value] = r.pick<[string, () => string]>([
+      ['資產標籤', () => `AT-${r.digits(5)}`], ['Asset tag', () => `IT-${r.digits(6)}`], ['型號', () => `${letters(r, 2)}-${r.digits(4)}`], ['Model', () => `${letters(r, 3)}${r.digits(3)}`],
+      ['HS Code', () => `${hsChapter(r)}${r.digits(2)}.${r.digits(2)}.${r.digits(2)}.${r.digits(2)}-${r.digits(1)}`], ['稅則號別', () => `${hsChapter(r)}${r.digits(2)}.${r.digits(2)}`],
+      ['授權碼', () => `${letters(r, 1)}${r.digits(5)}`], ['Auth code', () => `${letters(r, 2)}${r.digits(4)}`], ['車隊編號', () => `FL-${r.digits(3)}`], ['Fleet no.', () => `${letters(r, 2)}-${r.digits(3)}`],
+    ]);
+    return labelValue('v33_thing', label, value(), 'text', f, r);
+  },
+};
+
 // ---------- 放置 ----------
 function overlaps(a: Rect, b: Rect, pad: number): boolean {
   return a.x < b.x + b.w + pad && b.x < a.x + a.w + pad && a.y < b.y + b.h + pad && b.y < a.y + a.h + pad;
@@ -333,10 +408,13 @@ export function augmentScenes(scenes: Scene[], seed: number, opts: Partial<Augme
     for (let gi = 0; gi < n; gi++) {
       if (sc.boxes.length + 3 > o.maxBoxesPerPage) break;
       let g: Group, sens: boolean, shape: string;
-      if (o.profile === 'r5') {
-        const [side, what] = weighted(r, R5_MIX).split(':') as [string, string];
+      if (o.profile === 'r5' || o.profile === 'r6') {
+        const [side, what] = weighted(r, o.profile === 'r6' ? R6_MIX : R5_MIX).split(':') as [string, string];
         sens = side === '敏感';
-        if (what === 'r4' || what in CONTRAST_SCENES) {
+        if (what in R6_GEN) {
+          g = (R6_GEN[what] as (r: Rng, f: number, confuse: number) => Group)(r, f, o.confuse);
+          shape = '—';
+        } else if (what === 'r4' || what in CONTRAST_SCENES) {
           const sh = r.pick(SHAPES);
           const c = code(r, sh, o.confuse);
           g = sens ? sensitiveGroup(r, c, f) : contrastGroup(r, c, f, CONTRAST_SCENES[what]);
