@@ -1,0 +1,31 @@
+[15:22] PM 放行 GPU（三方確認：核心、前端、QA）
+[15:22] start main-6k (沒有 checkpoint)
+[16:15] pause requested（PM 15:57：讓 main 的訓練跑完，評估前停；最晚 16:23:30 強制停）
+[16:21:23] training process 50814 stopped (main-6k; train done, final checkpoint saved; evaluation deferred; ckpt.pt written 16:21:22)
+[16:21] paused main-6k (ckpt step 8922/8922)
+[17:20] resume（使用者回來、電腦醒了；三方再次確認 GPU；PM 指示接續）
+[17:20] start main-6k (ckpt step 8922/8922)
+[17:22] end main-6k
+[17:22] start logo-z2-6k (沒有 checkpoint)
+[18:12] end logo-z2-6k
+[18:12] start logo-z3-6k (沒有 checkpoint)
+[19:03] end logo-z3-6k
+[19:03] start z6-eval main-6k
+[19:03] end z6-eval main-6k
+[19:03] start z7-eval main-6k
+[19:04] end z7-eval main-6k
+[19:04] start z6-eval logo-z2-6k
+[19:04] end z6-eval logo-z2-6k
+[19:04] start z7-eval logo-z2-6k
+[19:04] end z7-eval logo-z2-6k
+[19:04] start z6-eval logo-z3-6k
+[19:04] end z6-eval logo-z3-6k
+[19:04] start z7-eval logo-z3-6k
+[19:04] end z7-eval logo-z3-6k
+[19:04] start main-6k-drop (沒有 checkpoint)
+[20:01] end main-6k-drop
+[20:01] start z6-eval main-6k-drop
+[20:01] end z6-eval main-6k-drop
+[20:01] start z7-eval main-6k-drop
+[20:01] end z7-eval main-6k-drop
+[20:02] GPU 釋放（第六輪鏈結束：main、LOGO×2、drop、盲測評估都完成）

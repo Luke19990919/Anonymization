@@ -1,0 +1,21 @@
+2026-12-15 13:04:38
+4c4fefcca094258ec329cd656fc8790b2d4312ede8b9b3b9a014ed2561be3153  datasets/synthetic/src/train-z7/README.md
+37cb9d5bcea880da6eac8fb2dab70ff21c49bff2a328606e72ac6d6fa5695293  datasets/synthetic/src/train-z7/cli.ts
+ad71918f84ec97bd8e028fd84a51e22e40570fa14cea12b99d6423963ad50047  datasets/synthetic/src/train-z7/community.ts
+0154ae8ffc5066710a807eadbb5eb840fb76f631350e33ea55c77e902f2d3040  datasets/synthetic/src/train-z7/community2.ts
+b249f04941003ea320c229bf70a1398c6b4e416722f8f82b7351e85d17c7eb4d  datasets/synthetic/src/train-z7/community3.ts
+5d3dc7b949db8060218639882686027155275dcb6f3b8acd69318346bfabe548  datasets/synthetic/src/train-z7/core.ts
+d70eb365cc06d1b32d3c61ba25a0d557e46b05b52e3c9c0ad6c50fb304045c85  datasets/synthetic/src/train-z7/data.ts
+5d02f049441aa91203b802971d40f40c841a6499135476ae91d1c9e8cf3184d6  datasets/synthetic/src/train-z7/generate.ts
+6d42739359371f87cc276d80b133219fee962afefe455fa0c7c9dd797a7eaf27  datasets/synthetic/src/train-z7/hotel.ts
+fd832532c2fc0486d3b9128530df6ec3a24bc7aa815b0be8b58495ff8d6440b9  datasets/synthetic/src/train-z7/hotel2.ts
+980ef627cd90914db93ef39caae383cf0440fa3c8bc8ee5a2a60281627302670  datasets/synthetic/src/train-z7/hotel3.ts
+a5eb6143f58422991007c00ccf7e49a96ed7c0132e0ad26935faea91d032c19d  datasets/synthetic/src/train-z7/shell.ts
+
+# 盲測等級判定（2026-12-15 13:32:56；模型數字鎖定之前；PM 13:05 的判準）
+# (a) 自述（13:06，原文在 r6/z7-selfreport.txt）：沒有讀過共用 scratchpad 裡別人的檔案、gen_backup.ts 或任何生成器 → 不降級
+# (b) 字串常值重疊（長度 ≥ 6，排除 fake.ts／schema.ts；舊生成器 = dev、holdout、holdout-b、train-x、y、z1–z5、gen_backup.ts；holdout-c 不讀）：
+#     z6 0.1478（805 個字串）、z7 0.1754（1049 個字串）→ z7／z6 = 1.19 < 2 → 不降級
+#     和 y 的識別字重疊：z6 in-y 0.1814、Jaccard 0.0783；z7 in-y 0.1913、Jaccard 0.1111
+#     z7 和 gen_backup.ts 的重疊 0.0591，z6 是 0.0559（相近，沒有異常）
+# 結論：z7 維持「完整盲測」。腳本 r6/blindcheck/similarity.py，結果 r6/blindcheck/similarity.json

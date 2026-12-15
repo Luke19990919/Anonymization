@@ -1,0 +1,78 @@
+{
+ "main-6k": {
+  "phone": {
+   "n": 40,
+   "with_flag": 40,
+   "hidden": 25,
+   "hidden_median_p": 0.9684984087944031
+  },
+  "email": {
+   "n": 40,
+   "with_flag": 40,
+   "hidden": 40,
+   "hidden_median_p": 0.9998378455638885
+  },
+  "id_number": {
+   "n": 40,
+   "with_flag": 40,
+   "hidden": 27,
+   "hidden_median_p": 0.9791968166828156
+  },
+  "card": {
+   "n": 40,
+   "with_flag": 38,
+   "hidden": 21,
+   "hidden_median_p": 0.9348682463169098
+  },
+  "account": {
+   "n": 40,
+   "with_flag": 38,
+   "hidden": 22,
+   "hidden_median_p": 0.9157695174217224
+  },
+  "password": {
+   "n": 40,
+   "with_flag": 37,
+   "hidden": 24,
+   "hidden_median_p": 0.9863292276859283
+  }
+ },
+ "main-6k-drop": {
+  "phone": {
+   "n": 40,
+   "with_flag": 40,
+   "hidden": 40,
+   "hidden_median_p": 0.999859094619751
+  },
+  "email": {
+   "n": 40,
+   "with_flag": 40,
+   "hidden": 40,
+   "hidden_median_p": 0.9999597668647766
+  },
+  "id_number": {
+   "n": 40,
+   "with_flag": 40,
+   "hidden": 38,
+   "hidden_median_p": 0.9998450875282288
+  },
+  "card": {
+   "n": 40,
+   "with_flag": 38,
+   "hidden": 35,
+   "hidden_median_p": 0.9976935982704163
+  },
+  "account": {
+   "n": 40,
+   "with_flag": 38,
+   "hidden": 38,
+   "hidden_median_p": 0.9983881115913391
+  },
+  "password": {
+   "n": 40,
+   "with_flag": 37,
+   "hidden": 33,
+   "hidden_median_p": 0.9995148777961731
+  }
+ }
+}

@@ -48,6 +48,8 @@ ap.add_argument('--eval-only', action='store_true')
 ap.add_argument('--max-steps', type=int, default=0, help='只跑這麼多步就停（計時用；會照常存 checkpoint）')
 ap.add_argument('--per-source-train', type=int, default=0, help='每個訓練檔最多取幾頁（0＝全部）')
 ap.add_argument('--label-smoothing', type=float, default=0.0, help='第五輪副實驗：目標改成 y(1-ε)+ε/2（0＝不用；權重仍依原始 y）')
+ap.add_argument('--rule-dropout', type=float, default=0.0, help='第六輪附帶實驗（§M，PM 核准，不進主線）：訓練時每個規則判遮的框以機率 p 藏起旗標（rule=0、理由改成 NO_RULE，'
+                '同第五輪藏旗標探針的做法），逼模型從文字學。用獨立的亂數產生器（seed、step、小批序號），p=0 時和原本逐位元組相同')
 a = ap.parse_args()
 os.makedirs(a.out, exist_ok=True)
 CKPT = os.path.join(a.out, 'ckpt.pt')
@@ -281,7 +283,11 @@ def main():
                 tb = [collate(c) for c in chunks(b)]
                 wsum = sum((torch.where(c['y'] > 0, a.pos_weight, 1.0) * c['lmask'].float()).sum() for c in tb).clamp(min=1).item()
                 loss = 0.0
-                for c in tb:
+                for ci, c in enumerate(tb):
+                    if a.rule_dropout > 0:
+                        g = torch.Generator().manual_seed(a.seed * 1_000_003 + step * 131 + ci)
+                        hit = (c['rule'] == 1) & (torch.rand(c['rule'].shape, generator=g) < a.rule_dropout)
+                        c = dict(c, rule=torch.where(hit, torch.zeros_like(c['rule']), c['rule']), rid=torch.where(hit, torch.full_like(c['rid'], reason_vocab.get('NO_RULE', 1)), c['rid']))
                     t = {k: v.to(DEV) for k, v in c.items()}
                     lg = model(t['ids'], t['tmask'], t['geo'], t['cxy'], t['fr'], t['rule'], t['rid'], t['bmask'], not a.no_rule)
                     w = torch.where(t['y'] > 0, a.pos_weight, 1.0) * t['lmask'].float()

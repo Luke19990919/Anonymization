@@ -1,0 +1,4843 @@
+{
+ "args": {
+  "train": [
+   "$S/r6/train/a.v32.jsonl",
+   "$S/r6/train/b.v32.jsonl",
+   "$S/r6/train/x.v32.jsonl",
+   "$S/r6/train/y.v32.jsonl",
+   "$S/r6/train/z1.v32.jsonl",
+   "$S/r6/train/z2.v32.jsonl",
+   "$S/r6/train/z4.cap.v32.jsonl",
+   "$S/r6/train/z5.cap.v32.jsonl"
+  ],
+  "eval": [
+   "$S/r6/train/z3-eval.v32.jsonl",
+   "$S/r6/train/dev-eval.v32.jsonl",
+   "$S/r6/train/z4-eval.v32.jsonl",
+   "$S/r6/train/z5-eval.v32.jsonl",
+   "$S/r6/train/z1-val.v32.jsonl",
+   "$S/r6/train/z2-val.v32.jsonl",
+   "$S/r6/train/z3-val.v32.jsonl",
+   "$S/r6/train/z4-val.v32.jsonl",
+   "$S/r6/train/z5-val.v32.jsonl"
+  ],
+  "out": "$S/r6/train/logo-z3-6k",
+  "base": "hfl/rbt3",
+  "epochs": 3,
+  "bs": 16,
+  "lr": 0.0003,
+  "dim": 256,
+  "layers": 4,
+  "heads": 8,
+  "maxlen": 16,
+  "maxboxes": 768,
+  "box_budget": 4096,
+  "pos_weight": 2.0,
+  "no_rule": false,
+  "seed": 0,
+  "log_every": 200,
+  "ckpt_every": 200,
+  "resume": true,
+  "eval_only": false,
+  "max_steps": 0,
+  "per_source_train": 0,
+  "label_smoothing": 0.0,
+  "rule_dropout": 0.0
+ },
+ "params": 8172065,
+ "evals": [
+  {
+   "eval": "z3-eval.v32.jsonl",
+   "pages": 600,
+   "truncated_boxes": 0,
+   "rule_only": {
+    "threshold": null,
+    "recall": 0.8242534109340712,
+    "sens_n": 10481,
+    "gain_boxes": 0,
+    "per_kind": {
+     "id_number": 1.0,
+     "phone": 0.9989,
+     "email": 0.9944,
+     "account": 0.9851,
+     "card": 1.0,
+     "password": 0.9909,
+     "pii_value": 0.7168,
+     "input_value": 0.5893,
+     "balance_labeled": 0.8349,
+     "balance_unlabeled": 0.5486,
+     "notification_text": 0.4508
+    },
+    "per_kind_n": {
+     "id_number": [
+      113,
+      113
+     ],
+     "phone": [
+      936,
+      937
+     ],
+     "email": [
+      714,
+      718
+     ],
+     "account": [
+      1657,
+      1682
+     ],
+     "card": [
+      205,
+      205
+     ],
+     "password": [
+      765,
+      772
+     ],
+     "pii_value": [
+      3245,
+      4527
+     ],
+     "input_value": [
+      33,
+      56
+     ],
+     "balance_labeled": [
+      632,
+      757
+     ],
+     "balance_unlabeled": [
+      96,
+      175
+     ],
+     "notification_text": [
+      243,
+      539
+     ]
+    },
+    "other_amount_retention": 0.7389006342494715,
+    "overmask": 0.0864673842562573,
+    "nonsens_n": 30844
+   },
+   "union": [
+    {
+     "threshold": 0.5,
+     "recall": 0.9498139490506631,
+     "sens_n": 10481,
+     "gain_boxes": 1316,
+     "per_kind": {
+      "id_number": 1.0,
+      "phone": 1.0,
+      "email": 0.9972,
+      "account": 0.9976,
+      "card": 1.0,
+      "password": 0.9948,
+      "pii_value": 0.9735,
+      "input_value": 0.7857,
+      "balance_labeled": 0.8587,
+      "balance_unlabeled": 0.5486,
+      "notification_text": 0.6327
+     },
+     "per_kind_n": {
+      "id_number": [
+       113,
+       113
+      ],
+      "phone": [
+       937,
+       937
+      ],
+      "email": [
+       716,
+       718
+      ],
+      "account": [
+       1678,
+       1682
+      ],
+      "card": [
+       205,
+       205
+      ],
+      "password": [
+       768,
+       772
+      ],
+      "pii_value": [
+       4407,
+       4527
+      ],
+      "input_value": [
+       44,
+       56
+      ],
+      "balance_labeled": [
+       650,
+       757
+      ],
+      "balance_unlabeled": [
+       96,
+       175
+      ],
+      "notification_text": [
+       341,
+       539
+      ]
+     },
+     "other_amount_retention": 0.7248062015503876,
+     "overmask": 0.11665153676565945,
+     "nonsens_n": 30844
+    },
+    {
+     "threshold": 0.7,
+     "recall": 0.9462837515504245,
+     "sens_n": 10481,
+     "gain_boxes": 1279,
+     "per_kind": {
+      "id_number": 1.0,
+      "phone": 0.9989,
+      "email": 0.9972,
+      "account": 0.9952,
+      "card": 1.0,
+      "password": 0.9909,
+      "pii_value": 0.9697,
+      "input_value": 0.75,
+      "balance_labeled": 0.8534,
+      "balance_unlabeled": 0.5486,
+      "notification_text": 0.6215
+     },
+     "per_kind_n": {
+      "id_number": [
+       113,
+       113
+      ],
+      "phone": [
+       936,
+       937
+      ],
+      "email": [
+       716,
+       718
+      ],
+      "account": [
+       1674,
+       1682
+      ],
+      "card": [
+       205,
+       205
+      ],
+      "password": [
+       765,
+       772
+      ],
+      "pii_value": [
+       4390,
+       4527
+      ],
+      "input_value": [
+       42,
+       56
+      ],
+      "balance_labeled": [
+       646,
+       757
+      ],
+      "balance_unlabeled": [
+       96,
+       175
+      ],
+      "notification_text": [
+       335,
+       539
+      ]
+     },
+     "other_amount_retention": 0.7297392529950669,
+     "overmask": 0.10848139022176112,
+     "nonsens_n": 30844
+    },
+    {
+     "threshold": 0.8,
+     "recall": 0.9437076614826829,
+     "sens_n": 10481,
+     "gain_boxes": 1252,
+     "per_kind": {
+      "id_number": 1.0,
+      "phone": 0.9989,
+      "email": 0.9972,
+      "account": 0.9952,
+      "card": 1.0,
+      "password": 0.9909,
+      "pii_value": 0.9662,
+      "input_value": 0.7321,
+      "balance_labeled": 0.852,
+      "balance_unlabeled": 0.5486,
+      "notification_text": 0.6048
+     },
+     "per_kind_n": {
+      "id_number": [
+       113,
+       113
+      ],
+      "phone": [
+       936,
+       937
+      ],
+      "email": [
+       716,
+       718
+      ],
+      "account": [
+       1674,
+       1682
+      ],
+      "card": [
+       205,
+       205
+      ],
+      "password": [
+       765,
+       772
+      ],
+      "pii_value": [
+       4374,
+       4527
+      ],
+      "input_value": [
+       41,
+       56
+      ],
+      "balance_labeled": [
+       645,
+       757
+      ],
+      "balance_unlabeled": [
+       96,
+       175
+      ],
+      "notification_text": [
+       326,
+       539
+      ]
+     },
+     "other_amount_retention": 0.733262861169838,
+     "overmask": 0.10455842303203217,
+     "nonsens_n": 30844
+    },
+    {
+     "threshold": 0.9,
+     "recall": 0.93846007060395,
+     "sens_n": 10481,
+     "gain_boxes": 1197,
+     "per_kind": {
+      "id_number": 1.0,
+      "phone": 0.9989,
+      "email": 0.9972,
+      "account": 0.9952,
+      "card": 1.0,
+      "password": 0.9909,
+      "pii_value": 0.9576,
+      "input_value": 0.6964,
+      "balance_labeled": 0.8468,
+      "balance_unlabeled": 0.5486,
+      "notification_text": 0.5863
+     },
+     "per_kind_n": {
+      "id_number": [
+       113,
+       113
+      ],
+      "phone": [
+       936,
+       937
+      ],
+      "email": [
+       716,
+       718
+      ],
+      "account": [
+       1674,
+       1682
+      ],
+      "card": [
+       205,
+       205
+      ],
+      "password": [
+       765,
+       772
+      ],
+      "pii_value": [
+       4335,
+       4527
+      ],
+      "input_value": [
+       39,
+       56
+      ],
+      "balance_labeled": [
+       641,
+       757
+      ],
+      "balance_unlabeled": [
+       96,
+       175
+      ],
+      "notification_text": [
+       316,
+       539
+      ]
+     },
+     "other_amount_retention": 0.7360817477096547,
+     "overmask": 0.09852807677344054,
+     "nonsens_n": 30844
+    },
+    {
+     "threshold": 0.95,
+     "recall": 0.9330216582387176,
+     "sens_n": 10481,
+     "gain_boxes": 1140,
+     "per_kind": {
+      "id_number": 1.0,
+      "phone": 0.9989,
+      "email": 0.9972,
+      "account": 0.9893,
+      "card": 1.0,
+      "password": 0.9909,
+      "pii_value": 0.9503,
+      "input_value": 0.6429,
+      "balance_labeled": 0.8428,
+      "balance_unlabeled": 0.5486,
+      "notification_text": 0.5714
+     },
+     "per_kind_n": {
+      "id_number": [
+       113,
+       113
+      ],
+      "phone": [
+       936,
+       937
+      ],
+      "email": [
+       716,
+       718
+      ],
+      "account": [
+       1664,
+       1682
+      ],
+      "card": [
+       205,
+       205
+      ],
+      "password": [
+       765,
+       772
+      ],
+      "pii_value": [
+       4302,
+       4527
+      ],
+      "input_value": [
+       36,
+       56
+      ],
+      "balance_labeled": [
+       638,
+       757
+      ],
+      "balance_unlabeled": [
+       96,
+       175
+      ],
+      "notification_text": [
+       308,
+       539
+      ]
+     },
+     "other_amount_retention": 0.7367864693446089,
+     "overmask": 0.09531837634548049,
+     "nonsens_n": 30844
+    }
+   ],
+   "union0.9_by_layout": {
+    "z3:z3_bento": {
+     "recall": 0.8932038834951457,
+     "overmask": 0.11407766990291263,
+     "rule_recall": 0.7928802588996764
+    },
+    "z3:z3_calendar": {
+     "recall": 0.9878048780487805,
+     "overmask": 0.022911051212938006,
+     "rule_recall": 0.6463414634146342
+    },
+    "z3:z3_chat": {
+     "recall": 0.9522643818849449,
+     "overmask": 0.06468646864686468,
+     "rule_recall": 0.8151774785801713
+    },
+    "z3:z3_feed": {
+     "recall": 0.96,
+     "overmask": 0.08466819221967964,
+     "rule_recall": 0.8618181818181818
+    },
+    "z3:z3_floating": {
+     "recall": 0.9410377358490566,
+     "overmask": 0.11929107021131562,
+     "rule_recall": 0.8985849056603774
+    },
+    "z3:z3_formflow": {
+     "recall": 0.9206349206349206,
+     "overmask": 0.06629055007052186,
+     "rule_recall": 0.8306878306878307
+    },
+    "z3:z3_kanban": {
+     "recall": 0.9934497816593887,
+     "overmask": 0.16594516594516595,
+     "rule_recall": 0.7096069868995634
+    },
+    "z3:z3_landing": {
+     "recall": 0.9259259259259259,
+     "overmask": 0.06471816283924843,
+     "rule_recall": 0.7129629629629629
+    },
+    "z3:z3_mail": {
+     "recall": 0.9710982658959537,
+     "overmask": 0.05756013745704467,
+     "rule_recall": 0.8400770712909441
+    },
+    "z3:z3_map": {
+     "recall": 0.9215686274509803,
+     "overmask": 0.039149888143176735,
+     "rule_recall": 0.7450980392156863
+    },
+    "z3:z3_masonry": {
+     "recall": 0.9455732946298984,
+     "overmask": 0.12506652474720595,
+     "rule_recall": 0.8359941944847605
+    },
+    "z3:z3_misaligned": {
+     "recall": 0.9381761978361669,
+     "overmask": 0.13444444444444445,
+     "rule_recall": 0.8377125193199382
+    },
+    "z3:z3_modal": {
+     "recall": 0.9662162162162162,
+     "overmask": 0.10110893672537508,
+     "rule_recall": 0.8834459459459459
+    },
+    "z3:z3_popover": {
+     "recall": 0.9662921348314607,
+     "overmask": 0.10941121928604543,
+     "rule_recall": 0.898876404494382
+    },
+    "z3:z3_receipt": {
+     "recall": 0.9695945945945946,
+     "overmask": 0.11559888579387187,
+     "rule_recall": 0.9493243243243243
+    },
+    "z3:z3_scatter": {
+     "recall": 0.9301919720767888,
+     "overmask": 0.09065354884047787,
+     "rule_recall": 0.8307155322862129
+    },
+    "z3:z3_scrolled": {
+     "recall": 0.7832167832167832,
+     "overmask": 0.05858854860186418,
+     "rule_recall": 0.6958041958041958
+    },
+    "z3:z3_sheet": {
+     "recall": 0.9550561797752809,
+     "overmask": 0.07107438016528926,
+     "rule_recall": 0.848314606741573
+    },
+    "z3:z3_sidebar": {
+     "recall": 0.9316939890710383,
+     "overmask": 0.08112206216830932,
+     "rule_recall": 0.8387978142076503
+    },
+    "z3:z3_split": {
+     "recall": 0.9535864978902954,
+     "overmask": 0.14125874125874127,
+     "rule_recall": 0.6751054852320675
+    },
+    "z3:z3_stickies": {
+     "recall": 0.9979296066252588,
+     "overmask": 0.18485523385300667,
+     "rule_recall": 0.9213250517598344
+    },
+    "z3:z3_thread": {
+     "recall": 0.9727272727272728,
+     "overmask": 0.13314447592067988,
+     "rule_recall": 0.8575757575757575
+    },
+    "z3:z3_timeline": {
+     "recall": 0.835016835016835,
+     "overmask": 0.06304176516942474,
+     "rule_recall": 0.7070707070707071
+    },
+    "z3:z3_toasts": {
+     "recall": 0.8152173913043478,
+     "overmask": 0.08195429472025216,
+     "rule_recall": 0.7119565217391305
+    },
+    "z3:z3_windows": {
+     "recall": 0.955719557195572,
+     "overmask": 0.0767172167707404,
+     "rule_recall": 0.8265682656826568
+    }
+   }
+  },
+  {
+   "eval": "dev-eval.v32.jsonl",
+   "pages": 1600,
+   "truncated_boxes": 0,
+   "rule_only": {
+    "threshold": null,
+    "recall": 0.9994480474679177,
+    "sens_n": 7247,
+    "gain_boxes": 0,
+    "per_kind": {
+     "id_number": 1.0,
+     "phone": 1.0,
+     "email": 1.0,
+     "account": 1.0,
+     "card": 1.0,
+     "password": 1.0,
+     "pii_value": 1.0,
+     "input_value": 0.9844,
+     "balance_labeled": 1.0,
+     "balance_unlabeled": 1.0,
+     "notification_text": 1.0
+    },
+    "per_kind_n": {
+     "id_number": [
+      471,
+      471
+     ],
+     "phone": [
+      604,
+      604
+     ],
+     "email": [
+      457,
+      457
+     ],
+     "account": [
+      952,
+      952
+     ],
+     "card": [
+      200,
+      200
+     ],
+     "password": [
+      200,
+      200
+     ],
+     "pii_value": [
+      924,
+      924
+     ],
+     "input_value": [
+      253,
+      257
+     ],
+     "balance_labeled": [
+      2128,
+      2128
+     ],
+     "balance_unlabeled": [
+      190,
+      190
+     ],
+     "notification_text": [
+      864,
+      864
+     ]
+    },
+    "other_amount_retention": 1.0,
+    "overmask": 0.002467374178780582,
+    "nonsens_n": 33639
+   },
+   "union": [
+    {
+     "threshold": 0.5,
+     "recall": 1.0,
+     "sens_n": 7247,
+     "gain_boxes": 4,
+     "per_kind": {
+      "id_number": 1.0,
+      "phone": 1.0,
+      "email": 1.0,
+      "account": 1.0,
+      "card": 1.0,
+      "password": 1.0,
+      "pii_value": 1.0,
+      "input_value": 1.0,
+      "balance_labeled": 1.0,
+      "balance_unlabeled": 1.0,
+      "notification_text": 1.0
+     },
+     "per_kind_n": {
+      "id_number": [
+       471,
+       471
+      ],
+      "phone": [
+       604,
+       604
+      ],
+      "email": [
+       457,
+       457
+      ],
+      "account": [
+       952,
+       952
+      ],
+      "card": [
+       200,
+       200
+      ],
+      "password": [
+       200,
+       200
+      ],
+      "pii_value": [
+       924,
+       924
+      ],
+      "input_value": [
+       257,
+       257
+      ],
+      "balance_labeled": [
+       2128,
+       2128
+      ],
+      "balance_unlabeled": [
+       190,
+       190
+      ],
+      "notification_text": [
+       864,
+       864
+      ]
+     },
+     "other_amount_retention": 0.9997055359246172,
+     "overmask": 0.0033294687713665686,
+     "nonsens_n": 33639
+    },
+    {
+     "threshold": 0.7,
+     "recall": 1.0,
+     "sens_n": 7247,
+     "gain_boxes": 4,
+     "per_kind": {
+      "id_number": 1.0,
+      "phone": 1.0,
+      "email": 1.0,
+      "account": 1.0,
+      "card": 1.0,
+      "password": 1.0,
+      "pii_value": 1.0,
+      "input_value": 1.0,
+      "balance_labeled": 1.0,
+      "balance_unlabeled": 1.0,
+      "notification_text": 1.0
+     },
+     "per_kind_n": {
+      "id_number": [
+       471,
+       471
+      ],
+      "phone": [
+       604,
+       604
+      ],
+      "email": [
+       457,
+       457
+      ],
+      "account": [
+       952,
+       952
+      ],
+      "card": [
+       200,
+       200
+      ],
+      "password": [
+       200,
+       200
+      ],
+      "pii_value": [
+       924,
+       924
+      ],
+      "input_value": [
+       257,
+       257
+      ],
+      "balance_labeled": [
+       2128,
+       2128
+      ],
+      "balance_unlabeled": [
+       190,
+       190
+      ],
+      "notification_text": [
+       864,
+       864
+      ]
+     },
+     "other_amount_retention": 0.9998527679623086,
+     "overmask": 0.0027051933767353368,
+     "nonsens_n": 33639
+    },
+    {
+     "threshold": 0.8,
+     "recall": 0.9998620118669794,
+     "sens_n": 7247,
+     "gain_boxes": 3,
+     "per_kind": {
+      "id_number": 1.0,
+      "phone": 1.0,
+      "email": 1.0,
+      "account": 1.0,
+      "card": 1.0,
+      "password": 1.0,
+      "pii_value": 1.0,
+      "input_value": 0.9961,
+      "balance_labeled": 1.0,
+      "balance_unlabeled": 1.0,
+      "notification_text": 1.0
+     },
+     "per_kind_n": {
+      "id_number": [
+       471,
+       471
+      ],
+      "phone": [
+       604,
+       604
+      ],
+      "email": [
+       457,
+       457
+      ],
+      "account": [
+       952,
+       952
+      ],
+      "card": [
+       200,
+       200
+      ],
+      "password": [
+       200,
+       200
+      ],
+      "pii_value": [
+       924,
+       924
+      ],
+      "input_value": [
+       256,
+       257
+      ],
+      "balance_labeled": [
+       2128,
+       2128
+      ],
+      "balance_unlabeled": [
+       190,
+       190
+      ],
+      "notification_text": [
+       864,
+       864
+      ]
+     },
+     "other_amount_retention": 1.0,
+     "overmask": 0.002556556378013615,
+     "nonsens_n": 33639
+    },
+    {
+     "threshold": 0.9,
+     "recall": 0.9998620118669794,
+     "sens_n": 7247,
+     "gain_boxes": 3,
+     "per_kind": {
+      "id_number": 1.0,
+      "phone": 1.0,
+      "email": 1.0,
+      "account": 1.0,
+      "card": 1.0,
+      "password": 1.0,
+      "pii_value": 1.0,
+      "input_value": 0.9961,
+      "balance_labeled": 1.0,
+      "balance_unlabeled": 1.0,
+      "notification_text": 1.0
+     },
+     "per_kind_n": {
+      "id_number": [
+       471,
+       471
+      ],
+      "phone": [
+       604,
+       604
+      ],
+      "email": [
+       457,
+       457
+      ],
+      "account": [
+       952,
+       952
+      ],
+      "card": [
+       200,
+       200
+      ],
+      "password": [
+       200,
+       200
+      ],
+      "pii_value": [
+       924,
+       924
+      ],
+      "input_value": [
+       256,
+       257
+      ],
+      "balance_labeled": [
+       2128,
+       2128
+      ],
+      "balance_unlabeled": [
+       190,
+       190
+      ],
+      "notification_text": [
+       864,
+       864
+      ]
+     },
+     "other_amount_retention": 1.0,
+     "overmask": 0.002467374178780582,
+     "nonsens_n": 33639
+    },
+    {
+     "threshold": 0.95,
+     "recall": 0.9997240237339589,
+     "sens_n": 7247,
+     "gain_boxes": 2,
+     "per_kind": {
+      "id_number": 1.0,
+      "phone": 1.0,
+      "email": 1.0,
+      "account": 1.0,
+      "card": 1.0,
+      "password": 1.0,
+      "pii_value": 1.0,
+      "input_value": 0.9922,
+      "balance_labeled": 1.0,
+      "balance_unlabeled": 1.0,
+      "notification_text": 1.0
+     },
+     "per_kind_n": {
+      "id_number": [
+       471,
+       471
+      ],
+      "phone": [
+       604,
+       604
+      ],
+      "email": [
+       457,
+       457
+      ],
+      "account": [
+       952,
+       952
+      ],
+      "card": [
+       200,
+       200
+      ],
+      "password": [
+       200,
+       200
+      ],
+      "pii_value": [
+       924,
+       924
+      ],
+      "input_value": [
+       255,
+       257
+      ],
+      "balance_labeled": [
+       2128,
+       2128
+      ],
+      "balance_unlabeled": [
+       190,
+       190
+      ],
+      "notification_text": [
+       864,
+       864
+      ]
+     },
+     "other_amount_retention": 1.0,
+     "overmask": 0.002467374178780582,
+     "nonsens_n": 33639
+    }
+   ],
+   "union0.9_by_layout": {
+    "dev:bank_overview": {
+     "recall": 1.0,
+     "overmask": 0.0,
+     "rule_recall": 1.0
+    },
+    "dev:broker_trade": {
+     "recall": 1.0,
+     "overmask": 0.0,
+     "rule_recall": 1.0
+    },
+    "dev:card_bill": {
+     "recall": 1.0,
+     "overmask": 0.0,
+     "rule_recall": 1.0
+    },
+    "dev:chat_text": {
+     "recall": 1.0,
+     "overmask": 0.0,
+     "rule_recall": 1.0
+    },
+    "dev:login": {
+     "recall": 1.0,
+     "overmask": 0.0,
+     "rule_recall": 1.0
+    },
+    "dev:pii_form": {
+     "recall": 0.9992942836979535,
+     "overmask": 0.0,
+     "rule_recall": 0.9971771347918137
+    },
+    "dev:profile": {
+     "recall": 1.0,
+     "overmask": 0.0,
+     "rule_recall": 1.0
+    },
+    "dev:shopping": {
+     "recall": 1.0,
+     "overmask": 0.014295556321047193,
+     "rule_recall": 1.0
+    }
+   }
+  },
+  {
+   "eval": "z4-eval.v32.jsonl",
+   "pages": 600,
+   "truncated_boxes": 0,
+   "rule_only": {
+    "threshold": null,
+    "recall": 0.9157237505793822,
+    "sens_n": 36677,
+    "gain_boxes": 0,
+    "per_kind": {
+     "id_number": 0.999,
+     "phone": 0.9682,
+     "email": 0.9994,
+     "account": 0.9703,
+     "card": 0.8228,
+     "password": 0.9926,
+     "pii_value": 0.8503,
+     "input_value": 0.5734,
+     "balance_labeled": 0.9492,
+     "balance_unlabeled": 0.7,
+     "notification_text": 0.8739
+    },
+    "per_kind_n": {
+     "id_number": [
+      2045,
+      2047
+     ],
+     "phone": [
+      2040,
+      2107
+     ],
+     "email": [
+      1731,
+      1732
+     ],
+     "account": [
+      12042,
+      12410
+     ],
+     "card": [
+      195,
+      237
+     ],
+     "password": [
+      267,
+      269
+     ],
+     "pii_value": [
+      13987,
+      16449
+     ],
+     "input_value": [
+      82,
+      143
+     ],
+     "balance_labeled": [
+      1065,
+      1122
+     ],
+     "balance_unlabeled": [
+      35,
+      50
+     ],
+     "notification_text": [
+      97,
+      111
+     ]
+    },
+    "other_amount_retention": 0.695979438222875,
+    "overmask": 0.050716254623877056,
+    "nonsens_n": 70017
+   },
+   "union": [
+    {
+     "threshold": 0.5,
+     "recall": 0.9943288709545491,
+     "sens_n": 36677,
+     "gain_boxes": 2883,
+     "per_kind": {
+      "id_number": 1.0,
+      "phone": 0.9915,
+      "email": 0.9994,
+      "account": 0.9971,
+      "card": 0.9451,
+      "password": 0.9963,
+      "pii_value": 0.9941,
+      "input_value": 0.951,
+      "balance_labeled": 0.9759,
+      "balance_unlabeled": 0.88,
+      "notification_text": 0.982
+     },
+     "per_kind_n": {
+      "id_number": [
+       2047,
+       2047
+      ],
+      "phone": [
+       2089,
+       2107
+      ],
+      "email": [
+       1731,
+       1732
+      ],
+      "account": [
+       12374,
+       12410
+      ],
+      "card": [
+       224,
+       237
+      ],
+      "password": [
+       268,
+       269
+      ],
+      "pii_value": [
+       16352,
+       16449
+      ],
+      "input_value": [
+       136,
+       143
+      ],
+      "balance_labeled": [
+       1095,
+       1122
+      ],
+      "balance_unlabeled": [
+       44,
+       50
+      ],
+      "notification_text": [
+       109,
+       111
+      ]
+     },
+     "other_amount_retention": 0.6943271525610428,
+     "overmask": 0.05288715597640573,
+     "nonsens_n": 70017
+    },
+    {
+     "threshold": 0.7,
+     "recall": 0.9932382692150394,
+     "sens_n": 36677,
+     "gain_boxes": 2843,
+     "per_kind": {
+      "id_number": 1.0,
+      "phone": 0.99,
+      "email": 0.9994,
+      "account": 0.9961,
+      "card": 0.9409,
+      "password": 0.9963,
+      "pii_value": 0.9933,
+      "input_value": 0.9231,
+      "balance_labeled": 0.9706,
+      "balance_unlabeled": 0.86,
+      "notification_text": 0.982
+     },
+     "per_kind_n": {
+      "id_number": [
+       2047,
+       2047
+      ],
+      "phone": [
+       2086,
+       2107
+      ],
+      "email": [
+       1731,
+       1732
+      ],
+      "account": [
+       12362,
+       12410
+      ],
+      "card": [
+       223,
+       237
+      ],
+      "password": [
+       268,
+       269
+      ],
+      "pii_value": [
+       16339,
+       16449
+      ],
+      "input_value": [
+       132,
+       143
+      ],
+      "balance_labeled": [
+       1089,
+       1122
+      ],
+      "balance_unlabeled": [
+       43,
+       50
+      ],
+      "notification_text": [
+       109,
+       111
+      ]
+     },
+     "other_amount_retention": 0.6946943271525611,
+     "overmask": 0.05221589042661068,
+     "nonsens_n": 70017
+    },
+    {
+     "threshold": 0.8,
+     "recall": 0.9917386918232135,
+     "sens_n": 36677,
+     "gain_boxes": 2788,
+     "per_kind": {
+      "id_number": 1.0,
+      "phone": 0.9839,
+      "email": 0.9994,
+      "account": 0.9952,
+      "card": 0.9156,
+      "password": 0.9963,
+      "pii_value": 0.9925,
+      "input_value": 0.8951,
+      "balance_labeled": 0.9661,
+      "balance_unlabeled": 0.82,
+      "notification_text": 0.982
+     },
+     "per_kind_n": {
+      "id_number": [
+       2047,
+       2047
+      ],
+      "phone": [
+       2073,
+       2107
+      ],
+      "email": [
+       1731,
+       1732
+      ],
+      "account": [
+       12350,
+       12410
+      ],
+      "card": [
+       217,
+       237
+      ],
+      "password": [
+       268,
+       269
+      ],
+      "pii_value": [
+       16326,
+       16449
+      ],
+      "input_value": [
+       128,
+       143
+      ],
+      "balance_labeled": [
+       1084,
+       1122
+      ],
+      "balance_unlabeled": [
+       41,
+       50
+      ],
+      "notification_text": [
+       109,
+       111
+      ]
+     },
+     "other_amount_retention": 0.6952450890398384,
+     "overmask": 0.05191596326606396,
+     "nonsens_n": 70017
+    },
+    {
+     "threshold": 0.9,
+     "recall": 0.9896120184311694,
+     "sens_n": 36677,
+     "gain_boxes": 2710,
+     "per_kind": {
+      "id_number": 1.0,
+      "phone": 0.981,
+      "email": 0.9994,
+      "account": 0.9928,
+      "card": 0.8903,
+      "password": 0.9963,
+      "pii_value": 0.9911,
+      "input_value": 0.8531,
+      "balance_labeled": 0.9617,
+      "balance_unlabeled": 0.78,
+      "notification_text": 0.982
+     },
+     "per_kind_n": {
+      "id_number": [
+       2047,
+       2047
+      ],
+      "phone": [
+       2067,
+       2107
+      ],
+      "email": [
+       1731,
+       1732
+      ],
+      "account": [
+       12321,
+       12410
+      ],
+      "card": [
+       211,
+       237
+      ],
+      "password": [
+       268,
+       269
+      ],
+      "pii_value": [
+       16302,
+       16449
+      ],
+      "input_value": [
+       122,
+       143
+      ],
+      "balance_labeled": [
+       1079,
+       1122
+      ],
+      "balance_unlabeled": [
+       39,
+       50
+      ],
+      "notification_text": [
+       109,
+       111
+      ]
+     },
+     "other_amount_retention": 0.6956122636313568,
+     "overmask": 0.05163031835125755,
+     "nonsens_n": 70017
+    },
+    {
+     "threshold": 0.95,
+     "recall": 0.9872399596477356,
+     "sens_n": 36677,
+     "gain_boxes": 2623,
+     "per_kind": {
+      "id_number": 0.9995,
+      "phone": 0.9758,
+      "email": 0.9994,
+      "account": 0.9915,
+      "card": 0.8819,
+      "password": 0.9963,
+      "pii_value": 0.9885,
+      "input_value": 0.8042,
+      "balance_labeled": 0.9581,
+      "balance_unlabeled": 0.72,
+      "notification_text": 0.973
+     },
+     "per_kind_n": {
+      "id_number": [
+       2046,
+       2047
+      ],
+      "phone": [
+       2056,
+       2107
+      ],
+      "email": [
+       1731,
+       1732
+      ],
+      "account": [
+       12305,
+       12410
+      ],
+      "card": [
+       209,
+       237
+      ],
+      "password": [
+       268,
+       269
+      ],
+      "pii_value": [
+       16260,
+       16449
+      ],
+      "input_value": [
+       115,
+       143
+      ],
+      "balance_labeled": [
+       1075,
+       1122
+      ],
+      "balance_unlabeled": [
+       36,
+       50
+      ],
+      "notification_text": [
+       108,
+       111
+      ]
+     },
+     "other_amount_retention": 0.6957958509271158,
+     "overmask": 0.05140180241941243,
+     "nonsens_n": 70017
+    }
+   ],
+   "union0.9_by_layout": {
+    "z4:z4_access_audit_log": {
+     "recall": 0.9991181657848325,
+     "overmask": 0.016081000595592615,
+     "rule_recall": 0.9091710758377425
+    },
+    "z4:z4_attendance_report": {
+     "recall": 0.996993987975952,
+     "overmask": 0.018398548846851517,
+     "rule_recall": 0.9178356713426854
+    },
+    "z4:z4_badge_access_log": {
+     "recall": 1.0,
+     "overmask": 0.004023605150214592,
+     "rule_recall": 0.9602836879432625
+    },
+    "z4:z4_benefits_enrolment": {
+     "recall": 0.9877622377622378,
+     "overmask": 0.02427013717903623,
+     "rule_recall": 0.9731934731934732
+    },
+    "z4:z4_bulk_import_preview": {
+     "recall": 0.9981623277182236,
+     "overmask": 0.041584158415841586,
+     "rule_recall": 0.9917304747320062
+    },
+    "z4:z4_employee_profile_drawer": {
+     "recall": 0.9951593384429205,
+     "overmask": 0.009064885496183206,
+     "rule_recall": 0.9842678499394917
+    },
+    "z4:z4_employee_roster": {
+     "recall": 0.986049676760803,
+     "overmask": 0.03381986472054112,
+     "rule_recall": 0.9744811160258592
+    },
+    "z4:z4_expense_review": {
+     "recall": 0.9627831715210357,
+     "overmask": 0.11091471498011489,
+     "rule_recall": 0.9110032362459547
+    },
+    "z4:z4_foreign_staff_docs": {
+     "recall": 0.9988958410011042,
+     "overmask": 0.05870936438622028,
+     "rule_recall": 0.7747515642252485
+    },
+    "z4:z4_health_check_admin": {
+     "recall": 0.9989195029713668,
+     "overmask": 0.03525818989450306,
+     "rule_recall": 0.8984332793084819
+    },
+    "z4:z4_hr_dashboard": {
+     "recall": 0.9271966527196652,
+     "overmask": 0.004964539007092199,
+     "rule_recall": 0.6200836820083682
+    },
+    "z4:z4_hr_ticket_inbox": {
+     "recall": 1.0,
+     "overmask": 0.0797598627787307,
+     "rule_recall": 0.9567474048442907
+    },
+    "z4:z4_injury_case_detail": {
+     "recall": 0.9665071770334929,
+     "overmask": 0.03125,
+     "rule_recall": 0.8277511961722488
+    },
+    "z4:z4_leave_queue": {
+     "recall": 0.9676660787771899,
+     "overmask": 0.03851573508689526,
+     "rule_recall": 0.6860670194003528
+    },
+    "z4:z4_meal_card_admin": {
+     "recall": 0.979692917285785,
+     "overmask": 0.18070854420958618,
+     "rule_recall": 0.9707776126795443
+    },
+    "z4:z4_mfa_security": {
+     "recall": 0.9989680082559339,
+     "overmask": 0.005403782647853498,
+     "rule_recall": 0.977296181630547
+    },
+    "z4:z4_new_hire_form": {
+     "recall": 0.9415384615384615,
+     "overmask": 0.056133056133056136,
+     "rule_recall": 0.8246153846153846
+    },
+    "z4:z4_offboarding_tracker": {
+     "recall": 0.9972067039106145,
+     "overmask": 0.012804097311139564,
+     "rule_recall": 0.9860335195530726
+    },
+    "z4:z4_onboarding_checklist": {
+     "recall": 0.9947460595446584,
+     "overmask": 0.01004728132387707,
+     "rule_recall": 0.8774080560420315
+    },
+    "z4:z4_org_chart": {
+     "recall": 0.9984544049459042,
+     "overmask": 0.0,
+     "rule_recall": 0.990726429675425
+    },
+    "z4:z4_overtime_review_modal": {
+     "recall": 0.9988066825775657,
+     "overmask": 0.09361571516267649,
+     "rule_recall": 0.9892601431980907
+    },
+    "z4:z4_parking_permits": {
+     "recall": 0.9974182444061962,
+     "overmask": 0.08503401360544217,
+     "rule_recall": 0.8674698795180723
+    },
+    "z4:z4_payroll_batch": {
+     "recall": 0.990273556231003,
+     "overmask": 0.2146304292608585,
+     "rule_recall": 0.9835866261398176
+    },
+    "z4:z4_payslip_view": {
+     "recall": 1.0,
+     "overmask": 0.0,
+     "rule_recall": 0.75
+    },
+    "z4:z4_profile_edit_form": {
+     "recall": 0.9828178694158075,
+     "overmask": 0.044213263979193757,
+     "rule_recall": 0.9072164948453608
+    },
+    "z4:z4_role_permission_matrix": {
+     "recall": 0.9964973730297724,
+     "overmask": 0.01885014137606032,
+     "rule_recall": 0.9036777583187391
+    },
+    "z4:z4_shift_schedule": {
+     "recall": 0.9990234375,
+     "overmask": 0.00043205875999135883,
+     "rule_recall": 0.96484375
+    },
+    "z4:z4_user_console": {
+     "recall": 1.0,
+     "overmask": 0.008609271523178808,
+     "rule_recall": 0.9987365761212887
+    }
+   }
+  },
+  {
+   "eval": "z5-eval.v32.jsonl",
+   "pages": 600,
+   "truncated_boxes": 0,
+   "rule_only": {
+    "threshold": null,
+    "recall": 0.9075287540668102,
+    "sens_n": 21823,
+    "gain_boxes": 0,
+    "per_kind": {
+     "id_number": 1.0,
+     "phone": 0.9896,
+     "email": 1.0,
+     "account": 0.9257,
+     "card": 0.8376,
+     "password": 0.9473,
+     "pii_value": 0.8761,
+     "input_value": 0.7152,
+     "balance_labeled": 1.0,
+     "balance_unlabeled": 0.8182,
+     "notification_text": 0.5789
+    },
+    "per_kind_n": {
+     "id_number": [
+      492,
+      492
+     ],
+     "phone": [
+      2939,
+      2970
+     ],
+     "email": [
+      577,
+      577
+     ],
+     "account": [
+      5783,
+      6247
+     ],
+     "card": [
+      165,
+      197
+     ],
+     "password": [
+      611,
+      645
+     ],
+     "pii_value": [
+      8556,
+      9766
+     ],
+     "input_value": [
+      575,
+      804
+     ],
+     "balance_labeled": [
+      76,
+      76
+     ],
+     "balance_unlabeled": [
+      9,
+      11
+     ],
+     "notification_text": [
+      22,
+      38
+     ]
+    },
+    "other_amount_retention": 0.40350523771152297,
+    "overmask": 0.17302951448332535,
+    "nonsens_n": 58412
+   },
+   "union": [
+    {
+     "threshold": 0.5,
+     "recall": 0.9981212482243504,
+     "sens_n": 21823,
+     "gain_boxes": 1977,
+     "per_kind": {
+      "id_number": 1.0,
+      "phone": 0.9997,
+      "email": 1.0,
+      "account": 0.9992,
+      "card": 0.9949,
+      "password": 1.0,
+      "pii_value": 0.9976,
+      "input_value": 0.99,
+      "balance_labeled": 1.0,
+      "balance_unlabeled": 0.9091,
+      "notification_text": 0.9474
+     },
+     "per_kind_n": {
+      "id_number": [
+       492,
+       492
+      ],
+      "phone": [
+       2969,
+       2970
+      ],
+      "email": [
+       577,
+       577
+      ],
+      "account": [
+       6242,
+       6247
+      ],
+      "card": [
+       196,
+       197
+      ],
+      "password": [
+       645,
+       645
+      ],
+      "pii_value": [
+       9743,
+       9766
+      ],
+      "input_value": [
+       796,
+       804
+      ],
+      "balance_labeled": [
+       76,
+       76
+      ],
+      "balance_unlabeled": [
+       10,
+       11
+      ],
+      "notification_text": [
+       36,
+       38
+      ]
+     },
+     "other_amount_retention": 0.40290088638195004,
+     "overmask": 0.17368006573991646,
+     "nonsens_n": 58412
+    },
+    {
+     "threshold": 0.7,
+     "recall": 0.9973422535856665,
+     "sens_n": 21823,
+     "gain_boxes": 1960,
+     "per_kind": {
+      "id_number": 1.0,
+      "phone": 0.9997,
+      "email": 1.0,
+      "account": 0.999,
+      "card": 0.9949,
+      "password": 1.0,
+      "pii_value": 0.9975,
+      "input_value": 0.9726,
+      "balance_labeled": 1.0,
+      "balance_unlabeled": 0.9091,
+      "notification_text": 0.9211
+     },
+     "per_kind_n": {
+      "id_number": [
+       492,
+       492
+      ],
+      "phone": [
+       2969,
+       2970
+      ],
+      "email": [
+       577,
+       577
+      ],
+      "account": [
+       6241,
+       6247
+      ],
+      "card": [
+       196,
+       197
+      ],
+      "password": [
+       645,
+       645
+      ],
+      "pii_value": [
+       9742,
+       9766
+      ],
+      "input_value": [
+       782,
+       804
+      ],
+      "balance_labeled": [
+       76,
+       76
+      ],
+      "balance_unlabeled": [
+       10,
+       11
+      ],
+      "notification_text": [
+       35,
+       38
+      ]
+     },
+     "other_amount_retention": 0.403102336825141,
+     "overmask": 0.1733376703417106,
+     "nonsens_n": 58412
+    },
+    {
+     "threshold": 0.8,
+     "recall": 0.996838198231224,
+     "sens_n": 21823,
+     "gain_boxes": 1949,
+     "per_kind": {
+      "id_number": 1.0,
+      "phone": 0.9993,
+      "email": 1.0,
+      "account": 0.999,
+      "card": 0.9949,
+      "password": 1.0,
+      "pii_value": 0.9971,
+      "input_value": 0.9677,
+      "balance_labeled": 1.0,
+      "balance_unlabeled": 0.9091,
+      "notification_text": 0.8684
+     },
+     "per_kind_n": {
+      "id_number": [
+       492,
+       492
+      ],
+      "phone": [
+       2968,
+       2970
+      ],
+      "email": [
+       577,
+       577
+      ],
+      "account": [
+       6241,
+       6247
+      ],
+      "card": [
+       196,
+       197
+      ],
+      "password": [
+       645,
+       645
+      ],
+      "pii_value": [
+       9738,
+       9766
+      ],
+      "input_value": [
+       778,
+       804
+      ],
+      "balance_labeled": [
+       76,
+       76
+      ],
+      "balance_unlabeled": [
+       10,
+       11
+      ],
+      "notification_text": [
+       33,
+       38
+      ]
+     },
+     "other_amount_retention": 0.40350523771152297,
+     "overmask": 0.17325207149215915,
+     "nonsens_n": 58412
+    },
+    {
+     "threshold": 0.9,
+     "recall": 0.9951427393117354,
+     "sens_n": 21823,
+     "gain_boxes": 1912,
+     "per_kind": {
+      "id_number": 1.0,
+      "phone": 0.9983,
+      "email": 1.0,
+      "account": 0.9978,
+      "card": 0.9949,
+      "password": 1.0,
+      "pii_value": 0.9961,
+      "input_value": 0.949,
+      "balance_labeled": 1.0,
+      "balance_unlabeled": 0.9091,
+      "notification_text": 0.8421
+     },
+     "per_kind_n": {
+      "id_number": [
+       492,
+       492
+      ],
+      "phone": [
+       2965,
+       2970
+      ],
+      "email": [
+       577,
+       577
+      ],
+      "account": [
+       6233,
+       6247
+      ],
+      "card": [
+       196,
+       197
+      ],
+      "password": [
+       645,
+       645
+      ],
+      "pii_value": [
+       9728,
+       9766
+      ],
+      "input_value": [
+       763,
+       804
+      ],
+      "balance_labeled": [
+       76,
+       76
+      ],
+      "balance_unlabeled": [
+       10,
+       11
+      ],
+      "notification_text": [
+       32,
+       38
+      ]
+     },
+     "other_amount_retention": 0.40350523771152297,
+     "overmask": 0.17321783195233856,
+     "nonsens_n": 58412
+    },
+    {
+     "threshold": 0.95,
+     "recall": 0.9931265178939651,
+     "sens_n": 21823,
+     "gain_boxes": 1868,
+     "per_kind": {
+      "id_number": 1.0,
+      "phone": 0.998,
+      "email": 1.0,
+      "account": 0.9955,
+      "card": 0.9949,
+      "password": 1.0,
+      "pii_value": 0.9949,
+      "input_value": 0.9279,
+      "balance_labeled": 1.0,
+      "balance_unlabeled": 0.9091,
+      "notification_text": 0.8421
+     },
+     "per_kind_n": {
+      "id_number": [
+       492,
+       492
+      ],
+      "phone": [
+       2964,
+       2970
+      ],
+      "email": [
+       577,
+       577
+      ],
+      "account": [
+       6219,
+       6247
+      ],
+      "card": [
+       196,
+       197
+      ],
+      "password": [
+       645,
+       645
+      ],
+      "pii_value": [
+       9716,
+       9766
+      ],
+      "input_value": [
+       746,
+       804
+      ],
+      "balance_labeled": [
+       76,
+       76
+      ],
+      "balance_unlabeled": [
+       10,
+       11
+      ],
+      "notification_text": [
+       32,
+       38
+      ]
+     },
+     "other_amount_retention": 0.40350523771152297,
+     "overmask": 0.17320071218242827,
+     "nonsens_n": 58412
+    }
+   ],
+   "union0.9_by_layout": {
+    "z5:z5_address_fix_form": {
+     "recall": 0.9611111111111111,
+     "overmask": 0.0690846286701209,
+     "rule_recall": 0.7611111111111111
+    },
+    "z5:z5_admin_audit_log": {
+     "recall": 0.9988962472406181,
+     "overmask": 0.07221542227662178,
+     "rule_recall": 0.8355408388520972
+    },
+    "z5:z5_admin_devices": {
+     "recall": 0.9992076069730587,
+     "overmask": 0.11187882009035344,
+     "rule_recall": 0.9960380348652932
+    },
+    "z5:z5_admin_integrations": {
+     "recall": 1.0,
+     "overmask": 0.056010928961748634,
+     "rule_recall": 0.9
+    },
+    "z5:z5_admin_users": {
+     "recall": 1.0,
+     "overmask": 0.0017053206002728514,
+     "rule_recall": 0.9887869520897044
+    },
+    "z5:z5_cod_recon": {
+     "recall": 1.0,
+     "overmask": 0.4605009633911368,
+     "rule_recall": 0.9727497935590421
+    },
+    "z5:z5_cs_chat": {
+     "recall": 0.9952153110047847,
+     "overmask": 0.01327433628318584,
+     "rule_recall": 0.6634768740031898
+    },
+    "z5:z5_cs_lookup": {
+     "recall": 0.9957446808510638,
+     "overmask": 0.13897937024972856,
+     "rule_recall": 0.9063829787234042
+    },
+    "z5:z5_customs_declaration": {
+     "recall": 1.0,
+     "overmask": 0.043345232024477306,
+     "rule_recall": 0.9895833333333334
+    },
+    "z5:z5_customs_queue": {
+     "recall": 1.0,
+     "overmask": 0.32299741602067183,
+     "rule_recall": 0.9971160778658976
+    },
+    "z5:z5_customs_realname_form": {
+     "recall": 0.9822485207100592,
+     "overmask": 0.08455284552845528,
+     "rule_recall": 0.8402366863905325
+    },
+    "z5:z5_damage_claim": {
+     "recall": 0.9878048780487805,
+     "overmask": 0.051926298157453935,
+     "rule_recall": 0.5284552845528455
+    },
+    "z5:z5_dispatch_board": {
+     "recall": 0.996274217585693,
+     "overmask": 0.4092792046396023,
+     "rule_recall": 0.9605067064083458
+    },
+    "z5:z5_driver_detail": {
+     "recall": 1.0,
+     "overmask": 0.04277286135693215,
+     "rule_recall": 0.9315068493150684
+    },
+    "z5:z5_driver_onboard_form": {
+     "recall": 0.9532163742690059,
+     "overmask": 0.05750350631136045,
+     "rule_recall": 0.7280701754385965
+    },
+    "z5:z5_driver_roster": {
+     "recall": 0.9960491659350307,
+     "overmask": 0.040771864301276065,
+     "rule_recall": 0.8507462686567164
+    },
+    "z5:z5_failed_queue": {
+     "recall": 1.0,
+     "overmask": 0.231335436382755,
+     "rule_recall": 0.925280199252802
+    },
+    "z5:z5_fleet_tracking": {
+     "recall": 0.9891304347826086,
+     "overmask": 0.17138599105812222,
+     "rule_recall": 0.7735507246376812
+    },
+    "z5:z5_locker_admin": {
+     "recall": 0.9968186638388123,
+     "overmask": 0.127944760357433,
+     "rule_recall": 0.9766702014846236
+    },
+    "z5:z5_mobile_stop_detail": {
+     "recall": 0.989247311827957,
+     "overmask": 0.0521978021978022,
+     "rule_recall": 0.8387096774193549
+    },
+    "z5:z5_monthly_billing": {
+     "recall": 1.0,
+     "overmask": 0.15229788661522978,
+     "rule_recall": 0.9937106918238994
+    },
+    "z5:z5_pick_pack": {
+     "recall": 1.0,
+     "overmask": 0.17693693693693693,
+     "rule_recall": 0.8428571428571429
+    },
+    "z5:z5_pod_record": {
+     "recall": 0.9786096256684492,
+     "overmask": 0.04943502824858757,
+     "rule_recall": 0.7005347593582888
+    },
+    "z5:z5_redelivery_modal": {
+     "recall": 0.9990108803165183,
+     "overmask": 0.2594594594594595,
+     "rule_recall": 0.990108803165183
+    },
+    "z5:z5_returns_rma": {
+     "recall": 0.9984848484848485,
+     "overmask": 0.26865671641791045,
+     "rule_recall": 0.9166666666666666
+    },
+    "z5:z5_route_plan": {
+     "recall": 0.9968253968253968,
+     "overmask": 0.008137865007180469,
+     "rule_recall": 0.9248677248677248
+    },
+    "z5:z5_shift_handover": {
+     "recall": 0.9919743178170144,
+     "overmask": 0.0026642984014209592,
+     "rule_recall": 0.826645264847512
+    },
+    "z5:z5_vehicle_detail": {
+     "recall": 0.96,
+     "overmask": 0.09126594700686948,
+     "rule_recall": 0.8266666666666667
+    },
+    "z5:z5_waybill_create_form": {
+     "recall": 0.9296875,
+     "overmask": 0.03559870550161812,
+     "rule_recall": 0.671875
+    },
+    "z5:z5_wh_receiving": {
+     "recall": 0.9833333333333333,
+     "overmask": 0.18575,
+     "rule_recall": 0.9666666666666667
+    }
+   }
+  },
+  {
+   "eval": "z1-val.v32.jsonl",
+   "pages": 600,
+   "truncated_boxes": 0,
+   "rule_only": {
+    "threshold": null,
+    "recall": 0.689594356261023,
+    "sens_n": 9072,
+    "gain_boxes": 0,
+    "per_kind": {
+     "id_number": 1.0,
+     "phone": 0.9973,
+     "email": 0.9856,
+     "account": 0.9942,
+     "card": 1.0,
+     "password": 0.9686,
+     "pii_value": 0.6195,
+     "input_value": 0.3793,
+     "balance_labeled": 0.92,
+     "notification_text": 0.4282
+    },
+    "per_kind_n": {
+     "id_number": [
+      32,
+      32
+     ],
+     "phone": [
+      1093,
+      1096
+     ],
+     "email": [
+      479,
+      486
+     ],
+     "account": [
+      344,
+      346
+     ],
+     "card": [
+      22,
+      22
+     ],
+     "password": [
+      278,
+      287
+     ],
+     "pii_value": [
+      3516,
+      5676
+     ],
+     "input_value": [
+      22,
+      58
+     ],
+     "balance_labeled": [
+      23,
+      25
+     ],
+     "notification_text": [
+      447,
+      1044
+     ]
+    },
+    "other_amount_retention": 0.6610169491525424,
+    "overmask": 0.04873210743580121,
+    "nonsens_n": 18653
+   },
+   "union": [
+    {
+     "threshold": 0.5,
+     "recall": 0.9899691358024691,
+     "sens_n": 9072,
+     "gain_boxes": 2725,
+     "per_kind": {
+      "id_number": 1.0,
+      "phone": 1.0,
+      "email": 0.9959,
+      "account": 0.9971,
+      "card": 1.0,
+      "password": 0.9791,
+      "pii_value": 0.993,
+      "input_value": 0.8793,
+      "balance_labeled": 0.92,
+      "notification_text": 0.9684
+     },
+     "per_kind_n": {
+      "id_number": [
+       32,
+       32
+      ],
+      "phone": [
+       1096,
+       1096
+      ],
+      "email": [
+       484,
+       486
+      ],
+      "account": [
+       345,
+       346
+      ],
+      "card": [
+       22,
+       22
+      ],
+      "password": [
+       281,
+       287
+      ],
+      "pii_value": [
+       5636,
+       5676
+      ],
+      "input_value": [
+       51,
+       58
+      ],
+      "balance_labeled": [
+       23,
+       25
+      ],
+      "notification_text": [
+       1011,
+       1044
+      ]
+     },
+     "other_amount_retention": 0.6440677966101694,
+     "overmask": 0.05387873264354259,
+     "nonsens_n": 18653
+    },
+    {
+     "threshold": 0.7,
+     "recall": 0.9861111111111112,
+     "sens_n": 9072,
+     "gain_boxes": 2690,
+     "per_kind": {
+      "id_number": 1.0,
+      "phone": 1.0,
+      "email": 0.9959,
+      "account": 0.9971,
+      "card": 1.0,
+      "password": 0.9756,
+      "pii_value": 0.9914,
+      "input_value": 0.8103,
+      "balance_labeled": 0.92,
+      "notification_text": 0.9483
+     },
+     "per_kind_n": {
+      "id_number": [
+       32,
+       32
+      ],
+      "phone": [
+       1096,
+       1096
+      ],
+      "email": [
+       484,
+       486
+      ],
+      "account": [
+       345,
+       346
+      ],
+      "card": [
+       22,
+       22
+      ],
+      "password": [
+       280,
+       287
+      ],
+      "pii_value": [
+       5627,
+       5676
+      ],
+      "input_value": [
+       47,
+       58
+      ],
+      "balance_labeled": [
+       23,
+       25
+      ],
+      "notification_text": [
+       990,
+       1044
+      ]
+     },
+     "other_amount_retention": 0.6610169491525424,
+     "overmask": 0.05135903071891921,
+     "nonsens_n": 18653
+    },
+    {
+     "threshold": 0.8,
+     "recall": 0.9820326278659612,
+     "sens_n": 9072,
+     "gain_boxes": 2653,
+     "per_kind": {
+      "id_number": 1.0,
+      "phone": 1.0,
+      "email": 0.9938,
+      "account": 0.9971,
+      "card": 1.0,
+      "password": 0.9721,
+      "pii_value": 0.9905,
+      "input_value": 0.6897,
+      "balance_labeled": 0.92,
+      "notification_text": 0.9262
+     },
+     "per_kind_n": {
+      "id_number": [
+       32,
+       32
+      ],
+      "phone": [
+       1096,
+       1096
+      ],
+      "email": [
+       483,
+       486
+      ],
+      "account": [
+       345,
+       346
+      ],
+      "card": [
+       22,
+       22
+      ],
+      "password": [
+       279,
+       287
+      ],
+      "pii_value": [
+       5622,
+       5676
+      ],
+      "input_value": [
+       40,
+       58
+      ],
+      "balance_labeled": [
+       23,
+       25
+      ],
+      "notification_text": [
+       967,
+       1044
+      ]
+     },
+     "other_amount_retention": 0.6610169491525424,
+     "overmask": 0.05044764917171501,
+     "nonsens_n": 18653
+    },
+    {
+     "threshold": 0.9,
+     "recall": 0.9774029982363316,
+     "sens_n": 9072,
+     "gain_boxes": 2611,
+     "per_kind": {
+      "id_number": 1.0,
+      "phone": 1.0,
+      "email": 0.9938,
+      "account": 0.9971,
+      "card": 1.0,
+      "password": 0.9686,
+      "pii_value": 0.9884,
+      "input_value": 0.6207,
+      "balance_labeled": 0.92,
+      "notification_text": 0.9023
+     },
+     "per_kind_n": {
+      "id_number": [
+       32,
+       32
+      ],
+      "phone": [
+       1096,
+       1096
+      ],
+      "email": [
+       483,
+       486
+      ],
+      "account": [
+       345,
+       346
+      ],
+      "card": [
+       22,
+       22
+      ],
+      "password": [
+       278,
+       287
+      ],
+      "pii_value": [
+       5610,
+       5676
+      ],
+      "input_value": [
+       36,
+       58
+      ],
+      "balance_labeled": [
+       23,
+       25
+      ],
+      "notification_text": [
+       942,
+       1044
+      ]
+     },
+     "other_amount_retention": 0.6610169491525424,
+     "overmask": 0.04964348898300541,
+     "nonsens_n": 18653
+    },
+    {
+     "threshold": 0.95,
+     "recall": 0.9727733686067019,
+     "sens_n": 9072,
+     "gain_boxes": 2569,
+     "per_kind": {
+      "id_number": 1.0,
+      "phone": 1.0,
+      "email": 0.9938,
+      "account": 0.9971,
+      "card": 1.0,
+      "password": 0.9686,
+      "pii_value": 0.9848,
+      "input_value": 0.5172,
+      "balance_labeled": 0.92,
+      "notification_text": 0.887
+     },
+     "per_kind_n": {
+      "id_number": [
+       32,
+       32
+      ],
+      "phone": [
+       1096,
+       1096
+      ],
+      "email": [
+       483,
+       486
+      ],
+      "account": [
+       345,
+       346
+      ],
+      "card": [
+       22,
+       22
+      ],
+      "password": [
+       278,
+       287
+      ],
+      "pii_value": [
+       5590,
+       5676
+      ],
+      "input_value": [
+       30,
+       58
+      ],
+      "balance_labeled": [
+       23,
+       25
+      ],
+      "notification_text": [
+       926,
+       1044
+      ]
+     },
+     "other_amount_retention": 0.6610169491525424,
+     "overmask": 0.049375435586768886,
+     "nonsens_n": 18653
+    }
+   ],
+   "union0.9_by_layout": {
+    "z1:z1_activity_feed": {
+     "recall": 0.9961240310077519,
+     "overmask": 0.06925207756232687,
+     "rule_recall": 0.46124031007751937
+    },
+    "z1:z1_android_shade": {
+     "recall": 0.871244635193133,
+     "overmask": 0.050156739811912224,
+     "rule_recall": 0.31759656652360513
+    },
+    "z1:z1_booking_confirmation": {
+     "recall": 1.0,
+     "overmask": 0.07142857142857142,
+     "rule_recall": 0.8333333333333334
+    },
+    "z1:z1_calendar_invite": {
+     "recall": 1.0,
+     "overmask": 0.036036036036036036,
+     "rule_recall": 0.8773584905660378
+    },
+    "z1:z1_calendar_week": {
+     "recall": 0.906832298136646,
+     "overmask": 0.011928429423459244,
+     "rule_recall": 0.40372670807453415
+    },
+    "z1:z1_call_log": {
+     "recall": 0.997275204359673,
+     "overmask": 0.05028735632183908,
+     "rule_recall": 0.8474114441416893
+    },
+    "z1:z1_chat_list": {
+     "recall": 0.9922360248447205,
+     "overmask": 0.044512663085188024,
+     "rule_recall": 0.5978260869565217
+    },
+    "z1:z1_chat_shared_cards": {
+     "recall": 1.0,
+     "overmask": 0.08681672025723473,
+     "rule_recall": 0.6057692307692307
+    },
+    "z1:z1_chat_thread": {
+     "recall": 0.9903536977491961,
+     "overmask": 0.0014064697609001407,
+     "rule_recall": 0.5916398713826366
+    },
+    "z1:z1_comment_thread": {
+     "recall": 0.9961636828644501,
+     "overmask": 0.06555323590814197,
+     "rule_recall": 0.7851662404092071
+    },
+    "z1:z1_contact_detail": {
+     "recall": 0.9900166389351082,
+     "overmask": 0.08734939759036145,
+     "rule_recall": 0.7803660565723793
+    },
+    "z1:z1_contacts_list": {
+     "recall": 1.0,
+     "overmask": 0.03691275167785235,
+     "rule_recall": 0.851581508515815
+    },
+    "z1:z1_delivery_updates": {
+     "recall": 0.9432624113475178,
+     "overmask": 0.09297520661157024,
+     "rule_recall": 0.7375886524822695
+    },
+    "z1:z1_email_compose": {
+     "recall": 0.9912280701754386,
+     "overmask": 0.08012820512820513,
+     "rule_recall": 0.8596491228070176
+    },
+    "z1:z1_email_inbox": {
+     "recall": 0.9834254143646409,
+     "overmask": 0.02962962962962963,
+     "rule_recall": 0.5009208103130756
+    },
+    "z1:z1_email_open": {
+     "recall": 0.9901960784313726,
+     "overmask": 0.07916666666666666,
+     "rule_recall": 0.8333333333333334
+    },
+    "z1:z1_email_thread_quoted": {
+     "recall": 0.9830028328611898,
+     "overmask": 0.014925373134328358,
+     "rule_recall": 0.660056657223796
+    },
+    "z1:z1_event_signup_form": {
+     "recall": 0.808695652173913,
+     "overmask": 0.022508038585209004,
+     "rule_recall": 0.6695652173913044
+    },
+    "z1:z1_group_members": {
+     "recall": 1.0,
+     "overmask": 0.0,
+     "rule_recall": 0.841091492776886
+    },
+    "z1:z1_lockscreen": {
+     "recall": 0.8761329305135952,
+     "overmask": 0.009302325581395349,
+     "rule_recall": 0.44108761329305135
+    },
+    "z1:z1_notif_center_desktop": {
+     "recall": 0.9658792650918635,
+     "overmask": 0.02289156626506024,
+     "rule_recall": 0.48031496062992124
+    },
+    "z1:z1_sms_inbox": {
+     "recall": 0.9888888888888889,
+     "overmask": 0.09,
+     "rule_recall": 0.8481481481481481
+    },
+    "z1:z1_sms_service_thread": {
+     "recall": 0.9787878787878788,
+     "overmask": 0.06,
+     "rule_recall": 0.8545454545454545
+    },
+    "z1:z1_toast_over_work": {
+     "recall": 0.9596412556053812,
+     "overmask": 0.006502554575011612,
+     "rule_recall": 0.6905829596412556
+    },
+    "z1:z1_video_call": {
+     "recall": 0.9968454258675079,
+     "overmask": 0.01078167115902965,
+     "rule_recall": 0.5520504731861199
+    },
+    "z1:z1_voicemail": {
+     "recall": 0.9968944099378882,
+     "overmask": 0.20888355342136855,
+     "rule_recall": 0.7142857142857143
+    }
+   }
+  },
+  {
+   "eval": "z2-val.v32.jsonl",
+   "pages": 600,
+   "truncated_boxes": 0,
+   "rule_only": {
+    "threshold": null,
+    "recall": 0.717357432221876,
+    "sens_n": 6418,
+    "gain_boxes": 0,
+    "per_kind": {
+     "id_number": 0.9898,
+     "phone": 0.9901,
+     "email": 0.9811,
+     "account": 0.9622,
+     "card": 0.9821,
+     "password": 0.8854,
+     "pii_value": 0.7653,
+     "input_value": 0.1975,
+     "balance_labeled": 0.9714
+    },
+    "per_kind_n": {
+     "id_number": [
+      580,
+      586
+     ],
+     "phone": [
+      703,
+      710
+     ],
+     "email": [
+      571,
+      582
+     ],
+     "account": [
+      382,
+      397
+     ],
+     "card": [
+      55,
+      56
+     ],
+     "password": [
+      85,
+      96
+     ],
+     "pii_value": [
+      1904,
+      2488
+     ],
+     "input_value": [
+      290,
+      1468
+     ],
+     "balance_labeled": [
+      34,
+      35
+     ]
+    },
+    "other_amount_retention": 0.7913238593866866,
+    "overmask": 0.050398465171192446,
+    "nonsens_n": 13552
+   },
+   "union": [
+    {
+     "threshold": 0.5,
+     "recall": 0.9780305391087566,
+     "sens_n": 6418,
+     "gain_boxes": 1673,
+     "per_kind": {
+      "id_number": 0.9966,
+      "phone": 1.0,
+      "email": 1.0,
+      "account": 0.995,
+      "card": 1.0,
+      "password": 0.9896,
+      "pii_value": 0.9875,
+      "input_value": 0.9292,
+      "balance_labeled": 0.9714
+     },
+     "per_kind_n": {
+      "id_number": [
+       584,
+       586
+      ],
+      "phone": [
+       710,
+       710
+      ],
+      "email": [
+       582,
+       582
+      ],
+      "account": [
+       395,
+       397
+      ],
+      "card": [
+       56,
+       56
+      ],
+      "password": [
+       95,
+       96
+      ],
+      "pii_value": [
+       2457,
+       2488
+      ],
+      "input_value": [
+       1364,
+       1468
+      ],
+      "balance_labeled": [
+       34,
+       35
+      ]
+     },
+     "other_amount_retention": 0.7845923709798055,
+     "overmask": 0.06781286894923258,
+     "nonsens_n": 13552
+    },
+    {
+     "threshold": 0.7,
+     "recall": 0.9677469616703023,
+     "sens_n": 6418,
+     "gain_boxes": 1607,
+     "per_kind": {
+      "id_number": 0.9949,
+      "phone": 0.9986,
+      "email": 1.0,
+      "account": 0.995,
+      "card": 1.0,
+      "password": 0.9896,
+      "pii_value": 0.9811,
+      "input_value": 0.8965,
+      "balance_labeled": 0.9714
+     },
+     "per_kind_n": {
+      "id_number": [
+       583,
+       586
+      ],
+      "phone": [
+       709,
+       710
+      ],
+      "email": [
+       582,
+       582
+      ],
+      "account": [
+       395,
+       397
+      ],
+      "card": [
+       56,
+       56
+      ],
+      "password": [
+       95,
+       96
+      ],
+      "pii_value": [
+       2441,
+       2488
+      ],
+      "input_value": [
+       1316,
+       1468
+      ],
+      "balance_labeled": [
+       34,
+       35
+      ]
+     },
+     "other_amount_retention": 0.7868362004487659,
+     "overmask": 0.06109799291617474,
+     "nonsens_n": 13552
+    },
+    {
+     "threshold": 0.8,
+     "recall": 0.9605796198192583,
+     "sens_n": 6418,
+     "gain_boxes": 1561,
+     "per_kind": {
+      "id_number": 0.9949,
+      "phone": 0.9986,
+      "email": 0.9983,
+      "account": 0.9924,
+      "card": 0.9821,
+      "password": 0.9792,
+      "pii_value": 0.9795,
+      "input_value": 0.8706,
+      "balance_labeled": 0.9714
+     },
+     "per_kind_n": {
+      "id_number": [
+       583,
+       586
+      ],
+      "phone": [
+       709,
+       710
+      ],
+      "email": [
+       581,
+       582
+      ],
+      "account": [
+       394,
+       397
+      ],
+      "card": [
+       55,
+       56
+      ],
+      "password": [
+       94,
+       96
+      ],
+      "pii_value": [
+       2437,
+       2488
+      ],
+      "input_value": [
+       1278,
+       1468
+      ],
+      "balance_labeled": [
+       34,
+       35
+      ]
+     },
+     "other_amount_retention": 0.7898279730740464,
+     "overmask": 0.058220188902007086,
+     "nonsens_n": 13552
+    },
+    {
+     "threshold": 0.9,
+     "recall": 0.9440635712059832,
+     "sens_n": 6418,
+     "gain_boxes": 1455,
+     "per_kind": {
+      "id_number": 0.9932,
+      "phone": 0.9986,
+      "email": 0.9966,
+      "account": 0.9924,
+      "card": 0.9821,
+      "password": 0.9479,
+      "pii_value": 0.9711,
+      "input_value": 0.8161,
+      "balance_labeled": 0.9714
+     },
+     "per_kind_n": {
+      "id_number": [
+       582,
+       586
+      ],
+      "phone": [
+       709,
+       710
+      ],
+      "email": [
+       580,
+       582
+      ],
+      "account": [
+       394,
+       397
+      ],
+      "card": [
+       55,
+       56
+      ],
+      "password": [
+       91,
+       96
+      ],
+      "pii_value": [
+       2416,
+       2488
+      ],
+      "input_value": [
+       1198,
+       1468
+      ],
+      "balance_labeled": [
+       34,
+       35
+      ]
+     },
+     "other_amount_retention": 0.7898279730740464,
+     "overmask": 0.05475206611570248,
+     "nonsens_n": 13552
+    },
+    {
+     "threshold": 0.95,
+     "recall": 0.9294172639451542,
+     "sens_n": 6418,
+     "gain_boxes": 1361,
+     "per_kind": {
+      "id_number": 0.9898,
+      "phone": 0.9986,
+      "email": 0.9966,
+      "account": 0.9874,
+      "card": 0.9821,
+      "password": 0.9167,
+      "pii_value": 0.9594,
+      "input_value": 0.7766,
+      "balance_labeled": 0.9714
+     },
+     "per_kind_n": {
+      "id_number": [
+       580,
+       586
+      ],
+      "phone": [
+       709,
+       710
+      ],
+      "email": [
+       580,
+       582
+      ],
+      "account": [
+       392,
+       397
+      ],
+      "card": [
+       55,
+       56
+      ],
+      "password": [
+       88,
+       96
+      ],
+      "pii_value": [
+       2387,
+       2488
+      ],
+      "input_value": [
+       1140,
+       1468
+      ],
+      "balance_labeled": [
+       34,
+       35
+      ]
+     },
+     "other_amount_retention": 0.7905759162303665,
+     "overmask": 0.052759740259740256,
+     "nonsens_n": 13552
+    }
+   ],
+   "union0.9_by_layout": {
+    "z2:z2_address_book": {
+     "recall": 0.9347826086956522,
+     "overmask": 0.008152173913043478,
+     "rule_recall": 0.808695652173913
+    },
+    "z2:z2_admin_customer_dialog": {
+     "recall": 0.9831387808041504,
+     "overmask": 0.12903225806451613,
+     "rule_recall": 0.6809338521400778
+    },
+    "z2:z2_checkout_payment": {
+     "recall": 0.9439252336448598,
+     "overmask": 0.03580562659846547,
+     "rule_recall": 0.7663551401869159
+    },
+    "z2:z2_checkout_review": {
+     "recall": 0.9302325581395349,
+     "overmask": 0.020442930153321975,
+     "rule_recall": 0.6821705426356589
+    },
+    "z2:z2_checkout_shipping": {
+     "recall": 0.9166666666666666,
+     "overmask": 0.04896907216494845,
+     "rule_recall": 0.8205128205128205
+    },
+    "z2:z2_clinic_registration": {
+     "recall": 0.9004739336492891,
+     "overmask": 0.07142857142857142,
+     "rule_recall": 0.7725118483412322
+    },
+    "z2:z2_contact_support_form": {
+     "recall": 0.7391304347826086,
+     "overmask": 0.08707865168539326,
+     "rule_recall": 0.6413043478260869
+    },
+    "z2:z2_customer_grid_edit": {
+     "recall": 0.9949159170903402,
+     "overmask": 0.006507592190889371,
+     "rule_recall": 0.7160735236605397
+    },
+    "z2:z2_event_registration": {
+     "recall": 0.9408284023668639,
+     "overmask": 0.07368421052631578,
+     "rule_recall": 0.8047337278106509
+    },
+    "z2:z2_flight_search": {
+     "recall": 1.0,
+     "overmask": 0.2,
+     "rule_recall": 0.2857142857142857
+    },
+    "z2:z2_gov_eservice": {
+     "recall": 0.8717948717948718,
+     "overmask": 0.06352459016393443,
+     "rule_recall": 0.8034188034188035
+    },
+    "z2:z2_hotel_guest_details": {
+     "recall": 0.9512195121951219,
+     "overmask": 0.048582995951417005,
+     "rule_recall": 0.8292682926829268
+    },
+    "z2:z2_insurance_application": {
+     "recall": 0.8888888888888888,
+     "overmask": 0.06479481641468683,
+     "rule_recall": 0.7602339181286549
+    },
+    "z2:z2_job_application": {
+     "recall": 0.8541666666666666,
+     "overmask": 0.034210526315789476,
+     "rule_recall": 0.6666666666666666
+    },
+    "z2:z2_kyc_financial": {
+     "recall": 0.5252525252525253,
+     "overmask": 0.03355704697986577,
+     "rule_recall": 0.15151515151515152
+    },
+    "z2:z2_kyc_identity": {
+     "recall": 0.8971428571428571,
+     "overmask": 0.05179282868525897,
+     "rule_recall": 0.72
+    },
+    "z2:z2_loan_application": {
+     "recall": 0.7701149425287356,
+     "overmask": 0.058823529411764705,
+     "rule_recall": 0.5057471264367817
+    },
+    "z2:z2_mobile_signup_stepper": {
+     "recall": 0.9285714285714286,
+     "overmask": 0.00535475234270415,
+     "rule_recall": 0.7428571428571429
+    },
+    "z2:z2_parking_permit": {
+     "recall": 0.9236111111111112,
+     "overmask": 0.1301775147928994,
+     "rule_recall": 0.7291666666666666
+    },
+    "z2:z2_preferences_settings": {
+     "recall": 1.0,
+     "overmask": 0.00749063670411985,
+     "rule_recall": 0.9375
+    },
+    "z2:z2_product_admin_edit": {
+     "recall": 1.0,
+     "overmask": 0.012962962962962963,
+     "rule_recall": 0.23809523809523808
+    },
+    "z2:z2_profile_edit": {
+     "recall": 0.9216867469879518,
+     "overmask": 0.023411371237458192,
+     "rule_recall": 0.6807228915662651
+    },
+    "z2:z2_school_enrollment": {
+     "recall": 0.8926553672316384,
+     "overmask": 0.0817717206132879,
+     "rule_recall": 0.7401129943502824
+    },
+    "z2:z2_signin_otp": {
+     "recall": 0.9634146341463414,
+     "overmask": 0.05217391304347826,
+     "rule_recall": 0.8658536585365854
+    },
+    "z2:z2_signup_account": {
+     "recall": 0.9690721649484536,
+     "overmask": 0.07122507122507123,
+     "rule_recall": 0.8969072164948454
+    },
+    "z2:z2_travel_passenger": {
+     "recall": 0.9295774647887324,
+     "overmask": 0.04486251808972504,
+     "rule_recall": 0.8169014084507042
+    }
+   }
+  },
+  {
+   "eval": "z3-val.v32.jsonl",
+   "pages": 600,
+   "truncated_boxes": 0,
+   "rule_only": {
+    "threshold": null,
+    "recall": 0.8221397891448653,
+    "sens_n": 10244,
+    "gain_boxes": 0,
+    "per_kind": {
+     "id_number": 1.0,
+     "phone": 0.9881,
+     "email": 0.9987,
+     "account": 0.9812,
+     "card": 1.0,
+     "password": 0.9913,
+     "pii_value": 0.7215,
+     "input_value": 0.7176,
+     "balance_labeled": 0.8655,
+     "balance_unlabeled": 0.6944,
+     "notification_text": 0.4212
+    },
+    "per_kind_n": {
+     "id_number": [
+      106,
+      106
+     ],
+     "phone": [
+      915,
+      926
+     ],
+     "email": [
+      747,
+      748
+     ],
+     "account": [
+      1615,
+      1646
+     ],
+     "card": [
+      154,
+      154
+     ],
+     "password": [
+      684,
+      690
+     ],
+     "pii_value": [
+      3036,
+      4208
+     ],
+     "input_value": [
+      61,
+      85
+     ],
+     "balance_labeled": [
+      618,
+      714
+     ],
+     "balance_unlabeled": [
+      200,
+      288
+     ],
+     "notification_text": [
+      286,
+      679
+     ]
+    },
+    "other_amount_retention": 0.7485163204747775,
+    "overmask": 0.08405294568732705,
+    "nonsens_n": 29993
+   },
+   "union": [
+    {
+     "threshold": 0.5,
+     "recall": 0.9426005466614603,
+     "sens_n": 10244,
+     "gain_boxes": 1234,
+     "per_kind": {
+      "id_number": 1.0,
+      "phone": 0.9978,
+      "email": 0.9987,
+      "account": 0.9939,
+      "card": 1.0,
+      "password": 0.9957,
+      "pii_value": 0.9696,
+      "input_value": 0.8,
+      "balance_labeled": 0.8894,
+      "balance_unlabeled": 0.7014,
+      "notification_text": 0.6141
+     },
+     "per_kind_n": {
+      "id_number": [
+       106,
+       106
+      ],
+      "phone": [
+       924,
+       926
+      ],
+      "email": [
+       747,
+       748
+      ],
+      "account": [
+       1636,
+       1646
+      ],
+      "card": [
+       154,
+       154
+      ],
+      "password": [
+       687,
+       690
+      ],
+      "pii_value": [
+       4080,
+       4208
+      ],
+      "input_value": [
+       68,
+       85
+      ],
+      "balance_labeled": [
+       635,
+       714
+      ],
+      "balance_unlabeled": [
+       202,
+       288
+      ],
+      "notification_text": [
+       417,
+       679
+      ]
+     },
+     "other_amount_retention": 0.7355341246290801,
+     "overmask": 0.10972560264061615,
+     "nonsens_n": 29993
+    },
+    {
+     "threshold": 0.7,
+     "recall": 0.9371339320577899,
+     "sens_n": 10244,
+     "gain_boxes": 1178,
+     "per_kind": {
+      "id_number": 1.0,
+      "phone": 0.9968,
+      "email": 0.9987,
+      "account": 0.9915,
+      "card": 1.0,
+      "password": 0.9942,
+      "pii_value": 0.9634,
+      "input_value": 0.7882,
+      "balance_labeled": 0.8768,
+      "balance_unlabeled": 0.6944,
+      "notification_text": 0.5965
+     },
+     "per_kind_n": {
+      "id_number": [
+       106,
+       106
+      ],
+      "phone": [
+       923,
+       926
+      ],
+      "email": [
+       747,
+       748
+      ],
+      "account": [
+       1632,
+       1646
+      ],
+      "card": [
+       154,
+       154
+      ],
+      "password": [
+       686,
+       690
+      ],
+      "pii_value": [
+       4054,
+       4208
+      ],
+      "input_value": [
+       67,
+       85
+      ],
+      "balance_labeled": [
+       626,
+       714
+      ],
+      "balance_unlabeled": [
+       200,
+       288
+      ],
+      "notification_text": [
+       405,
+       679
+      ]
+     },
+     "other_amount_retention": 0.7399851632047477,
+     "overmask": 0.10199046444170307,
+     "nonsens_n": 29993
+    },
+    {
+     "threshold": 0.8,
+     "recall": 0.9346934791097228,
+     "sens_n": 10244,
+     "gain_boxes": 1153,
+     "per_kind": {
+      "id_number": 1.0,
+      "phone": 0.9968,
+      "email": 0.9987,
+      "account": 0.9909,
+      "card": 1.0,
+      "password": 0.9942,
+      "pii_value": 0.9594,
+      "input_value": 0.7882,
+      "balance_labeled": 0.8768,
+      "balance_unlabeled": 0.6944,
+      "notification_text": 0.5862
+     },
+     "per_kind_n": {
+      "id_number": [
+       106,
+       106
+      ],
+      "phone": [
+       923,
+       926
+      ],
+      "email": [
+       747,
+       748
+      ],
+      "account": [
+       1631,
+       1646
+      ],
+      "card": [
+       154,
+       154
+      ],
+      "password": [
+       686,
+       690
+      ],
+      "pii_value": [
+       4037,
+       4208
+      ],
+      "input_value": [
+       67,
+       85
+      ],
+      "balance_labeled": [
+       626,
+       714
+      ],
+      "balance_unlabeled": [
+       200,
+       288
+      ],
+      "notification_text": [
+       398,
+       679
+      ]
+     },
+     "other_amount_retention": 0.7425816023738873,
+     "overmask": 0.09838962424565732,
+     "nonsens_n": 29993
+    },
+    {
+     "threshold": 0.9,
+     "recall": 0.9309839906286607,
+     "sens_n": 10244,
+     "gain_boxes": 1115,
+     "per_kind": {
+      "id_number": 1.0,
+      "phone": 0.9957,
+      "email": 0.9987,
+      "account": 0.9909,
+      "card": 1.0,
+      "password": 0.9928,
+      "pii_value": 0.9544,
+      "input_value": 0.7765,
+      "balance_labeled": 0.8711,
+      "balance_unlabeled": 0.6944,
+      "notification_text": 0.5714
+     },
+     "per_kind_n": {
+      "id_number": [
+       106,
+       106
+      ],
+      "phone": [
+       922,
+       926
+      ],
+      "email": [
+       747,
+       748
+      ],
+      "account": [
+       1631,
+       1646
+      ],
+      "card": [
+       154,
+       154
+      ],
+      "password": [
+       685,
+       690
+      ],
+      "pii_value": [
+       4016,
+       4208
+      ],
+      "input_value": [
+       66,
+       85
+      ],
+      "balance_labeled": [
+       622,
+       714
+      ],
+      "balance_unlabeled": [
+       200,
+       288
+      ],
+      "notification_text": [
+       388,
+       679
+      ]
+     },
+     "other_amount_retention": 0.7440652818991098,
+     "overmask": 0.09375520954889474,
+     "nonsens_n": 29993
+    },
+    {
+     "threshold": 0.95,
+     "recall": 0.9270792659117533,
+     "sens_n": 10244,
+     "gain_boxes": 1075,
+     "per_kind": {
+      "id_number": 1.0,
+      "phone": 0.9946,
+      "email": 0.9987,
+      "account": 0.9909,
+      "card": 1.0,
+      "password": 0.9928,
+      "pii_value": 0.9477,
+      "input_value": 0.7529,
+      "balance_labeled": 0.8711,
+      "balance_unlabeled": 0.6944,
+      "notification_text": 0.5582
+     },
+     "per_kind_n": {
+      "id_number": [
+       106,
+       106
+      ],
+      "phone": [
+       921,
+       926
+      ],
+      "email": [
+       747,
+       748
+      ],
+      "account": [
+       1631,
+       1646
+      ],
+      "card": [
+       154,
+       154
+      ],
+      "password": [
+       685,
+       690
+      ],
+      "pii_value": [
+       3988,
+       4208
+      ],
+      "input_value": [
+       64,
+       85
+      ],
+      "balance_labeled": [
+       622,
+       714
+      ],
+      "balance_unlabeled": [
+       200,
+       288
+      ],
+      "notification_text": [
+       379,
+       679
+      ]
+     },
+     "other_amount_retention": 0.7455489614243324,
+     "overmask": 0.09142133164405028,
+     "nonsens_n": 29993
+    }
+   ],
+   "union0.9_by_layout": {
+    "z3:z3_bento": {
+     "recall": 0.8877005347593583,
+     "overmask": 0.0964840556009812,
+     "rule_recall": 0.7914438502673797
+    },
+    "z3:z3_calendar": {
+     "recall": 0.9881656804733728,
+     "overmask": 0.03780864197530864,
+     "rule_recall": 0.7100591715976331
+    },
+    "z3:z3_chat": {
+     "recall": 0.963963963963964,
+     "overmask": 0.049681528662420385,
+     "rule_recall": 0.8355855855855856
+    },
+    "z3:z3_feed": {
+     "recall": 0.9527145359019265,
+     "overmask": 0.05970149253731343,
+     "rule_recall": 0.8371278458844134
+    },
+    "z3:z3_floating": {
+     "recall": 0.9641943734015346,
+     "overmask": 0.11118881118881119,
+     "rule_recall": 0.8772378516624041
+    },
+    "z3:z3_formflow": {
+     "recall": 0.9385245901639344,
+     "overmask": 0.06990521327014218,
+     "rule_recall": 0.8565573770491803
+    },
+    "z3:z3_kanban": {
+     "recall": 0.9750692520775623,
+     "overmask": 0.1540755467196819,
+     "rule_recall": 0.6814404432132964
+    },
+    "z3:z3_landing": {
+     "recall": 0.946524064171123,
+     "overmask": 0.07826810990840966,
+     "rule_recall": 0.8021390374331551
+    },
+    "z3:z3_mail": {
+     "recall": 0.967479674796748,
+     "overmask": 0.07381615598885793,
+     "rule_recall": 0.8157181571815718
+    },
+    "z3:z3_map": {
+     "recall": 0.863013698630137,
+     "overmask": 0.03322784810126582,
+     "rule_recall": 0.6986301369863014
+    },
+    "z3:z3_masonry": {
+     "recall": 0.9594059405940594,
+     "overmask": 0.1338818249813014,
+     "rule_recall": 0.8643564356435643
+    },
+    "z3:z3_misaligned": {
+     "recall": 0.9495614035087719,
+     "overmask": 0.10087082728592163,
+     "rule_recall": 0.8728070175438597
+    },
+    "z3:z3_modal": {
+     "recall": 0.9492273730684326,
+     "overmask": 0.11662726556343578,
+     "rule_recall": 0.8807947019867549
+    },
+    "z3:z3_popover": {
+     "recall": 0.9736477115117892,
+     "overmask": 0.06202651515151515,
+     "rule_recall": 0.871012482662968
+    },
+    "z3:z3_receipt": {
+     "recall": 0.9739130434782609,
+     "overmask": 0.10710900473933649,
+     "rule_recall": 0.9565217391304348
+    },
+    "z3:z3_scatter": {
+     "recall": 0.9341021416803954,
+     "overmask": 0.1006036217303823,
+     "rule_recall": 0.8649093904448105
+    },
+    "z3:z3_scrolled": {
+     "recall": 0.7839851024208566,
+     "overmask": 0.12895377128953772,
+     "rule_recall": 0.7113594040968343
+    },
+    "z3:z3_sheet": {
+     "recall": 0.98,
+     "overmask": 0.09467455621301775,
+     "rule_recall": 0.93
+    },
+    "z3:z3_sidebar": {
+     "recall": 0.9252615844544095,
+     "overmask": 0.0992501102779003,
+     "rule_recall": 0.8565022421524664
+    },
+    "z3:z3_split": {
+     "recall": 0.9088937093275488,
+     "overmask": 0.08085501858736059,
+     "rule_recall": 0.7744034707158352
+    },
+    "z3:z3_stickies": {
+     "recall": 0.9963768115942029,
+     "overmask": 0.17408906882591094,
+     "rule_recall": 0.9202898550724637
+    },
+    "z3:z3_thread": {
+     "recall": 0.9454545454545454,
+     "overmask": 0.10571081409477522,
+     "rule_recall": 0.8285714285714286
+    },
+    "z3:z3_timeline": {
+     "recall": 0.85,
+     "overmask": 0.06010016694490818,
+     "rule_recall": 0.6615384615384615
+    },
+    "z3:z3_toasts": {
+     "recall": 0.8359788359788359,
+     "overmask": 0.1225296442687747,
+     "rule_recall": 0.716931216931217
+    },
+    "z3:z3_windows": {
+     "recall": 0.9785714285714285,
+     "overmask": 0.07093821510297482,
+     "rule_recall": 0.8714285714285714
+    }
+   }
+  },
+  {
+   "eval": "z4-val.v32.jsonl",
+   "pages": 600,
+   "truncated_boxes": 0,
+   "rule_only": {
+    "threshold": null,
+    "recall": 0.9150840129166439,
+    "sens_n": 36542,
+    "gain_boxes": 0,
+    "per_kind": {
+     "id_number": 0.9963,
+     "phone": 0.9852,
+     "email": 0.9994,
+     "account": 0.9756,
+     "card": 0.9222,
+     "password": 0.9925,
+     "pii_value": 0.8403,
+     "input_value": 0.6,
+     "balance_labeled": 0.9587,
+     "balance_unlabeled": 0.7347,
+     "notification_text": 0.7584
+    },
+    "per_kind_n": {
+     "id_number": [
+      2170,
+      2178
+     ],
+     "phone": [
+      1732,
+      1758
+     ],
+     "email": [
+      1800,
+      1801
+     ],
+     "account": [
+      12154,
+      12458
+     ],
+     "card": [
+      237,
+      257
+     ],
+     "password": [
+      263,
+      265
+     ],
+     "pii_value": [
+      13630,
+      16220
+     ],
+     "input_value": [
+      75,
+      125
+     ],
+     "balance_labeled": [
+      1229,
+      1282
+     ],
+     "balance_unlabeled": [
+      36,
+      49
+     ],
+     "notification_text": [
+      113,
+      149
+     ]
+    },
+    "other_amount_retention": 0.6693111455108359,
+    "overmask": 0.0539061490067652,
+    "nonsens_n": 69621
+   },
+   "union": [
+    {
+     "threshold": 0.5,
+     "recall": 0.996962399430792,
+     "sens_n": 36542,
+     "gain_boxes": 2992,
+     "per_kind": {
+      "id_number": 0.9995,
+      "phone": 0.9966,
+      "email": 0.9994,
+      "account": 0.9996,
+      "card": 0.9844,
+      "password": 1.0,
+      "pii_value": 0.9972,
+      "input_value": 0.928,
+      "balance_labeled": 0.9821,
+      "balance_unlabeled": 0.8163,
+      "notification_text": 0.953
+     },
+     "per_kind_n": {
+      "id_number": [
+       2177,
+       2178
+      ],
+      "phone": [
+       1752,
+       1758
+      ],
+      "email": [
+       1800,
+       1801
+      ],
+      "account": [
+       12453,
+       12458
+      ],
+      "card": [
+       253,
+       257
+      ],
+      "password": [
+       265,
+       265
+      ],
+      "pii_value": [
+       16174,
+       16220
+      ],
+      "input_value": [
+       116,
+       125
+      ],
+      "balance_labeled": [
+       1259,
+       1282
+      ],
+      "balance_unlabeled": [
+       40,
+       49
+      ],
+      "notification_text": [
+       142,
+       149
+      ]
+     },
+     "other_amount_retention": 0.6656346749226006,
+     "overmask": 0.05606067134916189,
+     "nonsens_n": 69621
+    },
+    {
+     "threshold": 0.7,
+     "recall": 0.9958677685950413,
+     "sens_n": 36542,
+     "gain_boxes": 2952,
+     "per_kind": {
+      "id_number": 0.9995,
+      "phone": 0.996,
+      "email": 0.9994,
+      "account": 0.9994,
+      "card": 0.9728,
+      "password": 1.0,
+      "pii_value": 0.9961,
+      "input_value": 0.904,
+      "balance_labeled": 0.9766,
+      "balance_unlabeled": 0.7755,
+      "notification_text": 0.9329
+     },
+     "per_kind_n": {
+      "id_number": [
+       2177,
+       2178
+      ],
+      "phone": [
+       1751,
+       1758
+      ],
+      "email": [
+       1800,
+       1801
+      ],
+      "account": [
+       12450,
+       12458
+      ],
+      "card": [
+       250,
+       257
+      ],
+      "password": [
+       265,
+       265
+      ],
+      "pii_value": [
+       16156,
+       16220
+      ],
+      "input_value": [
+       113,
+       125
+      ],
+      "balance_labeled": [
+       1252,
+       1282
+      ],
+      "balance_unlabeled": [
+       38,
+       49
+      ],
+      "notification_text": [
+       139,
+       149
+      ]
+     },
+     "other_amount_retention": 0.6683436532507739,
+     "overmask": 0.055227589376768506,
+     "nonsens_n": 69621
+    },
+    {
+     "threshold": 0.8,
+     "recall": 0.9950194296973346,
+     "sens_n": 36542,
+     "gain_boxes": 2921,
+     "per_kind": {
+      "id_number": 0.9995,
+      "phone": 0.9954,
+      "email": 0.9994,
+      "account": 0.999,
+      "card": 0.9689,
+      "password": 1.0,
+      "pii_value": 0.9949,
+      "input_value": 0.888,
+      "balance_labeled": 0.9743,
+      "balance_unlabeled": 0.7755,
+      "notification_text": 0.9262
+     },
+     "per_kind_n": {
+      "id_number": [
+       2177,
+       2178
+      ],
+      "phone": [
+       1750,
+       1758
+      ],
+      "email": [
+       1800,
+       1801
+      ],
+      "account": [
+       12446,
+       12458
+      ],
+      "card": [
+       249,
+       257
+      ],
+      "password": [
+       265,
+       265
+      ],
+      "pii_value": [
+       16137,
+       16220
+      ],
+      "input_value": [
+       111,
+       125
+      ],
+      "balance_labeled": [
+       1249,
+       1282
+      ],
+      "balance_unlabeled": [
+       38,
+       49
+      ],
+      "notification_text": [
+       138,
+       149
+      ]
+     },
+     "other_amount_retention": 0.6687306501547987,
+     "overmask": 0.054940319731115614,
+     "nonsens_n": 69621
+    },
+    {
+     "threshold": 0.9,
+     "recall": 0.9933227519019211,
+     "sens_n": 36542,
+     "gain_boxes": 2859,
+     "per_kind": {
+      "id_number": 0.9991,
+      "phone": 0.9915,
+      "email": 0.9994,
+      "account": 0.9984,
+      "card": 0.9533,
+      "password": 1.0,
+      "pii_value": 0.993,
+      "input_value": 0.864,
+      "balance_labeled": 0.9696,
+      "balance_unlabeled": 0.7347,
+      "notification_text": 0.9262
+     },
+     "per_kind_n": {
+      "id_number": [
+       2176,
+       2178
+      ],
+      "phone": [
+       1743,
+       1758
+      ],
+      "email": [
+       1800,
+       1801
+      ],
+      "account": [
+       12438,
+       12458
+      ],
+      "card": [
+       245,
+       257
+      ],
+      "password": [
+       265,
+       265
+      ],
+      "pii_value": [
+       16106,
+       16220
+      ],
+      "input_value": [
+       108,
+       125
+      ],
+      "balance_labeled": [
+       1243,
+       1282
+      ],
+      "balance_unlabeled": [
+       36,
+       49
+      ],
+      "notification_text": [
+       138,
+       149
+      ]
+     },
+     "other_amount_retention": 0.6691176470588235,
+     "overmask": 0.05459559615633214,
+     "nonsens_n": 69621
+    },
+    {
+     "threshold": 0.95,
+     "recall": 0.9913250506266762,
+     "sens_n": 36542,
+     "gain_boxes": 2786,
+     "per_kind": {
+      "id_number": 0.9991,
+      "phone": 0.9886,
+      "email": 0.9994,
+      "account": 0.9974,
+      "card": 0.9416,
+      "password": 1.0,
+      "pii_value": 0.9908,
+      "input_value": 0.776,
+      "balance_labeled": 0.9665,
+      "balance_unlabeled": 0.7347,
+      "notification_text": 0.9195
+     },
+     "per_kind_n": {
+      "id_number": [
+       2176,
+       2178
+      ],
+      "phone": [
+       1738,
+       1758
+      ],
+      "email": [
+       1800,
+       1801
+      ],
+      "account": [
+       12425,
+       12458
+      ],
+      "card": [
+       242,
+       257
+      ],
+      "password": [
+       265,
+       265
+      ],
+      "pii_value": [
+       16070,
+       16220
+      ],
+      "input_value": [
+       97,
+       125
+      ],
+      "balance_labeled": [
+       1239,
+       1282
+      ],
+      "balance_unlabeled": [
+       36,
+       49
+      ],
+      "notification_text": [
+       137,
+       149
+      ]
+     },
+     "other_amount_retention": 0.6693111455108359,
+     "overmask": 0.05442323436894041,
+     "nonsens_n": 69621
+    }
+   ],
+   "union0.9_by_layout": {
+    "z4:z4_access_audit_log": {
+     "recall": 0.9975980784627703,
+     "overmask": 0.017857142857142856,
+     "rule_recall": 0.8863090472377902
+    },
+    "z4:z4_attendance_report": {
+     "recall": 0.9966638865721434,
+     "overmask": 0.04937428896473265,
+     "rule_recall": 0.9149291075896581
+    },
+    "z4:z4_badge_access_log": {
+     "recall": 0.9993084370677732,
+     "overmask": 0.004007480630510286,
+     "rule_recall": 0.9626556016597511
+    },
+    "z4:z4_benefits_enrolment": {
+     "recall": 0.9840579710144928,
+     "overmask": 0.023746701846965697,
+     "rule_recall": 0.9734299516908212
+    },
+    "z4:z4_bulk_import_preview": {
+     "recall": 0.9953650057937428,
+     "overmask": 0.027129938124702522,
+     "rule_recall": 0.9884125144843569
+    },
+    "z4:z4_employee_profile_drawer": {
+     "recall": 0.9954771596562642,
+     "overmask": 0.0028999516674722086,
+     "rule_recall": 0.9814563545906829
+    },
+    "z4:z4_employee_roster": {
+     "recall": 0.9951994091580503,
+     "overmask": 0.029053788771103258,
+     "rule_recall": 0.9885524372230429
+    },
+    "z4:z4_expense_review": {
+     "recall": 0.9898132427843803,
+     "overmask": 0.10622796709753231,
+     "rule_recall": 0.9550084889643463
+    },
+    "z4:z4_foreign_staff_docs": {
+     "recall": 0.9972508591065292,
+     "overmask": 0.03796296296296296,
+     "rule_recall": 0.7914089347079037
+    },
+    "z4:z4_health_check_admin": {
+     "recall": 0.9993197278911564,
+     "overmask": 0.04004967401428128,
+     "rule_recall": 0.882312925170068
+    },
+    "z4:z4_hr_dashboard": {
+     "recall": 0.9847259658580413,
+     "overmask": 0.009372746935832732,
+     "rule_recall": 0.637915543575921
+    },
+    "z4:z4_hr_ticket_inbox": {
+     "recall": 0.9982046678635548,
+     "overmask": 0.0825242718446602,
+     "rule_recall": 0.9245960502692998
+    },
+    "z4:z4_injury_case_detail": {
+     "recall": 0.9702970297029703,
+     "overmask": 0.04703247480403135,
+     "rule_recall": 0.8613861386138614
+    },
+    "z4:z4_leave_queue": {
+     "recall": 0.9917035398230089,
+     "overmask": 0.04375667022411953,
+     "rule_recall": 0.7002212389380531
+    },
+    "z4:z4_meal_card_admin": {
+     "recall": 0.9863616366036075,
+     "overmask": 0.19451563300871347,
+     "rule_recall": 0.9753629564452265
+    },
+    "z4:z4_mfa_security": {
+     "recall": 1.0,
+     "overmask": 0.011382113821138212,
+     "rule_recall": 0.9779411764705882
+    },
+    "z4:z4_new_hire_form": {
+     "recall": 0.9375,
+     "overmask": 0.0658682634730539,
+     "rule_recall": 0.8256578947368421
+    },
+    "z4:z4_offboarding_tracker": {
+     "recall": 0.9938461538461538,
+     "overmask": 0.009167842031029619,
+     "rule_recall": 0.96
+    },
+    "z4:z4_onboarding_checklist": {
+     "recall": 0.9945553539019963,
+     "overmask": 0.010739102969046115,
+     "rule_recall": 0.8656987295825771
+    },
+    "z4:z4_org_chart": {
+     "recall": 0.997080291970803,
+     "overmask": 0.0012165450121654502,
+     "rule_recall": 0.9854014598540146
+    },
+    "z4:z4_overtime_review_modal": {
+     "recall": 0.9959677419354839,
+     "overmask": 0.11586985391766268,
+     "rule_recall": 0.9838709677419355
+    },
+    "z4:z4_parking_permits": {
+     "recall": 0.9892814608971814,
+     "overmask": 0.061240616357171075,
+     "rule_recall": 0.832473203652243
+    },
+    "z4:z4_payroll_batch": {
+     "recall": 0.9993055555555556,
+     "overmask": 0.22771998875456845,
+     "rule_recall": 0.9944444444444445
+    },
+    "z4:z4_payslip_view": {
+     "recall": 1.0,
+     "overmask": 0.0,
+     "rule_recall": 0.7926829268292683
+    },
+    "z4:z4_profile_edit_form": {
+     "recall": 0.9694915254237289,
+     "overmask": 0.04267589388696655,
+     "rule_recall": 0.9186440677966101
+    },
+    "z4:z4_role_permission_matrix": {
+     "recall": 0.9965277777777778,
+     "overmask": 0.022321428571428572,
+     "rule_recall": 0.9027777777777778
+    },
+    "z4:z4_shift_schedule": {
+     "recall": 0.9939098660170523,
+     "overmask": 0.00022336385972749609,
+     "rule_recall": 0.9853836784409257
+    },
+    "z4:z4_user_console": {
+     "recall": 1.0,
+     "overmask": 0.01055139550714772,
+     "rule_recall": 0.9914407988587732
+    }
+   }
+  },
+  {
+   "eval": "z5-val.v32.jsonl",
+   "pages": 600,
+   "truncated_boxes": 0,
+   "rule_only": {
+    "threshold": null,
+    "recall": 0.9010499671885254,
+    "sens_n": 21334,
+    "gain_boxes": 0,
+    "per_kind": {
+     "id_number": 0.9956,
+     "phone": 0.9914,
+     "email": 1.0,
+     "account": 0.9166,
+     "card": 0.8214,
+     "password": 0.9255,
+     "pii_value": 0.8668,
+     "input_value": 0.748,
+     "balance_labeled": 0.9412,
+     "balance_unlabeled": 0.9286,
+     "notification_text": 0.4412
+    },
+    "per_kind_n": {
+     "id_number": [
+      450,
+      452
+     ],
+     "phone": [
+      2877,
+      2902
+     ],
+     "email": [
+      602,
+      602
+     ],
+     "account": [
+      5580,
+      6088
+     ],
+     "card": [
+      207,
+      252
+     ],
+     "password": [
+      596,
+      644
+     ],
+     "pii_value": [
+      8230,
+      9495
+     ],
+     "input_value": [
+      573,
+      766
+     ],
+     "balance_labeled": [
+      80,
+      85
+     ],
+     "balance_unlabeled": [
+      13,
+      14
+     ],
+     "notification_text": [
+      15,
+      34
+     ]
+    },
+    "other_amount_retention": 0.4268766618940479,
+    "overmask": 0.1707391518152375,
+    "nonsens_n": 58973
+   },
+   "union": [
+    {
+     "threshold": 0.5,
+     "recall": 0.9970000937470704,
+     "sens_n": 21334,
+     "gain_boxes": 2047,
+     "per_kind": {
+      "id_number": 0.9978,
+      "phone": 0.9997,
+      "email": 1.0,
+      "account": 0.9961,
+      "card": 1.0,
+      "password": 1.0,
+      "pii_value": 0.9979,
+      "input_value": 0.9856,
+      "balance_labeled": 0.9412,
+      "balance_unlabeled": 0.9286,
+      "notification_text": 0.9706
+     },
+     "per_kind_n": {
+      "id_number": [
+       451,
+       452
+      ],
+      "phone": [
+       2901,
+       2902
+      ],
+      "email": [
+       602,
+       602
+      ],
+      "account": [
+       6064,
+       6088
+      ],
+      "card": [
+       252,
+       252
+      ],
+      "password": [
+       644,
+       644
+      ],
+      "pii_value": [
+       9475,
+       9495
+      ],
+      "input_value": [
+       755,
+       766
+      ],
+      "balance_labeled": [
+       80,
+       85
+      ],
+      "balance_unlabeled": [
+       13,
+       14
+      ],
+      "notification_text": [
+       33,
+       34
+      ]
+     },
+     "other_amount_retention": 0.42646758028226633,
+     "overmask": 0.17136655757719635,
+     "nonsens_n": 58973
+    },
+    {
+     "threshold": 0.7,
+     "recall": 0.9960157495078279,
+     "sens_n": 21334,
+     "gain_boxes": 2026,
+     "per_kind": {
+      "id_number": 0.9978,
+      "phone": 0.9997,
+      "email": 1.0,
+      "account": 0.9944,
+      "card": 0.996,
+      "password": 1.0,
+      "pii_value": 0.9976,
+      "input_value": 0.9765,
+      "balance_labeled": 0.9412,
+      "balance_unlabeled": 0.9286,
+      "notification_text": 0.9706
+     },
+     "per_kind_n": {
+      "id_number": [
+       451,
+       452
+      ],
+      "phone": [
+       2901,
+       2902
+      ],
+      "email": [
+       602,
+       602
+      ],
+      "account": [
+       6054,
+       6088
+      ],
+      "card": [
+       251,
+       252
+      ],
+      "password": [
+       644,
+       644
+      ],
+      "pii_value": [
+       9472,
+       9495
+      ],
+      "input_value": [
+       748,
+       766
+      ],
+      "balance_labeled": [
+       80,
+       85
+      ],
+      "balance_unlabeled": [
+       13,
+       14
+      ],
+      "notification_text": [
+       33,
+       34
+      ]
+     },
+     "other_amount_retention": 0.42646758028226633,
+     "overmask": 0.17118003153985722,
+     "nonsens_n": 58973
+    },
+    {
+     "threshold": 0.8,
+     "recall": 0.9950314052685854,
+     "sens_n": 21334,
+     "gain_boxes": 2005,
+     "per_kind": {
+      "id_number": 0.9978,
+      "phone": 0.9993,
+      "email": 1.0,
+      "account": 0.9938,
+      "card": 0.996,
+      "password": 1.0,
+      "pii_value": 0.9963,
+      "input_value": 0.9713,
+      "balance_labeled": 0.9412,
+      "balance_unlabeled": 0.9286,
+      "notification_text": 0.9706
+     },
+     "per_kind_n": {
+      "id_number": [
+       451,
+       452
+      ],
+      "phone": [
+       2900,
+       2902
+      ],
+      "email": [
+       602,
+       602
+      ],
+      "account": [
+       6050,
+       6088
+      ],
+      "card": [
+       251,
+       252
+      ],
+      "password": [
+       644,
+       644
+      ],
+      "pii_value": [
+       9460,
+       9495
+      ],
+      "input_value": [
+       744,
+       766
+      ],
+      "balance_labeled": [
+       80,
+       85
+      ],
+      "balance_unlabeled": [
+       13,
+       14
+      ],
+      "notification_text": [
+       33,
+       34
+      ]
+     },
+     "other_amount_retention": 0.4266721210881571,
+     "overmask": 0.171078290064945,
+     "nonsens_n": 58973
+    },
+    {
+     "threshold": 0.9,
+     "recall": 0.9929220961844942,
+     "sens_n": 21334,
+     "gain_boxes": 1960,
+     "per_kind": {
+      "id_number": 0.9978,
+      "phone": 0.999,
+      "email": 1.0,
+      "account": 0.9923,
+      "card": 0.996,
+      "password": 1.0,
+      "pii_value": 0.9944,
+      "input_value": 0.9504,
+      "balance_labeled": 0.9412,
+      "balance_unlabeled": 0.9286,
+      "notification_text": 0.9412
+     },
+     "per_kind_n": {
+      "id_number": [
+       451,
+       452
+      ],
+      "phone": [
+       2899,
+       2902
+      ],
+      "email": [
+       602,
+       602
+      ],
+      "account": [
+       6041,
+       6088
+      ],
+      "card": [
+       251,
+       252
+      ],
+      "password": [
+       644,
+       644
+      ],
+      "pii_value": [
+       9442,
+       9495
+      ],
+      "input_value": [
+       728,
+       766
+      ],
+      "balance_labeled": [
+       80,
+       85
+      ],
+      "balance_unlabeled": [
+       13,
+       14
+      ],
+      "notification_text": [
+       32,
+       34
+      ]
+     },
+     "other_amount_retention": 0.4268766618940479,
+     "overmask": 0.17095959167754735,
+     "nonsens_n": 58973
+    },
+    {
+     "threshold": 0.95,
+     "recall": 0.990531545889191,
+     "sens_n": 21334,
+     "gain_boxes": 1909,
+     "per_kind": {
+      "id_number": 0.9956,
+      "phone": 0.9979,
+      "email": 1.0,
+      "account": 0.9901,
+      "card": 0.9921,
+      "password": 1.0,
+      "pii_value": 0.9925,
+      "input_value": 0.9308,
+      "balance_labeled": 0.9412,
+      "balance_unlabeled": 0.9286,
+      "notification_text": 0.9412
+     },
+     "per_kind_n": {
+      "id_number": [
+       450,
+       452
+      ],
+      "phone": [
+       2896,
+       2902
+      ],
+      "email": [
+       602,
+       602
+      ],
+      "account": [
+       6028,
+       6088
+      ],
+      "card": [
+       250,
+       252
+      ],
+      "password": [
+       644,
+       644
+      ],
+      "pii_value": [
+       9424,
+       9495
+      ],
+      "input_value": [
+       713,
+       766
+      ],
+      "balance_labeled": [
+       80,
+       85
+      ],
+      "balance_unlabeled": [
+       13,
+       14
+      ],
+      "notification_text": [
+       32,
+       34
+      ]
+     },
+     "other_amount_retention": 0.4268766618940479,
+     "overmask": 0.17090872094009124,
+     "nonsens_n": 58973
+    }
+   ],
+   "union0.9_by_layout": {
+    "z5:z5_address_fix_form": {
+     "recall": 0.9659090909090909,
+     "overmask": 0.04727272727272727,
+     "rule_recall": 0.7897727272727273
+    },
+    "z5:z5_admin_audit_log": {
+     "recall": 0.9989754098360656,
+     "overmask": 0.06592765460910152,
+     "rule_recall": 0.8391393442622951
+    },
+    "z5:z5_admin_devices": {
+     "recall": 0.9991122947181535,
+     "overmask": 0.12813852813852813,
+     "rule_recall": 0.9942299156679982
+    },
+    "z5:z5_admin_integrations": {
+     "recall": 1.0,
+     "overmask": 0.0481283422459893,
+     "rule_recall": 0.9307692307692308
+    },
+    "z5:z5_admin_users": {
+     "recall": 1.0,
+     "overmask": 0.0037250253979004403,
+     "rule_recall": 0.9945945945945946
+    },
+    "z5:z5_cod_recon": {
+     "recall": 0.9959935897435898,
+     "overmask": 0.4699306090979183,
+     "rule_recall": 0.9350961538461539
+    },
+    "z5:z5_cs_chat": {
+     "recall": 0.9925650557620818,
+     "overmask": 0.02389937106918239,
+     "rule_recall": 0.6691449814126395
+    },
+    "z5:z5_cs_lookup": {
+     "recall": 0.9957081545064378,
+     "overmask": 0.14800759013282733,
+     "rule_recall": 0.927038626609442
+    },
+    "z5:z5_customs_declaration": {
+     "recall": 1.0,
+     "overmask": 0.07328605200945626,
+     "rule_recall": 0.9767441860465116
+    },
+    "z5:z5_customs_queue": {
+     "recall": 0.9992266047950503,
+     "overmask": 0.3064748201438849,
+     "rule_recall": 0.9976798143851509
+    },
+    "z5:z5_customs_realname_form": {
+     "recall": 0.9871794871794872,
+     "overmask": 0.1115702479338843,
+     "rule_recall": 0.8974358974358975
+    },
+    "z5:z5_damage_claim": {
+     "recall": 0.9931192660550459,
+     "overmask": 0.05170731707317073,
+     "rule_recall": 0.5137614678899083
+    },
+    "z5:z5_dispatch_board": {
+     "recall": 0.9930981595092024,
+     "overmask": 0.38305941845764857,
+     "rule_recall": 0.924079754601227
+    },
+    "z5:z5_driver_detail": {
+     "recall": 0.9840764331210191,
+     "overmask": 0.02874251497005988,
+     "rule_recall": 0.9203821656050956
+    },
+    "z5:z5_driver_onboard_form": {
+     "recall": 0.9783950617283951,
+     "overmask": 0.08534850640113797,
+     "rule_recall": 0.7469135802469136
+    },
+    "z5:z5_driver_roster": {
+     "recall": 0.9798567591763653,
+     "overmask": 0.037124337065409546,
+     "rule_recall": 0.82408236347359
+    },
+    "z5:z5_failed_queue": {
+     "recall": 1.0,
+     "overmask": 0.2168284789644013,
+     "rule_recall": 0.9329929802169751
+    },
+    "z5:z5_fleet_tracking": {
+     "recall": 0.9871086556169429,
+     "overmask": 0.16454689984101747,
+     "rule_recall": 0.7661141804788214
+    },
+    "z5:z5_locker_admin": {
+     "recall": 0.9989572471324296,
+     "overmask": 0.12800963081861957,
+     "rule_recall": 0.959332638164755
+    },
+    "z5:z5_mobile_stop_detail": {
+     "recall": 0.9787234042553191,
+     "overmask": 0.05249343832020997,
+     "rule_recall": 0.776595744680851
+    },
+    "z5:z5_monthly_billing": {
+     "recall": 1.0,
+     "overmask": 0.13445945945945945,
+     "rule_recall": 0.9875776397515528
+    },
+    "z5:z5_pick_pack": {
+     "recall": 0.9928571428571429,
+     "overmask": 0.17756064690026954,
+     "rule_recall": 0.8214285714285714
+    },
+    "z5:z5_pod_record": {
+     "recall": 0.9742268041237113,
+     "overmask": 0.059474412171507604,
+     "rule_recall": 0.6443298969072165
+    },
+    "z5:z5_redelivery_modal": {
+     "recall": 1.0,
+     "overmask": 0.2575477510782502,
+     "rule_recall": 0.9916666666666667
+    },
+    "z5:z5_returns_rma": {
+     "recall": 0.9969879518072289,
+     "overmask": 0.27223334286531314,
+     "rule_recall": 0.9051204819277109
+    },
+    "z5:z5_route_plan": {
+     "recall": 0.9967213114754099,
+     "overmask": 0.009564801530368245,
+     "rule_recall": 0.9333333333333333
+    },
+    "z5:z5_shift_handover": {
+     "recall": 0.9954887218045113,
+     "overmask": 0.002617801047120419,
+     "rule_recall": 0.806015037593985
+    },
+    "z5:z5_vehicle_detail": {
+     "recall": 0.9541666666666667,
+     "overmask": 0.08333333333333333,
+     "rule_recall": 0.8541666666666666
+    },
+    "z5:z5_waybill_create_form": {
+     "recall": 0.9024390243902439,
+     "overmask": 0.05132450331125828,
+     "rule_recall": 0.6910569105691057
+    },
+    "z5:z5_wh_receiving": {
+     "recall": 0.9916666666666667,
+     "overmask": 0.17057232987832358,
+     "rule_recall": 0.9416666666666667
+    }
+   }
+  }
+ ]
+}

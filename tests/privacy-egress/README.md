@@ -65,9 +65,19 @@ pc.addTrack(sanitizedTrack);
 ```bash
 pnpm --filter privacy-egress e2e -- --base http://127.0.0.1:4190 --scenario split --runs 3
 pnpm --filter privacy-egress e2e -- --base http://127.0.0.1:4190 --scenario scroll --runs 3
+pnpm --filter privacy-egress e2e -- --base http://127.0.0.1:4190 --scenario flood --runs 3
+pnpm --filter privacy-egress e2e -- --base http://127.0.0.1:4190 --scenario mislabel --runs 3
 ```
 
-- 情境：`selftest`、`sparse`、`c400`、`c1467`、`scene`、`scroll`、`split`（靜態、確定性的 `splitLongBox` 切段回歸，ADR-013 補充 B）、`flood`（每 100 ms 整頁換字，逼出 rec 時間預算的整框遮蔽，ADR-005 補充 B）、`all`。
+**每一輪 policy 改動都要跑 `mislabel`（PM 2026-12-15）**，跑之前先做 box 層級預檢（同一份版面，含 OCR 吃空白、英中黏字、點變逗號的變體，任何紅色值沒遮就結束碼 1）：
+
+```bash
+pnpm --filter privacy-egress mislabel-precheck   # CORE=<privacy-core/src/index.ts 的絕對路徑> 可比對別的版本
+```
+
+預檢只是近似框寬，通過不代表 E2E 通過；判定以 E2E 為準。
+
+- 情境：`selftest`、`sparse`、`c400`、`c1467`、`scene`、`scroll`、`split`（靜態、確定性的 `splitLongBox` 切段回歸，ADR-013 補充 B）、`flood`（每 100 ms 整頁換字，逼出 rec 時間預算的整框遮蔽，ADR-005 補充 B）、`mislabel`（版面在 `e2e/mislabel-layout.mjs`：HS／稅則號標籤配上其實是手機、身分證、帳號的值、HS 欄旁的帳號欄、點分隔手機、點逗號混淆的帳號、稅則號＋帳號合成一框；紅色值必須 0 px）、`all`。
 - 結束碼：有外露、跨來源請求、分享沒開始或中途終止時為 1。
 - 次要檢查（只在量測建置）：`secondary.geometry`（探針影格中文字為空的框 ⊆ 遮罩聯集）與 `secondary.viewerSpot`（用 viewer 像素抽查對上的探針影格：空文字框內沒有紅色像素，也沒有「每個對上影格都說要遮」位置的亮色像素；多幀同時對上而意見不一的亮色只列在 `brightUnconfirmedPx`。比對核心是 `e2e/spot-core.mjs`，自我測試是 `test/spot-core.test.ts`）。只報告，不影響結束碼；加 `--strict-geometry` 才會。外露與未確認亮色的截圖寫到 OS 暫存目錄（`--crops` 可改，但必須在 repo 之外，指向 repo 內會直接結束）。報告只放路徑和描述，PNG 一律不進 repo。
 - 用量測建置（`VITE_PERF_PROBE=1`）才有 capture→release 延遲與自檢細節；外露檢查不需要探針。

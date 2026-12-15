@@ -119,6 +119,8 @@ const EMAIL_OCR_RE = /[a-z0-9._%+*-]+\s?@\s?[a-z0-9-]+(?:[.,]\s?[a-z0-9-]+)*[.,]
 const ACCOUNT_OCR_RE = /(?<![\d.,])\d{2,6}(?:[-.]\d{1,8}){2,4}(?![\d.,])/g;
 const SSN_RE = /(?<![\d*])(?:\d{3}|\*{3})-(?:\d{2}|\*{2})-\d{4}(?!\d)/;
 export const PLATE_RE = /(?<![A-Za-z0-9-])(?!(?:JAN|FEB|MAR|APR|MAY|JUN|JUL|AUG|SEP|OCT|NOV|DEC|Q[1-4]|FY|ISO|COVID)-)(?:[A-Z]{2,3}-\d{4}|\d{4}-[A-Z]{2,3})(?![A-Za-z0-9-])/;
+/** 點分隔的台灣手機（第六輪，開關 M）：0912.345.678、0912.34.5678、0912.345678、09.1234.5678、+886.912.345.678；中段可含 *。 */
+const MOBILE_DOT_RE = /(?<![\dA-Za-z.*])(?:(?:\+?886[.\s]?)9\d{2}\.[\d*]{3}\.[\d*]{3}|09\d{2}\.(?:[\d*]{3}\.[\d*]{3}|\d{2}\.\d{4}|\d{6})|09\.\d{4}\.\d{4})(?![\d*]|\.\d)/;
 const NANP_RE = /(?<![\d*$])(?:(?:\+?1[\s.-]?)?(?:\(\d{3}\)\s?\d{3}[.-]?|\d{3}[.-]\d{3}[.-])\d{4}|\+1[\s.-]?\d{3}[\s.-]\d{3}[\s.-]\d{4})(?!\d)/;
 const ELLIPSIS_TAIL_RE = /(?<![\d.])(?:\.{3}|…)\s?\d{4}(?![\d.,])/;
 const MASKED_ID_GENERIC_RE = /(?<![A-Z0-9*])[A-Z0-9]{1,4}\*{3,}[A-Z0-9]{2,5}(?![A-Z0-9*])/;
@@ -165,6 +167,10 @@ export function detectPatternWide(raw: string, opts: { noLabelIds?: boolean } = 
   // 第五輪 L（指引 v3.2 第 2 條）：卡別＋完整末四碼（「Visa 0953」「信用卡 0953」「Mastercard •• 4410」）
   if (NO_LABEL_RULES.L && CARD_LAST4_INLINE_RE.test(fixed)) return { kind: 'card', reason: 'CARD_LAST4' };
   // 第五輪 N（指引 v3.2 第 3 條）：工作許可、居留許可的函號（「勞動發事字第 1015804217 號」）
+  // 第六輪 I：句中「員工／職員／司機／學生＋代號」（「更新員工 E13155 的眷屬資料」「Update employee 20109255 dependents」）
+  if (NO_LABEL_RULES.I && /(?:員工|職員|司機|學生|\b(?:employee|staff|driver|student)\b)\s*(?:[A-Z]{1,3}-?\d{4,9}|\d{6,9})(?![\d.,%])/i.test(fixed) && !/\d{6,9}\s*(?:元|人|名|位|筆|件|次|天|小時|%|(?:people|persons?|employees|staff|members|users|times|days|hours|items|units|pcs|records|rows|results|ntd?|twd|usd|dollars?)\b)/i.test(fixed)) return { kind: 'account', reason: 'ACCOUNT_SHAPE' };
+  // 第六輪 I（指引 v3.3 第 3、9 條；第五輪 N 的同框版本只認「門禁卡號」這種完整標籤）：句中的「門禁卡 W4450832」「識別證 B-21719」
+  if (NO_LABEL_RULES.I && /(?:門禁卡|識別證|員工證|停車證|餐卡|access\s?card|badge)\s*(?:號碼|卡號|號|no\.?|number|#)?\s*[:：]?\s*[A-Z]{0,3}-?\d{5,}(?![\d.,])/i.test(fixed)) return { kind: 'account', reason: 'ACCOUNT_PERSON_ISSUED' };
   if (NO_LABEL_RULES.N && /勞動發事字第\s*\d{6,}\s*號|(?:work\s?permit|residence\s?permit)\s*(?:no\.?|number|#)\s*[:：]?\s*[A-Z0-9-]{6,}/i.test(fixed)) return { kind: 'account', reason: 'ACCOUNT_PERSON_ISSUED' };
   const emailFixed = fixed.replace(/@([A-Za-z0-9.-]+)/g, (_m, d: string) => '@' + d.replace(/0/g, 'o').replace(/[1|]/g, 'l'));
   for (const v of [fixed, emailFixed]) {
@@ -209,6 +215,8 @@ export function detectPatternWide(raw: string, opts: { noLabelIds?: boolean } = 
   // 第五輪 H：雙語表頭「員工編號 Emp. ID」的「Emp.」不是值（原本會把表頭當成帳號遮掉，表頭也就不再是標籤）。
   //   值的「. 或 _」後面要接英數字或是框尾（「員工編號 ken.」被截斷時仍算）；中文標籤後面可以再接英文標籤（「員工編號 Emp. IDE03B30」）
   if (r0bLabelValue(fixed, NO_LABEL_RULES.H)) return { kind: 'account', reason: 'ACCOUNT_PATTERN' };
+  // 第六輪 U：日誌與稽核紀錄裡的登入帳號（「user=ops_wu87」「Created by chen_pc8」「登入者：cheng.yh」「CORP\\ryan.su」「hsu.jo24 登入系統」、獨立的 tsai.jh）
+  if (NO_LABEL_RULES.U && logUserAccount(t)) return { kind: 'account', reason: 'ACCOUNT_PATTERN' };
   // 同上，值是純字母的帳號名稱（員工編號 ihuang、Member no. esato）：值必須是框的最後一個 token
   if (/(?:\b(?:employee|staff|student|member(?:ship)?|badge|customer)\s*(?:id|n[o0]\.?|number|#)|職員編號|員工編號|會員編號|客編)\s*[:：]?\s*[a-z]{4,20}\s*$/i.test(fixed) && !/\b(?:required|optional|none|n\/a|edit|copy|hidden|unknown)\s*$/i.test(fixed)) return { kind: 'account', reason: 'ACCOUNT_PATTERN' };
   // 欄位驗證錯誤訊息回顯使用者輸入（"309-55S-" is not valid、0936 985 82 is not a valid phone number、「hsinpo」格式不符）：
@@ -248,6 +256,113 @@ export function detectPatternWide(raw: string, opts: { noLabelIds?: boolean } = 
     if (NO_LABEL_RULES.F && /^[uU]\d{6,8}$/.test(rawWhole)) return { kind: 'account', reason: 'ACCOUNT_SHAPE' };
   }
   return undefined;
+}
+
+// ---------------- 第六輪 U：日誌與稽核紀錄的登入帳號（指引 v3.3；§M）----------------
+/** 系統角色或常見的非個資詞：出現在線索詞後面也不算帳號。 */
+const USER_STOP_WORDS = /^(?:admin|administrator|root|system|sys|guest|service|anonymous|support|ops|bot|cron|scheduler|api|svc|default|unknown|null|none|nobody|user|users|everyone|public|manager|staff|auto|automation|batch|job|worker|daemon|import|export|sync|email|mobile|web|app|portal|kiosk|scanner|migration|script|rule|policy|workflow|trigger|all|any|name|date|time|status|type|newest|oldest|latest|price|relevance|yes|no|true|false|on|off|n\/a|na|tbd|self|me|you|someone|customer|driver|agent|operator|owner|team)$/i;
+/** 帶點的程式碼／網址片段（window.location、app.config、mailto.example、user.name）：任一段是這些詞就不是帳號。 */
+const USER_CODE_PARTS = /^(?:window|document|location|config|settings|example|module|index|main|app|api|data|user|users|name|test|demo|item|value|key|id|info|log|tmp|src|lib|util|utils|core|common|default|prod|dev|staging|local|admin|root|system|static|assets|public|private|www|mail|mailto|http|https|ftp|com|net|org|json|env|props|state|this|self|console|math|object|string|array|event|err|error|res|req|response|request)$/;
+const USER_FILE_EXT_RE = /\.(?:pdf|csv|xlsx?|docx?|pptx?|zip|jpe?g|png|gif|svg|txt|log|json|xml|ya?ml|js|ts|py|java|html?|css|md|sh|bak|tmp|exe|apk|ipa|dmg|mp4|mov|heic)$/i;
+const USER_TLD_RE = /\.(?:c[o0]m|n[e3]t|[o0]rg|tw|io|gov|edu|co|jp|cn|hk|app|dev|ai|local|internal|lan|corp)$/i;
+/** 第六輪 Q：逗號分隔的兩個常見詞（yes,no、red,blue、mr,lee）不是帳號。 */
+const USER_PUNCT_COMMON = /^(?:yes|no|ok|and|or|etc|the|to|in|on|of|for|at|by|if|is|it|we|us|he|she|an|so|but|not|all|any|new|old|red|blue|top|low|hi|bye|tel|fax|mr|ms|mrs|dr|vs|am|pm|max|min|qty|pcs|kg|cm|mm|km|usd|twd|ntd|eur|jpy|mon|tue|wed|thu|fri|sat|sun|jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)$/i;
+
+/**
+ * 帳號名稱 token：網域帳號（CORP\\hank.lee）、帶點或底線的小寫帳號（tsai.jh、chen_pc8）、小寫字母接 2–5 碼數字（yang6688）。
+ * loose：在明確的登入線索後面，另外接受 3–12 個小寫字母（pcwu、jhliu）。排除系統角色、檔名、網域、OCR 讀錯的數字（l9.0）。
+ */
+export function userToken(tok: string, loose: boolean): boolean {
+  const v = tok.replace(/[.,;:)\]」"”'。，]+$/, '');
+  if (v.length < 3 || USER_STOP_WORDS.test(v) || USER_FILE_EXT_RE.test(v) || USER_TLD_RE.test(v)) return false;
+  if (/^[A-Za-z][A-Za-z0-9-]{1,15}\\[A-Za-z0-9._-]{2,}$/.test(v)) return true;
+  if (/^[a-z]{2}[a-z0-9]{0,11}[._][a-z][a-z0-9]{0,7}(?:[._][a-z0-9]{1,8})?$/.test(v)) return !v.split(/[._]/).some((part) => USER_CODE_PARTS.test(part));
+  // 第六輪 Q：OCR 把帳號的分隔點讀成逗號、全形逗號或句號（tsai,jh、chen，mx、lee。k）。只接受「2–12 個小寫字母＋分隔＋1–3 個小寫字母」
+  // （姓＋名字縮寫的形狀），兩段都不是常見詞；一般的逗號列舉（王, 李、A,B、yes,no）和金額（1,234）不符合。
+  if (NO_LABEL_RULES.Q && /^[a-z]{2,12}[,，。][a-z]{1,3}$/.test(v)) {
+    const parts = v.split(/[,，。]/) as [string, string];
+    return !parts.some((part) => USER_PUNCT_COMMON.test(part) || USER_STOP_WORDS.test(part) || USER_CODE_PARTS.test(part));
+  }
+  if (/^[a-z]{2,12}\d{2,5}$/.test(v)) return loose;
+  return loose && /^[a-z]{3,12}$/.test(v);
+}
+
+/** 同框的登入線索詞＋帳號（loose 的線索詞才接受純小寫字母的帳號）。 */
+const LOG_USER_CUES: ReadonlyArray<readonly [RegExp, boolean]> = [
+  [/\b(?:user(?:name)?|uid|actor|operator|login|signed[\s_-]?in[\s_-]?user)["']?\s*[=:：]\s*["'「]?([A-Za-z][A-Za-z0-9._\\-]{1,40})/gi, true], // 含 JSON 日誌「"actor": "leo.huang"」
+  [/\bby\s*[=:：]\s*["'「]?([A-Za-z][A-Za-z0-9._\\-]{1,40})/gi, false],
+  [/\b(?:created|updated|modified|approved|assigned|reviewed|submitted|edited|deleted|exported|requested|rejected|closed|opened|handled|uploaded|changed|reset|disabled|enabled|signed|performed|initiated|cancell?ed|voided|released|escalated|reassigned)\s+by\s+@?([A-Za-z][A-Za-z0-9._\\-]{1,40})/gi, true],
+  [/\b(?:signed\s+in(?:\s+as)?|logged\s+in\s+as|log(?:ged)?\s*in\s*:|login\s+as)\s*[:：]?\s*([A-Za-z][A-Za-z0-9._\\-]{1,40})/gi, true],
+  [/(?:登入者|操作者|操作人員|執行者|建立者|經辦人|承辦人|處理人員|異動者|修改者|申請人帳號|登入帳號|使用者帳號|帳號)\s*[:：]?\s*([A-Za-z][A-Za-z0-9._\\-]{1,40})/g, true],
+  // 「建單人員 ops_liu02」「覆核者 lin.yc」：中文的「…人員／…者」後面直接接帳號（只接受明確的帳號形狀，不接受純小寫字）
+  [/[\u4e00-\u9fff]{1,4}(?:人員|者)\s*[:：]?\s*([a-z][A-Za-z0-9._\\-]{2,40})/g, false],
+];
+const LOG_USER_LEAD_RE = /^\s*(?:\[[^\]]{1,24}\]\s*)?([a-z][a-z0-9._]{1,20})\s*(?:登入|登出|修改|重設|新增|刪除|將|匯出|匯入|檢視|下載|核准|駁回|停用|啟用|建立|更新|上傳|指派|加入|移除|調閱|列印|撤銷|退回|已)/;
+
+/**
+ * 第六輪 J：OCR 把 token 之間的窄空白吃掉時（「8471.30.00tsai,jh」「huang,mh交換器」「HS8517.62.00user=tsai.jh」），
+ * 在字元類別的交界切開：先切「英數↔中文」，再切「數字↔英文字母」。回傳切出來的片段（不含原 token 本身、不含純中文片段）；
+ * 沒有交界時回傳空陣列。片段只拿來找帳號、證號、電話、email，所以只會增加遮蔽。
+ */
+const GLUE_CJK = /[\u3400-\u9fff\uf900-\ufaff]/;
+export function gluedPieces(tok: string): string[] {
+  const out = new Set<string>();
+  const coarse = tok.split(/(?<=[\u3400-\u9fff\uf900-\ufaff])(?=[^\u3400-\u9fff\uf900-\ufaff])|(?<=[^\u3400-\u9fff\uf900-\ufaff])(?=[\u3400-\u9fff\uf900-\ufaff])/);
+  for (const c of coarse) {
+    if (!c || GLUE_CJK.test(c)) continue;
+    out.add(c);
+    // 數字段只有在片段的頭尾、或至少 4 個數字（稅則號、金額）時才切：夾在字母中間的短數字多半是 OCR 把字母讀成數字
+    //（queue.flu5h、con50le.l0g），切開會把普通的字切成像帳號的碎片
+    const segs: string[] = [];
+    let last = 0;
+    for (const m of c.matchAll(/\d(?:[\d.,-]*\d)?/g)) {
+      const s0 = m.index ?? 0, e0 = s0 + m[0].length;
+      if (!(s0 === 0 || e0 === c.length || m[0].replace(/\D/g, '').length >= 4)) continue;
+      if (s0 > last) segs.push(c.slice(last, s0));
+      segs.push(m[0]); last = e0;
+    }
+    if (last < c.length) segs.push(c.slice(last));
+    for (const f of segs) {
+      if (!f) continue;
+      out.add(f);
+      // 千分位金額後面直接黏了其他數字（「NT$1,2000912345678」＝ NT$1,200 ＋ 0912345678）：最後一組只取 3 碼，多出來的另成一段
+      const g = /^(.*?\d{1,3}(?:,\d{3})+)(\d{4,})$/.exec(f);
+      if (g) { out.add(g[1] as string); out.add(g[2] as string); }
+    }
+  }
+  out.delete(tok);
+  return [...out];
+}
+
+export function logUserAccount(raw: string): boolean {
+  if (logUserAccountWhole(raw)) return true;
+  // 第六輪 J：黏在一起的 token 切開之後，任一片段單獨就是帳號（網域帳號、帶點或底線的帳號、Q 的逗號形狀、線索詞＋帳號）。
+  // 只看「有字元類別交界」的 token：用空白分開的「wang_yt 交換器」不在這裡處理（第七輪的缺口第 3 項）。
+  if (!NO_LABEL_RULES.J) return false;
+  for (const tok of raw.normalize('NFKC').split(/\s+/)) {
+    // 檔名、網址整個是一個 token（new_hires_2o2608.csv）：切開會失去副檔名的線索
+    const bare = tok.replace(/[.,;:)\]」"”'。，]+$/, '');
+    if (USER_FILE_EXT_RE.test(bare) || USER_TLD_RE.test(bare)) continue;
+    for (const p of gluedPieces(tok)) if (logUserAccountWhole(p)) return true;
+  }
+  return false;
+}
+
+function logUserAccountWhole(raw: string): boolean {
+  const t = raw.normalize('NFKC');
+  const whole = t.trim();
+  if (/^[A-Za-z][A-Za-z0-9-]{1,15}\\[A-Za-z0-9._-]{2,}$/.test(whole) && userToken(whole, false)) return true;
+  if (/(?<![\w\\])[A-Z][A-Z0-9-]{1,15}\\[a-z][a-z0-9._-]{2,}/.test(t)) return true; // 句中的網域帳號
+  // 獨立的帶點／底線帳號（tsai.jh、ops_wu87）：整框只有它
+  if (/^[a-z]{2}[a-z0-9]{0,11}[._][a-z][a-z0-9]{0,11}(?:[._][a-z0-9]{1,8})?$/.test(whole) && userToken(whole, false)) return true;
+  // 第六輪 Q：分隔點被 OCR 讀成逗號、全形逗號或句號（tsai,jh）：整框只有它（條件見 userToken）
+  if (NO_LABEL_RULES.Q && /^[a-z]{2,12}[,，。][a-z]{1,3}$/.test(whole) && userToken(whole, false)) return true;
+  for (const [re, loose] of LOG_USER_CUES) {
+    re.lastIndex = 0;
+    for (let m = re.exec(t); m; m = re.exec(t)) if (userToken(m[1] as string, loose)) return true;
+  }
+  const lead = LOG_USER_LEAD_RE.exec(t);
+  return !!lead && userToken(lead[1] as string, true);
 }
 
 // ---------------- 第五輪：網路位址、分機、末四碼（指引 v3.2）----------------
@@ -318,7 +433,7 @@ function isPlausibleDate(s: string): boolean {
 }
 
 /** 不看標籤的形狀規則開關（PM 裁定啟用 A、C、D；量測用，可個別關掉）。 */
-export const NO_LABEL_RULES: { A: boolean; C: boolean; D: boolean; P: boolean; E: boolean; F: boolean; Bn: boolean; X: boolean; L: boolean; V: boolean; N: boolean; H: boolean } = {
+export const NO_LABEL_RULES: { A: boolean; C: boolean; D: boolean; P: boolean; E: boolean; F: boolean; Bn: boolean; X: boolean; L: boolean; V: boolean; N: boolean; H: boolean; U: boolean; I: boolean; G: boolean; T: boolean; K: boolean; M: boolean; Q: boolean; W: boolean; O: boolean; J: boolean } = {
   A: true, C: true, D: true,
   // 第四輪候選（§K）：P 句中保單代號、E 多一個空白的號碼、F 使用者代號、Bn 窄化版形狀 B（旁邊有人名才遮，在 classify.ts）
   P: true, E: true, F: true, Bn: true,
@@ -326,6 +441,19 @@ export const NO_LABEL_RULES: { A: boolean; C: boolean; D: boolean; P: boolean; E
   X: true, L: true, V: true, N: true,
   // 第五輪 H：欄頭是個資標籤時的欄位推導修正（classify.ts 3b）與雙語表頭「員工編號 Emp. ID」不再被當成值（PM 判準見 §L）
   H: true,
+  // 第六輪（指引 v3.3，ADR-014 §11，§M）：U 日誌／稽核紀錄的登入帳號（同框的線索詞與獨立的帳號形狀，這裡）；
+  // I 裝置識別碼、司機／員工代號標籤（classify.ts）；G 欄頭是使用者／操作者類的欄位（classify.ts）；
+  // T HS 稅則號只在標籤或欄頭明說時不遮（減少遮蔽，classify.ts）；K 卡片背面末三碼標籤 → 密碼（classify.ts）
+  U: true, I: true, G: true, T: true, K: true,
+  // 第六輪 M：點分隔的台灣手機（QA 回報的既有缺口，PM 裁定本輪修）
+  M: true,
+  // 第六輪 Q：帳號的分隔點被 OCR 讀成逗號或句號（tsai,jh）；W：H 的帳號／證號／電話／email／卡號欄改成 fail-closed（classify.ts 3b）
+  //（QA 第六輪嚴格 E2E 的 mislabel 頁；第五輪就有的缺口，PM 裁定本輪修）
+  Q: true, W: true,
+  // 第六輪 O：金額分支判「不遮」的框，裡面另有明確的帳號、證號、電話、email token 時改成遮（classify.ts 第 5 步；PM 裁定本輪修）
+  O: true,
+  // 第六輪 J：OCR 吃掉 token 之間的窄空白（8471.30.00tsai,jh、chen.mx交換器19）：U／Q 的帳號、O 的 token 也在字元類別的交界切開找（PM 裁定本輪修）
+  J: true,
 };
 /** 舊開關：只控制 C（連字號版本）。 */
 export function setNoLabelIdHyphen(v: boolean): void { NO_LABEL_RULES.C = v; }
@@ -375,6 +503,7 @@ function detectPatternCore(raw: string): PatternHit | undefined {
   if (/(?<![A-Za-z0-9])[A-Z]{1,3}\d{8,}(?!\d)/.test(up)) return { kind: 'account', reason: 'ACCOUNT_PATTERN' };
   if (MOBILE_RE.test(t)) return { kind: 'phone', reason: 'PHONE_MOBILE' };
   if (PHONE_MASKED_RE.test(tm)) return { kind: 'phone', reason: 'PHONE_MASKED' };
+  if (NO_LABEL_RULES.M && MOBILE_DOT_RE.test(tm)) return { kind: 'phone', reason: /\*/.test(tm.match(MOBILE_DOT_RE)?.[0] ?? '') ? 'PHONE_MASKED' : 'PHONE_MOBILE' };
 
   // 數字群組：卡號／帳號
   for (const m of t.matchAll(DIGIT_GROUP_RE)) {
@@ -437,6 +566,9 @@ const AMOUNT_RE = new RegExp(
   'i',
 );
 const MASKED_AMOUNT_RE = /(?:nt\$|\$|twd)\s?\*{3,}|\*{3,}\s?元/i;
+/** 三段式版本號（4.10.8、v5.12.7、17.2.1）：前後不接數字或點，第一段 1–2 位、第二段 1–3 位、第三段 1–4 位。
+ *  金額比對前先把它換成空白，避免從中間切出「10.8」當金額（第六輪；四段的 IP、帶點的電話不受影響）。 */
+const SEMVER_RE = /(?<![\d.a-uw-z])\d{1,2}\.\d{1,3}\.\d{1,4}(?![\d.])/g; // 前面可以是 v（v5.12.7），不能是其他英文字母（OCR 雜訊的 IP「156.z1.54.232」）
 
 export type AmountParse = { amountText: string; residue: string; masked: boolean };
 
@@ -445,7 +577,7 @@ export type AmountParse = { amountText: string; residue: string; masked: boolean
  * 日期、時間、百分比不算金額。
  */
 export function parseAmount(raw: string): AmountParse | undefined {
-  const t = lower(digitFix(raw)).replace(/(?<=\d,?\d*)\s(?=\d{2,3}(?!\d))/g, '');
+  const t = lower(digitFix(raw)).replace(/(?<=\d,?\d*)\s(?=\d{2,3}(?!\d))/g, '').replace(SEMVER_RE, (v) => ' '.repeat(v.length));
   if (MASKED_AMOUNT_RE.test(t)) return { amountText: t, residue: t.replace(MASKED_AMOUNT_RE, ''), masked: true };
   const m = AMOUNT_RE.exec(t);
   if (!m) return undefined;

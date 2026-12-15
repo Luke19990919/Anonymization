@@ -1,0 +1,7 @@
+2026-12-15 13:02:33
+373f3670788044c44e4042bc2f13573bb8e06909d991baecc30f7a7649df3fe1  datasets/synthetic/src/train-z6/README.md
+3bfce6f7557a6ce1ebeb52e39eaf8c280f657d9c366c33c335409c39e991c894  datasets/synthetic/src/train-z6/cli.ts
+1ac7d4afe9a0da5fd1f6b67ea4e04101d017816adc1140aa83a7e366ae273478  datasets/synthetic/src/train-z6/generate.ts
+
+# 盲測等級（2026-12-15 13:32:56）：PM 13:05 裁定 z6 維持完整盲測（隔離事件只看到檔名和 z7 的一行 import）。
+# 對照組的字串重疊比例 0.1478（r6/blindcheck/similarity.json）
