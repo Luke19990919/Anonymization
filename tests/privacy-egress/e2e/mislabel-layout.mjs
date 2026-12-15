@@ -12,8 +12,48 @@
  *   HS 欄旁邊再放一欄帳號。
  * - 點分隔的手機（0912.345.678）、OCR 點逗號混淆的帳號（tsai,jh）：第六輪 E2E 中 OCR 把 tsai.jh 讀成 tsai,jh，帳號欄從那一格起不再遮（main 也一樣）。
  * - 合成框（x 1560）：OCR 把「稅則號＋帳號／手機」或整列讀成同一個框，而且常吃掉 token 間的窄空白（8471.30.00tsai,jh）。
+ *
+ * 第 1 頁（page = 1，PM 2026-12-15，第七輪）：
+ * - 英文欄頭 Username、Account 底下的帳號欄（含 OCR 點逗號混淆、CORP\ 前綴）。
+ * - 社區棟樓戶別（B-12F-3、A棟12F-3）、學號、准考證號、4 碼接送碼：同框、左邊分開的框、冒號黏字，以及右側合成一框。
+ * - 欄頭形式（PM 裁定）：同一張表的戶別、學號、接送碼欄各 8 列，各含一格 OCR 讀錯的值（A楝12F-3、B1O901234、O397）。
+ *   不帶標籤的單獨 4 碼數字刻意不放（PM 裁定）。
+ * strict-e2e.mjs 的 mislabel 情境每 5 秒在兩頁之間切換；預檢兩頁都跑。
  */
-export function mislabelItems(measure) {
+export function mislabelItems(measure, page = 0) {
+  if (page === 1) {
+    const PAIRS = [['戶號', 'B-12F-3'], ['戶別', 'A棟12F-3'], ['學號', 'B10901234'], ['准考證號', '1120345678'], ['接送碼', '4821'], ['學號', '410912345'],
+      ['住戶', 'C-03F-12'], ['學生證號', 'R11522017'], ['准考證', '115023418'], ['接送碼', '0397'], ['棟別樓層', 'D棟7F-1'], ['接送碼', '7150']];
+    // [墨色前綴, 紅色值, 墨色後綴]：OCR 把標籤、值、旁邊的字讀成同一個框
+    const MERGED = [['Username: ', 'tsai,jh', ''], ['Account ', 'wang_yt', ' Admin'], ['戶別 ', 'A棟12F-3', ' 已繳'], ['學號', 'B10901234', ''],
+      ['接送碼', '4821', ' 已核對'], ['准考證號：', '1120345678', ''], ['戶號：', 'B-12F-3', ' 管理費']];
+    const USERS = ['tsai.jh', 'wang_yt', 'lee.k', 'chen.mx', 'tsai,jh', 'huang,mh', 'j.huang02', 'CORP\\hank.lee', 'amy_lin'];
+    const ACCTS = ['hank.lee', 'lin_amy', 'chen.mx', 'wang,yt', 's.liu88', 'tsai.jh', 'huang.mh', 'CORP\\lee.k', 'yu_chen'];
+    const DEPT = ['Sales', 'R&D', 'IT', 'Finance'], ROLE = ['Admin', 'Viewer', 'Editor'];
+    // 欄頭形式，各 8 列；第 7、6、5 列是 OCR 讀錯的值（棟→楝、0→O）
+    const HOUSE = ['B-12F-3', 'A棟12F-3', 'C-03F-12', 'D棟7F-1', 'A棟3F-2', 'B-08F-1', 'A楝12F-3', 'C棟15F-6'];
+    const STUD = ['B10901234', '410912345', 'R11522017', 'B11002345', '410822107', 'B1O901234', 'D0954321', 'R11033006'];
+    const PICK = ['4821', '0397', '7150', '2604', 'O397', '8135', '5560', '3378'];
+    const out = [];
+    const one = (text, x, y, red) => out.push({ x, y, segs: [[text, red]] });
+    for (let r = 0; r < 12; r++) {
+      const y = 50 + r * 30, [lab, v] = PAIRS[r], [lab2, v2] = PAIRS[(r + 5) % PAIRS.length], m = MERGED[r % MERGED.length];
+      out.push({ x: 40, y, segs: [[lab + ' ', false], [v, true]] });          // 同框
+      one(lab2, 640, y, false); one(v2, 640 + measure(lab2) + 70, y, true);    // 左邊標籤（分開的框）
+      const [lab3, v3] = PAIRS[(r + 7) % PAIRS.length];
+      out.push({ x: 1300, y, segs: [[lab3 + ':', false], [v3, true]] });     // 冒號黏字
+      out.push({ x: 1560, y, segs: [[m[0], false], [m[1], true], [m[2], false]].filter((s) => s[0]) }); // 合成一框
+    }
+    const y0 = 50 + 13 * 30;
+    for (const [h, x] of [['Username', 40], ['Dept', 330], ['Role', 560], ['Account', 860], ['戶別', 1150], ['學號', 1400], ['接送碼', 1650]]) one(h, x, y0, false);
+    for (let r = 1; r <= 18; r++) {
+      const y = y0 + r * 30;
+      one(USERS[r % USERS.length], 40, y, true); one(DEPT[r % DEPT.length], 330, y, false); one(ROLE[r % ROLE.length], 560, y, false);
+      one(ACCTS[r % ACCTS.length], 860, y, true);
+      if (r <= 8) { one(HOUSE[r - 1], 1150, y, true); one(STUD[r - 1], 1400, y, true); one(PICK[r - 1], 1650, y, true); }
+    }
+    return out;
+  }
   const LAB = ['HS', 'HS Code', '稅則號', 'HS 稅則號', 'H.S. No.', 'CCC'];
   const VAL = ['0912-345-678', '0928 771 302', '+886 933 245 118', 'A123456789', 'F223456781', 'CORP\\hank.lee', 'user=tsai.jh', '0912.345.678', '0933.24.5118', 'user=tsai,jh'];
   const PHN = ['0912-345-678', 'A123456789', '0912.345.678', 'F223456781', '0933.24.5118'];

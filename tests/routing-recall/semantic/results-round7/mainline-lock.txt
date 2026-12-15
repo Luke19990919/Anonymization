@@ -1,0 +1,5 @@
+第七輪主線數字鎖定（2026-12-16 04:45，鏈完成後立刻算）。鎖定之後才看失敗實例（§N.8）。
+closure7.mainline.json sha256 4de8e44bcab91ca518a8986f64aaa7ed493c2c5188414543002ee9f535bad79f
+模型：main-6k、logo-z6-6k、logo-z7-6k、logo-z2-6k、logo-z3-6k；評估：dev、a、b、x、y、z1–z7 eval，盲測 z11、z12。門檻 0.9，v3.4 標註。
+規則 v7h，指紋 e51005778737a754（text.ts d3917181…、classify.ts 4982bff7…、lexicon.ts 27bd20ea…、reasons.ts 8b57b357…）。
+LOGO 的個別鎖定時間：logo-z6 01:20、logo-z7 02:24、logo-z2 03:33、logo-z3 04:44（各自跑完就算）。

@@ -1,0 +1,5 @@
+d3917181514de49145daecccbfdb6e1aa9eb38a4319feb569b3df154ac89ea03  packages/privacy-core/src/policy/text.ts
+4982bff7d3dd81dbc3fdd64deafcf569ab05153b7bf349ccadc4cdfbdede862b  packages/privacy-core/src/policy/classify.ts
+27bd20eac5d3cb2d3f059e4508e9d2ad3ed7b841e77861c3399d6b258f5f036d  packages/privacy-core/src/policy/lexicon.ts
+8b57b3577fa9911bcc059a84f7b97c73cb2eaed2f22a5f27b5f815e064a4121f  packages/privacy-core/src/policy/reasons.ts
+f48abbbce1e178428ac76cd004f8e725996a33cd97df8407caace99cb9ba7581  packages/privacy-core/tests/round7-rules.test.ts

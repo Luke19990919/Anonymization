@@ -1,0 +1,662 @@
+{
+ "a-eval": {
+  "counts": {
+   "notif_code": 1
+  },
+  "optional_rule_missed": {},
+  "count_only": {},
+  "kind_before_after": {
+   "notification_text": [
+    290,
+    289
+   ],
+   "password": [
+    93,
+    94
+   ]
+  }
+ },
+ "a": {
+  "counts": {
+   "notif_code": 14
+  },
+  "optional_rule_missed": {},
+  "count_only": {},
+  "kind_before_after": {
+   "notification_text": [
+    3104,
+    3090
+   ],
+   "password": [
+    1412,
+    1426
+   ]
+  }
+ },
+ "b-eval": {
+  "counts": {
+   "notif_code": 24
+  },
+  "optional_rule_missed": {},
+  "count_only": {},
+  "kind_before_after": {
+   "notification_text": [
+    326,
+    302
+   ],
+   "password": [
+    56,
+    80
+   ]
+  }
+ },
+ "b": {
+  "counts": {
+   "notif_code": 232
+  },
+  "optional_rule_missed": {},
+  "count_only": {},
+  "kind_before_after": {
+   "notification_text": [
+    3435,
+    3203
+   ],
+   "password": [
+    928,
+    1160
+   ]
+  }
+ },
+ "dev-eval": {
+  "counts": {
+   "notif_code": 63
+  },
+  "optional_rule_missed": {},
+  "count_only": {},
+  "kind_before_after": {
+   "notification_text": [
+    864,
+    801
+   ],
+   "password": [
+    200,
+    263
+   ]
+  }
+ },
+ "x-eval": {
+  "counts": {
+   "unit": 155,
+   "notif_code": 28
+  },
+  "optional_rule_missed": {},
+  "count_only": {},
+  "kind_before_after": {
+   "account": [
+    578,
+    733
+   ],
+   "notification_text": [
+    467,
+    439
+   ],
+   "password": [
+    41,
+    69
+   ],
+   "text": [
+    14369,
+    14214
+   ]
+  }
+ },
+ "x": {
+  "counts": {
+   "unit": 1503,
+   "notif_code": 264
+  },
+  "optional_rule_missed": {},
+  "count_only": {},
+  "kind_before_after": {
+   "account": [
+    8331,
+    9834
+   ],
+   "notification_text": [
+    4916,
+    4652
+   ],
+   "password": [
+    883,
+    1147
+   ],
+   "text": [
+    154398,
+    152895
+   ]
+  }
+ },
+ "y-eval": {
+  "counts": {
+   "notif_code": 3
+  },
+  "optional_rule_missed": {},
+  "count_only": {},
+  "kind_before_after": {
+   "notification_text": [
+    60,
+    57
+   ],
+   "password": [
+    519,
+    522
+   ]
+  }
+ },
+ "y": {
+  "counts": {
+   "notif_code": 47,
+   "pickup": 3
+  },
+  "optional_rule_missed": {},
+  "count_only": {},
+  "kind_before_after": {
+   "notification_text": [
+    484,
+    437
+   ],
+   "password": [
+    5409,
+    5459
+   ],
+   "text": [
+    202189,
+    202186
+   ]
+  }
+ },
+ "z1-eval": {
+  "counts": {
+   "notif_code": 22
+  },
+  "optional_rule_missed": {},
+  "count_only": {},
+  "kind_before_after": {
+   "notification_text": [
+    959,
+    937
+   ],
+   "password": [
+    225,
+    247
+   ]
+  }
+ },
+ "z1-val": {
+  "counts": {
+   "notif_code": 27
+  },
+  "optional_rule_missed": {},
+  "count_only": {},
+  "kind_before_after": {
+   "notification_text": [
+    1034,
+    1007
+   ],
+   "password": [
+    285,
+    312
+   ]
+  }
+ },
+ "z1": {
+  "counts": {
+   "notif_code": 287,
+   "pickup": 1
+  },
+  "optional_rule_missed": {},
+  "count_only": {},
+  "kind_before_after": {
+   "notification_text": [
+    9711,
+    9424
+   ],
+   "password": [
+    2941,
+    3229
+   ],
+   "text": [
+    173907,
+    173906
+   ]
+  }
+ },
+ "z2-eval": {
+  "counts": {},
+  "optional_rule_missed": {},
+  "count_only": {},
+  "kind_before_after": {}
+ },
+ "z2-val": {
+  "counts": {},
+  "optional_rule_missed": {},
+  "count_only": {},
+  "kind_before_after": {}
+ },
+ "z2": {
+  "counts": {},
+  "optional_rule_missed": {},
+  "count_only": {},
+  "kind_before_after": {}
+ },
+ "z3-eval": {
+  "counts": {
+   "notif_code": 43
+  },
+  "optional_rule_missed": {},
+  "count_only": {},
+  "kind_before_after": {
+   "notification_text": [
+    528,
+    485
+   ],
+   "password": [
+    772,
+    815
+   ]
+  }
+ },
+ "z3-val": {
+  "counts": {
+   "notif_code": 61
+  },
+  "optional_rule_missed": {},
+  "count_only": {},
+  "kind_before_after": {
+   "notification_text": [
+    669,
+    608
+   ],
+   "password": [
+    689,
+    750
+   ]
+  }
+ },
+ "z3": {
+  "counts": {
+   "notif_code": 462
+  },
+  "optional_rule_missed": {},
+  "count_only": {},
+  "kind_before_after": {
+   "notification_text": [
+    5832,
+    5370
+   ],
+   "password": [
+    7751,
+    8213
+   ]
+  }
+ },
+ "z4-eval": {
+  "counts": {
+   "notif_code": 6
+  },
+  "optional_rule_missed": {},
+  "count_only": {},
+  "kind_before_after": {
+   "notification_text": [
+    105,
+    99
+   ],
+   "password": [
+    269,
+    275
+   ]
+  }
+ },
+ "z4-val": {
+  "counts": {
+   "notif_code": 5
+  },
+  "optional_rule_missed": {},
+  "count_only": {},
+  "kind_before_after": {
+   "notification_text": [
+    141,
+    136
+   ],
+   "password": [
+    265,
+    270
+   ]
+  }
+ },
+ "z4": {
+  "counts": {
+   "notif_code": 81
+  },
+  "optional_rule_missed": {},
+  "count_only": {},
+  "kind_before_after": {
+   "notification_text": [
+    1306,
+    1225
+   ],
+   "password": [
+    3012,
+    3093
+   ]
+  }
+ },
+ "z5-eval": {
+  "counts": {},
+  "optional_rule_missed": {},
+  "count_only": {},
+  "kind_before_after": {}
+ },
+ "z5-val": {
+  "counts": {},
+  "optional_rule_missed": {},
+  "count_only": {},
+  "kind_before_after": {}
+ },
+ "z5": {
+  "counts": {
+   "pickup": 2
+  },
+  "optional_rule_missed": {},
+  "count_only": {},
+  "kind_before_after": {
+   "password": [
+    6704,
+    6706
+   ],
+   "text": [
+    474372,
+    474370
+   ]
+  }
+ },
+ "z6-eval": {
+  "counts": {
+   "bar_opt": 13
+  },
+  "optional_rule_missed": {
+   "bar_opt": 10
+  },
+  "count_only": {},
+  "kind_before_after": {
+   "password": [
+    428,
+    415
+   ],
+   "password/opt": [
+    0,
+    13
+   ]
+  }
+ },
+ "z6-val": {
+  "counts": {
+   "bar_opt": 15
+  },
+  "optional_rule_missed": {
+   "bar_opt": 15
+  },
+  "count_only": {},
+  "kind_before_after": {
+   "password": [
+    452,
+    437
+   ],
+   "password/opt": [
+    0,
+    15
+   ]
+  }
+ },
+ "z6": {
+  "counts": {
+   "bar_opt": 122
+  },
+  "optional_rule_missed": {
+   "bar_opt": 111
+  },
+  "count_only": {},
+  "kind_before_after": {
+   "password": [
+    4785,
+    4663
+   ],
+   "password/opt": [
+    0,
+    122
+   ]
+  }
+ },
+ "z7-eval": {
+  "counts": {
+   "bill_owed": 79,
+   "notif_code": 11,
+   "bill_due": 15
+  },
+  "optional_rule_missed": {},
+  "count_only": {},
+  "kind_before_after": {
+   "balance_labeled": [
+    184,
+    263
+   ],
+   "balance_unlabeled": [
+    26,
+    11
+   ],
+   "balance_unlabeled/opt": [
+    0,
+    15
+   ],
+   "notification_text": [
+    209,
+    198
+   ],
+   "other_amount": [
+    3978,
+    3899
+   ],
+   "password": [
+    354,
+    365
+   ]
+  }
+ },
+ "z7-val": {
+  "counts": {
+   "bill_owed": 80,
+   "notif_code": 10,
+   "bill_due": 17
+  },
+  "optional_rule_missed": {},
+  "count_only": {},
+  "kind_before_after": {
+   "balance_labeled": [
+    192,
+    272
+   ],
+   "balance_unlabeled": [
+    34,
+    17
+   ],
+   "balance_unlabeled/opt": [
+    0,
+    17
+   ],
+   "notification_text": [
+    200,
+    190
+   ],
+   "other_amount": [
+    4170,
+    4090
+   ],
+   "password": [
+    349,
+    359
+   ]
+  }
+ },
+ "z7": {
+  "counts": {
+   "bill_due": 176,
+   "bill_owed": 899,
+   "notif_code": 104
+  },
+  "optional_rule_missed": {},
+  "count_only": {},
+  "kind_before_after": {
+   "balance_labeled": [
+    1711,
+    2610
+   ],
+   "balance_unlabeled": [
+    331,
+    155
+   ],
+   "balance_unlabeled/opt": [
+    0,
+    176
+   ],
+   "notification_text": [
+    1938,
+    1834
+   ],
+   "other_amount": [
+    40643,
+    39744
+   ],
+   "password": [
+    4618,
+    4722
+   ]
+  }
+ },
+ "z1-tune": {
+  "counts": {
+   "notif_code": 21
+  },
+  "optional_rule_missed": {},
+  "count_only": {},
+  "kind_before_after": {
+   "notification_text": [
+    920,
+    899
+   ],
+   "password": [
+    265,
+    286
+   ]
+  }
+ },
+ "z2-tune": {
+  "counts": {},
+  "optional_rule_missed": {},
+  "count_only": {},
+  "kind_before_after": {}
+ },
+ "z3-tune": {
+  "counts": {
+   "notif_code": 41
+  },
+  "optional_rule_missed": {},
+  "count_only": {},
+  "kind_before_after": {
+   "notification_text": [
+    571,
+    530
+   ],
+   "password": [
+    774,
+    815
+   ]
+  }
+ },
+ "z4-tune": {
+  "counts": {
+   "notif_code": 9
+  },
+  "optional_rule_missed": {},
+  "count_only": {},
+  "kind_before_after": {
+   "notification_text": [
+    140,
+    131
+   ],
+   "password": [
+    279,
+    288
+   ]
+  }
+ },
+ "z5-tune": {
+  "counts": {},
+  "optional_rule_missed": {},
+  "count_only": {},
+  "kind_before_after": {}
+ },
+ "z6-tune": {
+  "counts": {
+   "bar_opt": 13
+  },
+  "optional_rule_missed": {
+   "bar_opt": 13
+  },
+  "count_only": {},
+  "kind_before_after": {
+   "password": [
+    456,
+    443
+   ],
+   "password/opt": [
+    0,
+    13
+   ]
+  }
+ },
+ "z7-tune": {
+  "counts": {
+   "bill_owed": 125,
+   "notif_code": 9,
+   "bill_due": 28
+  },
+  "optional_rule_missed": {},
+  "count_only": {},
+  "kind_before_after": {
+   "balance_labeled": [
+    180,
+    305
+   ],
+   "balance_unlabeled": [
+    37,
+    9
+   ],
+   "balance_unlabeled/opt": [
+    0,
+    28
+   ],
+   "notification_text": [
+    195,
+    186
+   ],
+   "other_amount": [
+    4042,
+    3917
+   ],
+   "password": [
+    370,
+    379
+   ]
+  }
+ }
+}

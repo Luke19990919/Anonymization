@@ -1,0 +1,155 @@
+{
+ "note": "main-6k，門檻 0.9；pp 是佔該集非敏感框的比例。",
+ "z12": {
+  "nonsensitive": 43995,
+  "overmask": 8834,
+  "by_category": {
+   "amount_or_number_fail_closed": {
+    "boxes": 3418,
+    "pp": 7.769064666439368
+   },
+   "reference_number_vs_account_shape": {
+    "boxes": 2283,
+    "pp": 5.189226048414593
+   },
+   "model_only": {
+    "boxes": 1744,
+    "pp": 3.964086828048642
+   },
+   "other_rules": {
+    "boxes": 501,
+    "pp": 1.1387657688373678
+   },
+   "date_as_wrapped_number": {
+    "boxes": 492,
+    "pp": 1.118308898738493
+   },
+   "plate_shape": {
+    "boxes": 253,
+    "pp": 0.5750653483350381
+   },
+   "id_shape": {
+    "boxes": 143,
+    "pp": 0.3250369360154563
+   }
+  },
+  "other_rules_detail": {
+   "FREE_TEXT_SECRET": 131,
+   "LABEL_ADJ_PII_OTHER": 112,
+   "NOTIF_TEXT": 72,
+   "ADDRESS_PATTERN": 55,
+   "ID_TW_CHECKSUM": 38,
+   "EMAIL_PATTERN": 20,
+   "FORM_PAGE_INPUT": 19,
+   "LABEL_ADJ_NAME": 11,
+   "PHONE_MASKED": 11,
+   "PASSWORD_LABEL_ADJ": 10,
+   "BALANCE_LABEL_INLINE": 10,
+   "BALANCE_LABEL_ADJ": 4,
+   "NAME_PATTERN": 3,
+   "PHONE_LANDLINE": 2,
+   "FREE_TEXT_PII": 2,
+   "ACCOUNT_SHAPE_NEAR_NAME": 1
+  },
+  "model_only_templates_top20": {
+   "text A{2}-9{5}-A9A": 201,
+   "text 中{4}": 166,
+   "text 中{5}": 118,
+   "text Aa{6} Aa{4}": 116,
+   "text Aa{5} Aa{3}-A": 116,
+   "text Aa{5} Aa{3}": 113,
+   "text Aa{5} Aa{3} A{2}": 112,
+   "text 9{5}-A{2}9{3}": 83,
+   "text A-9{3}-9{5}": 73,
+   "text 中{4} A9": 62,
+   "text A/A a{8}": 54,
+   "text 中{3} 中{3}": 44,
+   "text Aa{5} A{2}": 42,
+   "text A9{3}A{2}9{2}": 41,
+   "text Aa{3} Aa{2} Aa{5}": 40,
+   "text Aa{6} a{5}": 38,
+   "text Aa{6}": 28,
+   "text 中{2} 9{3}/9{2}A9{2}": 26,
+   "text A9{2}-9{5}": 20,
+   "text Aa{8} Aa{6}": 19
+  }
+ },
+ "z11": {
+  "nonsensitive": 36587,
+  "overmask": 3165,
+  "by_category": {
+   "reference_number_vs_account_shape": {
+    "boxes": 1406,
+    "pp": 3.8428950173558913
+   },
+   "amount_or_number_fail_closed": {
+    "boxes": 532,
+    "pp": 1.4540683849454723
+   },
+   "model_only": {
+    "boxes": 457,
+    "pp": 1.2490775412031596
+   },
+   "other_rules": {
+    "boxes": 404,
+    "pp": 1.1042173449585917
+   },
+   "plate_shape": {
+    "boxes": 352,
+    "pp": 0.9620903599639217
+   },
+   "date_as_wrapped_number": {
+    "boxes": 11,
+    "pp": 0.030065323748872552
+   },
+   "id_shape": {
+    "boxes": 3,
+    "pp": 0.008199633749692514
+   }
+  },
+  "other_rules_detail": {
+   "FREE_TEXT_PII": 118,
+   "FREE_TEXT_SECRET": 73,
+   "LABEL_ADJ_ACCOUNT": 37,
+   "FORM_PAGE_INPUT": 31,
+   "ACCOUNT_LONG_DIGITS": 30,
+   "LABEL_ADJ_BIRTHDAY": 18,
+   "LABEL_ADJ_PII_OTHER": 14,
+   "NAME_PATTERN": 13,
+   "ADDRESS_PATTERN": 12,
+   "BALANCE_LABEL_ADJ": 11,
+   "LABEL_ADJ_PHONE": 9,
+   "UNLABELED_HERO_AMOUNT": 6,
+   "CARD_MASKED": 6,
+   "NOTIF_TEXT": 6,
+   "LABEL_ADJ_NAME": 5,
+   "PASSWORD_LABEL_ADJ": 5,
+   "EMAIL_PATTERN": 4,
+   "PHONE_MASKED": 3,
+   "LABEL_ADJ_ID": 2,
+   "CARD_LUHN": 1
+  },
+  "model_only_templates_top20": {
+   "text 中{2}: Aa{4} ▾": 45,
+   "text 中{2}: Aa{7} A{2} ▾": 35,
+   "text Aa{4} a{2}-a{4}": 35,
+   "text 中{4}": 30,
+   "text Aa{4}": 27,
+   "text 中{3} Aa{6}": 25,
+   "text Aa{2}-a{3} 中{2}": 23,
+   "text 中 9{3}": 23,
+   "text 中{2}: Aa{6} ▾": 21,
+   "text Aa{4} a{3}": 18,
+   "text /中": 13,
+   "text 中 9{2}": 12,
+   "text A-9{3}": 10,
+   "text Aa{5}: Aa{4} ▾": 9,
+   "text A{4} 中{2}": 8,
+   "text Aa{5}-a{2}: a{4} a{6} 9 a{4}": 8,
+   "text Aa{7}…": 8,
+   "text A{3} 中{2}": 7,
+   "text Aa{7}": 7,
+   "text Aa{7} a{5} 9{2}": 6
+  }
+ }
+}

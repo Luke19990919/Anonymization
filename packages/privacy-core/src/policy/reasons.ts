@@ -24,6 +24,7 @@ export const REASON_CODES = {
   ACCOUNT_LONG_DIGITS: 'ACCOUNT_LONG_DIGITS', // 10–16 位連續數字，無反證標籤
   ACCOUNT_MASKED: 'ACCOUNT_MASKED', // ****1234
   ACCOUNT_SHAPE_NEAR_NAME: 'ACCOUNT_SHAPE_NEAR_NAME', // 第四輪 Bn：1–3 字母＋4–5 碼的獨立代號，同一張卡片或同一列裡有人名（§K）
+  RESIDENCE_UNIT: 'RESIDENCE_UNIT', // 第七輪 R／Rn（指引 v3.4 第 1 條）：社區住戶的棟樓戶別（B-12F-3、A棟12F-3；標籤旁、同框、同欄、明確形狀，或弱形狀＋人名）
   ACCOUNT_SHAPE: 'ACCOUNT_SHAPE', // 形狀像證件或帳號的獨立字串（1–3 個英文字母接 6–9 位數字），不看標籤（ADR-014 補充 B 第 2 點）
   // 第五輪（指引 v3.2，ADR-014 §8、§10）
   PHONE_EXTENSION: 'PHONE_EXTENSION', // X：分機（「分機 6918」「ext. 2231」、分機欄或分機標籤旁的「#537」「6918」、人名卡片裡的「#537」）

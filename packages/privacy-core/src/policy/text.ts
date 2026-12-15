@@ -284,6 +284,8 @@ export function userToken(tok: string, loose: boolean): boolean {
     return !parts.some((part) => USER_PUNCT_COMMON.test(part) || USER_STOP_WORDS.test(part) || USER_CODE_PARTS.test(part));
   }
   if (/^[a-z]{2,12}\d{2,5}$/.test(v)) return loose;
+  // 第七輪 Sn：學生帳號（1 個小寫字母＋6–8 碼，s7594214）只在明確的帳號線索或使用者欄頭下才算（同 loose）
+  if (NO_LABEL_RULES.Sn && /^[a-z]\d{6,8}$/.test(v)) return loose;
   return loose && /^[a-z]{3,12}$/.test(v);
 }
 
@@ -425,6 +427,45 @@ export function isLabelOnlyWithH(raw: string): boolean {
   return R0B_OLD.test(fixed) && !R0B_H.test(fixed);
 }
 
+/**
+ * 第七輪 R（指引 v3.4 第 1 條）：社區住戶的棟樓戶別。
+ * strong：字母棟別＋樓層 F＋戶（B-12F-3、C-03F-12、B12F-3）、字母＋「棟」＋樓層（A棟12F-3、D棟7F-1、A棟12樓之3）；
+ * weak：只有樓層＋戶（15F-3）、字母＋樓＋戶（D16-5、A4-2）、字母＋4 碼（C0405、A1105）、「12樓之3」。
+ * OCR：數字位置的 l／I／|／O／o 換回數字（B-l2F-4、A棟O3F-2），「楝」當「棟」，token 中間多切的一個空白（C1 8-4）。
+ */
+const UD = '[0-9lI|Oo]';
+const UNIT_STRONG_SRC = `[A-Z][-‐–]?${UD}{1,2}F[-‐–]${UD}{1,2}|[A-Z]\\s?[棟楝]\\s?${UD}{1,2}(?:F[-‐–]?${UD}{1,2}|樓(?:之${UD}{1,2})?)`;
+const UNIT_WEAK_SRC = `${UD}{1,2}F[-‐–]${UD}{1,2}|[A-Z]${UD}{1,2}[-‐–]${UD}{1,2}|[A-Z]${UD}{4}|${UD}{1,2}樓之${UD}{1,2}`;
+const UNIT_STRONG_WHOLE = new RegExp(`^(?:${UNIT_STRONG_SRC})$`);
+const UNIT_WEAK_WHOLE = new RegExp(`^(?:${UNIT_WEAK_SRC})$`);
+/** 框裡任何位置的 strong 戶別（前後不能緊接英數字：黏著中文可以，「戶別A棟12F-3已繳」）。 */
+export const UNIT_STRONG_IN = new RegExp(`(?<![A-Za-z0-9])(?:${UNIT_STRONG_SRC})(?![A-Za-z0-9])`);
+/** 開頭的戶別（strong 或 weak），用在標籤後面的值。 */
+export const UNIT_LEAD = new RegExp(`^\\s*[:：]?\\s*(?:${UNIT_STRONG_SRC}|${UNIT_WEAK_SRC})(?![A-Za-z0-9])`);
+function unitDigitsOk(t: string): boolean {
+  // 數字位置的混淆字母最多一個，真正的數字至少 2 個
+  const conf = (t.match(/(?<=[\d\-‐–FA-Z棟楝樓之])[lI|Oo]|[lI|Oo](?=[\d\-‐–F])/g) ?? []).length;
+  return conf <= 1 && (t.match(/\d/g) ?? []).length >= 2;
+}
+export function unitShape(raw: string): 'strong' | 'weak' | undefined {
+  const t0 = raw.normalize('NFKC').trim();
+  if (t0.length < 3 || t0.length > 14) return undefined;
+  for (const t of t0.includes(' ') ? [t0, t0.replace(/ /, '')] : [t0]) {
+    if (/\s/.test(t) && !/[棟楝]/.test(t)) continue;
+    if (UNIT_STRONG_WHOLE.test(t) && unitDigitsOk(t)) return 'strong';
+    if (UNIT_WEAK_WHOLE.test(t) && unitDigitsOk(t)) return 'weak';
+  }
+  return undefined;
+}
+/** 第七輪 Y：取件碼家族標籤旁的值：3–8 碼數字（可有一個 OCR 混淆字母、可分成兩段「110 157」）、圓點，或含 2 個以上數字的短英數碼。 */
+export function pickupCodeValue(raw: string): boolean {
+  const t = raw.normalize('NFKC').trim();
+  if (/^[•●*]{3,}$/.test(t)) return true;
+  const body = t.replace(/^(\d{3}) (\d{3})$/, '$1$2');
+  if (/^[\dOolIS|B]{3,8}$/.test(body)) return (body.match(/\d/g) ?? []).length >= Math.max(3, body.length - 1);
+  return /^[A-Za-z0-9]{4,10}$/.test(body) && (body.match(/\d/g) ?? []).length >= 2 && /\d/.test(body[body.length - 1] as string);
+}
+
 function isPlausibleDate(s: string): boolean {
   const m = /^(\d{1,4})-(\d{1,2})-(\d{1,4})$/.exec(s);
   if (!m) return false;
@@ -433,7 +474,10 @@ function isPlausibleDate(s: string): boolean {
 }
 
 /** 不看標籤的形狀規則開關（PM 裁定啟用 A、C、D；量測用，可個別關掉）。 */
-export const NO_LABEL_RULES: { A: boolean; C: boolean; D: boolean; P: boolean; E: boolean; F: boolean; Bn: boolean; X: boolean; L: boolean; V: boolean; N: boolean; H: boolean; U: boolean; I: boolean; G: boolean; T: boolean; K: boolean; M: boolean; Q: boolean; W: boolean; O: boolean; J: boolean } = {
+export const NO_LABEL_RULES: {
+  A: boolean; C: boolean; D: boolean; P: boolean; E: boolean; F: boolean; Bn: boolean; X: boolean; L: boolean; V: boolean; N: boolean; H: boolean; U: boolean; I: boolean; G: boolean; T: boolean; K: boolean; M: boolean; Q: boolean; W: boolean; O: boolean; J: boolean;
+  R: boolean; Rn: boolean; Y: boolean; S: boolean; Sn: boolean; Ac: boolean; Wc: boolean; Um: boolean; Pc: boolean; Cu: boolean; Vb: boolean; Sr: boolean;
+} = {
   A: true, C: true, D: true,
   // 第四輪候選（§K）：P 句中保單代號、E 多一個空白的號碼、F 使用者代號、Bn 窄化版形狀 B（旁邊有人名才遮，在 classify.ts）
   P: true, E: true, F: true, Bn: true,
@@ -454,6 +498,17 @@ export const NO_LABEL_RULES: { A: boolean; C: boolean; D: boolean; P: boolean; E
   O: true,
   // 第六輪 J：OCR 吃掉 token 之間的窄空白（8471.30.00tsai,jh、chen.mx交換器19）：U／Q 的帳號、O 的 token 也在字元類別的交界切開找（PM 裁定本輪修）
   J: true,
+  // 第七輪（指引 v3.4，ADR-014 §12，§N）。每一條都可以單獨關掉；標籤類的開關只控制第七輪新增的詞（第六輪就有的標籤不受影響）。
+  // R 社區住戶的棟樓戶別（v3.4 第 1 條）：戶號／戶別／住戶等標籤旁、同框、同欄的戶別，以及明確的戶別形狀（B-12F-3、A棟12F-3），classify.ts 3i；
+  // Rn 只有樓層＋戶的弱形狀（15F-3、D16-5、A1105）：同框有人名，或同一欄已經有遮住的戶別（classify.ts 3i）；
+  // Y 取件碼家族的標籤（v3.4 第 3 條：接送碼、取書碼、取件碼，lexicon PICKUP_CODE_LABELS；句中的線索在 containsSecret）；
+  // S 學籍與考試的編號標籤（考生編號、准考證，lexicon SCHOOL_ID_LABELS）；Sn 學號形狀＋人名（形狀 B 的延伸，classify.ts 3e）；
+  // Ac 英文欄頭 Account／Login（整框只有這個詞才算，值要像帳號；第六輪已知缺口第 1 項）；
+  // Wc 整欄的帳號都被 OCR 讀錯（W 的「同欄至少 2 格本來就像值」放寬，只限帳號名稱欄；缺口第 2 項）；
+  // Um 帳號和其他字同框、不是金額框（「wang_yt 交換器」「備註 tsai.jh」；缺口第 3 項）；Pc 付款碼、銷帳編號的標籤（v3.4 第 6 條）
+  // Cu 門禁卡、感應卡的卡片識別碼欄（欄頭只寫「Card」「卡片」，值是 3D:D0:6B:06、0498529AA8031E；v3.2 第 3 條 → account）；
+  // Vb 訪客證、識別證欄的 3 碼代號（V-005；G 的 weak 欄頭原本只接受 4–6 碼）；Sr 句中「密碼／code 重設為 0150」的說法
+  R: true, Rn: true, Y: true, S: true, Sn: true, Ac: true, Wc: true, Um: true, Pc: true, Cu: true, Vb: true, Sr: true,
 };
 /** 舊開關：只控制 C（連字號版本）。 */
 export function setNoLabelIdHyphen(v: boolean): void { NO_LABEL_RULES.C = v; }
@@ -646,6 +701,10 @@ export function containsSecret(raw: string): boolean {
 
 function secretIn(t: string): boolean {
   return (
+    // 第七輪 Y（指引 v3.4 第 3 條）：取件碼家族（學童接送碼、取書碼、取件密碼、簽收碼）
+    (NO_LABEL_RULES.Y && /(接送碼|取書碼|取書密碼|取件密碼|簽收碼)\s*(是|為|:|：)?\s*[a-z0-9]{3,}/.test(t)) ||
+    // 第七輪 Sr：「保險箱密碼重設 0150」「safe code reset to 7071」「PIN changed to 4821」
+    (NO_LABEL_RULES.Sr && /(密碼|密碼鎖|code|pin|passcode|password)\s*(已)?(重設為?|重置為?|改為|改成|設為|設定為|更新為|reset\s+to|changed\s+to|set\s+to|updated\s+to)\s*[:：]?\s*[a-z0-9]{3,8}\b/.test(t)) ||
     /(確認碼|授權碼|交易授權碼|取件碼|提貨碼|取貨碼|登入碼|動態碼|驗證碼|認證碼)\s*(是|為|:|：)?\s*[a-z0-9]{4,}/.test(t) ||
     /\d{4,8}\s*[，,。.]?\s*(\d+\s*分鐘內有效|請於.{0,10}(取件|取貨|使用|輸入))/.test(t) ||
     /複製\s*(驗證碼)?\s*[「"“]?\d{4,8}/.test(t) ||

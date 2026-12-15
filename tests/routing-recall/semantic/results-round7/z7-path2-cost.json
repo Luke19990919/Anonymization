@@ -1,0 +1,92 @@
+{
+ "note": "從 z7-eval 的失敗挑出的四種無標籤短戶號形狀，只套在規則沒遮到的框上，只量 z1–z7 的 tune／val（v7h 匯出，v3.4 標註）。若做成規則，z7 要換新的 eval seed。",
+ "z1-tune": {
+  "nonsensitive": 17063,
+  "overmask_by_shape": {},
+  "overmask_by_layout": {}
+ },
+ "z1-val": {
+  "nonsensitive": 18653,
+  "overmask_by_shape": {},
+  "overmask_by_layout": {}
+ },
+ "z2-tune": {
+  "nonsensitive": 13442,
+  "would_catch_account": 1,
+  "overmask_by_shape": {},
+  "overmask_by_layout": {}
+ },
+ "z2-val": {
+  "nonsensitive": 13552,
+  "overmask_by_shape": {},
+  "overmask_by_layout": {}
+ },
+ "z3-tune": {
+  "nonsensitive": 30161,
+  "overmask_by_shape": {},
+  "overmask_by_layout": {}
+ },
+ "z3-val": {
+  "nonsensitive": 29993,
+  "overmask_by_shape": {},
+  "overmask_by_layout": {}
+ },
+ "z4-tune": {
+  "nonsensitive": 67128,
+  "would_overmask": 213,
+  "overmask_by_shape": {
+   "A99-9": 213
+  },
+  "overmask_by_layout": {
+   "z4:z4_parking_permits": 213
+  }
+ },
+ "z4-val": {
+  "nonsensitive": 69621,
+  "would_overmask": 198,
+  "overmask_by_shape": {
+   "A99-9": 198
+  },
+  "overmask_by_layout": {
+   "z4:z4_parking_permits": 198
+  }
+ },
+ "z5-tune": {
+  "nonsensitive": 59021,
+  "would_overmask": 8,
+  "overmask_by_shape": {
+   "A-999": 8
+  },
+  "overmask_by_layout": {
+   "z5:z5_admin_devices": 8
+  }
+ },
+ "z5-val": {
+  "nonsensitive": 58973,
+  "overmask_by_shape": {},
+  "overmask_by_layout": {}
+ },
+ "z6-tune": {
+  "nonsensitive": 36188,
+  "would_catch_account": 1,
+  "overmask_by_shape": {},
+  "overmask_by_layout": {}
+ },
+ "z6-val": {
+  "nonsensitive": 35963,
+  "overmask_by_shape": {},
+  "overmask_by_layout": {}
+ },
+ "z7-tune": {
+  "nonsensitive": 53029,
+  "would_catch_account": 462,
+  "overmask_by_shape": {},
+  "overmask_by_layout": {}
+ },
+ "z7-val": {
+  "nonsensitive": 54168,
+  "would_catch_account": 576,
+  "overmask_by_shape": {},
+  "overmask_by_layout": {}
+ }
+}

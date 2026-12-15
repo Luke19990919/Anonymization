@@ -56,12 +56,47 @@ export const USER_COLUMN_HEADERS_STRONG = [
   'actor', 'user', 'operator', 'performedby', 'initiator', 'requester', 'requestedby', 'assignee', 'loginuser', 'signedinuser', 'changedby', 'modifiedby', 'createdby', 'updatedby', 'approvedby',
 ];
 export const USER_COLUMN_HEADERS_WEAK = ['對象', '目標', '被操作者', '受影響使用者', 'target', 'subject', 'affecteduser', 'badge', '識別證', '識別', 'accesscard', '門禁卡'];
+/** 第七輪 Vb：訪客證、識別證欄（值是 V-005 這種 1–3 字母＋3 碼的代號）。 */
+export const BADGE_COLUMN_HEADERS = ['訪客證', '訪客證號', '臨時證', '識別證', 'badge', 'badgeno', 'visitorbadge', 'visitorpass', 'pass#'];
 
 /** 第六輪 K：卡片背面的安全碼的通用說法（從「安全碼」類別出發，ADR-014 §11 的限制）→ password。 */
 export const CARD_BACK_CODE_LABELS = [
   '背面末三碼', '背面後三碼', '背面三碼', '背面三位數', '背面末3碼', '背面後3碼', '卡背末三碼', '卡背三碼', '卡片背面末三碼', '卡片背面三碼', '卡片背面後三碼', '卡片檢查碼', '卡片驗證碼', '信用卡驗證碼', '信用卡檢查碼',
   'cvv2', 'cvc2', 'csc', 'cardsecuritycode', 'cardverificationcode', 'cardverificationvalue', '3-digitcode', '3digitcode', 'threedigitcode',
 ];
+
+/**
+ * 第七輪 R（指引 v3.4 第 1 條）：社區住戶的棟樓戶別標籤。值只接受戶別的形狀（text.ts unitShape），所以「住戶公告」這類詞也可以放。
+ * 中文用子字串比對；英文詞只在整框就是這個詞時才算（Unit price、Units sold 不算），見 UNIT_LABELS_EN_EXACT。
+ * 「戶號」也可能是水電的用戶號碼（v3.4：仍是 account），值另外接受一般的帳號號碼（classify.ts 3i）。
+ */
+export const UNIT_LABELS = ['戶號', '戶別', '住戶', '棟別樓層', '棟別', '樓層戶別', '棟樓', '收件戶', '拜訪戶', '受訪戶', '未讀住戶', '已讀住戶', '申請戶', '報修戶', '門牌號碼', '門牌'];
+export const UNIT_LABELS_EN_EXACT = ['unit', 'unitno', 'unitno.', 'unitnumber', 'unit#', 'apt', 'apt.', 'aptno', 'aptno.', 'apartment', 'flat', 'flatno', 'household', 'residence', 'resident', 'residentunit', 'visitingunit', 'recipientunit'];
+
+/**
+ * 第七輪 Y（指引 v3.4 第 3 條，延伸 v3.3 第 4 條）：取件碼家族 → password。值要像碼（text.ts pickupCodeValue），不接受旁邊的欄頭或狀態詞。
+ * 需要本人證明才能領的包裹編號、取貨編號（「取貨編號」「包裹編號」）是 text，不在這裡。
+ */
+export const PICKUP_CODE_LABELS = ['學童接送碼', '接送碼', '取書碼', '取書密碼', '取件碼', '取件密碼', '簽收碼', '取貨碼', '提貨碼', '取餐碼', 'pickupcode', 'pickuppin', 'collectioncode', 'collectionpin', 'releasecode', 'lockercode'];
+
+/** 第七輪 S：學籍與考試的編號（指引 v3 第 5 條「可識別個人的編號」）→ account。「准考證號」原本就因「證號」算證號，不受影響。 */
+export const SCHOOL_ID_LABELS = ['考生編號', '考生號碼', '應試號碼', '應考證號', '准考證號碼', '准考證號', '准考證', '學生證號碼', '學生證號', '學生證卡號', 'examineeno', 'examineeid', 'examno', 'candidateno', 'candidatenumber', 'candidateid', 'admissionticketno', 'studentno', 'studentnumber'];
+
+/**
+ * 第七輪 Ac（第六輪已知缺口第 1 項）：英文欄頭「Account」「Login」。只在整框就是這個詞時才算（Account balance、Account type、
+ * My account、Login history 都不算），值要像帳號（有數字，或帳號的分隔符號），見 classify.ts acValue。
+ */
+export const ACCOUNT_HEADER_EXACT = ['account', 'accountname', 'accountid', 'login', 'loginname', 'logon', 'logonname'];
+/** 第七輪 S：員工、工作人員的編號欄（指引 v3.3 第 9 條：員編 → account）。值要含數字。 */
+export const STAFF_ID_LABELS = ['staff#', 'staffno', 'staffnumber', 'staffcode', 'employee#', 'employeeno', 'employeenumber', '員工代號', '人員編號', '職員代號'];
+/** 第七輪 Cu：只寫「卡片」的欄頭（門禁卡、感應卡的識別碼）。整框就是這個詞才算。 */
+export const CARD_UID_HEADER_EXACT = ['card', 'cardid', 'carduid', 'uid', 'nfcuid', 'rfid', 'tag', 'tagid', '卡片', '感應卡', '門禁卡', '磁卡', '卡片uid'];
+/** 第七輪 Wc：帳號名稱欄（整欄都被 OCR 讀錯時仍可 fail-closed 的欄頭）。 */
+export const ACCOUNT_NAME_HEADERS = ['使用者名稱', '用戶名稱', '帳號名稱', '使用者帳號', '登入帳號', '登入名稱', '會員帳號', '帳號', 'username', 'userid', 'loginid', 'loginname', 'accountname', 'account', 'login', 'logon'];
+
+/** 第七輪 Pc（指引 v3.4 第 6 條）：行動支付、QR 付款碼 → password；帳單條碼的銷帳／繳款編號 → account。值要含數字。 */
+export const PAYMENT_CODE_LABELS = ['行動支付條碼', '支付條碼', '付款條碼', '付款碼', '支付碼', '付款qr碼', 'qr付款碼', 'paymentcode', 'paycode', 'paymentbarcode', 'payqr'];
+export const BILL_CODE_LABELS = ['銷帳編號', '銷帳號碼', '繳款編號', '繳費編號', '繳款帳號'];
 
 /** 第六輪 T：HS 稅則號的欄位名稱（指引 v3.3 第 9 條：HS code → text）。只在標籤或欄頭明說時不遮。 */
 export const HS_CODE_LABELS = ['hscode', 'hs', 'hs編碼', 'hs碼', '稅則', '稅則號別', '稅則號列', '稅則號碼', '貨品分類號列', '商品分類號列', '貨品分類', 'tariffcode', 'tariff', 'tariffno', 'harmonizedcode', 'ccccode', 'ccc碼', 'ccc號列'];

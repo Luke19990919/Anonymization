@@ -1,0 +1,243 @@
+{
+ "note": "只用規則（v7h）。v3.2 標註 → v3.4 標註；optional（opt31）不算分母。",
+ "dev": {
+  "v32": {
+   "nonsensitive": 33639,
+   "rule_overmask": 83,
+   "sensitive": 7247,
+   "fmt": 2884,
+   "fmt_rule_missed": 0,
+   "optional": 864,
+   "optional_rule": 189
+  },
+  "v34": {
+   "nonsensitive": 33639,
+   "rule_overmask": 83,
+   "sensitive": 7247,
+   "fmt": 2947,
+   "fmt_rule_missed": 0,
+   "optional": 864,
+   "optional_rule": 189
+  }
+ },
+ "a": {
+  "v32": {
+   "nonsensitive": 34778,
+   "rule_overmask": 716,
+   "sensitive": 5501,
+   "fmt": 1546,
+   "fmt_rule_missed": 0,
+   "optional": 193,
+   "optional_rule": 34
+  },
+  "v34": {
+   "nonsensitive": 34778,
+   "rule_overmask": 716,
+   "sensitive": 5501,
+   "fmt": 1547,
+   "fmt_rule_missed": 0,
+   "optional": 193,
+   "optional_rule": 34
+  }
+ },
+ "b": {
+  "v32": {
+   "nonsensitive": 28041,
+   "rule_overmask": 828,
+   "sensitive": 5351,
+   "fmt": 1648,
+   "fmt_rule_missed": 0,
+   "optional": 283,
+   "optional_rule": 26
+  },
+  "v34": {
+   "nonsensitive": 28041,
+   "rule_overmask": 828,
+   "sensitive": 5351,
+   "fmt": 1672,
+   "fmt_rule_missed": 0,
+   "optional": 283,
+   "optional_rule": 26
+  }
+ },
+ "x": {
+  "v32": {
+   "nonsensitive": 24118,
+   "rule_overmask": 1179,
+   "sensitive": 5325,
+   "fmt": 1584,
+   "fmt_rule_missed": 2,
+   "optional": 460,
+   "optional_rule": 36
+  },
+  "v34": {
+   "nonsensitive": 23963,
+   "rule_overmask": 1024,
+   "sensitive": 5480,
+   "fmt": 1767,
+   "fmt_rule_missed": 2,
+   "optional": 460,
+   "optional_rule": 36
+  }
+ },
+ "y": {
+  "v32": {
+   "nonsensitive": 28397,
+   "rule_overmask": 1654,
+   "sensitive": 10503,
+   "fmt": 4010,
+   "fmt_rule_missed": 27,
+   "optional": 67,
+   "optional_rule": 0
+  },
+  "v34": {
+   "nonsensitive": 28397,
+   "rule_overmask": 1654,
+   "sensitive": 10503,
+   "fmt": 4013,
+   "fmt_rule_missed": 27,
+   "optional": 67,
+   "optional_rule": 0
+  }
+ },
+ "z1": {
+  "v32": {
+   "nonsensitive": 17995,
+   "rule_overmask": 904,
+   "sensitive": 8922,
+   "fmt": 2384,
+   "fmt_rule_missed": 15,
+   "optional": 1285,
+   "optional_rule": 86
+  },
+  "v34": {
+   "nonsensitive": 17995,
+   "rule_overmask": 904,
+   "sensitive": 8922,
+   "fmt": 2406,
+   "fmt_rule_missed": 15,
+   "optional": 1285,
+   "optional_rule": 86
+  }
+ },
+ "z2": {
+  "v32": {
+   "nonsensitive": 13358,
+   "rule_overmask": 661,
+   "sensitive": 6162,
+   "fmt": 2410,
+   "fmt_rule_missed": 40,
+   "optional": 42,
+   "optional_rule": 7
+  },
+  "v34": {
+   "nonsensitive": 13358,
+   "rule_overmask": 661,
+   "sensitive": 6162,
+   "fmt": 2410,
+   "fmt_rule_missed": 40,
+   "optional": 42,
+   "optional_rule": 7
+  }
+ },
+ "z3": {
+  "v32": {
+   "nonsensitive": 30844,
+   "rule_overmask": 2663,
+   "sensitive": 10429,
+   "fmt": 4419,
+   "fmt_rule_missed": 36,
+   "optional": 678,
+   "optional_rule": 214
+  },
+  "v34": {
+   "nonsensitive": 30844,
+   "rule_overmask": 2663,
+   "sensitive": 10429,
+   "fmt": 4462,
+   "fmt_rule_missed": 36,
+   "optional": 678,
+   "optional_rule": 214
+  }
+ },
+ "z4": {
+  "v32": {
+   "nonsensitive": 70017,
+   "rule_overmask": 3545,
+   "sensitive": 36549,
+   "fmt": 18731,
+   "fmt_rule_missed": 392,
+   "optional": 324,
+   "optional_rule": 82
+  },
+  "v34": {
+   "nonsensitive": 70017,
+   "rule_overmask": 3545,
+   "sensitive": 36549,
+   "fmt": 18737,
+   "fmt_rule_missed": 392,
+   "optional": 324,
+   "optional_rule": 82
+  }
+ },
+ "z5": {
+  "v32": {
+   "nonsensitive": 58412,
+   "rule_overmask": 10097,
+   "sensitive": 21714,
+   "fmt": 11039,
+   "fmt_rule_missed": 463,
+   "optional": 307,
+   "optional_rule": 160
+  },
+  "v34": {
+   "nonsensitive": 58412,
+   "rule_overmask": 10097,
+   "sensitive": 21714,
+   "fmt": 11039,
+   "fmt_rule_missed": 463,
+   "optional": 307,
+   "optional_rule": 160
+  }
+ },
+ "z6": {
+  "v32": {
+   "sensitive": 18786,
+   "nonsensitive": 35676,
+   "rule_overmask": 1686,
+   "optional": 208,
+   "optional_rule": 89,
+   "fmt": 9451,
+   "fmt_rule_missed": 430
+  },
+  "v34": {
+   "sensitive": 18773,
+   "nonsensitive": 35676,
+   "rule_overmask": 1686,
+   "optional": 221,
+   "optional_rule": 92,
+   "fmt": 9438,
+   "fmt_rule_missed": 420
+  }
+ },
+ "z7": {
+  "v32": {
+   "nonsensitive": 52629,
+   "rule_overmask": 3046,
+   "sensitive": 20093,
+   "fmt": 11333,
+   "fmt_rule_missed": 1111,
+   "optional": 285,
+   "optional_rule": 43
+  },
+  "v34": {
+   "nonsensitive": 52550,
+   "rule_overmask": 3035,
+   "sensitive": 20157,
+   "fmt": 11344,
+   "fmt_rule_missed": 1111,
+   "optional": 300,
+   "optional_rule": 58
+  }
+ }
+}

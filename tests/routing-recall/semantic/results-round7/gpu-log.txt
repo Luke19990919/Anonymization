@@ -1,0 +1,40 @@
+[22:24] guard armed for 07:48
+[22:24] start main-6k (沒有 checkpoint)
+[00:02] end main-6k
+[00:02] start logo-z6-6k (沒有 checkpoint)
+[01:20] end logo-z6-6k
+[01:20] start logo-z7-6k (沒有 checkpoint)
+[02:24] end logo-z7-6k
+[02:24] start logo-z2-6k (沒有 checkpoint)
+[03:33] end logo-z2-6k
+[03:33] start logo-z3-6k (沒有 checkpoint)
+[04:44] end logo-z3-6k
+[04:44] start z11-eval main-6k
+[04:44] end z11-eval main-6k
+[04:44] start z12-eval main-6k
+[04:44] end z12-eval main-6k
+[04:44] start z11-eval logo-z2-6k
+[04:44] end z11-eval logo-z2-6k
+[04:44] start z12-eval logo-z2-6k
+[04:44] end z12-eval logo-z2-6k
+[04:44] start z11-eval logo-z3-6k
+[04:44] end z11-eval logo-z3-6k
+[04:44] start z12-eval logo-z3-6k
+[04:44] end z12-eval logo-z3-6k
+[04:44] start z11-eval logo-z6-6k
+[04:45] end z11-eval logo-z6-6k
+[04:45] start z12-eval logo-z6-6k
+[04:45] end z12-eval logo-z6-6k
+[04:45] start z11-eval logo-z7-6k
+[04:45] end z11-eval logo-z7-6k
+[04:45] start z12-eval logo-z7-6k
+[04:45] end z12-eval logo-z7-6k
+[04:45] chain: main、LOGO×4、盲測評估都完成
+[04:45] drop: 開始，估計 06:30 結束（07:30 未完成就停，不寫結果）
+[04:45] start main-6k-drop (沒有 checkpoint)
+[06:12] end main-6k-drop
+[06:12] start z11-eval main-6k-drop
+[06:12] end z11-eval main-6k-drop
+[06:12] start z12-eval main-6k-drop
+[06:12] end z12-eval main-6k-drop
+[06:12] drop: main-6k-drop 與盲測評估完成

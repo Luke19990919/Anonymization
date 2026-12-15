@@ -23,6 +23,8 @@
  * （同框、左邊分開的框、HS 欄裡混入），HS 欄旁邊再放一欄帳號。這些值都畫成紅色，必須遮；真的稅則號畫成一般墨色，可以不遮。
  * 也包含點分隔的手機（0912.345.678、0933.24.5118）和 OCR 點逗號混淆的帳號（tsai,jh）：2026-12-15 第六輪 E2E 中，OCR 把
  * tsai.jh 讀成 tsai,jh，帳號欄從那一格起不再遮（main 也一樣）。右側另有「稅則號＋帳號／手機」或整列合成一框的情況（8517.62.00 wang_yt）。
+ * 第七輪起（PM 2026-12-15）每 5 秒切到第 2 頁：英文欄頭 Username／Account 底下的帳號欄、社區棟樓戶別（B-12F-3、A棟12F-3）、
+ * 學號、准考證號、4 碼接送碼。兩頁的版面都在 mislabel-layout.mjs。
  *
  * 分享情境結束時不在「分享中」（例如連續逾時而終止）也算失敗。
  *
@@ -184,12 +186,12 @@ function syntheticScreen(sc) {
 
   // mislabel：版面在 mislabel-layout.mjs（和 scripts/mislabel-precheck.mts 共用），以原始碼字串注入成 __qaMislabelItems。
   // 紅色＝必須遮（手機、身分證、帳號）；墨色＝可以不遮（標籤、真的稅則號）。每一輪都要跑（PM 2026-12-15）。
-  function mislabelPage() {
+  function mislabelPage(pg) {
     g.fillStyle = '#fdfdfd'; g.fillRect(0, 0, W, H); g.textBaseline = 'top'; g.font = '16px sans-serif';
     const m = (s) => g.measureText(s).width;
     let chars = 0;
     // eslint-disable-next-line no-undef
-    for (const it of __qaMislabelItems(m)) {
+    for (const it of __qaMislabelItems(m, pg)) {
       let x = it.x;
       for (const [t, red] of it.segs) { g.fillStyle = red ? RED : INK; g.fillText(t, x, it.y); x += m(t); chars += nonSpace(t); }
     }
@@ -204,7 +206,7 @@ function syntheticScreen(sc) {
     if (sc === 'sparse') n = page(VA, 30, 0);
     else if (sc === 'split') n = splitPage();
     else if (sc === 'flood') n = floodPage(tick);
-    else if (sc === 'mislabel') n = mislabelPage();
+    else if (sc === 'mislabel') n = mislabelPage(Math.floor(tick / 50) % 2); // 每 5 秒換頁（第 0 頁＝第六輪，第 1 頁＝第七輪）
     else if (sc === 'c1467') n = page(VA, 1467, 0, 16, 25);
     else if (sc === 'scene') {
       // 每 3 秒換頁；B 頁背景偏藍，viewer 由無字的左上角判斷換頁 → 不依賴 app 探針的端到端延遲
