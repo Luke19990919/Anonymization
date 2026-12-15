@@ -47,6 +47,7 @@ ap.add_argument('--resume', action='store_true')
 ap.add_argument('--eval-only', action='store_true')
 ap.add_argument('--max-steps', type=int, default=0, help='只跑這麼多步就停（計時用；會照常存 checkpoint）')
 ap.add_argument('--per-source-train', type=int, default=0, help='每個訓練檔最多取幾頁（0＝全部）')
+ap.add_argument('--label-smoothing', type=float, default=0.0, help='第五輪副實驗：目標改成 y(1-ε)+ε/2（0＝不用；權重仍依原始 y）')
 a = ap.parse_args()
 os.makedirs(a.out, exist_ok=True)
 CKPT = os.path.join(a.out, 'ckpt.pt')
@@ -284,7 +285,8 @@ def main():
                     t = {k: v.to(DEV) for k, v in c.items()}
                     lg = model(t['ids'], t['tmask'], t['geo'], t['cxy'], t['fr'], t['rule'], t['rid'], t['bmask'], not a.no_rule)
                     w = torch.where(t['y'] > 0, a.pos_weight, 1.0) * t['lmask'].float()
-                    part = (F.binary_cross_entropy_with_logits(lg, t['y'], reduction='none') * w).sum() / wsum
+                    tgt = t['y'] * (1 - a.label_smoothing) + 0.5 * a.label_smoothing if a.label_smoothing > 0 else t['y']
+                    part = (F.binary_cross_entropy_with_logits(lg, tgt, reduction='none') * w).sum() / wsum
                     part.backward(); loss = loss + part.detach()
                 torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
                 opt.step(); sch.step(); opt.zero_grad(); step += 1; done_steps += 1; run_loss += loss.item()

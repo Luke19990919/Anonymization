@@ -25,6 +25,11 @@ export const REASON_CODES = {
   ACCOUNT_MASKED: 'ACCOUNT_MASKED', // ****1234
   ACCOUNT_SHAPE_NEAR_NAME: 'ACCOUNT_SHAPE_NEAR_NAME', // 第四輪 Bn：1–3 字母＋4–5 碼的獨立代號，同一張卡片或同一列裡有人名（§K）
   ACCOUNT_SHAPE: 'ACCOUNT_SHAPE', // 形狀像證件或帳號的獨立字串（1–3 個英文字母接 6–9 位數字），不看標籤（ADR-014 補充 B 第 2 點）
+  // 第五輪（指引 v3.2，ADR-014 §8、§10）
+  PHONE_EXTENSION: 'PHONE_EXTENSION', // X：分機（「分機 6918」「ext. 2231」、分機欄或分機標籤旁的「#537」「6918」、人名卡片裡的「#537」）
+  CARD_LAST4: 'CARD_LAST4', // L：完整呈現的卡號末四碼（「Visa 0953」、付款方式欄或標籤旁的「0953」）
+  ACCOUNT_NETWORK_ADDRESS: 'ACCOUNT_NETWORK_ADDRESS', // V：IP 位址（IPv4、IPv6，含私有網段）與 MAC 位址
+  ACCOUNT_PERSON_ISSUED: 'ACCOUNT_PERSON_ISSUED', // N：發給個人的編號（停車證、門禁卡、餐卡、識別證、工作許可函號）
   // 標籤旁的值
   LABEL_ADJ_ID: 'LABEL_ADJ_ID',
   LABEL_ADJ_PHONE: 'LABEL_ADJ_PHONE',

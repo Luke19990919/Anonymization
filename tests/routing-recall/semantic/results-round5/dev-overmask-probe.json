@@ -1,0 +1,876 @@
+{
+ "note": "§L.7b",
+ "counterfactual": {
+  "好的，我明天下午再確認一次": [
+   [
+    "好的，我明天下午再確認一次",
+    {
+     "r5": 0.9731502532958984,
+     "r4": 0.0541231632232666
+    }
+   ],
+   [
+    "好的，沒問題",
+    {
+     "r5": 0.9384655356407166,
+     "r4": 0.02375665307044983
+    }
+   ],
+   [
+    "（原句；鄰近個資訊息換成一般句子）",
+    {
+     "r5": 0.03688821196556091,
+     "r4": 0.0603884756565094
+    }
+   ],
+   [
+    "收到，謝謝",
+    {
+     "r5": 0.22077473998069763,
+     "r4": 0.023918628692626953
+    }
+   ],
+   [
+    "我等一下再看看",
+    {
+     "r5": 0.9088186025619507,
+     "r4": 0.01687672734260559
+    }
+   ],
+   [
+    "明天見",
+    {
+     "r5": 0.03010803461074829,
+     "r4": 0.00460439920425415
+    }
+   ],
+   [
+    "好的，我晚點再確認一次",
+    {
+     "r5": 0.35258913040161133,
+     "r4": 0.006919682025909424
+    }
+   ],
+   [
+    "我明天下午再確認一次",
+    {
+     "r5": 0.9980341792106628,
+     "r4": 0.5667964816093445
+    }
+   ],
+   [
+    "明天下午",
+    {
+     "r5": 0.9578344821929932,
+     "r4": 0.4965454936027527
+    }
+   ],
+   [
+    "今天下午開會",
+    {
+     "r5": 0.013425707817077637,
+     "r4": 0.0028017163276672363
+    }
+   ],
+   [
+    "好的，我明天下午再回覆你",
+    {
+     "r5": 0.9977555871009827,
+     "r4": 0.07445132732391357
+    }
+   ],
+   [
+    "OK, I will check again tomorrow afternoon",
+    {
+     "r5": 0.9998228549957275,
+     "r4": 0.9968243837356567
+    }
+   ],
+   [
+    "腸胃炎就醫",
+    {
+     "r5": 0.9998675584793091,
+     "r4": 0.7152348756790161
+    }
+   ],
+   [
+    "小孩發燒需照顧",
+    {
+     "r5": 0.9998940229415894,
+     "r4": 0.9973551034927368
+    }
+   ],
+   [
+    "陪同母親回診",
+    {
+     "r5": 0.9999386072158813,
+     "r4": 0.012762218713760376
+    }
+   ],
+   [
+    "明天下午要回診",
+    {
+     "r5": 0.9973570108413696,
+     "r4": 0.8759039044380188
+    }
+   ],
+   [
+    "我明天請病假",
+    {
+     "r5": 0.9970937371253967,
+     "r4": 0.9348652362823486
+    }
+   ]
+  ],
+  "2603 長榮": [
+   [
+    "2603 長榮",
+    {
+     "r5": 0.9247705936431885,
+     "r4": 0.04386425018310547
+    }
+   ],
+   [
+    "長榮",
+    {
+     "r5": 0.0015787184238433838,
+     "r4": 0.0018043220043182373
+    }
+   ],
+   [
+    "2603",
+    {
+     "r5": 0.008997738361358643,
+     "r4": 0.025353997945785522
+    }
+   ],
+   [
+    "2330 台積電",
+    {
+     "r5": 0.0029123127460479736,
+     "r4": 0.0024861693382263184
+    }
+   ],
+   [
+    "0050 元大台灣50",
+    {
+     "r5": 0.004466652870178223,
+     "r4": 0.037765949964523315
+    }
+   ],
+   [
+    "長榮 2603",
+    {
+     "r5": 0.053055375814437866,
+     "r4": 0.11175832152366638
+    }
+   ],
+   [
+    "A2603 長榮",
+    {
+     "r5": 0.8637677431106567,
+     "r4": 0.1773306429386139
+    }
+   ],
+   [
+    "訂單 2603",
+    {
+     "r5": 0.0003618299961090088,
+     "r4": 0.0016399919986724854
+    }
+   ],
+   [
+    "台積電",
+    {
+     "r5": 0.0001373887062072754,
+     "r4": 0.0004437863826751709
+    }
+   ],
+   [
+    "2317 鴻海",
+    {
+     "r5": 0.010594457387924194,
+     "r4": 0.07408982515335083
+    }
+   ],
+   [
+    "2603 鴻海",
+    {
+     "r5": 0.006891041994094849,
+     "r4": 0.05976778268814087
+    }
+   ],
+   [
+    "2884 玉山",
+    {
+     "r5": 0.06809958815574646,
+     "r4": 0.1597248613834381
+    }
+   ],
+   [
+    "1301 台塑",
+    {
+     "r5": 0.0017413794994354248,
+     "r4": 0.003308594226837158
+    }
+   ],
+   [
+    "2412 中華電",
+    {
+     "r5": 0.04328146576881409,
+     "r4": 0.028441905975341797
+    }
+   ],
+   [
+    "2603 雅婷",
+    {
+     "r5": 0.9998888373374939,
+     "r4": 0.9998454451560974
+    }
+   ],
+   [
+    "2603 王雅婷",
+    {
+     "r5": 0.9999390840530396,
+     "r4": 0.99992835521698
+    }
+   ],
+   [
+    "E2603 雅婷",
+    {
+     "r5": 0.9998791217803955,
+     "r4": 0.9996527433395386
+    }
+   ]
+  ]
+ },
+ "nearest_train": {
+  "r4": {
+   "sensitive_plain": [
+    [
+     "z1|pii_value",
+     23517
+    ],
+    [
+     "y|pii_value",
+     17520
+    ],
+    [
+     "z3|pii_value",
+     17026
+    ],
+    [
+     "b|pii_value",
+     6776
+    ],
+    [
+     "z2|input_value",
+     6545
+    ],
+    [
+     "z2|pii_value",
+     6233
+    ],
+    [
+     "a|pii_value",
+     5829
+    ],
+    [
+     "z1|notification_text",
+     4717
+    ],
+    [
+     "x|pii_value",
+     3693
+    ],
+    [
+     "z3|notification_text",
+     3454
+    ],
+    [
+     "y|input_value",
+     2489
+    ],
+    [
+     "x|input_value",
+     2250
+    ],
+    [
+     "x|notification_text",
+     2042
+    ],
+    [
+     "b|input_value",
+     1808
+    ],
+    [
+     "a|notification_text",
+     1767
+    ],
+    [
+     "b|notification_text",
+     1406
+    ],
+    [
+     "z3|password",
+     882
+    ],
+    [
+     "a|input_value",
+     709
+    ],
+    [
+     "y|password",
+     510
+    ],
+    [
+     "z3|input_value",
+     501
+    ],
+    [
+     "a/aug|pii_value",
+     491
+    ],
+    [
+     "y/aug|pii_value",
+     479
+    ],
+    [
+     "x/aug|pii_value",
+     473
+    ],
+    [
+     "b/aug|pii_value",
+     469
+    ],
+    [
+     "z2/aug|pii_value",
+     467
+    ]
+   ],
+   "plain_total": {
+    "a": 73549,
+    "a/aug": 2092,
+    "b": 81747,
+    "b/aug": 2094,
+    "x": 68313,
+    "x/aug": 2068,
+    "y": 93745,
+    "y/aug": 1977,
+    "z1": 95681,
+    "z1/aug": 1998,
+    "z2": 51804,
+    "z2/aug": 2043,
+    "z3": 108734,
+    "z3/aug": 1966
+   },
+   "neighbours": {
+    "好的，我明天下午再確認一次": [],
+    "好的，沒問題": [
+     [
+      0.5,
+      "好的沒問題",
+      "notification_text",
+      "z3",
+      "z3:z3_toasts"
+     ],
+     [
+      0.5,
+      "好的沒問題",
+      "notification_text",
+      "z3",
+      "z3:z3_toasts"
+     ],
+     [
+      0.5,
+      "好的沒問題",
+      "notification_text",
+      "z3",
+      "z3:z3_toasts"
+     ],
+     [
+      0.5,
+      "好的沒問題",
+      "notification_text",
+      "z3",
+      "z3:z3_timeline"
+     ],
+     [
+      0.5,
+      "好的沒問題",
+      "notification_text",
+      "z3",
+      "z3:z3_scatter"
+     ],
+     [
+      0.5,
+      "好的沒問題",
+      "notification_text",
+      "z3",
+      "z3:z3_misaligned"
+     ],
+     [
+      0.5,
+      "好的沒問題",
+      "notification_text",
+      "z3",
+      "z3:z3_masonry"
+     ]
+    ]
+   }
+  },
+  "r5": {
+   "sensitive_plain": [
+    [
+     "z1|pii_value",
+     23517
+    ],
+    [
+     "z4|pii_value",
+     19293
+    ],
+    [
+     "y|pii_value",
+     17520
+    ],
+    [
+     "z3|pii_value",
+     17026
+    ],
+    [
+     "b|pii_value",
+     6776
+    ],
+    [
+     "z2|input_value",
+     6545
+    ],
+    [
+     "z2|pii_value",
+     6233
+    ],
+    [
+     "a|pii_value",
+     5829
+    ],
+    [
+     "z1|notification_text",
+     4717
+    ],
+    [
+     "x|pii_value",
+     3693
+    ],
+    [
+     "z4|account",
+     3615
+    ],
+    [
+     "z3|notification_text",
+     3454
+    ],
+    [
+     "y|input_value",
+     2489
+    ],
+    [
+     "x|input_value",
+     2250
+    ],
+    [
+     "x|notification_text",
+     2042
+    ],
+    [
+     "b|input_value",
+     1808
+    ],
+    [
+     "a|notification_text",
+     1767
+    ],
+    [
+     "b|notification_text",
+     1406
+    ],
+    [
+     "a/aug|pii_value",
+     1015
+    ],
+    [
+     "a/aug|account",
+     947
+    ],
+    [
+     "z3|password",
+     882
+    ],
+    [
+     "b/aug|account",
+     871
+    ],
+    [
+     "b/aug|pii_value",
+     868
+    ],
+    [
+     "z2/aug|pii_value",
+     842
+    ],
+    [
+     "x/aug|account",
+     837
+    ]
+   ],
+   "plain_total": {
+    "a": 73549,
+    "a/aug": 5877,
+    "b": 81747,
+    "b/aug": 5571,
+    "x": 68313,
+    "x/aug": 4859,
+    "y": 93745,
+    "y/aug": 4864,
+    "z1": 95681,
+    "z1/aug": 4460,
+    "z2": 51804,
+    "z2/aug": 5060,
+    "z3": 108734,
+    "z3/aug": 4551,
+    "z4": 98684,
+    "z4/aug": 2120
+   },
+   "neighbours": {
+    "好的，我明天下午再確認一次": [],
+    "好的，沒問題": [
+     [
+      0.5,
+      "好的沒問題",
+      "notification_text",
+      "z3",
+      "z3:z3_toasts"
+     ],
+     [
+      0.5,
+      "好的沒問題",
+      "notification_text",
+      "z3",
+      "z3:z3_toasts"
+     ],
+     [
+      0.5,
+      "好的沒問題",
+      "notification_text",
+      "z3",
+      "z3:z3_toasts"
+     ],
+     [
+      0.5,
+      "好的沒問題",
+      "notification_text",
+      "z3",
+      "z3:z3_timeline"
+     ],
+     [
+      0.5,
+      "好的沒問題",
+      "notification_text",
+      "z3",
+      "z3:z3_scatter"
+     ],
+     [
+      0.5,
+      "好的沒問題",
+      "notification_text",
+      "z3",
+      "z3:z3_misaligned"
+     ],
+     [
+      0.5,
+      "好的沒問題",
+      "notification_text",
+      "z3",
+      "z3:z3_masonry"
+     ]
+    ]
+   }
+  }
+ },
+ "sentence_positives": {
+  "r4": {
+   "pos": {
+    "z1|pii_value": 6712,
+    "y|pii_value": 3223,
+    "z3|pii_value": 2573,
+    "z1|notification_text": 2470,
+    "z3|notification_text": 1283,
+    "x|pii_value": 1268,
+    "b|notification_text": 1042,
+    "z2|pii_value": 675,
+    "z2|input_value": 510,
+    "x|input_value": 489,
+    "b|input_value": 353,
+    "a|notification_text": 314,
+    "y|input_value": 302,
+    "a|pii_value": 293,
+    "b|pii_value": 236,
+    "z3|password": 109,
+    "x|notification_text": 101,
+    "z1|account": 46,
+    "z2|account": 30,
+    "z3|input_value": 27,
+    "y|notification_text": 24,
+    "z1|input_value": 16,
+    "z2|email": 14,
+    "z1|email": 13,
+    "z3|email": 10,
+    "y|email": 9,
+    "z3|account": 6,
+    "z1|phone": 4,
+    "z3|balance_labeled": 4,
+    "z1|id_number": 1,
+    "z3|card": 1
+   },
+   "neg": {
+    "a": 6110,
+    "b": 10074,
+    "x": 10145,
+    "y": 9833,
+    "z1": 31178,
+    "z2": 7514,
+    "z3": 12058
+   },
+   "examples": {
+    "a": [
+     "基隆市前鎮區中山路*****",
+     "周妤 您好，包裹已送達 桃園市中壢區建國路二",
+     "週末要不要一起去爬山？",
+     "王雅雅 您好，包裹已送達 臺中市東區文化路三段",
+     "臺中市大安區自由路*****"
+    ],
+    "b": [
+     "合約我改好了，再麻煩確認一下",
+     "青峰物流股份有限公司",
+     "您好，吳○君",
+     "看到請回電，有急事",
+     "禾岳科技股份有限公司"
+    ],
+    "x": [
+     "已由管理室 廖Ｏ涵 簽收",
+     "配送員 郭涵家 配送中",
+     "您好，我是飽飽外送外送員 許小姐",
+     "您好，洪○俊",
+     "於家中跌倒扭傷腳踝"
+    ],
+    "y": [
+     "Clara Cho joined the channel",
+     "Paula Reyes joined the chann",
+     "Received from Paula Bennett",
+     "Transfer from Iris Hsu",
+     "Re: PTO request from Mei Kim"
+    ],
+    "z1": [
+     "Oliver Hsu's birthday",
+     "Priya Novak mentioned you in",
+     "Clara Sato commented on your",
+     "I have strep throat, will be",
+     "Just pushed the new draft"
+    ],
+    "z2": [
+     "收件人姓名：鄭翰柏",
+     "禾豐科技股份有限公司",
+     "嗨，詩佳",
+     "皮膚紅疹發癢一週",
+     "嗨，品怡"
+    ],
+    "z3": [
+     "涵家，您好",
+     "醫生說是 急性支氣管炎，要多休息",
+     "工作區 / 客戶管理 / 鄭淑雅 / 明細",
+     "騎機車跌倒造成左腕骨折",
+     "Fever and sore throat."
+    ]
+   }
+  },
+  "r5": {
+   "pos": {
+    "z1|pii_value": 6712,
+    "y|pii_value": 3223,
+    "z3|pii_value": 2573,
+    "z1|notification_text": 2470,
+    "z4|pii_value": 1292,
+    "z3|notification_text": 1283,
+    "x|pii_value": 1268,
+    "b|notification_text": 1042,
+    "z2|pii_value": 675,
+    "z2|input_value": 510,
+    "x|input_value": 489,
+    "b|input_value": 353,
+    "a|notification_text": 314,
+    "y|input_value": 302,
+    "a|pii_value": 293,
+    "b|pii_value": 236,
+    "z4|account": 216,
+    "a/aug|pii_value": 117,
+    "y/aug|pii_value": 111,
+    "z3|password": 109,
+    "x|notification_text": 101,
+    "b/aug|pii_value": 99,
+    "z3/aug|pii_value": 96,
+    "x/aug|pii_value": 90,
+    "z2/aug|pii_value": 87,
+    "z1/aug|pii_value": 77,
+    "z4|input_value": 65,
+    "z4|notification_text": 59,
+    "z1|account": 46,
+    "z4/aug|pii_value": 33,
+    "z2|account": 30,
+    "z3|input_value": 27,
+    "y|notification_text": 24,
+    "z1|input_value": 16,
+    "z2|email": 14,
+    "z1|email": 13,
+    "z3|email": 10,
+    "y|email": 9,
+    "z3|account": 6,
+    "b/aug|account": 5,
+    "z1|phone": 4,
+    "z3|balance_labeled": 4,
+    "z2/aug|account": 3,
+    "a/aug|account": 2,
+    "y/aug|account": 2,
+    "z1/aug|account": 2,
+    "z3/aug|account": 2,
+    "x/aug|account": 1,
+    "z1|id_number": 1,
+    "z3/aug|email": 1,
+    "z3|card": 1,
+    "z4/aug|account": 1
+   },
+   "neg": {
+    "a": 6110,
+    "b": 10074,
+    "x": 10145,
+    "y": 9833,
+    "z1": 31178,
+    "z2": 7514,
+    "z3": 12058,
+    "z4": 1759
+   },
+   "examples": {
+    "a": [
+     "基隆市前鎮區中山路*****",
+     "周妤 您好，包裹已送達 桃園市中壢區建國路二",
+     "週末要不要一起去爬山？",
+     "王雅雅 您好，包裹已送達 臺中市東區文化路三段",
+     "臺中市大安區自由路*****"
+    ],
+    "a/aug": [
+     "Migraine, seeing a doctor",
+     "請假原因 Migraine, seeing a doct",
+     "Child is sick at home",
+     "確診流感在家休養",
+     "請假原因 確診流感在家休養"
+    ],
+    "b": [
+     "合約我改好了，再麻煩確認一下",
+     "青峰物流股份有限公司",
+     "您好，吳○君",
+     "看到請回電，有急事",
+     "禾岳科技股份有限公司"
+    ],
+    "b/aug": [
+     "User:CORP\\sean.wang",
+     "Migraine, seeing a doctor",
+     "User:HQ\\sean.kuo",
+     "事由 家中長輩住院",
+     "確診流感在家休養"
+    ],
+    "x/aug": [
+     "Child is sick at home",
+     "確診流感在家休養",
+     "事由 家中長輩住院",
+     "請假原因 家中長輩住院",
+     "Migraine, seeing a doctor"
+    ],
+    "x": [
+     "已由管理室 廖Ｏ涵 簽收",
+     "配送員 郭涵家 配送中",
+     "您好，我是飽飽外送外送員 許小姐",
+     "您好，洪○俊",
+     "於家中跌倒扭傷腳踝"
+    ],
+    "y": [
+     "Clara Cho joined the channel",
+     "Paula Reyes joined the chann",
+     "Received from Paula Bennett",
+     "Transfer from Iris Hsu",
+     "Re: PTO request from Mei Kim"
+    ],
+    "y/aug": [
+     "Child is sick at home",
+     "Migraine, seeing a doctor",
+     "請假原因 復健治療",
+     "確診流感在家休養",
+     "請假原因 腸胃炎就醫"
+    ],
+    "z1": [
+     "Oliver Hsu's birthday",
+     "Priya Novak mentioned you in",
+     "Clara Sato commented on your",
+     "I have strep throat, will be",
+     "Just pushed the new draft"
+    ],
+    "z1/aug": [
+     "確診流感在家休養",
+     "Child is sick at home",
+     "Migraine, seeing a doctor",
+     "請假原因 腸胃炎就醫",
+     "Reason Child is sick at home"
+    ],
+    "z2": [
+     "收件人姓名：鄭翰柏",
+     "禾豐科技股份有限公司",
+     "嗨，詩佳",
+     "皮膚紅疹發癢一週",
+     "嗨，品怡"
+    ],
+    "z2/aug": [
+     "Migraine, seeing a doctor",
+     "確診流感在家休養",
+     "Child is sick at home",
+     "User:HQ\\sean.hsu",
+     "事由 Migraine, seeing a doctor"
+    ],
+    "z3": [
+     "涵家，您好",
+     "醫生說是 急性支氣管炎，要多休息",
+     "工作區 / 客戶管理 / 鄭淑雅 / 明細",
+     "騎機車跌倒造成左腕骨折",
+     "Fever and sore throat."
+    ],
+    "z3/aug": [
+     "Migraine, seeing a doctor",
+     "確診流感在家休養",
+     "Child is sick at home",
+     "Reason Migraine, seeing a do",
+     "請假原因 心理諮商"
+    ],
+    "z4": [
+     "診斷: 發燒、咳嗽",
+     "gyang disabled account khsu",
+     "wwu granted role \"Admin\" to ",
+     "gyang exported \"Staff direct",
+     "gyang reset the password of "
+    ],
+    "z4/aug": [
+     "Migraine, seeing a doctor",
+     "確診流感在家休養",
+     "Child is sick at home",
+     "請假原因 住院開刀",
+     "事由 小孩發燒需照顧"
+    ]
+   }
+  }
+ }
+}

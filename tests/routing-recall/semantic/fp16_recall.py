@@ -15,11 +15,24 @@ th = 0.9
 if '--th' in args:
     i = args.index('--th'); th = float(args[i + 1]); del args[i:i + 2]
 ckdir, evals = args[0], args[1:]
-sys.argv = ['train_page.py', '--out', ckdir, '--eval-only']
+import torch
+_ck = torch.load(os.path.join(ckdir, 'ckpt.pt'), map_location='cpu', weights_only=False)
+# 每頁框數上限和訓練時相同（第五輪修正：之前沒有傳，用的是 train_page.py 的預設 512，超過的框機率當成 0）
+sys.argv = ['train_page.py', '--out', ckdir, '--eval-only', '--maxboxes', str(_ck['args'].get('maxboxes', 768))]
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import torch
 import train_page as tp
 import onnxruntime as ort
+
+
+def read_pages_checked(path):
+    """讀評估檔；有頁面框數超過模型的 maxboxes 就直接失敗（不默默截掉：截掉的框機率會變成 0，召回被低估）。"""
+    pages = tp.read_pages([path])
+    over = [(i, len(p['boxes'])) for i, p in enumerate(pages) if len(p['boxes']) > tp.a.maxboxes]
+    if over:
+        raise SystemExit(f'{path}: {len(over)} 頁超過 maxboxes {tp.a.maxboxes}（例如第 {over[0][0]} 頁 {over[0][1]} 框）；'
+                         '模型只看得到前 maxboxes 框，請先分段評分或改用更大的 maxboxes，不要截掉')
+    return pages
 
 ck = torch.load(os.path.join(ckdir, 'ckpt.pt'), map_location='cpu', weights_only=False)
 vocab = ck['reason_vocab']
@@ -46,7 +59,7 @@ out = {'ckpt': os.path.basename(ckdir), 'th': th,
        'evals': []}
 print(f"檔案大小 fp32 {out['size_mib']['fp32']} MiB、fp16 {out['size_mib']['fp16']} MiB（上限 25 MiB）", flush=True)
 for path in evals:
-    data = tp.encode_pages(tp.read_pages([path]), vocab, grow=False)
+    data = tp.encode_pages(read_pages_checked(path), vocab, grow=False)
     probs = {'fp32': [], 'fp16': []}
     t0 = time.time()
     for p in data:

@@ -1,0 +1,63 @@
+{
+ "locked_at": "2026-12-15 07:53",
+ "note": "z5 盲測撰寫者（物流營運後台）。產出後立即鎖定；模型數字鎖定前不看任何失敗實例。z5 依 GUIDE v3.2（含第 9 條 MAC）原生標註，結案用原生標註（不套 v32_relabel，避免用和規則 L 相同的形狀改寫盲測標註）；改寫腳本會改 62 框（card4），只另列。",
+ "generator_sha256": {
+  "README.md": "fadc5f34908f22157748dfe3bec2066ab24d88548899b2b366fde7fd3dd36520",
+  "cli.ts": "84f522ca2b68ce90076a6519071cb3345711ed2b9217cecaf51957c837c7f993",
+  "generate.ts": "3f53ab53eebba4752278b108d1a9b4162d1d5fd2e8ee5a154758e2288581b721",
+  "ANNOTATION-GUIDE.md": "1129809ad26234b1cc4ac75e7f0e0d2c4e17d62c904660ea066ae364d6a691ec",
+  "schema.ts": "350759dcae6bb551ed94b7d55b1b8fa65b5cb9dfbe4e7e72be94edbabfbc8eb9",
+  "fake.ts": "f8924ad9edb79b99adc787f67276e171ceac83b48fd7ac8e66d2d4ca9b271c49"
+ },
+ "z5-eval.jsonl": {
+  "sha256": "beea09e1ede764e39f95fc13dc4ba8300d28545c96b36f37fcd0ac2437c58583",
+  "sha256_prerule": "e6605e291a7a88f4fadad4c9a8753cf278af1e67726829b49ac820e840051d1e",
+  "pages": 600,
+  "boxes": 80433,
+  "y_": 21983,
+  "seed": 6901
+ },
+ "z5-eval.overlay.jsonl": {
+  "sha256": "9a6e13e1542260221675b19dbcf787dfc6c20d5b646f66b8b670eee4dd8699c3",
+  "relabelled": {
+   "card4": 62
+  }
+ },
+ "rules_only_native_v32": {
+  "format_recall": 0.9155720626868376,
+  "format_missed": 932,
+  "format_total": 11039,
+  "total_recall": 0.8908998802615824,
+  "overmask": 0.18494487434088885,
+  "max_boxes_per_page": 519
+ },
+ "rules_only_overlay": {
+  "format_recall": 0.9160435996757049,
+  "format_missed": 932,
+  "format_total": 11101,
+  "total_recall": 0.8912105069801617,
+  "overmask": 0.18407883461868038,
+  "max_boxes_per_page": 519
+ },
+ "rules_sha256": {
+  "text.ts": "70a391f8487119ce4438f21009287058afe4d53da7871324e864b9bc18d043ee",
+  "classify.ts": "6adf694bbbc9fceb40cae183969801931d9608ba9e6a5104286f2c6d59030762",
+  "lexicon.ts": "024fb688ecfd1df0e22d81e3c5c220676bd95c3a5086fb15b07e10bfaaa45c82",
+  "reasons.ts": "c9f678a01492cf429eb515bedd488f5c04159c8d54e7c42e48f2810bdf684248",
+  "policy.test.ts": "e46fbc2cb46b7a73f07887e9997f801b5ec41aaea4c21c78f61e1d223bf68cc9",
+  "v32_relabel.py": "bc9013e49e25066004fc526e928c00028cd1cf5eec2dafbfff7ce4268a7dccdb",
+  "dump_pages.ts": "a5011ccac22932f07a8cae5983298066785f3089d35815e5107fd0dbd9c3ee10",
+  "train_page.py": "de93dd8208e484982af0786a2b1c9cd9ef637b77b9fbe78d27fa010697491be4",
+  "run_round5.sh": "3d72b860735c25139c02f893e183a1b1fea06acb644b6290ed0a6e6738848fae",
+  "inject.ts": "26ed692218b03d8bc5fa4370a51dc9dfc371a6d9df4d80316b39de3c2f185dd0"
+ },
+ "rules_only_round4_rules": {
+  "format_recall": 0.8476,
+  "format_missed": 1682,
+  "format_total": 11039,
+  "overmask": 0.1849,
+  "overmask_count": "10803/58412",
+  "file_sha256": "30881034f9aa1964070608beeb66c2a419fa73604f52bfe55e8d8bf9b4a775bd"
+ },
+ "note2": "z5 的規則誤遮 18.49% 在第四輪規則下就是這個值（第五輪新規則 +0.00 pp）；原因要等模型數字鎖定後才可以看實例。"
+}

@@ -1,0 +1,231 @@
+{
+ "items": 638,
+ "judged": 638,
+ "missing": [],
+ "extra": [],
+ "strata": {
+  "neg:format_shaped": {
+   "n": 100,
+   "kind_agree": 0.97,
+   "sensitive_disagree": 0.03,
+   "format_type_disagree": 0.0,
+   "flip_to_keep": 0,
+   "flip_to_sensitive": 3,
+   "flip_high_conf": 2,
+   "auditor_kinds": {
+    "text": 84,
+    "other_amount": 13,
+    "pii_value": 3
+   },
+   "flips": [
+    {
+     "item": "q0036",
+     "z4": "text",
+     "auditor": "pii_value",
+     "conf": "high",
+     "why": "車輛清單中的車牌 RF-1029 → pii_value（v3 第 2 條）"
+    },
+    {
+     "item": "q0072",
+     "z4": "text",
+     "auditor": "pii_value",
+     "conf": "high",
+     "why": "車隊追蹤列表的車牌號碼，依 v3 第2條→pii_value"
+    },
+    {
+     "item": "q0079",
+     "z4": "text",
+     "auditor": "pii_value",
+     "conf": "low",
+     "why": "車隊追蹤列中緊接車牌（UK-3313）之後、格式同台灣車牌 AB-1234 的值，依 v3 第2條車牌→pii_value；但 RF- 前綴在多列重複，也可能是冷藏車隊編號（text）或司機 RFID 卡號（account），指引無法區分，依「寧可多遮」判遮"
+    }
+   ]
+  },
+  "neg:other": {
+   "n": 30,
+   "kind_agree": 1.0,
+   "sensitive_disagree": 0.0,
+   "format_type_disagree": 0.0,
+   "flip_to_keep": 0,
+   "flip_to_sensitive": 0,
+   "flip_high_conf": 0,
+   "auditor_kinds": {
+    "text": 30
+   },
+   "flips": []
+  },
+  "pos:account": {
+   "n": 50,
+   "kind_agree": 1.0,
+   "sensitive_disagree": 0.0,
+   "format_type_disagree": 0.0,
+   "flip_to_keep": 0,
+   "flip_to_sensitive": 0,
+   "flip_high_conf": 0,
+   "auditor_kinds": {
+    "account": 50
+   },
+   "flips": []
+  },
+  "pos:balance_labeled": {
+   "n": 50,
+   "kind_agree": 0.96,
+   "sensitive_disagree": 0.04,
+   "format_type_disagree": 0.0,
+   "flip_to_keep": 2,
+   "flip_to_sensitive": 0,
+   "flip_high_conf": 0,
+   "auditor_kinds": {
+    "balance_labeled": 48,
+    "other_amount": 2
+   },
+   "flips": [
+    {
+     "item": "q0197",
+     "z4": "balance_labeled",
+     "auditor": "other_amount",
+     "conf": "medium",
+     "why": "退貨單列中的退款/交易金額，非帳戶餘額，依 other_amount。"
+    },
+    {
+     "item": "q0205",
+     "z4": "balance_labeled",
+     "auditor": "other_amount",
+     "conf": "medium",
+     "why": "退貨單以購物金退款的退款金額（單筆交易金額，不是目前購物金餘額）→ other_amount"
+    }
+   ]
+  },
+  "pos:balance_unlabeled": {
+   "n": 20,
+   "kind_agree": 0.6,
+   "sensitive_disagree": 0.0,
+   "format_type_disagree": 0.0,
+   "flip_to_keep": 0,
+   "flip_to_sensitive": 0,
+   "flip_high_conf": 0,
+   "auditor_kinds": {
+    "balance_unlabeled": 12,
+    "balance_labeled": 8
+   },
+   "flips": []
+  },
+  "pos:card": {
+   "n": 50,
+   "kind_agree": 1.0,
+   "sensitive_disagree": 0.0,
+   "format_type_disagree": 0.0,
+   "flip_to_keep": 0,
+   "flip_to_sensitive": 0,
+   "flip_high_conf": 0,
+   "auditor_kinds": {
+    "card": 50
+   },
+   "flips": []
+  },
+  "pos:email": {
+   "n": 50,
+   "kind_agree": 1.0,
+   "sensitive_disagree": 0.0,
+   "format_type_disagree": 0.0,
+   "flip_to_keep": 0,
+   "flip_to_sensitive": 0,
+   "flip_high_conf": 0,
+   "auditor_kinds": {
+    "email": 50
+   },
+   "flips": []
+  },
+  "pos:id_number": {
+   "n": 50,
+   "kind_agree": 1.0,
+   "sensitive_disagree": 0.0,
+   "format_type_disagree": 0.0,
+   "flip_to_keep": 0,
+   "flip_to_sensitive": 0,
+   "flip_high_conf": 0,
+   "auditor_kinds": {
+    "id_number": 50
+   },
+   "flips": []
+  },
+  "pos:input_value": {
+   "n": 50,
+   "kind_agree": 0.34,
+   "sensitive_disagree": 0.0,
+   "format_type_disagree": 0.22,
+   "flip_to_keep": 0,
+   "flip_to_sensitive": 0,
+   "flip_high_conf": 0,
+   "auditor_kinds": {
+    "pii_value": 22,
+    "input_value": 17,
+    "email": 5,
+    "phone": 4,
+    "id_number": 2
+   },
+   "flips": []
+  },
+  "pos:notification_text": {
+   "n": 38,
+   "kind_agree": 0.974,
+   "sensitive_disagree": 0.026,
+   "format_type_disagree": 0.0,
+   "flip_to_keep": 1,
+   "flip_to_sensitive": 0,
+   "flip_high_conf": 1,
+   "auditor_kinds": {
+    "notification_text": 37,
+    "text": 1
+   },
+   "flips": [
+    {
+     "item": "q0463",
+     "z4": "notification_text",
+     "auditor": "text",
+     "conf": "high",
+     "why": "託運追蹤號加異常原因「公司休息」，追蹤號指向交易，依 v3 第 1 條為 text。"
+    }
+   ]
+  },
+  "pos:password": {
+   "n": 50,
+   "kind_agree": 1.0,
+   "sensitive_disagree": 0.0,
+   "format_type_disagree": 0.0,
+   "flip_to_keep": 0,
+   "flip_to_sensitive": 0,
+   "flip_high_conf": 0,
+   "auditor_kinds": {
+    "password": 50
+   },
+   "flips": []
+  },
+  "pos:phone": {
+   "n": 50,
+   "kind_agree": 1.0,
+   "sensitive_disagree": 0.0,
+   "format_type_disagree": 0.0,
+   "flip_to_keep": 0,
+   "flip_to_sensitive": 0,
+   "flip_high_conf": 0,
+   "auditor_kinds": {
+    "phone": 50
+   },
+   "flips": []
+  },
+  "pos:pii_value": {
+   "n": 50,
+   "kind_agree": 1.0,
+   "sensitive_disagree": 0.0,
+   "format_type_disagree": 0.0,
+   "flip_to_keep": 0,
+   "flip_to_sensitive": 0,
+   "flip_high_conf": 0,
+   "auditor_kinds": {
+    "pii_value": 50
+   },
+   "flips": []
+  }
+ }
+}

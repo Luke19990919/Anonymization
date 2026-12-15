@@ -69,4 +69,5 @@ App 圖示另外列在 `icons`，**任何遮罩都不得覆蓋**。
 6. **生日以外的日期**（到職日、合約期間、證件效期）→ `text`。
 7. **假別名稱**（病假、產假）→ `text`；**請假原因的自由文字**（住院開刀、產檢）→ `pii_value`。
 8. `notification_meta`（通知的 App 名稱、時間）→ `optional`。
+9. **MAC 位址**（aa:bb:cc:dd:ee:ff、aa-bb-cc-dd-ee-ff）→ `account`（第五輪補充，ADR-014 §10，2026-12-15）。理由同 IP：能指向特定裝置。
 

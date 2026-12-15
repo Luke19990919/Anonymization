@@ -1,0 +1,494 @@
+[
+{
+"id": "z2-6601-4-address_book-b21",
+"tag": "兩輪都漏",
+"how": "",
+"layout": "z2_address_book",
+"kind": "phone",
+"t": "2-347-348",
+"frag": 1,
+"p4": 0.514,
+"p5": 0.171,
+"near": [],
+"cat": "B 截斷片段"
+},
+{
+"id": "z2-6601-30-address_book-b2",
+"tag": "兩輪都漏",
+"how": "",
+"layout": "z2_address_book",
+"kind": "phone",
+"t": "31 555 0129",
+"frag": 1,
+"p4": 0.821,
+"p5": 0.705,
+"near": [],
+"cat": "B 截斷片段"
+},
+{
+"id": "z2-6601-428-admin_customer_dialog-b55",
+"tag": "兩輪都漏",
+"how": "",
+"layout": "z2_admin_customer_dialog",
+"kind": "id_number",
+"t": "Y2401",
+"frag": 1,
+"p4": 0.433,
+"p5": 0.861,
+"near": [],
+"cat": "B 截斷片段"
+},
+{
+"id": "z2-6601-183-checkout_payment-b15",
+"tag": "兩輪都漏",
+"how": "",
+"layout": "z2_checkout_payment",
+"kind": "password",
+"t": "484",
+"frag": 0,
+"p4": 0.001,
+"p5": 0.002,
+"near": [],
+"cat": "A 安全碼"
+},
+{
+"id": "z2-6601-261-checkout_payment-b18",
+"tag": "兩輪都漏",
+"how": "",
+"layout": "z2_checkout_payment",
+"kind": "password",
+"t": "2",
+"frag": 0,
+"p4": 0.001,
+"p5": 0.0,
+"near": [
+"CVC:"
+],
+"cat": "A 安全碼"
+},
+{
+"id": "z2-6601-1-checkout_payment-b15",
+"tag": "兩輪都漏",
+"how": "",
+"layout": "z2_checkout_payment",
+"kind": "password",
+"t": "593",
+"frag": 0,
+"p4": 0.041,
+"p5": 0.36,
+"near": [],
+"cat": "A 安全碼"
+},
+{
+"id": "z2-6601-313-checkout_payment-b21",
+"tag": "兩輪都漏",
+"how": "",
+"layout": "z2_checkout_payment",
+"kind": "password",
+"t": "195",
+"frag": 0,
+"p4": 0.026,
+"p5": 0.087,
+"near": [
+"背面末三碼"
+],
+"cat": "A 安全碼"
+},
+{
+"id": "z2-6601-105-checkout_payment-b15",
+"tag": "兩輪都漏",
+"how": "",
+"layout": "z2_checkout_payment",
+"kind": "password",
+"t": "501",
+"frag": 0,
+"p4": 0.837,
+"p5": 0.643,
+"near": [
+"09 / 28",
+"背面末三碼"
+],
+"cat": "A 安全碼"
+},
+{
+"id": "z2-6601-287-checkout_payment-b16",
+"tag": "兩輪都漏",
+"how": "",
+"layout": "z2_checkout_payment",
+"kind": "password",
+"t": "73S",
+"frag": 0,
+"p4": 0.009,
+"p5": 0.003,
+"near": [
+"O5/3I"
+],
+"cat": "A 安全碼"
+},
+{
+"id": "z2-6601-397-clinic_registration-b10",
+"tag": "兩輪都漏",
+"how": "",
+"layout": "z2_clinic_registration",
+"kind": "phone",
+"t": "one+1 368 5",
+"frag": 1,
+"p4": 0.514,
+"p5": 0.185,
+"near": [],
+"cat": "B 截斷片段"
+},
+{
+"id": "z2-6601-481-customer_grid_edit-b10",
+"tag": "兩輪都漏",
+"how": "",
+"layout": "z2_customer_grid_edit",
+"kind": "account",
+"t": "M7761",
+"frag": 0,
+"p4": 0.783,
+"p5": 0.895,
+"near": [
+"編輯",
+"檢視",
+"D2"
+],
+"cat": "D 客戶代號（OCR 混淆）"
+},
+{
+"id": "z2-6601-507-customer_grid_edit-b78",
+"tag": "兩輪都漏",
+"how": "",
+"layout": "z2_customer_grid_edit",
+"kind": "account",
+"t": "C9O4760",
+"frag": 0,
+"p4": 0.869,
+"p5": 0.878,
+"near": [
+"M69066984",
+"C640950",
+"chen_ken6@example.com"
+],
+"cat": "D 客戶代號（OCR 混淆）"
+},
+{
+"id": "z2-6601-351-customer_grid_edit-b98",
+"tag": "兩輪都漏",
+"how": "",
+"layout": "z2_customer_grid_edit",
+"kind": "account",
+"t": "C0B39B6",
+"frag": 0,
+"p4": 0.742,
+"p5": 0.843,
+"near": [
+"C490637",
+"M00933020",
+"Iiam_bennett@exampIe.net"
+],
+"cat": "D 客戶代號（OCR 混淆）"
+},
+{
+"id": "z2-6601-351-customer_grid_edit-b196",
+"tag": "只第四輪漏（修好）",
+"how": "模型 p=0.94",
+"layout": "z2_customer_grid_edit",
+"kind": "account",
+"t": "C6804O9",
+"frag": 0,
+"p4": 0.414,
+"p5": 0.942,
+"near": [
+"M20841428",
+"C300187",
+"chloe_whitfield4@example.net"
+],
+"cat": "D 客戶代號（OCR 混淆）"
+},
+{
+"id": "z2-6601-351-customer_grid_edit-b161",
+"tag": "只第四輪漏（修好）",
+"how": "模型 p=0.94",
+"layout": "z2_customer_grid_edit",
+"kind": "account",
+"t": "C083BB3",
+"frag": 0,
+"p4": 0.63,
+"p5": 0.939,
+"near": [
+"C104971",
+"C402679"
+],
+"cat": "D 客戶代號（OCR 混淆）"
+},
+{
+"id": "z2-6601-377-customer_grid_edit-b171",
+"tag": "只第四輪漏（修好）",
+"how": "模型 p=0.98",
+"layout": "z2_customer_grid_edit",
+"kind": "id_number",
+"t": "9 14-73-5036",
+"frag": 0,
+"p4": 0.812,
+"p5": 0.98,
+"near": [
+"203*****412",
+"483*****754",
+"3438 Sorrel Rd, Apt 23, La"
+],
+"cat": "E 截短或帶雜訊的證號、電話"
+},
+{
+"id": "z2-6601-221-customer_grid_edit-b44",
+"tag": "兩輪都漏",
+"how": "",
+"layout": "z2_customer_grid_edit",
+"kind": "id_number",
+"t": "C27|",
+"frag": 0,
+"p4": 0.044,
+"p5": 0.028,
+"near": [
+"F1I****626",
+"Hl9050O617",
+"金卡"
+],
+"cat": "E 截短或帶雜訊的證號、電話"
+},
+{
+"id": "z2-6601-325-customer_grid_edit-b150",
+"tag": "兩輪都漏",
+"how": "",
+"layout": "z2_customer_grid_edit",
+"kind": "id_number",
+"t": "E12*",
+"frag": 1,
+"p4": 0.848,
+"p5": 0.898,
+"near": [
+"X19****100",
+"一般"
+],
+"cat": "B 截斷片段"
+},
+{
+"id": "z2-6601-299-customer_grid_edit-b33",
+"tag": "只第四輪漏（修好）",
+"how": "模型 p=0.97",
+"layout": "z2_customer_grid_edit",
+"kind": "id_number",
+"t": "Q2675",
+"frag": 1,
+"p4": 0.885,
+"p5": 0.973,
+"near": [],
+"cat": "B 截斷片段"
+},
+{
+"id": "z2-6601-221-customer_grid_edit-b10",
+"tag": "兩輪都漏",
+"how": "",
+"layout": "z2_customer_grid_edit",
+"kind": "id_number",
+"t": "C27",
+"frag": 0,
+"p4": 0.026,
+"p5": 0.041,
+"near": [
+"CRM 匯出 12O3",
+"編輯",
+"F4"
+],
+"cat": "E 截短或帶雜訊的證號、電話"
+},
+{
+"id": "z2-6601-273-customer_grid_edit-b116",
+"tag": "只第五輪漏（新漏）",
+"how": "",
+"layout": "z2_customer_grid_edit",
+"kind": "phone",
+"t": "3-354-266",
+"frag": 1,
+"p4": 0.967,
+"p5": 0.751,
+"near": [],
+"cat": "B 截斷片段"
+},
+{
+"id": "z2-6601-37-gov_eservice-b6",
+"tag": "兩輪都漏",
+"how": "",
+"layout": "z2_gov_eservice",
+"kind": "id_number",
+"t": "96-4471",
+"frag": 1,
+"p4": 0.76,
+"p5": 0.764,
+"near": [
+"Natio"
+],
+"cat": "B 截斷片段"
+},
+{
+"id": "z2-6601-421-insurance_application-b13",
+"tag": "兩輪都漏",
+"how": "",
+"layout": "z2_insurance_application",
+"kind": "id_number",
+"t": "Social Security numberY2124453",
+"frag": 1,
+"p4": 0.001,
+"p5": 0.424,
+"near": [
+"聯絡人姓名 *"
+],
+"cat": "C 標籤黏著值"
+},
+{
+"id": "z2-6601-395-insurance_application-b5",
+"tag": "兩輪都漏",
+"how": "",
+"layout": "z2_insurance_application",
+"kind": "id_number",
+"t": "Taxpayer ID (SSN/ITIN",
+"frag": 1,
+"p4": 0.122,
+"p5": 0.054,
+"near": [
+"80%",
+"Your name"
+],
+"cat": "B 截斷片段"
+},
+{
+"id": "z2-6601-83-insurance_application-b8",
+"tag": "只第四輪漏（修好）",
+"how": "模型 p=0.90",
+"layout": "z2_insurance_application",
+"kind": "id_number",
+"t": "H8756",
+"frag": 1,
+"p4": 0.129,
+"p5": 0.902,
+"near": [],
+"cat": "B 截斷片段"
+},
+{
+"id": "z2-6601-369-insurance_application-b7",
+"tag": "兩輪都漏",
+"how": "",
+"layout": "z2_insurance_application",
+"kind": "phone",
+"t": "+1 (833",
+"frag": 0,
+"p4": 0.003,
+"p5": 0.003,
+"near": [],
+"cat": "E 截短或帶雜訊的證號、電話"
+},
+{
+"id": "z2-6601-478-job_application-b7",
+"tag": "兩輪都漏",
+"how": "",
+"layout": "z2_job_application",
+"kind": "account",
+"t": "https://p0rtfolio.exam",
+"frag": 1,
+"p4": 0.001,
+"p5": 0.001,
+"near": [
+"gracemoreau9@example.c",
+"829-555-0113"
+],
+"cat": "B 截斷片段"
+},
+{
+"id": "z2-6601-380-parking_permit-b20",
+"tag": "兩輪都漏",
+"how": "",
+"layout": "z2_parking_permit",
+"kind": "account",
+"t": "N777|",
+"frag": 0,
+"p4": 0.004,
+"p5": 0.116,
+"near": [
+"身分證字號"
+],
+"cat": "E 截短或帶雜訊的證號、電話"
+},
+{
+"id": "z2-6601-367-profile_edit-b10",
+"tag": "只第四輪漏（修好）",
+"how": "模型 p=0.99",
+"layout": "z2_profile_edit",
+"kind": "account",
+"t": "帳號tingchunchen6",
+"frag": 0,
+"p4": 0.492,
+"p5": 0.987,
+"near": [],
+"cat": "C 標籤黏著值"
+},
+{
+"id": "z2-6601-211-profile_edit-b17",
+"tag": "兩輪都漏",
+"how": "",
+"layout": "z2_profile_edit",
+"kind": "phone",
+"t": "+1 342 5SS 0129",
+"frag": 0,
+"p4": 0.559,
+"p5": 0.139,
+"near": [
+"le"
+],
+"cat": "E 截短或帶雜訊的證號、電話"
+},
+{
+"id": "z2-6601-569-signup_account-b13",
+"tag": "只第四輪漏（修好）",
+"how": "模型 p=0.95",
+"layout": "z2_signup_account",
+"kind": "account",
+"t": "noah.",
+"frag": 1,
+"p4": 0.01,
+"p5": 0.952,
+"near": [
+"me:"
+],
+"cat": "B 截斷片段"
+},
+{
+"id": "z2-6601-503-travel_passenger-b15",
+"tag": "兩輪都漏",
+"how": "",
+"layout": "z2_travel_passenger",
+"kind": "account",
+"t": "Frequent flyer numberZQ688682266",
+"frag": 0,
+"p4": 0.881,
+"p5": 0.5,
+"near": [
+"Valid until：2036-02-15"
+],
+"cat": "C 標籤黏著值"
+},
+{
+"id": "z2-6601-321-travel_passenger-b8",
+"tag": "兩輪都漏",
+"how": "",
+"layout": "z2_travel_passenger",
+"kind": "id_number",
+"t": "F05",
+"frag": 0,
+"p4": 0.104,
+"p5": 0.027,
+"near": [
+"2006-07-15"
+],
+"cat": "E 截短或帶雜訊的證號、電話"
+}
+]

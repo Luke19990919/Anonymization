@@ -1,0 +1,19 @@
+[09:25] 前端、核心確認無量測；QA 09:24 量完了、嚴格 E2E 通過；PM 放行 GPU（規則 text 70a391f8、classify 6adf694b、lexicon 024fb688、reasons c9f678a0）。順序 main → logo → z5 → ablate；z4 訓練用前 2402 頁
+[09:25] start main-6k
+[10:13] end main-6k
+[10:13] phase main done
+[10:13] start logo-z2-6k
+[10:54] end logo-z2-6k
+[10:54] start logo-z3-6k
+[11:32] end logo-z3-6k
+[11:32] phase logo done
+[11:32] start z5-eval main-6k
+[11:32] end z5-eval main-6k
+[11:32] start z5-eval logo-z2-6k
+[11:32] end z5-eval logo-z2-6k
+[11:32] start z5-eval logo-z3-6k
+[11:33] end z5-eval logo-z3-6k
+[11:33] phase z5 done
+[11:33] start logo-z2-6k-z4full
+[12:27] end logo-z2-6k-z4full
+[12:27] phase ablate done
