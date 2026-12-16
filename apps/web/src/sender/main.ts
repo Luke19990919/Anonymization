@@ -45,8 +45,13 @@ let releaseStatus: ReleaseStatus | null = null;
 let stopDisplayWatch: (() => void) | null = null;
 /** S2 第 4 項「再測一次速度」已經用了幾次（v8.1 P2，上限 CONFIG.selftestBusyRetries）；重新檢查（goSelfcheck）歸零 */
 let perfRetriesUsed = 0;
-/** 量測建置：這是第幾次完整自檢（P3，讓 QA 分開計數「重新檢查」和「再測一次速度」） */
+/**
+ * 第幾輪完整自檢（goSelfcheck 每次 +1）。兼作 run token（核心審查 12-16）：每個 await 之後比對，舊一輪的結果不能改新一輪的畫面；
+ * 量測建置也拿它讓 QA 分開計數「重新檢查」和「再測一次速度」（P3）。
+ */
 let selfcheckNo = 0;
+/** 全部檢查都通過的那一輪；goSelect 只接受目前這一輪（不靠「下一步」按鈕有沒有顯示把關） */
+let selfcheckPassedRun = 0;
 
 // ───────────── 初始化 ─────────────
 applyCopy();
@@ -92,6 +97,7 @@ function dropWorker(): void {
 function setCheck(id: string, state: CheckState, detail = ''): void {
   const li = $(`[data-check="${id}"]`);
   li.dataset.state = state;
+  delete li.dataset.variant; // 只有「電腦較忙」會在 setCheck 之後加上 busy；任何狀態改變都清掉
   $('.checklist__detail', li).textContent = detail;
 }
 
@@ -202,6 +208,7 @@ async function goSelfcheck(): Promise<void> {
  * （最多 CONFIG.selftestBusyRetries 次）→ .perf.fail.slow；其他例外 → 通用的 .perf.fail。
  */
 async function checkPerf(): Promise<boolean> {
+  const run = selfcheckNo;
   const w0 = worker;
   if (!w0) {
     selfcheckFail('perf', 'sender.selfcheck.perf.fail');
@@ -214,7 +221,7 @@ async function checkPerf(): Promise<boolean> {
   } catch {
     outcome = null;
   }
-  if (worker !== w0) return false; // 自檢途中重新開始或離開：舊的結果不再改畫面
+  if (worker !== w0 || run !== selfcheckNo) return false; // 自檢途中重新開始或離開：舊的結果不再改畫面
   if (!outcome) {
     selfcheckFail('perf', 'sender.selfcheck.perf.fail');
     return false;
@@ -241,6 +248,7 @@ async function checkPerf(): Promise<boolean> {
 /** 電腦較忙（覆蓋通過、速度不夠）：第 4 項 fail＋info 提示（role="status"，版面同「沒有 WebGPU」）＋「再測一次速度」。 */
 function showPerfBusy(remaining: number, seconds: string): void {
   setCheck('perf', 'fail', t('sender.selfcheck.perf.busy', { seconds }));
+  $('[data-check="perf"]').dataset.variant = 'busy'; // 設計師 12-16：琥珀色圖示、一般色文字；data-state 維持 fail（QA 判定不變）
   const base = 'sender.selfcheck.perf.busy';
   const box = el('div', { class: 'alert', 'data-tone': 'info', role: 'status' });
   const title = el('p', { class: 'alert__title', id: 'perf-busy-title' });
@@ -275,11 +283,15 @@ async function retryPerf(): Promise<void> {
 
 /** S2 第 5 項：信令健康檢查與 TURN 憑證；通過才顯示「下一步」。 */
 async function checkNetwork(): Promise<void> {
+  const run = selfcheckNo;
   setCheck('network', 'running', t('sender.selfcheck.network.running'));
   roomId = newRoomId();
   const [healthy, ice] = await Promise.all([checkSignalingHealth(), fetchIceServers(roomId)]);
+  if (run !== selfcheckNo) return; // 第 5 項途中重新開始：舊的結果不能打開新一輪的「下一步」
   if (!healthy || !ice.ok) return selfcheckFail('network', 'sender.selfcheck.network.fail');
   setCheck('network', 'pass', t('sender.selfcheck.network.pass'));
+  if (!selfcheckAllPass()) return selfcheckFail('network', 'sender.selfcheck.network.fail');
+  selfcheckPassedRun = run;
   const next = $<HTMLButtonElement>('#btn-next');
   next.hidden = false;
   next.focus();
@@ -361,8 +373,16 @@ function blockSemanticMismatch(): void {
   $('#selfcheck-alert-slot').replaceChildren(box);
 }
 
+/** 這一輪 S2 顯示中的每一項都是 pass（語意模型那一列沒開旗標時是 hidden，不算） */
+function selfcheckAllPass(): boolean {
+  const items = [...document.querySelectorAll<HTMLElement>('[data-screen="selfcheck"] [data-check]')].filter((li) => !li.hidden);
+  return items.length > 0 && items.every((li) => li.dataset.state === 'pass');
+}
+
 // ───────────── S3 選擇螢幕 ─────────────
 function goSelect(): void {
+  // 只有目前這一輪自檢全部通過才能進 S3（核心審查 12-16）；否則重新檢查
+  if (selfcheckPassedRun !== selfcheckNo || !selfcheckAllPass()) return void goSelfcheck();
   const link = viewerLink(location.origin, roomId);
   $<HTMLInputElement>('#room-link').value = link;
   $<HTMLInputElement>('#room-link-2').value = link;

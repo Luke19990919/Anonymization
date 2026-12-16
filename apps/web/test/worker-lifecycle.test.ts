@@ -72,8 +72,22 @@ describe('main：所有結束路徑', () => {
     const busy = fn(m, 'function showPerfBusy(remaining: number, seconds: string): void {');
     expect(busy).toMatch(/id: 'perf-busy-title'/);
     expect(busy).toMatch(/id: 'perf-busy-remaining'/);
-    // 自檢途中被重新開始：舊結果不再改畫面
-    expect(fn(m, 'async function checkPerf(): Promise<boolean> {')).toMatch(/if \(worker !== w0\) return false;/);
+    // 電腦較忙的那一列：data-state 維持 fail，另加 data-variant="busy"；任何 setCheck 都會清掉
+    expect(busy).toMatch(/setCheck\('perf', 'fail', t\('sender\.selfcheck\.perf\.busy', \{ seconds \}\)\);\s*\$\('\[data-check="perf"\]'\)\.dataset\.variant = 'busy';/);
+    expect(fn(m, "function setCheck(id: string, state: CheckState, detail = ''): void {")).toMatch(/li\.dataset\.state = state;\s*delete li\.dataset\.variant;/);
+    // 自檢途中被重新開始：舊結果不再改畫面（run token，核心審查 12-16）
+    const perf2 = fn(m, 'async function checkPerf(): Promise<boolean> {');
+    expect(perf2).toMatch(/^\s*const run = selfcheckNo;/);
+    expect(perf2).toMatch(/if \(worker !== w0 \|\| run !== selfcheckNo\) return false;/);
+    // 第 5 項：await 之後先比對 run token，再改畫面；全部 pass 才記下這一輪通過
+    const net = fn(m, 'async function checkNetwork(): Promise<void> {');
+    expect(net).toMatch(/^\s*const run = selfcheckNo;/);
+    expect(net).toMatch(/await Promise\.all\(\[checkSignalingHealth\(\), fetchIceServers\(roomId\)\]\);\s*if \(run !== selfcheckNo\) return;/);
+    expect(net).toMatch(/if \(!selfcheckAllPass\(\)\) return selfcheckFail\('network', 'sender\.selfcheck\.network\.fail'\);\s*selfcheckPassedRun = run;/);
+    expect(net.indexOf('selfcheckPassedRun = run')).toBeLessThan(net.indexOf('next.hidden = false'));
+    // goSelect 只接受這一輪全部通過；goSelfcheck 每次換一個 run
+    expect(fn(m, 'function goSelect(): void {')).toMatch(/^\s*\/\/[^\n]*\n\s*if \(selfcheckPassedRun !== selfcheckNo \|\| !selfcheckAllPass\(\)\) return void goSelfcheck\(\);/);
+    expect(fn(m, 'async function goSelfcheck(): Promise<void> {')).toMatch(/selfcheckNo\+\+;/);
   });
   it('fatal 走 onFatal → endSession（privacy）', () => {
     expect(m).toMatch(/onFatal: \(reason\) => endSession\(\{ kind: 'privacy', reason \}\)/);
