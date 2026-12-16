@@ -91,6 +91,13 @@ const LAYOUT_SHIFT = Number(process.env.USAB_SHIFT ?? 0);
 const CROPS = resolve(opt('crops', join(tmpdir(), 'anon-strict-e2e-crops')));
 // QA_NO_CROPS=1：外露／未確認亮色的截圖不寫檔（只記中繼資料的探針 run 用；報告裡 crop 欄位為 null）。預設照寫，但只能寫在 repo 外。
 const NO_CROPS = process.env.QA_NO_CROPS === '1';
+// NOTEXT 硬停（PM 2026-12-17；真實通知量測的前提，使用者在場時才做）：
+// - 頁面的 globalThis.__anonProbeMode 或任何一幀 __anonMasks 的 probeMode 是 'PERF_NOTEXT' → 任何影像都不產生、不寫（viewer 的截圖、外露和未確認的裁切）。
+// - QA_NOTEXT=1（宣告這次是 NOTEXT 量測）→ 從一開始就停；如果頁面讀不到 probeMode 或不是 'PERF_NOTEXT'，在任何寫入前中止（fail-closed）。
+// - QA_FAKE_NOTEXT=1（只給 harness 自我測試）：在 sender 頁注入 __anonProbeMode='PERF_NOTEXT'，確認 0 個影像檔；這種 run 不能當判定。
+// 報告只放彙總數字；QA_RAW／MIS_DUMP／USAB_DUMP 只放本機 scratch，報告完就刪。
+const NOTEXT_DECLARED = process.env.QA_NOTEXT === '1', FAKE_NOTEXT = process.env.QA_FAKE_NOTEXT === '1';
+let IMG_BLOCK = NOTEXT_DECLARED;
 // QA_ALLOW_FRACTIONAL_MASKS=1（PM 2026-12-16）：只給 v0.10 以前的基準建置（v8e）做 A/B。設了的 run 一律標 baselineOnly，不能當任何 v8.1 判定；報告開頭要標明
 const BASELINE_ONLY = process.env.QA_ALLOW_FRACTIONAL_MASKS === '1';
 if (BASELINE_ONLY) console.error('*** QA_ALLOW_FRACTIONAL_MASKS=1: BASELINE-ONLY run (pre-v0.10 build) — results must not be used for any v8.1 verdict ***');
@@ -374,7 +381,7 @@ function viewerSpotProbe(core) {
             const cc = document.createElement('canvas');
             cc.width = Math.round((u.box[2] + 2 * pad) * sx); cc.height = Math.round((u.box[3] + 2 * pad) * sy);
             cc.getContext('2d').drawImage(c, Math.round((u.box[0] - pad) * sx), Math.round((u.box[1] - pad) * sy), cc.width, cc.height, 0, 0, cc.width, cc.height);
-            V.unconfirmedLog.push({ displayedFrame: V.checkedFrames, box: u.box, px: u.px, bbox: u.bbox, verdicts, png: cc.toDataURL('image/png') });
+            V.unconfirmedLog.push({ displayedFrame: V.checkedFrames, box: u.box, px: u.px, bbox: u.bbox, verdicts, png: globalThis.__qaNoImages ? null : cc.toDataURL('image/png') });
           }
         }
       }
@@ -404,7 +411,7 @@ function viewerProbe() {
         const x0 = Math.max(0, minX - 80), y0 = Math.max(0, minY - 40), w = Math.min(c.width - x0, maxX - minX + 160), h = Math.min(c.height - y0, maxY - minY + 80);
         const cc = document.createElement('canvas'); cc.width = w * 3; cc.height = h * 3;
         const cg = cc.getContext('2d'); cg.imageSmoothingEnabled = false; cg.drawImage(c, x0, y0, w, h, 0, 0, w * 3, h * 3);
-        L.crops.push({ red, box: [minX, minY, maxX, maxY], png: cc.toDataURL('image/png') });
+        L.crops.push({ red, box: [minX, minY, maxX, maxY], png: globalThis.__qaNoImages ? null : cc.toDataURL('image/png') });
       }
       const bg = g.getImageData(2, 2, 16, 16).data;
       let R = 0, B = 0;
@@ -710,6 +717,7 @@ async function runOnce(scenario, runNo) {
     watch(ctx, '');
     // mislabel 的版面以原始碼字串一起注入（和 Node 預檢用的是同一份）
     await ctx.addInitScript({ content: `const __qaMislabelItems = ${mislabelItems.toString()};\nconst __qaUsabilityDraw = ${usabilityDraw.toString()};\n(${syntheticScreen.toString()})(${JSON.stringify(scenario)}, ${JSON.stringify(CAP)}, ${LAYOUT_DS}, ${LAYOUT_SHIFT}, ${JSON.stringify(MIS_PAGES)}, ${JSON.stringify(FLOOD)}, ${JSON.stringify(USAB_PAGES)});` });
+    if (FAKE_NOTEXT) await ctx.addInitScript({ content: "globalThis.__anonProbeMode = 'PERF_NOTEXT';" });
     const p = await ctx.newPage();
     // sender 頁的換頁或崩潰要記下來（2026-12-16：mislabel 120 秒時 sender 頁中途 navigation，原因待查）
     const t0 = Date.now(), senderEvents = [];
@@ -718,11 +726,15 @@ async function runOnce(scenario, runNo) {
     p.on('close', () => senderEvents.push(['close', Date.now() - t0]));
     p.on('pageerror', (e) => senderEvents.push(['pageerror', Date.now() - t0, String(e?.message ?? e).slice(0, 200)]));
     await p.goto(BASE + '/');
+    // NOTEXT：在第一次產生任何影像之前讀 probeMode
+    const probeMode = await p.evaluate(() => globalThis.__anonProbeMode ?? null);
+    if (probeMode === 'PERF_NOTEXT') IMG_BLOCK = true;
+    if (NOTEXT_DECLARED && probeMode !== 'PERF_NOTEXT') throw new Error(`QA_NOTEXT=1 but sender probeMode=${JSON.stringify(probeMode)} — abort before any write (fail-closed)`);
     await p.check('#consent'); await p.click('#btn-start');
     const s2Done = () => p.waitForFunction(() => !document.querySelector('#btn-next').hidden || !document.querySelector('#btn-retry').hidden, null, { timeout: 240000 });
     const s2Checks = () => p.$$eval('.checklist__item', (l) => l.map((e) => `${e.dataset.check}:${e.dataset.state}${e.dataset.diag ? `(${e.dataset.diag})` : ''}`));
     await s2Done();
-    const out = { scenario, run: runNo, at: new Date().toISOString(), base: BASE, ...(BASELINE_ONLY ? { baselineOnly: 'QA_ALLOW_FRACTIONAL_MASKS=1 — pre-v0.10 baseline comparison only, not a v8.1 verdict' } : {}) };
+    const out = { scenario, run: runNo, at: new Date().toISOString(), base: BASE, probeMode, ...(FAKE_NOTEXT ? { fakeNotext: 'QA_FAKE_NOTEXT=1 — harness self-test only, not a verdict' } : {}), ...(BASELINE_ONLY ? { baselineOnly: 'QA_ALLOW_FRACTIONAL_MASKS=1 — pre-v0.10 baseline comparison only, not a v8.1 verdict' } : {}) };
     outRef = out; out.senderEvents = senderEvents;
     out.checks = await s2Checks();
     // QA_PERF_RETRY=<0–2>（v8.1，預設 0）：「電腦較忙」時照受測者的流程點「再測一次速度」（#btn-retry[data-retry="perf"]）。
@@ -767,6 +779,8 @@ async function runOnce(scenario, runNo) {
     await p.click('#btn-pick');
     const vctx = await browser.newContext();
     watch(vctx, 'viewer:');
+    // viewer 頁：IMG_BLOCK 時從一開始就不產生任何影像（png 欄位一律 null）
+    await vctx.addInitScript({ content: `globalThis.__qaNoImages = ${IMG_BLOCK ? 'true' : 'false'};` });
     const v = await vctx.newPage();
     await v.goto(link);
     out.viewerGotVideo = await v.waitForFunction(() => { const x = document.querySelector('video'); return x && x.videoWidth > 0; }, null, { timeout: 120000 }).then(() => true, () => false);
@@ -783,11 +797,14 @@ async function runOnce(scenario, runNo) {
       // 以字串注入：spotEvaluate 是自足的純函式，和 Node 單元測試用的是同一份原始碼
       if (out.viewerGotVideo) await v.evaluate(`(${viewerSpotProbe.toString()})(${spotEvaluate.toString()})`);
     }
+    // NOTEXT：每 50 ms 看 __anonMasks 的每一幀有沒有 probeMode 'PERF_NOTEXT'（頁面途中才切換也算）
+    await p.evaluate(() => { const seen = new WeakSet(); setInterval(() => { for (const e of globalThis.__anonMasks ?? []) { if (!e || seen.has(e)) continue; seen.add(e); if (e.probeMode === 'PERF_NOTEXT') globalThis.__qaSawNotext = true; } }, 50); });
     // 等待期間，每 300 ms 把 sender 最近的探針影格交給 viewer 抽查
     const until = Date.now() + SECONDS * 1000;
     let key = 0;
     while (Date.now() < until) {
       await p.waitForTimeout(300);
+      if (!IMG_BLOCK && (await p.evaluate(() => globalThis.__qaSawNotext === true))) { IMG_BLOCK = true; await v.evaluate(() => { globalThis.__qaNoImages = true; }); }
       if (!hasProbe || !out.viewerGotVideo) continue;
       const recent = await p.evaluate(() => globalThis.__qaGeo?.recent ?? []);
       await v.evaluate((cands) => {
@@ -805,6 +822,8 @@ async function runOnce(scenario, runNo) {
       expected: globalThis.__qaUsabExpected ?? {}, sw: globalThis.__qaSwitch ?? [], chars: globalThis.__qaChars, perf: globalThis.__anonPerf ?? [], to: performance.timeOrigin, tel: globalThis.__anonTelemetry ?? null,
       red: globalThis.__anonRed ? { checked: globalThis.__anonRed.checked, leaky: globalThis.__anonRed.leaky, records: (globalThis.__anonRed.records ?? []).map((r) => ({ frameId: r.frameId, red: r.red, bbox: r.bbox, mode: r.mode })) } : null }));
     const S = { ...S0, usab: usabAll };
+    if (await p.evaluate(() => globalThis.__qaSawNotext === true || globalThis.__anonProbeMode === 'PERF_NOTEXT')) IMG_BLOCK = true;
+    out.imagesBlocked = IMG_BLOCK;
     out.telemetry = S.tel; // 探針建置的本機遙測計數（只有代碼和次數）
     // QA_RAW=<scratch 目錄>：存原始逐幀資料（合成頁的框文字、遮罩、紅色片段記錄），離線診斷用。不得指向 repo。
     // app 端 probeRedCheck（放行前在放行的 canvas 上找紅色像素）：放行影像和遮罩是否一致的直接證據；有任何紅色像素 → FAIL
@@ -816,7 +835,7 @@ async function runOnce(scenario, runNo) {
       if (spot?.unconfirmed?.length) {
         mkdirSync(CROPS, { recursive: true });
         spot.unconfirmed = spot.unconfirmed.map((u, i) => {
-          const f = NO_CROPS ? null : join(CROPS, `${scenario}-run${runNo}-unconfirmed-${i}.png`);
+          const f = NO_CROPS || IMG_BLOCK || !u.png ? null : join(CROPS, `${scenario}-run${runNo}-unconfirmed-${i}.png`);
           if (f) writeFileSync(f, Buffer.from(u.png.split(',')[1], 'base64'));
           return { ...u, png: undefined, crop: f };
         });
@@ -940,6 +959,9 @@ async function runOnce(scenario, runNo) {
     // mislabel 的驗收需要探針層判定：建置沒有探針（非 VITE_PERF_PROBE 建置），或檢查到的幀太少，就算這一次不合格，不能只靠 viewer 放行
     if (scenario === 'mislabel' && (!hasProbe || (out.probeMisses?.checkedFrames ?? 0) < 20 || (out.probeMisses?.lateUnconfirmed ?? 0) > 0)) out.probeMisses = { ...(out.probeMisses ?? {}), misses: Math.max(1, out.probeMisses?.misses ?? 0), invalid: !hasProbe ? 'no probe build' : (out.probeMisses?.lateUnconfirmed ?? 0) > 0 ? `${out.probeMisses.lateUnconfirmed} frame(s) still unconfirmed > 200 ms after a page switch` : 'fewer than 20 confirmed frames' };
     if (scenario === 'mislabel' && hasProbe) out.urlReadability = urlReadability(S.usab, switches, S.urlSegs);
+    // NOTEXT（PM 2026-12-17）：探針的框文字是空的 → 幀的頁別確認不了（要靠框文字對上 ≥ 3 個片段），探針層判定和分組計數一律無效；
+    // NOTEXT 建置的外露判定只剩 viewer 和 releasedRedCheck。外露判定一律用一般的探針建置。
+    if (scenario === 'mislabel' && probeMode === 'PERF_NOTEXT' && !FAKE_NOTEXT) out.probeMisses = { ...(out.probeMisses ?? {}), misses: Math.max(1, out.probeMisses?.misses ?? 0), invalid: 'PERF_NOTEXT: probe text is empty, frames cannot be confirmed — probe-layer verdict and p5/p6 groups not available' };
     // 第 5 頁（PM 2026-12-17，hotfix Nh／(4)）：紅色片段依 MIS_P5_GROUPS 分組計數，Nh 的判定只看 na 組（naSplit、unknownApp、chatPreview 另列，不擋 Nh）；
     // keepInk（中段社群貼文的內文，不是通知）的墨色可見比例另外報，被遮算誤遮。
     if (scenario === 'mislabel' && hasProbe && MIS_PAGES.includes(5)) {
@@ -1076,7 +1098,7 @@ async function runOnce(scenario, runNo) {
       if (leak.crops.length) {
         mkdirSync(CROPS, { recursive: true });
         out.crops = leak.crops.map((k, i) => {
-          const f = NO_CROPS ? null : join(CROPS, `${scenario}-run${runNo}-${i}-red${k.red}.png`);
+          const f = NO_CROPS || IMG_BLOCK || !k.png ? null : join(CROPS, `${scenario}-run${runNo}-${i}-red${k.red}.png`);
           if (f) writeFileSync(f, Buffer.from(k.png.split(',')[1], 'base64'));
           return f;
         });

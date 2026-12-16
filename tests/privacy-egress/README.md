@@ -122,6 +122,13 @@ mislabel 一定要用探針建置（`VITE_PERF_PROBE=1`）。以下任一情況�
 - **判定方式**：viewer 的紅色像素分不出組別，第 5 頁的預期漏遮（`unknownApp`、`chatPreview`）會讓整次 FAIL。所以 Nh 的判定分兩次跑：`MIS_PAGES=4` 照一般 mislabel 判定（viewer 0 px、探針層 0 漏）；`MIS_PAGES=5` 只看 `p5Groups.na.misses = 0`（探針層），其他組另列。(4) 的門檻是 `unknownAppTitle` 0 漏，加上 `naTopLeft` 的 tsai.jh5（PM 12-17）；`unknownApp`、`chatPreview`、`naSplit` 要維持 0（Cp 之後的回歸檢查）。
 
 **mislabel 第 6 頁（選用，`MIS_PAGES=6`，PM 2026-12-17，hotfix Ls）**：OCR 把繁體姓氏讀成簡體。繁體頁面裡直接用簡體姓氏字呈現人名（模擬 OCR 輸出），放在句子或版型裡（「X：訊息」「X · 時間」「與X看診」「X已讀」「X先生您好」「負責人 X」「X 10:32」「已轉帳給X」）。紅色片段依 `MIS_P6_GROUPS` 分組，輸出 `p6Groups`：`simpName`（Ls 的門檻，要 0 漏）、`simpCtl`（單獨一框的對照，要維持 0）。這頁不放進第 4 頁，是因為 Ls 之前 main 一定會漏，放進第 4 頁會讓所有 hotfix 的第 4 頁判定 FAIL（PM 12-17）。Ls 的判定：`MIS_PAGES=4` 照一般判定，`MIS_PAGES=6` 看 `p6Groups`。
+
+**NOTEXT 硬停（PM 2026-12-17；真實通知量測的前提，使用者在場時才做）**：
+- sender 頁的 `globalThis.__anonProbeMode` 或任何一幀 `__anonMasks` 的 `probeMode` 是 `'PERF_NOTEXT'` 時，harness **不產生、不寫任何影像**：viewer 的外露和未確認裁切的 png 一律是 null，`--crops` 寫出 0 個檔。輸出裡會有 `probeMode`、`imagesBlocked`。
+- `QA_NOTEXT=1`：宣告這次是 NOTEXT 量測，從一開始就停寫影像；sender 讀不到 probeMode，或 probeMode 不是 `'PERF_NOTEXT'`，就在任何寫入前中止（fail-closed）。
+- `QA_FAKE_NOTEXT=1`：只給 harness 自我測試用。在 sender 頁注入 `__anonProbeMode='PERF_NOTEXT'`，確認 0 個影像檔（輸出帶 `fakeNotext`，不能當判定）。自我測試的做法：同一個會外露的情境（例如 `MIS_PAGES=5` 在 (4) 之前的 main 上），不設 `QA_NO_CROPS` 跑三次：對照組（應該有 png）、`QA_FAKE_NOTEXT=1`（必須 0 個檔）、`QA_NOTEXT=1`，搭一般建置（必須中止、0 個檔）。
+- **NOTEXT 建置能判定什麼**：探針的框文字是空的，mislabel 的探針層判定（幀的頁別要靠框文字確認）和 p5／p6 分組計數**一律無效**（輸出標 invalid）；外露判定只剩 viewer 和 releasedRedCheck。usability 的誤遮文字和理由分析也不適用。**外露判定和誤遮分析一律用一般的探針建置**；NOTEXT 只用在計時和真實畫面的彙總數字。
+- 報告只放彙總數字；`QA_RAW`、`MIS_DUMP`、`USAB_DUMP` 只放本機 scratch，報告完就刪。
 - `scripts/mislabel-precheck.mts` 仍然只跑第 0–4 頁：第 5 頁在 Nh 和 (4) 之前有預期的漏遮。
 
 v8 驗收可以用 `MIS_PAGES=0,1,2` 排除第 3 頁（網址），報告要註明；v8.1 起四頁都要跑，而且 0 漏。
