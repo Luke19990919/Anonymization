@@ -827,8 +827,16 @@ async function runOnce(scenario, runNo) {
     if (hasProbe && process.env.META_DUMP) {
       mkdirSync(process.env.META_DUMP, { recursive: true });
       const n = await p.evaluate(() => (globalThis.__qaMeta ?? []).length), rows = [];
-      for (let i = 0; i < n; i += 50) rows.push(...(await p.evaluate(([a, b]) => (globalThis.__qaMeta ?? []).slice(a, b).map((f) => ({ capturedAt: f.capturedAt, mode: f.mode,
-        masks: f.masks.map((m) => ({ rect: m.slice(0, 4), reasons: m[5] ?? [], boxes: (Array.isArray(m[6]) ? m[6] : []).map((bi) => ({ src: bi?.src ?? null, w: bi?.w ?? null, h: bi?.h ?? null, ar: bi?.ar ?? null, conf: bi?.conf ?? null, pUb: bi?.pUb ?? null })) })) })), [i, i + 50])));
+      // v0.10：同一個框會出現在好幾塊遮罩（整群的 sourceBoxIds）。每幀的框特徵只寫一次（boxInfo，依 id），遮罩只列 boxIds，避免 JSON 展開成 ~8 倍重複。
+      // 框數請用 boxInfo 的鍵數（已去重）。沒有 id 的框（舊建置）用 '#序號' 當鍵。
+      for (let i = 0; i < n; i += 50) rows.push(...(await p.evaluate(([a, b]) => (globalThis.__qaMeta ?? []).slice(a, b).map((f) => {
+        const boxInfo = {}; let anon = 0;
+        const masks = f.masks.map((m) => ({ rect: m.slice(0, 4), reasons: m[5] ?? [], boxIds: (Array.isArray(m[6]) ? m[6] : []).map((bi) => {
+          const id = bi?.id != null ? String(bi.id) : `#${anon++}`;
+          boxInfo[id] ??= { src: bi?.src ?? null, w: bi?.w ?? null, h: bi?.h ?? null, ar: bi?.ar ?? null, conf: bi?.conf ?? null, pUb: bi?.pUb ?? null };
+          return id; }) }));
+        return { capturedAt: f.capturedAt, mode: f.mode, masks, boxInfo };
+      }), [i, i + 50])));
       const K = ['latency', 'released', 'reason', 'frameOutcome', 'incomplete', 'budgetMasked', 'heldMs', 'analysisMs', 'probeMs', 'skipped', 'sinceReleaseMs', 'mode', 'holdFallback', 'rec', 'sfb', 'md', 'i81', 'om', 'ud', 'recBudgetMs'];
       const perf = S.perf.map((x) => Object.fromEntries([['t', S.to + x.t], ...K.filter((k) => x[k] !== undefined).map((k) => [k, x[k]])]));
       writeFileSync(join(process.env.META_DUMP, `${scenario}-meta-run${runNo}.jsonl`), rows.map((r) => JSON.stringify(r)).join('\n') + '\n');
