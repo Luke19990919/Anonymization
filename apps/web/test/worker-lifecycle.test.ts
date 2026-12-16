@@ -66,6 +66,12 @@ describe('main：所有結束路徑', () => {
     expect(fn(m, 'async function goSelfcheck(): Promise<void> {')).toMatch(/perfRetriesUsed = 0;/);
     expect(m).toMatch(/\$\('#btn-retry'\)\.addEventListener\('click', \(\) => void \(\$\('#btn-retry'\)\.dataset\.retry === 'perf' \? retryPerf\(\) : goSelfcheck\(\)\)\);/);
     expect(m).not.toMatch(/btn-perf-retry/);
+    // 無障礙：perf 模式的按鈕指向提示的標題和剩餘次數；回到 full 模式就拿掉（ui-spec S2）
+    const mode = fn(m, "function setRetryMode(mode: 'full' | 'perf'): void {");
+    expect(mode).toMatch(/if \(mode === 'perf'\) b\.setAttribute\('aria-describedby', 'perf-busy-title perf-busy-remaining'\);\s*else b\.removeAttribute\('aria-describedby'\);/);
+    const busy = fn(m, 'function showPerfBusy(remaining: number, seconds: string): void {');
+    expect(busy).toMatch(/id: 'perf-busy-title'/);
+    expect(busy).toMatch(/id: 'perf-busy-remaining'/);
     // 自檢途中被重新開始：舊結果不再改畫面
     expect(fn(m, 'async function checkPerf(): Promise<boolean> {')).toMatch(/if \(worker !== w0\) return false;/);
   });

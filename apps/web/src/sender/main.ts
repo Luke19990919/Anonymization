@@ -105,6 +105,9 @@ function setRetryMode(mode: 'full' | 'perf'): void {
   b.classList.toggle('btn--primary', mode === 'perf');
   b.classList.toggle('btn--secondary', mode === 'full');
   setCopy(b, mode === 'perf' ? 'sender.selfcheck.perf.busy.retry' : 'sender.selfcheck.retry', undefined, 'inline');
+  // 提示和焦點同時出現時，有些報讀器不念新的 role="status"：按鈕直接帶上原因和剩餘次數（ui-spec S2，設計師 12-16）
+  if (mode === 'perf') b.setAttribute('aria-describedby', 'perf-busy-title perf-busy-remaining');
+  else b.removeAttribute('aria-describedby');
 }
 
 /** S2 的檢查失敗：結束 worker，該項 fail，顯示「重新檢查」。 */
@@ -240,17 +243,18 @@ function showPerfBusy(remaining: number, seconds: string): void {
   setCheck('perf', 'fail', t('sender.selfcheck.perf.busy', { seconds }));
   const base = 'sender.selfcheck.perf.busy';
   const box = el('div', { class: 'alert', 'data-tone': 'info', role: 'status' });
-  const title = el('p', { class: 'alert__title' });
+  const title = el('p', { class: 'alert__title', id: 'perf-busy-title' });
   setCopy(title, `${base}.title`);
   const body = el('div', { class: 'alert__body stack' });
   const fix = el('p');
   fix.append(el('strong', {}, t(`${base}.fix`)));
   const ol = el('ol');
   ol.append(el('li', {}, t(`${base}.fix.1`)), el('li', {}, t(`${base}.fix.2`)), el('li', {}, t(`${base}.fix.3`)));
-  body.append(el('p', {}, t(`${base}.body`)), fix, ol, el('p', { class: 'fine-print' }, t(`${base}.remaining`, { count: remaining })));
+  const left = el('p', { class: 'fine-print', id: 'perf-busy-remaining' }, t(`${base}.remaining`, { count: remaining }));
+  body.append(el('p', {}, t(`${base}.body`)), fix, ol, left);
   box.append(title, body);
   $('#selfcheck-alert-slot').replaceChildren(box);
-  setRetryMode('perf');
+  setRetryMode('perf'); // 先放好提示（id 存在）再讓按鈕指過去
   const retry = $<HTMLButtonElement>('#btn-retry');
   retry.hidden = false;
   retry.focus();
