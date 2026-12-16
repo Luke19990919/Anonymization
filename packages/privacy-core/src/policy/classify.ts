@@ -57,7 +57,7 @@ import {
 } from './lexicon.js';
 import * as LEXICON from './lexicon.js';
 import { KEEP_REASONS, REASON_CODES } from './reasons.js';
-import { urlSensitive, standaloneUsername, urlOneTimeOnly, vinRunValue, vinRunLoose, vinStandalone, memberIdValue, withNormCache, NO_LABEL_RULES, unitShape, UNIT_STRONG_IN, UNIT_LEAD, pickupCodeValue, userToken, logUserAccount, gluedPieces, shortDigitsValue, isLabelOnlyWithH, compact, containsEmbeddedName, containsSecret, detectPattern, detectPatternWide, looksLikeAddress, looksLikeName, findTerm, PLATE_RE, fuzzyFindTerm, isNumericLike, lower, parseAmount, type AmountParse, type PatternHit } from './text.js';
+import { urlSensitive, standaloneUsername, urlOneTimeOnly, vinRunValue, vinRunLoose, vinStandalone, memberIdValue, withNormCache, NO_LABEL_RULES, unitShape, UNIT_STRONG_IN, UNIT_LEAD, pickupCodeValue, userToken, logUserAccount, gluedPieces, shortDigitsValue, isLabelOnlyWithH, compact, containsEmbeddedName, containsSecret, detectPattern, detectPatternWide, looksLikeAddress, looksLikeName, surnameNameShape, findTerm, PLATE_RE, fuzzyFindTerm, isNumericLike, lower, parseAmount, type AmountParse, type PatternHit } from './text.js';
 
 export type AmountSemantic = 'balance' | 'other_amount' | 'unknown';
 
@@ -1008,7 +1008,7 @@ function looseAccountNu(i: Info): boolean {
  * dpiScale 沒有給或字比較大的畫面門檻跟著放大（只會排除更多，不會多遮）。
  * 回傳要遮的 id：內文全部；標頭只有帳號形狀（含 tsaijh5）時才遮。已經在原本通知或 Nh 卡片裡的種子跳過。
  */
-function detectNotificationsNu(all: Info[], ctx: PageContext, done: (id: string) => boolean): Set<string> {
+function detectNotificationsNu(all: Info[], ctx: PageContext, done: (id: string) => boolean, headersOut?: Set<string>): Set<string> {
   const extra = new Set<string>();
   if (!NO_LABEL_RULES.Nu) return extra;
   const W = ctx.frameWidth;
@@ -1054,6 +1054,7 @@ function detectNotificationsNu(all: Info[], ctx: PageContext, done: (id: string)
     if (body.some((b) => all.some((o) => sameRow(b, o) && o.r.x >= x0 - Math.max(4, 0.2 * lh) && o.r.x <= x0 + Math.max(560, 28 * lh) && NU_STATUS_RE.test(o.box.text.normalize('NFKC').trim())))) continue;
     for (const m of header) if (!metaNu(m) || hasAccountToken(m) || looseAccountNu(m)) extra.add(m.box.id);
     for (const m of body) extra.add(m.box.id);
+    if (headersOut) for (const m of header) headersOut.add(m.box.id);
   }
   return extra;
 }
@@ -1958,6 +1959,7 @@ function explainPage(rawBoxes: readonly TextBox[], rawCtx: PageContext): { decis
     }
   }
   // v8e hotfix Nh（PM 12-17，只加遮）：以下只改仍是 keep 的框，整框遮、不給 span；已遮的框不動（和 Lg 一樣）
+  const nuHeaders = new Set<string>(); // Nu 卡片的標頭（Ns2 的 S1 用）
   if (NO_LABEL_RULES.Nh) {
     // (1) 通知標頭（原本的偵測判成 meta）裡有帳號 token（「wei.447 · now」「LINE · wei.447 · now」）→ 當通知內文遮。
     //     放在最後而不是改角色指派：標頭被電話、網址等規則遮過的（「Phone303.555.0154」）不改 reason
@@ -1974,7 +1976,7 @@ function explainPage(rawBoxes: readonly TextBox[], rawCtx: PageContext): { decis
       decided.set(id, { boxId: id, action: 'mask', category: 'notification_text', reason: REASON_CODES.NOTIF_TEXT, confidence: 0.9 });
     }
     // (4) Nu：未知 App 的通知卡片（「範例通訊·剛剛」｜「志強」｜訊息）
-    for (const id of detectNotificationsNu(all, ctx, (id) => notif.has(id) || nhIds.has(id))) {
+    for (const id of detectNotificationsNu(all, ctx, (id) => notif.has(id) || nhIds.has(id), nuHeaders)) {
       if (decided.get(id)?.action !== 'keep') continue;
       decided.set(id, { boxId: id, action: 'mask', category: 'notification_text', reason: REASON_CODES.NOTIF_TEXT, confidence: 0.9 });
     }
@@ -1999,6 +2001,104 @@ function explainPage(rawBoxes: readonly TextBox[], rawCtx: PageContext): { decis
     for (const i of all) {
       if (decided.get(i.box.id)?.action !== 'keep' || !chatPreviewNameCp(i.box.text)) continue;
       decided.set(i.box.id, { boxId: i.box.id, action: 'mask', category: 'personal_info', reason: REASON_CODES.NAME_PATTERN, confidence: 0.6 });
+    }
+  }
+  // v8e hotfix Ns2（PM 12-17，只加遮）：結構上確定是人的清單或通知時，2–3 字姓氏開頭的人名形狀不套常用詞表（Nh／Cp 的詞表會漏掉
+  // 剛好是常用詞的真名：鍾情、田野、沈默、楊梅、溫柔）。標籤詞、星期照舊排除；單獨一行的照舊不遮。
+  //   S1：Nu 卡片的標頭「X · 時間」；
+  //   S2：聊天清單，≥ 2 行左緣對齊的「X：訊息」（相鄰間距 ≤ 4.5 行），而且 (b) 這一行和另一行同列右邊有時間（規格表、設定頁沒有時間欄）；
+  //   S3：動態標頭，≥ 2 個左緣對齊的「X · 時間」（間距 ≤ 12 行、下面接內文），而且 (a) 清單裡另一個 X 是明確的人名，或 (c) 下面接的內文是文字
+//       （不是數字、不是另一個「X · 時間」）。
+  //   規格表「高度：120cm／寬度：80cm」沒有 (b)；「最近瀏覽：馬克杯 · 2分鐘前／高跟鞋 · 昨天」沒有 (a)，下一行也不是內文，不遮。
+  if (NO_LABEL_RULES.Ns2) {
+    const ns2Memo = <V>(fn: (i: Info) => V): ((i: Info) => V) => { const m = new Map<Info, V>(); return (i) => { if (m.has(i)) return m.get(i) as V; const v = fn(i); m.set(i, v); return v; }; };
+    const cpHead = ns2Memo((i: Info): string | undefined => { const m = CP_PREVIEW_RE.exec(i.box.text.normalize('NFKC')); return m ? (m[1] as string).trim() : undefined; });
+    const notLabel = (h: string): boolean => piiFieldOf(h) === undefined && findTerm(h, GENERIC_FORM_LABELS) === undefined && !/^[周週][一二三四五六日末]$/.test(h);
+    const relaxed = (h: string): boolean => surnameNameShape(h) && notLabel(h);
+    const clear = (h: string): boolean => nameTokenNh(h) && !NH_COMMON_2.has(h) && !NH_COMMON_EXTRA.has(h) && !CP_COMMON.has(h) && notLabel(h);
+    const timeOnly = (o: Info): boolean => { const tl = timeTailNh(o); return !!tl && tl.head.length === 0; };
+    const timeRight = ns2Memo((i: Info): boolean => all.some((o) => o !== i && sameRow(i, o) && o.r.x > i.r.x + i.r.w && o.r.x - (i.r.x + i.r.w) <= Math.max(640, 32 * i.r.h) && timeOnly(o)));
+    const headOf = ns2Memo((i: Info): string | undefined => { const tl = timeTailNh(i); return tl && tl.head.length === 1 ? (tl.head[0] as string).normalize('NFKC').trim() : undefined; });
+    // 清單：seed 出發、沿有向邊 s→o「左緣對齊（|Δx| ≤ max(4, 0.5·s.h)）且相鄰（|Δcy| ≤ gap·s.h）」可達的框（含 seed）。
+    // 呼叫端只問「可達集合裡有沒有 seed 以外、符合 want 的框」。原本每個種子整池掃描＋out.includes，長的左緣對齊清單整頁 O(n³)（810 框的規格表 +5 s）。
+    // 做法（結果相同）：邊用 cy 排序＋二分搜尋找候選（多留 1px，再套原條件）；Tarjan 求強連通分量（輸出順序：後繼分量先出），
+    // 每個分量記「可達的符合框，最多 2 個不同的」；seed 的答案＝自己分量的記錄裡有 seed 以外的框。整體 O(框＋邊)。
+    const chainOf = (pool: Info[], gap: number) => {
+      const edge = (s: Info, o: Info): boolean => Math.abs(o.r.x - s.r.x) <= Math.max(4, 0.5 * s.r.h) && Math.abs(o.cy - s.cy) <= gap * s.r.h;
+      const ok = pool.every((o) => Number.isFinite(o.cy) && Math.abs(o.cy) < 1e7);
+      const byCy = ok ? [...pool].sort((p, q) => p.cy - q.cy) : pool;
+      const lower = (v: number): number => { let lo = 0, hi = byCy.length; while (lo < hi) { const m = (lo + hi) >> 1; if ((byCy[m] as Info).cy < v) lo = m + 1; else hi = m; } return lo; };
+      const succ = new Map<Info, Info[]>();
+      for (const p of pool) {
+        const a: Info[] = [];
+        const g = gap * p.r.h;
+        if (!ok || !Number.isFinite(g) || g > 1e7) { for (const o of pool) if (o !== p && edge(p, o)) a.push(o); }
+        else if (g >= 0) for (let j = lower(p.cy - g - 1); j < byCy.length && (byCy[j] as Info).cy <= p.cy + g + 1; j++) { const o = byCy[j] as Info; if (o !== p && edge(p, o)) a.push(o); }
+        succ.set(p, a);
+      }
+      const idx = new Map<Info, number>(), low = new Map<Info, number>(), onSt = new Set<Info>(), st: Info[] = [];
+      const comp = new Map<Info, number>(), comps: Info[][] = [];
+      let n = 0;
+      const open = (v: Info): void => { idx.set(v, n); low.set(v, n); n++; st.push(v); onSt.add(v); };
+      for (const root of pool) {
+        if (idx.has(root)) continue;
+        open(root);
+        const work: [Info, number][] = [[root, 0]];
+        while (work.length) {
+          const top = work[work.length - 1] as [Info, number];
+          const v = top[0], ns = succ.get(v) as Info[];
+          if (top[1] < ns.length) {
+            const w = ns[top[1]++] as Info;
+            if (!idx.has(w)) { open(w); work.push([w, 0]); } else if (onSt.has(w)) low.set(v, Math.min(low.get(v) as number, idx.get(w) as number));
+            continue;
+          }
+          work.pop();
+          if (work.length) { const u = (work[work.length - 1] as [Info, number])[0]; low.set(u, Math.min(low.get(u) as number, low.get(v) as number)); }
+          if (low.get(v) === idx.get(v)) { const c: Info[] = []; let w: Info; do { w = st.pop() as Info; onSt.delete(w); comp.set(w, comps.length); c.push(w); } while (w !== v); comps.push(c); }
+        }
+      }
+      return (want: (o: Info) => boolean): ((seed: Info) => boolean) => {
+        const hits: Info[][] = [];
+        for (let c = 0; c < comps.length; c++) {
+          const h: Info[] = [];
+          const add = (o: Info): void => { if (h.length < 2 && !h.includes(o)) h.push(o); };
+          for (const v of comps[c] as Info[]) if (want(v)) add(v);
+          for (const v of comps[c] as Info[]) { if (h.length >= 2) break; for (const w of succ.get(v) as Info[]) { const cw = comp.get(w) as number; if (cw !== c) for (const o of hits[cw] as Info[]) add(o); } }
+          hits.push(h);
+        }
+        return (seed) => (hits[comp.get(seed) as number] as Info[]).some((o) => o !== seed);
+      };
+    };
+    const ns2 = (i: Info): void => {
+      if (decided.get(i.box.id)?.action === 'keep') decided.set(i.box.id, { boxId: i.box.id, action: 'mask', category: 'personal_info', reason: REASON_CODES.NAME_PATTERN, confidence: 0.6 });
+    };
+    for (const id of nuHeaders) { const i = byId.get(id) as Info; const hd = headOf(i); if (hd !== undefined && relaxed(hd)) ns2(i); } // S1
+    const cps = all.filter((i) => cpHead(i) !== undefined);
+    const chainCp = chainOf(cps, 4.5);
+    const otherTimeRight = chainCp(timeRight);
+    for (const i of cps) { // S2
+      if (decided.get(i.box.id)?.action !== 'keep' || !relaxed(cpHead(i) as string)) continue;
+      // (b) 這一行和清單裡另一行同列右邊都有時間（「另一行」存在就表示 ≥ 2 行）。
+      // 不用 (a)「另一行是明確人名」：規格表裡一個沒被排除的詞（OCR 讀成簡體的「温度」）就會讓整欄 60 列的「江南：…」「方向：…」都被遮
+      //（QA usability 第 8 頁 +157 框；zc 的聊天清單每一個命中的行都同時有 (b)，拿掉 (a) 不掉 recall）
+      if (timeRight(i) && otherTimeRight(i)) ns2(i);
+    }
+    // 標頭正下方、左緣對齊的第一行（最靠近的那一個）；這一行是另一個「X · 時間」時（最近瀏覽、紀錄的清單）不算動態標頭
+    const bodyOf = ns2Memo((i: Info): Info | undefined => all.filter((o) => o !== i && Math.abs(o.r.x - i.r.x) <= Math.max(14, 0.7 * i.r.h) && o.r.y >= i.r.y + i.r.h - Math.max(2, 0.1 * i.r.h) && o.r.y - (i.r.y + i.r.h) <= Math.max(1.6 * o.r.h, 14)).sort((p, q) => p.r.y - q.r.y)[0]);
+    // (c)：內文是文字，不是數字、單位（「32.1%」「120 cm」）
+    const textBody = (o: Info | undefined): boolean => {
+      if (!o) return false;
+      const s = o.box.text.normalize('NFKC').trim();
+      return /[\u4e00-\u9fffA-Za-z]/.test(s) && !/^[\d.,\s]+[a-z%°]*$/i.test(s) && [...s].length >= 2;
+    };
+    const feed = all.filter((i) => { const hd = headOf(i); const b = hd !== undefined ? bodyOf(i) : undefined; return hd !== undefined && (relaxed(hd) || clear(hd)) && b !== undefined && !timeTailNh(b); });
+    const chainFeed = chainOf(feed, 12);
+    const otherHead = chainFeed(() => true);
+    const otherClearHd = chainFeed((o) => clear(headOf(o) as string));
+    for (const i of feed) { // S3
+      if (decided.get(i.box.id)?.action !== 'keep' || !relaxed(headOf(i) as string)) continue;
+      // 原本：≥ 2 個標頭，而且 (a) 另一個是明確人名，或 (c) 這一個下面接的是文字內文
+      if (otherClearHd(i) || (textBody(bodyOf(i)) && otherHead(i))) ns2(i);
     }
   }
   // 第八輪 boxRole（PM 2026-12-16，ADR-015 B）：保守地分出「標籤」與「欄頭」，其餘都是 content。

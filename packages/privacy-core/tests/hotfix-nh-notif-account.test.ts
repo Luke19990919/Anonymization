@@ -89,7 +89,7 @@ describe('hotfix Nh (3)：合併標頭「App＋時間片語」', () => {
     expect(acts(card('LINE · 下午 3:12', ['今晚七點見'], 700, 400))).toBe('keep keep');
   });
   it('旗標關掉 = 原本的行為', () => {
-    NO_LABEL_RULES.Nh = false; NO_LABEL_RULES.Cp = false; // Cp（聊天預覽「王小明：…」）另外會遮，基準只看 Nh 之前
+    NO_LABEL_RULES.Nh = false; NO_LABEL_RULES.Cp = false; NO_LABEL_RULES.Ns2 = false; // Cp（聊天預覽「王小明：…」）、Ns2 另外會遮，基準只看 Nh 之前
     expect(acts(card('wei.447 · now', BODY))).toBe('keep mask mask');
     expect(run([bx('chen.0912 · 下午 3:12', 700, 500)])[0]!.action).toBe('keep');
     expect(acts(card('LINE · 下午 3:12', ['王小明：今晚七點見']))).toBe('keep keep');
@@ -184,13 +184,14 @@ describe('hotfix Nh：QA 第 5 頁的真實 OCR 框', () => {
   it('左上角的卡片（「tsaijh5·5分鐘前」、「Slack·下午4:05」下面的「李佩珊：明天見」）不在 Nh 的範圍（核心 12-17 審查、PM 裁定：移到 (4)）', () => {
     NO_LABEL_RULES.Cp = false; // 「李佩珊：明天見」另外由 Cp（聊天預覽）遮
     NO_LABEL_RULES.Nu = false; // 左上角的卡片由 Nu（(4)）遮，見下面
+    NO_LABEL_RULES.Ns2 = false; // 聊天清單的人名另外由 Ns2 的 S2 遮
     for (const nm of ['tsaijh5', '李佩珊']) expect(p5Masked(nm), nm).toBe(false);
   });
   it('中段的社群貼文內文、網域標頭不遮', () => {
     for (const t of ['今天天氣很好，去河濱公園散步', '週末市集有很多手作攤位', '新開的咖啡店豆子很香', 'mail.example.com · now', 'git.example.org · 2m']) expect(p5Masked(t), t).toBe(false);
   });
   it('旗標關掉時 na 組有漏（基準）', () => {
-    NO_LABEL_RULES.Nh = false; NO_LABEL_RULES.Cp = false; // Cp（聊天預覽「王小明：…」）另外會遮，基準只看 Nh 之前
+    NO_LABEL_RULES.Nh = false; NO_LABEL_RULES.Cp = false; NO_LABEL_RULES.Ns2 = false; // Cp（聊天預覽「王小明：…」）、Ns2 另外會遮，基準只看 Nh 之前
     expect(['wei.447', 'mike.77', 'chen.0912', '張家豪', '黃俊傑', '何美玲', '許志明'].filter((nm) => !p5Masked(nm)).length).toBe(7);
   });
 });
