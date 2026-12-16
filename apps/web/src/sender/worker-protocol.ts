@@ -93,6 +93,8 @@ export type FromWorker =
       probeBoxes?: (number | string)[][];
       /** 只在量測建置存在：rec 的用量（recMs 實際耗時、segs 段數、skipped 預算內沒送的段數、leftMs 結束時剩餘預算；Infinity 預算為 -1） */
       probeRec?: { recMs: number; segs: number; skipped: number; leftMs: number };
+      /** 只在量測建置存在：這一幀的探針耗時（ms，已含在 analysisMs 裡） */
+      probeMs?: number;
       /** 只在量測建置存在：讀不出字的框被幾何放行的哪一條擋下（RELEASED = 放行），每條的框數 */
     }
   | { type: 'rejected'; frameId: string; reason: RejectReason; fatal: boolean; detail?: RejectDetail }

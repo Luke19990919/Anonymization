@@ -384,6 +384,7 @@ export class SanitizedPipeline {
           sinceReleaseMs: this.lastReleaseAt === null ? -1 : Math.round(holdNow - this.lastReleaseAt),
           ...(firstIncompleteSinceRelease !== undefined ? { firstIncompleteSinceRelease } : {}),
           mode: result.mode, rows: +result.ocrRowFraction.toFixed(2), analysisMs: Math.round(result.analysisMs), budgetMasked: result.budgetMaskedBoxes, boxes: result.boxes,
+          ...(result.probeMs !== undefined ? { probeMs: result.probeMs } : {}),
         });
         this.stats.held += 1;
         continue;
@@ -406,6 +407,7 @@ export class SanitizedPipeline {
         ...(perfProbe ? model : {}),
         ...(perfProbe
           ? { cap: [vw, vh] as [number, number], ana: [aw, ah] as [number, number], scale: +this.plan.scale.toFixed(4), dpiScale: +dpiScale.toFixed(4), recBudgetMs: this.lastRecBudgetMs, ...(result.probeRec ? { rec: result.probeRec } : {}),
+              ...(result.probeMs !== undefined ? { probeMs: result.probeMs } : {}),
               incomplete: result.incomplete, skipped: result.skippedBoxes, frameOutcome: (result.incomplete ? 'fallback' : 'normal') as 'fallback' | 'normal',
               releaseGapMs: this.lastReleaseAt === null ? -1 : Math.round(holdNow - this.lastReleaseAt),
               ...(firstIncompleteSinceRelease !== undefined ? { firstIncompleteSinceRelease } : {}),

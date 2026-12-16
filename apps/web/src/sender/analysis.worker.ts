@@ -252,6 +252,8 @@ let probeRec: { recMs: number; segs: number; skipped: number; leftMs: number } |
 const boxWhy = new Map<string, string>();
 /** 量測建置：每個遮罩的理由代碼與逐框特徵（__anonMasks 的第 6、7 欄；mask-probe.ts）。 */
 let probeInfo: ProbeMaskInfo[] | undefined;
+/** 量測建置：這一幀花在探針（maskOrigins、spanOutcomes、maskProbe）上的時間，算在 analysisMs 裡；QA 用 analysisMs − probeMs 對照正式建置（PM 12-16） */
+let probeMs: number | undefined;
 
 /** 對一張來源影像做完整分析與遮蔽。useCache=false 時一律整頁且不更新快取（自檢用）。 */
 async function analyze(
@@ -269,7 +271,10 @@ async function analyze(
   if (!sourceMatches(source, w, h)) throw new Reject('SOURCE_ERROR', true);
   rawCanvas = sized(rawCanvas, w, h);
   outCanvas = sized(outCanvas, w, h);
-  if (import.meta.env.VITE_PERF_PROBE === '1') probeRec = undefined;
+  if (import.meta.env.VITE_PERF_PROBE === '1') {
+    probeRec = undefined;
+    probeMs = undefined;
+  }
   const rctx = ctx2d(rawCanvas);
   rctx.drawImage(source, 0, 0);
 
@@ -392,9 +397,11 @@ async function analyze(
     // contracts v0.8／ADR-010：帶 luma → planMasks 以 refineToInk 校正框到真實字形
     masks = planMasks(boxes, cands, dpiScale, { width: w, height: h }, { luma });
     if (import.meta.env.VITE_PERF_PROBE === '1') {
+      const tp = performance.now();
       origins = maskOrigins(masks, { rule: ruleCands, extra, semantic: semanticCands, unkIds: new Set(unkMaskedIds) });
       const spanOutcome = spanOutcomes(boxes, cands, luma, { width: w, height: h });
       probeInfo = maskProbe(masks, boxes, { rule: ruleCands, line: lineCands, unreadable, neighbor: neighborCands, semantic: semanticCands, unkIds: new Set(unkMaskedIds), spanOutcome, nonBlankP }, boxWhy);
+      probeMs = performance.now() - tp;
     }
   } catch (e) {
     cache = null;
@@ -489,6 +496,7 @@ async function onFrame(m: Extract<ToWorker, { type: 'frame' }>): Promise<void> {
         ...(r.medianBoxH !== undefined ? { medianBoxH: r.medianBoxH } : {}),
         ...(import.meta.env.VITE_PERF_PROBE === '1' ? { probeBoxes: lastBoxes.map(probeBoxRow) } : {}),
         ...(import.meta.env.VITE_PERF_PROBE === '1' && probeRec ? { probeRec } : {}),
+        ...(import.meta.env.VITE_PERF_PROBE === '1' && probeMs !== undefined ? { probeMs: Math.round(probeMs * 10) / 10 } : {}),
         // 第 6 欄：理由代碼；第 7 欄：逐框特徵（不含文字）。前 5 欄不變，QA 既有的讀法照常可用
         ...(import.meta.env.VITE_PERF_PROBE === '1'
           ? { probeMasks: r.masks.map((k, i) => [k.rect.x, k.rect.y, k.rect.w, k.rect.h, r.origins?.[i] ?? [], probeInfo?.[i]?.reasons ?? [], probeInfo?.[i]?.boxes ?? []]) }

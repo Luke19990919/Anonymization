@@ -51,6 +51,20 @@ describe('mask-probe（usability 診斷，量測建置）', () => {
     for (const t of ['電話', '0912', '345678', 'Library']) expect(json).not.toContain(t);
   });
 
+  it('v0.10：好幾塊遮罩帶同一群框時，每個框只算一次、各塊共用同一個物件，內容和單獨算的一樣', () => {
+    const boxes = [box('a', 0, '電話'), box('b', 45, '0912'), box('c', 90, '', 0)];
+    const groups = { rule: [cand('a', 'PHONE_LABELED')], line: [], unreadable: [cand('c', 'UNKNOWN_REC_UNREADABLE')], neighbor: [], semantic: [] };
+    const why = new Map([['c', 'REC_UNREADABLE']]);
+    // 聯集合併把一群框拆成三塊，每一塊都帶整群的 sourceBoxIds
+    const split = maskProbe([mask(['a', 'b', 'c']), mask(['a', 'b', 'c']), mask(['a', 'b', 'c'])], boxes, groups, why);
+    for (let k = 0; k < 3; k++) expect(split[1]!.boxes[k]).toBe(split[0]!.boxes[k]);
+    expect(split[2]!.boxes[2]).toBe(split[0]!.boxes[2]);
+    // 內容和「一塊遮罩只帶一個框」時算出來的一樣（快取不改變任何欄位）
+    const single = maskProbe([mask(['a']), mask(['b']), mask(['c'])], boxes, groups, why);
+    expect(split[0]!.boxes).toEqual(single.map((m) => m.boxes[0]));
+    expect(split.map((m) => m.reasons)).toEqual([0, 1, 2].map(() => [...new Set(single.flatMap((m) => m.reasons))].sort()));
+  });
+
   it('rowPeers：等距的圖示列 pitchCv 為 0；n = 1 時 pitch 為 null', () => {
     const icons = [0, 1, 2, 3].map((i) => box(`i${i}`, 100 + i * 44, '', 0));
     const lone = box('z', 0, '', 0);
@@ -66,6 +80,20 @@ describe('mask-probe（usability 診斷，量測建置）', () => {
     const i = src.indexOf('probeInfo = maskProbe(');
     expect(i).toBeGreaterThan(0);
     expect(src.slice(Math.max(0, i - 300), i)).toMatch(/if \(import\.meta\.env\.VITE_PERF_PROBE === '1'\) \{/);
+  });
+});
+
+describe('probeMs（PM 12-16：QA 用 analysisMs − probeMs 對照正式建置）', () => {
+  it('計時涵蓋 maskOrigins、spanOutcomes、maskProbe，在 worker 回傳結果之前，只在量測建置；兩種 perf 紀錄都帶出', async () => {
+    const { readFileSync } = await import('node:fs');
+    const w = readFileSync(new URL('../src/sender/analysis.worker.ts', import.meta.url), 'utf8');
+    const block = w.slice(w.indexOf("if (import.meta.env.VITE_PERF_PROBE === '1') {\n      const tp = performance.now();"), w.indexOf('probeMs = performance.now() - tp;'));
+    expect(block).toMatch(/origins = maskOrigins\(/);
+    expect(block).toMatch(/spanOutcomes\(/);
+    expect(block).toMatch(/probeInfo = maskProbe\(/);
+    expect(w).toMatch(/\.\.\.\(import\.meta\.env\.VITE_PERF_PROBE === '1' && probeMs !== undefined \? \{ probeMs: Math\.round\(probeMs \* 10\) \/ 10 \} : \{\}\)/);
+    const p = readFileSync(new URL('../src/sender/pipeline.ts', import.meta.url), 'utf8');
+    expect(p.match(/\.\.\.\(result\.probeMs !== undefined \? \{ probeMs: result\.probeMs \} : \{\}\)/g)).toHaveLength(2);
   });
 });
 
