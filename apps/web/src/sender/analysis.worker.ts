@@ -32,7 +32,8 @@ import { INK_DELTA, RecCache, medianBoxHeight } from './rec-cache';
 import { mergeSegments } from './segments';
 import { lineCandidates, unreadableNeighborCandidates } from './lines';
 import { isUnreadable, unreadableCandidates } from './unreadable';
-import { maskProbe, spanOutcomes, type ProbeMaskInfo } from './mask-probe';
+import { maskProbe, type ProbeMaskInfo } from './mask-probe';
+import { spanBoxIds, spanOffOutcome, stripSpans } from './span-off';
 import { conservativeCandidates } from './incomplete-failclosed';
 import { REC_SHORT_W, recWidth } from './ppocr';
 import { MaskPaintError, analysisContext, paintMasks, verifyMasks } from './sanitize';
@@ -252,7 +253,7 @@ let probeRec: { recMs: number; segs: number; skipped: number; leftMs: number } |
 const boxWhy = new Map<string, string>();
 /** 量測建置：每個遮罩的理由代碼與逐框特徵（__anonMasks 的第 6、7 欄；mask-probe.ts）。 */
 let probeInfo: ProbeMaskInfo[] | undefined;
-/** 量測建置：這一幀花在探針（maskOrigins、spanOutcomes、maskProbe）上的時間，算在 analysisMs 裡；QA 用 analysisMs − probeMs 對照正式建置（PM 12-16） */
+/** 量測建置：這一幀花在探針（maskOrigins、spanOutcome、maskProbe）上的時間，算在 analysisMs 裡；QA 用 analysisMs − probeMs 對照正式建置（PM 12-16） */
 let probeMs: number | undefined;
 
 /** 對一張來源影像做完整分析與遮蔽。useCache=false 時一律整頁且不更新快取（自檢用）。 */
@@ -383,8 +384,16 @@ async function analyze(
     // 讀不出字的框：一律整框遮（幾何放行經 PM 12-16 裁定不合併；程式留在 scratch 當紀錄）
     const unreadable = unreadableCandidates(boxes);
     unreadableCount = unreadable.length;
-    const lineCands = lineCandidates(boxes, pageCtx);
-    const neighborCands = unreadableNeighborCandidates(boxes);
+    const lineCandsRaw = lineCandidates(boxes, pageCtx);
+    const neighborCandsRaw = unreadableNeighborCandidates(boxes);
+    // span 止血（PM 12-16 隱私裁定，span-off.ts）：規則、語意、行片段、鄰接的候選一律不帶 span，全部遮整框。
+    // 這裡先拿掉是為了讓下面的 whole／conservativeAdded 和探針看同一份；安全保證是送進 planMasks 前的最後一次 stripSpans。
+    // 探針的 spanOutcome 對原本帶 span 的框報 'SPAN_OFF'（不會是 'SPAN'）；止血解除時改回 mask-probe 的 spanOutcomes()。
+    const spanOff = import.meta.env.VITE_PERF_PROBE === '1' ? spanBoxIds([...ruleCands, ...semanticCands, ...lineCandsRaw, ...neighborCandsRaw, ...unreadable]) : undefined;
+    ruleCands = stripSpans(ruleCands);
+    semanticCands = stripSpans(semanticCands);
+    const lineCands = stripSpans(lineCandsRaw);
+    const neighborCands = stripSpans(neighborCandsRaw);
     // (b) 保守遮蔽（v8 阻擋項）：沒跑完的幀一定帶，和其他候選走同一次 planMasks／verifyMasks
     conservative = incomplete ? conservativeCandidates(boxes, notRecognized) : [];
     if (conservative.length) {
@@ -393,13 +402,14 @@ async function analyze(
       conservativeAdded = conservative.filter((c) => !whole.has(c.boxId)).length;
     }
     const extra = [...lineCands, ...unreadable, ...neighborCands, ...conservative];
-    const cands = [...ruleCands, ...extra, ...semanticCands];
+    // 安全保證（span 止血）：送進 planMasks 的每個候選都沒有 span
+    const cands = stripSpans([...ruleCands, ...extra, ...semanticCands]);
     // contracts v0.8／ADR-010：帶 luma → planMasks 以 refineToInk 校正框到真實字形
     masks = planMasks(boxes, cands, dpiScale, { width: w, height: h }, { luma });
     if (import.meta.env.VITE_PERF_PROBE === '1') {
       const tp = performance.now();
       origins = maskOrigins(masks, { rule: ruleCands, extra, semantic: semanticCands, unkIds: new Set(unkMaskedIds) });
-      const spanOutcome = spanOutcomes(boxes, cands, luma, { width: w, height: h });
+      const spanOutcome = spanOffOutcome(spanOff);
       probeInfo = maskProbe(masks, boxes, { rule: ruleCands, line: lineCands, unreadable, neighbor: neighborCands, semantic: semanticCands, unkIds: new Set(unkMaskedIds), spanOutcome, nonBlankP }, boxWhy);
       probeMs = performance.now() - tp;
     }

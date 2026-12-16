@@ -84,12 +84,12 @@ describe('mask-probe（usability 診斷，量測建置）', () => {
 });
 
 describe('probeMs（PM 12-16：QA 用 analysisMs − probeMs 對照正式建置）', () => {
-  it('計時涵蓋 maskOrigins、spanOutcomes、maskProbe，在 worker 回傳結果之前，只在量測建置；兩種 perf 紀錄都帶出', async () => {
+  it('計時涵蓋 maskOrigins、spanOutcome（span 止血期間是 SPAN_OFF）、maskProbe，在 worker 回傳結果之前，只在量測建置；兩種 perf 紀錄都帶出', async () => {
     const { readFileSync } = await import('node:fs');
     const w = readFileSync(new URL('../src/sender/analysis.worker.ts', import.meta.url), 'utf8');
     const block = w.slice(w.indexOf("if (import.meta.env.VITE_PERF_PROBE === '1') {\n      const tp = performance.now();"), w.indexOf('probeMs = performance.now() - tp;'));
     expect(block).toMatch(/origins = maskOrigins\(/);
-    expect(block).toMatch(/spanOutcomes\(/);
+    expect(block).toMatch(/const spanOutcome = spanOffOutcome\(spanOff\);/);
     expect(block).toMatch(/probeInfo = maskProbe\(/);
     expect(w).toMatch(/\.\.\.\(import\.meta\.env\.VITE_PERF_PROBE === '1' && probeMs !== undefined \? \{ probeMs: Math\.round\(probeMs \* 10\) \/ 10 \} : \{\}\)/);
     const p = readFileSync(new URL('../src/sender/pipeline.ts', import.meta.url), 'utf8');
