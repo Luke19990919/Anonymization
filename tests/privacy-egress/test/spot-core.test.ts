@@ -90,3 +90,18 @@ describe('viewerSpot 核心：round 4 flood 的誤報不再計入', () => {
     expect(spotEvaluate(d, W, H, [A], done).matched).toBe(0);
   });
 });
+
+// @ts-expect-error -- 無型別的 .mjs
+import { pxUncovered } from '../e2e/spot-core.mjs';
+describe('pxUncovered（精確聯集覆蓋，v8.1 聯集合併）', () => {
+  it('一塊遮罩包住 → 0', () => expect(pxUncovered([10, 10, 50, 30], [[0, 0, 100, 100]])).toBe(0));
+  it('拆成上下兩條、合起來剛好蓋住 → 0（不會假漏）', () => expect(pxUncovered([10, 10, 50, 30], [[0, 0, 100, 20], [0, 20, 100, 80]])).toBe(0));
+  it('拆成很多重疊的帶狀矩形 → 0', () => expect(pxUncovered([0, 0, 40, 40], [[0, 0, 40, 9], [0, 8, 40, 9], [0, 16, 25, 30], [20, 16, 20, 30]])).toBe(0));
+  it('兩條之間 1 px 接縫 → 接縫寬 × 高（取樣 3 px 可能漏掉的情況）', () => expect(pxUncovered([10, 10, 50, 30], [[0, 0, 30, 100], [31, 0, 70, 100]])).toBe(20));
+  it('完全沒有遮罩 → 整塊', () => expect(pxUncovered([10, 10, 50, 30], [])).toBe(800));
+  it('像素中心規則：遮罩邊在 x = 30.4 時第 30 列（中心 30.5）沒被蓋住', () => {
+    expect(pxUncovered([0, 0, 40, 1], [[0, 0, 30.4, 1], [30.6, 0, 10, 1]])).toBe(1);
+    expect(pxUncovered([0, 0, 40, 1], [[0, 0, 30.6, 1], [30.6, 0, 10, 1]])).toBe(0);
+  });
+  it('區域小於 1 個像素中心 → 0', () => expect(pxUncovered([10.6, 10.6, 11.4, 11.4], [])).toBe(0));
+});

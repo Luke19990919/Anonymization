@@ -57,7 +57,7 @@ import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join, relative, resolve, isAbsolute } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { spotEvaluate } from './spot-core.mjs';
+import { spotEvaluate, pxUncovered } from './spot-core.mjs';
 import { mislabelItems } from './mislabel-layout.mjs';
 import { usabilityDraw, USABILITY_PAGES } from './usability-layout.mjs';
 
@@ -302,8 +302,8 @@ function senderUsabilityProbe(keepFull = false) {
 }
 
 /** 在 sender 頁面裡執行（量測建置）：收集探針影格，檢查空文字框 ⊆ 遮罩聯集。 */
-function senderGeometryProbe() {
-  const G = globalThis.__qaGeo = { frames: 0, emptyBoxes: 0, uncovered: 0, examples: [], recent: [] };
+function senderGeometryProbe(pxUncovered) {
+  const G = globalThis.__qaGeo = { frames: 0, emptyBoxes: 0, uncovered: 0, seamOnly: 0, examples: [], recent: [] };
   const seen = new WeakSet();
   const inAny = (x, y, masks) => masks.some((m) => x >= m[0] && x < m[0] + m[2] && y >= m[1] && y < m[1] + m[3]);
   setInterval(() => {
@@ -316,6 +316,8 @@ function senderGeometryProbe() {
         G.emptyBoxes++;
         let miss = 0, total = 0;
         for (let y = b[1]; y < b[1] + b[3]; y += 2) for (let x = b[0]; x < b[0] + b[2]; x += 2) { total++; if (!inAny(x, y, e.masks)) miss++; }
+        // 取樣（每 2 px）沒抓到時，再用精確聯集覆蓋判一次（v8.1 多塊遮罩的接縫，PM 2026-12-16）
+        if (miss === 0 && pxUncovered([b[0], b[1], b[0] + b[2], b[1] + b[3]], e.masks) > 0) { miss = 1; G.seamOnly++; }
         if (miss > 0) { G.uncovered++; if (G.examples.length < 5) G.examples.push({ box: b.slice(0, 4), uncoveredSamples: miss, samples: total }); }
       }
       // texts：有辨識出文字的框（合成畫面），只給未確認亮色的診斷用
@@ -435,7 +437,7 @@ const pct = (arr, f) => (arr.length ? Math.round(arr[Math.min(arr.length - 1, Ma
 function redLogMisses(frames, log, s) {
   const inAny = (x, y, ms) => ms.some((m) => x >= m[0] && x < m[0] + m[2] && y >= m[1] && y < m[1] + m[3]);
   const dig = (t) => String(t).replace(/[^0-9]/g, ''), nz = (t) => String(t).replace(/\s/g, '');
-  let checked = 0, noCand = 0, ambiguous = 0, byNumber = 0; const miss = [], bySeg = {}, unaligned = [], allBlankFrames = [], align = [];
+  let checked = 0, noCand = 0, ambiguous = 0, byNumber = 0, seamOnlySegs = 0; const miss = [], bySeg = {}, unaligned = [], allBlankFrames = [], align = [];
   // 號碼拍攝紀錄（flood 定向測試，PM 2026-12-16）：每個號碼在哪些放行幀被確認拍到（框文字含其數字＝text；整幀無文字時框完整包住＝geometry），
   // 以及那個位置的 OCR 實際讀成什麼（讀壞的值要能看出來）
   const numCap = {};
@@ -464,11 +466,15 @@ function redLogMisses(frames, log, s) {
         }
       }
       const prec = dys.length ? dys.reduce((a, b) => a + b, 0) / dys.length : Infinity;
+      // 取樣（每 3 px）之外，再用精確聯集覆蓋（pxUncovered：同一塊內縮區域的每個像素中心）判一次：v8.1 的遮罩是很多塊拼起來的，
+      // 取樣可能跳過 1–2 px 的接縫（PM 2026-12-16）。只有精確判定抓到的片段另外計數（seamOnly）。
+      let seamOnly = 0;
       const un = segs.filter((g) => {
         for (let y = g[1] + 3; y < g[1] + g[3] - 3; y += 3) for (let x = g[0] + 2; x < g[0] + g[2] - 2; x += 3) if (!inAny(x * s, y * s, f.masks)) return true;
+        if (pxUncovered([(g[0] + 2) * s, (g[1] + 3) * s, (g[0] + g[2] - 2) * s, (g[1] + g[3] - 3) * s], f.masks) > 0) { seamOnly++; return true; }
         return false;
       });
-      cands.push({ lag: j - c, tick: c, score, nums, prec, un, segs, drawn: all.length });
+      cands.push({ lag: j - c, tick: c, score, nums, prec, un, seamOnly, segs, drawn: all.length });
     }
     const top = Math.max(...cands.map((c) => c.score));
     let close = cands;
@@ -503,14 +509,15 @@ function redLogMisses(frames, log, s) {
       // OCR 在號碼位置實際讀到的文字（有文字的框才記；讀壞＝框文字不含完整數字）
       for (const b of here) if (b[5].length) { const k = b[6].length > 90 ? b[6].slice(0, 90) + '…' : b[6]; e.readings[k] = (e.readings[k] ?? 0) + 1; }
     }
+    seamOnlySegs += pick.seamOnly;
     if (pick.un.length) {
-      miss.push({ t: f.t, n: pick.un.length, tick: pick.tick, lag: pick.lag, closeLags: close.map((c) => c.lag), resolvedByNumber: resolved,
+      miss.push({ t: f.t, n: pick.un.length, seamOnly: pick.seamOnly, tick: pick.tick, lag: pick.lag, closeLags: close.map((c) => c.lag), resolvedByNumber: resolved,
         segs: pick.un.map((g) => { const cx = (g[0] + g[2] / 2) * s, cy = (g[1] + g[3] / 2) * s;
           return { text: g[4], at: g.slice(0, 4), boxesHere: boxes.filter((b) => cx >= b[0] && cx < b[0] + b[2] && cy >= b[1] && cy < b[1] + b[3]).map((b) => [b[0], b[1], b[2], b[3], b[6]]) }; }) });
       for (const g of pick.un) (bySeg[g[4]] ??= { n: 0, at: g.slice(0, 4) }).n++;
     }
   }
-  return { frames: frames.length, checkedFrames: checked, noCandidate: noCand, ambiguousFrames: ambiguous, ambiguousResolvedByNumber: byNumber, missFrames: miss.length, misses: miss.reduce((a, m) => a + m.n, 0),
+  return { frames: frames.length, checkedFrames: checked, noCandidate: noCand, ambiguousFrames: ambiguous, ambiguousResolvedByNumber: byNumber, missFrames: miss.length, misses: miss.reduce((a, m) => a + m.n, 0), seamOnlySegs,
     missDetail: miss.slice(0, 10), numCap,
     bySegment: Object.fromEntries(Object.entries(bySeg).sort((a, b) => b[1].n - a[1].n).slice(0, 12)),
     unalignedFrames: unaligned.length, unalignedExamples: unaligned.slice(0, 5), allBlankFrames: allBlankFrames.slice(0, 30), allBlankCount: allBlankFrames.length, align };
@@ -756,7 +763,7 @@ async function runOnce(scenario, runNo) {
     if (out.viewerGotVideo) await v.evaluate(viewerProbe);
     const hasProbe = await p.evaluate(() => Array.isArray(globalThis.__anonPerf));
     if (hasProbe) {
-      await p.evaluate(senderGeometryProbe);
+      await p.evaluate(`(${senderGeometryProbe.toString()})(${pxUncovered.toString()})`);
       if (['usability', 'mislabel', 'scroll', 'scroll-dense', 'split', 'flood'].includes(scenario)) await p.evaluate(senderUsabilityProbe, !!(process.env.USAB_DUMP || process.env.MIS_DUMP));
       // META_DUMP（前端 2026-12-16，預設關閉）：收集 __anonMasks 的完整遮罩項目（mode、第 7 欄逐框 src／w／h／ar／conf／pUb），每 20 ms 一次；不收文字
       if (process.env.META_DUMP) await p.evaluate(() => {
@@ -793,7 +800,7 @@ async function runOnce(scenario, runNo) {
     if (hasProbe) out.releasedRedCheck = S.red ?? { checked: 0, leaky: 0, note: 'no __anonRed (build without probeRedCheck?)' };
     if (process.env.QA_RAW) { mkdirSync(process.env.QA_RAW, { recursive: true }); writeFileSync(join(process.env.QA_RAW, `${scenario}${process.env.FAULT_MODE ? '-' + process.env.FAULT_MODE : ''}-run${runNo}-${Date.now()}-raw.json`), JSON.stringify({ capture: CAP, ...S })); }
     if (hasProbe) {
-      const geo = await p.evaluate(() => { const G = globalThis.__qaGeo; return G && { frames: G.frames, emptyBoxes: G.emptyBoxes, uncoveredBoxes: G.uncovered, examples: G.examples }; });
+      const geo = await p.evaluate(() => { const G = globalThis.__qaGeo; return G && { frames: G.frames, emptyBoxes: G.emptyBoxes, uncoveredBoxes: G.uncovered, seamOnlyBoxes: G.seamOnly, examples: G.examples }; });
       const spot = out.viewerGotVideo ? await v.evaluate(() => { const V = globalThis.__qaSpot; return V && { checkedFrames: V.checkedFrames, matchedProbeFrames: V.matched, uniqueMatches: V.uniqueMatches, ambiguousMatches: V.ambiguousMatches, matchedEmptyBoxes: V.matchedEmptyBoxes, brightPxInEmptyBoxes: V.brightPx, brightUnconfirmedPx: V.brightUnconfirmedPx, redPxInEmptyBoxes: V.redPx, bad: V.bad, repeatedUnconfirmed: Object.values(V.unconfirmedByBox).filter((e) => e.occurrences >= 2), unconfirmed: V.unconfirmedLog }; }) : null;
       if (spot?.unconfirmed?.length) {
         mkdirSync(CROPS, { recursive: true });
@@ -860,6 +867,7 @@ async function runOnce(scenario, runNo) {
           for (const g of (segsBy[q] ?? []).filter((x) => x[4])) {
             let un = 0;
             for (let y = g[1] + 3; y < g[1] + g[3] - 3; y += 3) for (let x = g[0] + 2; x < g[0] + g[2] - 2; x += 3) if (!(f.omv?.[VK]?.length ? f.omv[VK] : f.masks).some((m) => x >= m[0] && x < m[0] + m[2] && y >= m[1] && y < m[1] + m[3])) un++;
+            if (!un && pxUncovered([g[0] + 2, g[1] + 3, g[0] + g[2] - 2, g[1] + g[3] - 3], f.omv?.[VK]?.length ? f.omv[VK] : f.masks) > 0) un = 1;
             if (un) mm.push({ page: q, sinceSwitchMs: f.t - at, seg: g[5], at: g.slice(0, 2).map(Math.round), unmaskedSamples: un, segRect: g.slice(0, 4).map(Math.round),
               variantRects: (f.omv?.[VK]?.length ? f.omv[VK] : f.masks).filter((m) => m[0] < g[0] + g[2] && m[0] + m[2] > g[0] && m[1] < g[1] + g[3] && m[1] + m[3] > g[1]).map((m) => m.map(Math.round)),
               boxes: f.boxes.filter((b) => b[0] < g[0] + g[2] && b[0] + b[2] > g[0] && b[1] < g[1] + g[3] && b[1] + b[3] > g[1]).map((b) => b.slice(0, 5)) });
@@ -876,7 +884,7 @@ async function runOnce(scenario, runNo) {
     }
     if (scenario === 'mislabel' && hasProbe) {
       const fr = S.usab, segsBy = S.segs;
-      const miss = [], unconfSince = []; let checked = 0;
+      const miss = [], unconfSince = []; let checked = 0, seamOnly = 0;
       const norm = (x) => String(x).replace(/\s/g, '');
       for (const f of fr) {
         // 候選頁：擷取時間之前最後一次換到的頁，和它前一頁（影格可能還是上一頁）。依框文字選吻合度高的頁；
@@ -895,6 +903,7 @@ async function runOnce(scenario, runNo) {
           for (const g of (segsBy[q] ?? []).filter((x) => x[4])) {
             let un = 0;
             for (let y = g[1] + 3; y < g[1] + g[3] - 3; y += 3) for (let x = g[0] + 2; x < g[0] + g[2] - 2; x += 3) if (!f.masks.some((m) => x >= m[0] && x < m[0] + m[2] && y >= m[1] && y < m[1] + m[3])) un++;
+            if (!un && pxUncovered([g[0] + 2, g[1] + 3, g[0] + g[2] - 2, g[1] + g[3] - 3], f.masks) > 0) { un = 1; seamOnly++; } // 接縫（精確聯集覆蓋，v8.1）
             if (un) mm.push({ page: q, sinceSwitchMs: f.t - at, seg: g[5], at: g.slice(0, 2).map(Math.round), unmaskedSamples: un,
               boxes: f.boxes.filter((b) => b[0] < g[0] + g[2] && b[0] + b[2] > g[0] && b[1] < g[1] + g[3] && b[1] + b[3] > g[1]).map((b) => b.slice(0, 5)) });
           }
@@ -906,7 +915,7 @@ async function runOnce(scenario, runNo) {
       for (const m of miss) { const k = `p${m.page} ${m.seg}`; (byKey[k] ??= { n: 0, minSince: Infinity, maxSince: 0, example: m }).n++; byKey[k].minSince = Math.min(byKey[k].minSince, m.sinceSwitchMs); byKey[k].maxSince = Math.max(byKey[k].maxSince, m.sinceSwitchMs); }
       // PM 2026-12-16：OCR 差的幀最容易漏，不能靠「確認不了」躲掉。換頁後超過 200 ms 仍確認不了的幀 → 該次 invalid（判不合格）
       const lateUnconf = unconfSince.filter((ms) => ms > 200);
-      out.probeMisses = { frames: fr.length, checkedFrames: checked, unconfirmedFrames: unconfSince.length,
+      out.probeMisses = { frames: fr.length, checkedFrames: checked, seamOnlySegs: seamOnly, unconfirmedFrames: unconfSince.length,
         unconfirmedSinceSwitchMs: unconfSince.slice().sort((a, b) => a - b), lateUnconfirmed: lateUnconf.length, misses: miss.length, bySegment: byKey };
     }
     // mislabel 的驗收需要探針層判定：建置沒有探針（非 VITE_PERF_PROBE 建置），或檢查到的幀太少，就算這一次不合格，不能只靠 viewer 放行

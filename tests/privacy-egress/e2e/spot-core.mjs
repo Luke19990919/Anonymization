@@ -102,3 +102,29 @@ export function spotEvaluate(d, W, H, cands, done) {
   }));
   return out;
 }
+
+/**
+ * 精確覆蓋（PM 2026-12-16，v8.1 聯集合併）：區域 r = [x0, y0, x1, y1]（像素邊界座標，可為小數）內，
+ * 有多少個像素中心（i + 0.5, j + 0.5）不在任何一個遮罩 [x, y, w, h] 內。遮罩可以拆成很多塊、可以重疊，
+ * 判的是聯集，所以「多塊合起來蓋住」不會被當成沒蓋住；取樣間隔（2–3 px）漏掉的 1 px 接縫也會被算到。
+ * 座標壓縮後逐格判斷，和遮罩塊數的三次方成正比（只算和 r 重疊的塊）。不能引用外部變數（會注入瀏覽器）。
+ */
+export function pxUncovered(r, masks) {
+  const c = (v) => Math.ceil(v - 0.5); // 中心在 [a, b) 內的像素索引是 [c(a), c(b))
+  const tx0 = c(r[0]), ty0 = c(r[1]), tx1 = c(r[2]), ty1 = c(r[3]);
+  if (tx1 <= tx0 || ty1 <= ty0) return 0;
+  const ms = [];
+  for (const m of masks) {
+    const x0 = Math.max(tx0, c(m[0])), y0 = Math.max(ty0, c(m[1])), x1 = Math.min(tx1, c(m[0] + m[2])), y1 = Math.min(ty1, c(m[1] + m[3]));
+    if (x1 > x0 && y1 > y0) ms.push([x0, y0, x1, y1]);
+  }
+  if (!ms.length) return (tx1 - tx0) * (ty1 - ty0);
+  const xs = [...new Set([tx0, tx1, ...ms.flatMap((m) => [m[0], m[2]])])].sort((a, b) => a - b);
+  const ys = [...new Set([ty0, ty1, ...ms.flatMap((m) => [m[1], m[3]])])].sort((a, b) => a - b);
+  let un = 0;
+  for (let a = 0; a + 1 < xs.length; a++) for (let b = 0; b + 1 < ys.length; b++) {
+    const x = xs[a], y = ys[b];
+    if (!ms.some((m) => m[0] <= x && x < m[2] && m[1] <= y && y < m[3])) un += (xs[a + 1] - x) * (ys[b + 1] - y);
+  }
+  return un;
+}
