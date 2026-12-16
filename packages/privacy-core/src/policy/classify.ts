@@ -365,6 +365,101 @@ function buildInfo(b: TextBox): Info {
   };
 }
 
+// ---------------- Lg：開頭的人名標籤和人名黏在一起（PM 12-16 22:4x，v8e hotfix 第二項；只加遮，整框） ----------------
+// QA mislabel 第 4 頁：畫「姓名 林美華」，OCR 吃掉空白讀成「姓名林美華」，沒有任何候選、每一幀外露。英文也一樣
+//（「Name Iris Okafor Note: none」「NameMaryLee」）。所有規則判完以後仍是 keep 的框，開頭是人名標籤、後面緊接人名形狀的字 → 整框遮。
+/** 人名標籤：PII_LABELS 的人名欄位詞，加上 OCR 混淆的寫法和常見的人名角色標籤（只用在 Lg）。 */
+const LG_CJK_LABELS: readonly string[] = [...new Set([
+  ...(PII_LABELS.find(([f]) => f === 'name')?.[1] ?? []).filter((t) => /^[一-鿿]+$/.test(t) && t !== '姓氏' && t !== '轉帳給'),
+  '姓 名', '性名', '收貨人', '申請人', '負責人', '承辦人', '經辦人', '填表人', '監護人', '法定代理人', '緊急聯絡人', '聯絡窗口',
+  '真實姓名', '會員姓名', '客戶姓名', '旅客姓名', '乘客姓名', '住客姓名', '病患姓名', '學生姓名', '家長姓名',
+  '收件人姓名', '寄件人姓名', '聯絡人姓名', '申請人姓名', '負責人姓名', '收貨人姓名',
+])].sort((a, b) => b.length - a.length);
+const LG_LATIN_LABEL_RE = /^(?:full\s*name|name\s*on\s*card|card\s*holder(?:\s*name)?|account\s*holder(?:\s*name)?|account\s*name|billing\s*name|shipping\s*name|recipient(?:\s*name)?|sender(?:\s*name)?|contact(?:\s*name)?|customer\s*name|guest\s*name|passenger\s*name|patient\s*name|applicant(?:\s*name)?|receiver(?:\s*name)?|attendee|payee|attn\.?|first\s*name|last\s*name|surname|given\s*names?|name)/i;
+/** 英文人名形狀裡不能出現的介面詞（「Name Format Invalid」「Contact Support Team」「Recipient Address Line」）。 */
+const LG_UI_WORDS = new Set(('required optional invalid format field fields details detail info information settings setting change changes request ' +
+  'us support team list search sort display name names email mail phone mobile address line number no type status date time card holder note notes ' +
+  'first last middle given family full your my our the and or of for to by new edit update add remove delete save cancel submit confirm verify here ' +
+  'below above must should cannot not is are was be please enter select choose click tap input missing error too long short length only characters ' +
+  'letters match matches does do exist exists already taken available unavailable saved updated changed mismatch empty blank will can may appear ' +
+  'appears shown show hide as on in at from with without this that these those all any none unknown default example sample placeholder label value ' +
+  'title header column row order filter group view page tab menu button link profile account user username customer contact recipient sender ' +
+  'member guest owner admin manager agent staff service services policy center centre desk office department company inc ltd co corp llc ' +
+  'information list details summary history record records form id code').split(' '));
+const LG_HONORIFIC = /^(?:先生|小姐|女士|太太|同學|老師|醫師|經理|主任)/;
+// 效能（核心審查 12-16 22:5x：768 框 +9～17 ms）：正規式、詞表都在模組載入時準備好；開頭的字不可能是標籤時直接跳過
+const LG_CJK_LABEL_RES: readonly RegExp[] = LG_CJK_LABELS.map((L) => new RegExp(`^${[...L.replace(/\s+/g, '')].join('\\s?')}[:：]?`));
+const LG_CJK_FIRST: ReadonlySet<string> = new Set(LG_CJK_LABELS.map((L) => L[0] as string));
+const LG_LABEL_KEYS: readonly string[] = [...new Set(PII_LABELS.flatMap(([, ts]) => ts.map((t) => compact(t))).filter((k) => k.length >= 2))];
+/** 中文窗的開頭是已知的標籤詞或一般欄頭詞（「姓名電話」「收件人地址台北市」「姓名欄位」）。 */
+function lgLabelWord(w: string): boolean {
+  const k = compact(w);
+  if (ROLE_HEADER_VOCAB.has(k)) return true;
+  for (const tk of LG_LABEL_KEYS) if (k.startsWith(tk)) return true;
+  return false;
+}
+/** Lg 的地址、生日：PM 12-16 22:4x 第 2 項「其他以標籤判斷的類別」掃描時找到的黏字缺口（「地址台北市信義區松仁路」「DOB1990-03-28」）。 */
+const LG_ADDR_LABELS: readonly string[] = (PII_LABELS.find(([f]) => f === 'address')?.[1] ?? []).filter((t) => /^[\u4e00-\u9fff]+$/.test(t)).sort((a, b) => b.length - a.length);
+const LG_DOB_RE = /^(?:date\s*of\s*birth|birth\s*date|birthday|dob)[:：]?(?=\d)/i;
+const LG_DATE_RE = /^\d{1,4}[/.\-]\d{1,2}[/.\-]\d{1,4}(?!\d)/;
+const LG_ADDR_FIRST: ReadonlySet<string> = new Set(LG_ADDR_LABELS.map((L) => L[0] as string));
+function lgGluedValue(text: string): PiiField | undefined {
+  if (lgGluedName(text)) return 'name';
+  const t = text.normalize('NFKC').replace(/^[\s*＊]+/, '');
+  if (!LG_ADDR_FIRST.has(t[0] ?? '') && !/^[bdBD]/.test(t)) return undefined;
+  for (const L of LG_ADDR_LABELS) if (t.startsWith(L)) {
+    const rest = t.slice(L.length).replace(/^[:：]/, '');
+    if (/^[\u4e00-\u9fff]/.test(rest) && looksLikeAddress(rest)) return 'address';
+    break;
+  }
+  const m = LG_DOB_RE.exec(t);
+  if (m && LG_DATE_RE.test(t.slice(m[0].length))) return 'birthday';
+  return undefined;
+}
+function lgGluedName(text: string): boolean {
+  const t = text.normalize('NFKC').replace(/^[\s*＊]+/, '');
+  const c0 = t[0] ?? '';
+  if (!LG_CJK_FIRST.has(c0) && !/[A-Za-z]/.test(c0)) return false;
+  // 中文的人名標籤（容許標籤字中間有 OCR 多切的空白「姓 名」），後面可以接冒號，但不能接空白（有空白的照原本的規則）
+  if (LG_CJK_FIRST.has(c0)) for (const re of LG_CJK_LABEL_RES) {
+    const m = re.exec(t);
+    if (!m) continue;
+    const rest = t.slice(m[0].length);
+    const run = /^[一-鿿○〇]{2,8}/.exec(rest)?.[0];
+    if (run) {
+      for (let k = Math.min(4, run.length); k >= 2; k--) {
+        const cand = run.slice(0, k), tail = run.slice(k);
+        if (lgLabelWord(cand) || !looksLikeName(cand)) continue;
+        // 2 個字的窗要接框尾、稱謂或下一個標籤詞（「姓名王明」「姓名王明電話」；「姓名長度不足」不算）
+        if (k === 2 && tail !== '' && !LG_HONORIFIC.test(tail) && !lgLabelWord(tail)) continue;
+        return true;
+      }
+    }
+    if (lgLatinName(rest)) return true;
+    break;
+  }
+  const m = LG_LATIN_LABEL_RE.exec(t);
+  if (m) {
+    const rest = t.slice(m[0].length);
+    // 標籤後面是冒號、空白，或直接黏著大寫字母（NameMaryLee）；接小寫的是同一個字（Names、Namespace）
+    const sep = /^\s*[:：]?\s*/.exec(rest)?.[0] ?? '';
+    if (sep === '' && !/^[A-Z]/.test(rest)) return false;
+    return lgLatinName(rest.slice(sep.length));
+  }
+  return false;
+}
+/** 英文人名形狀：2–3 個首字大寫的字（空白、連字號，或 CamelCase 黏在一起），沒有介面詞。不靠名單（Okafor 不在名單裡也算）。 */
+function lgLatinName(v: string): boolean {
+  const m = /^([A-Z][a-z]+)((?:(?:[ -]|(?=[A-Z]))[A-Z][a-z]+){1,2})(?![A-Za-z])/.exec(v) ?? /^([A-Z][a-z]+)((?:(?:[ -]|(?=[A-Z]))[A-Z][a-z]+){1,2})/.exec(v);
+  if (!m) return false;
+  const words = m[0].split(/[ -]|(?=[A-Z])/).filter(Boolean);
+  for (let w = Math.min(3, words.length); w >= 2; w--) {
+    const ws = words.slice(0, w);
+    if (ws.every((x) => !LG_UI_WORDS.has(x.toLowerCase()))) return true;
+  }
+  return false;
+}
+
 // ---------------- 幾何 ----------------
 function sameRow(a: Info, b: Info): boolean {
   return Math.abs(a.cy - b.cy) <= 0.5 * Math.max(a.r.h, b.r.h);
@@ -1507,6 +1602,16 @@ function explainPage(rawBoxes: readonly TextBox[], rawCtx: PageContext): { decis
     }
   }
 
+  // v8.1／v8e hotfix Lg（PM 12-16 22:4x，只加遮）：所有規則判完以後仍是 keep 的框，開頭是人名標籤、後面緊接人名形狀的字（OCR 吃掉空白的
+  //「姓名林美華」、英文的「Name Iris Okafor Note: none」「NameMaryLee」），或地址、生日標籤黏著值（「地址台北市信義區松仁路」「DOB1990-03-28」）→ 整框遮，不給 span；已遮的框不動（不改 reason、category、span）
+  if (NO_LABEL_RULES.Lg) {
+    for (const i of all) {
+      if (decided.get(i.box.id)?.action !== 'keep') continue;
+      if (isPlaceholder(i.box.text) || isExamplePlaceholder(i.box.text)) continue;
+      const f = lgGluedValue(i.box.text);
+      if (f) decided.set(i.box.id, { boxId: i.box.id, action: 'mask', category: PII_FIELD_CATEGORY[f], reason: PII_FIELD_REASON[f], confidence: 0.8 });
+    }
+  }
   // 第八輪 boxRole（PM 2026-12-16，ADR-015 B）：保守地分出「標籤」與「欄頭」，其餘都是 content。
   const headerCells = new Set(headerRowsEarly.flatMap((r) => r.cells));
   const valueLike = (i: Info): boolean => {
