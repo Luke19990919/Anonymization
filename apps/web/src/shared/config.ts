@@ -1,5 +1,10 @@
 import { DEFAULT_CONSECUTIVE_REJECT_THRESHOLD, DEFAULT_DEADLINE_MS } from '@anon/privacy-core';
 
+/**
+ * 語意模型功能旗標（建置時決定）。用常數而不是只放在 CONFIG 裡：旗標關閉的建置，打包工具會把整個模型路徑移除。
+ */
+export const SEMANTIC_MODEL_BUILD = import.meta.env.VITE_SEMANTIC_MODEL === '1';
+
 /** 可調參數。門檻依 ADR-003 §5（暫定，待原型校準）。 */
 export const CONFIG = {
   /** release gate 期限：擷取後 1500ms 內必須完成並放行，否則 REJECTED。 */
@@ -18,6 +23,28 @@ export const CONFIG = {
    * 留給 classify、planMasks、驗證與放行的餘裕 = frameDeadlineMs − recBudgetMs。
    */
   recBudgetMs: 1100,
+  /**
+   * rec 沒跑完的幀的扣住上限 T_hold（v8 阻擋項，PM 12-16 暫定）：距離上一次放行 < T_hold 時，預算沒跑完的幀不放行（輸出保留上一張已放行的影像），
+   * 否則放行帶保守遮罩 (b) 的版本。安全由 (b) 保證，T_hold 只影響可用性：1200 讓「第 1 幀扣住、第 2 幀放行」（實測 1.33–1.43 s）
+   * 落在 viewer 延遲提示（stale.ts enterAfterMs 1500）之前。等 QA 的換頁分布定案。
+   */
+  recHoldMs: 1200,
+  /**
+   * 語意模型（ADR-013 補充 E）：功能旗標預設關閉。只有建置時設 VITE_SEMANTIC_MODEL=1（並由 fetch-semantic-model.mjs
+   * 以鎖檔驗證、放進 public/semantic/）才會開啟；嚴格 E2E 通過、使用者同意之前，測試站不開。
+   */
+  semanticModel: SEMANTIC_MODEL_BUILD,
+  /**
+   * 工作階段層級的失敗（模型載入失敗、執行時版本不符）：'block' = 擋下分享（ADR-015 暫定，PM 12-16）；
+   * 'failclosed' = 照常分享但每一幀 fail-closed。等使用者確認 ADR-015 後只改這裡。
+   * 裝置遺失一律終止（OCR 也無法運作）。
+   */
+  semanticSessionFailure: 'block' as 'block' | 'failclosed',
+  /**
+   * 模型必須在擷取後這麼多 ms 內跑完，否則不跑（MODEL_BUDGET）或不等（MODEL_TIMEOUT），該幀 fail-closed。
+   * 留給 planMasks、繪製、驗證與放行的餘裕 = frameDeadlineMs − semanticDeadlineMs。數字待 QA 量完 768 框與帳號密集頁後校正。
+   */
+  semanticDeadlineMs: 1350,
   /** 自檢：1080p 約 400 字合成畫面的整頁處理 p95 必須小於此值（ADR-005 §5）。 */
   selftestP95MaxMs: 1000,
   /** 心跳（走信令 WebSocket，ADR-002 §7）。 */

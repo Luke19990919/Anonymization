@@ -33,6 +33,7 @@
   <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
 </svg>
 
+<div class="masthead">
 <header class="topbar">
   <div class="topbar__brand">
     <svg class="icon" aria-hidden="true"><use href="#i-shield"/></svg>
@@ -47,6 +48,7 @@
 <div class="banner" data-tone="warning">
   <svg class="icon" aria-hidden="true"><use href="#i-alert"/></svg>
   <p>試用版：遮蔽尚未通過正式隱私驗收，可能會漏遮。請使用測試帳號或假資料，不要顯示真實的餘額或證件號碼。<span class="en" lang="en">Preview build: masking has not passed formal privacy validation and may miss items. Please use test accounts or dummy data.</span></p>
+</div>
 </div>
 
 <main class="pv-grid">
@@ -255,8 +257,8 @@
   <div class="pv-frame" style="grid-column: 1 / -1">
     <p class="pv-tag">viewer · .stage[data-state=live]（示意影格只有灰條和遮罩塊，沒有任何字）</p>
     <div class="viewer">
+      <div class="stage-bar"><span class="stage__badge"><svg class="icon" aria-hidden="true"><use href="#i-shield"/></svg>已遮蔽畫面 · 約延遲 1–2 秒</span></div>
       <div class="stage" data-state="live">
-        <span class="stage__badge"><svg class="icon" aria-hidden="true"><use href="#i-shield"/></svg>已遮蔽畫面 · 約延遲 1–2 秒</span>
         <div class="stage__video pv-mock" role="img" aria-label="受測者的遮蔽後畫面（示意）">
           <div class="boundary__line"><span class="skeleton" style="--w:.25"></span><span class="skeleton" style="--w:.75"></span></div>
           <div class="boundary__line"><span class="skeleton" style="--w:.4"></span><span class="mask-chip" style="--w:.25"></span><span class="skeleton" style="--w:.35"></span></div>
@@ -275,10 +277,10 @@
 
   <!-- ================= Viewer stale ================= -->
   <div class="pv-frame" style="grid-column: 1 / -1">
-    <p class="pv-tag">viewer · .stage[data-state=stale]（age &gt; 5 秒，已顯示 .stage__stale；1.5–5 秒時只有壓暗＋徽章）</p>
+    <p class="pv-tag">viewer · .stage[data-state=stale]（age &gt; 5 秒，影片下方已顯示 .stage__stale；1.5–5 秒時只有壓暗＋徽章）</p>
     <div class="viewer">
+      <div class="stage-bar"><span class="stage__badge"><svg class="icon" aria-hidden="true"><use href="#i-clock"/></svg>畫面暫停更新 · 6 秒前</span></div>
       <div class="stage" data-state="stale">
-        <span class="stage__badge"><svg class="icon" aria-hidden="true"><use href="#i-clock"/></svg>畫面暫停更新 · 6 秒前</span>
         <div class="stage__video pv-mock" role="img" aria-label="最後一張已放行的遮蔽後畫面（示意）">
           <div class="boundary__line"><span class="skeleton" style="--w:.25"></span><span class="skeleton" style="--w:.75"></span></div>
           <div class="boundary__line"><span class="skeleton" style="--w:.4"></span><span class="mask-chip" style="--w:.25"></span><span class="skeleton" style="--w:.35"></span></div>
@@ -287,17 +289,160 @@
           <div class="boundary__line"><span class="skeleton" style="--w:.45"></span><span class="skeleton" style="--w:.15"></span></div>
         </div>
         <div class="stage__overlay"></div>
-        <div class="stage__stale">
-          <svg class="icon" aria-hidden="true"><use href="#i-clock"/></svg>
-          <p class="stage__stale-title">畫面更新延遲</p>
-          <p class="stage__stale-body">你看到的不是即時畫面。受測者電腦正在處理畫面變化（例如捲動或換頁），處理完會自動恢復，不需要任何操作。如果一直沒有恢復，系統會為了安全自動結束分享。</p>
-        </div>
+      </div>
+      <div class="stage__stale">
+        <svg class="icon" aria-hidden="true"><use href="#i-clock"/></svg>
+        <p class="stage__stale-title">畫面更新延遲</p>
+        <p class="stage__stale-body">你看到的不是即時畫面。受測者電腦正在處理畫面變化（例如捲動或換頁），處理完會自動恢復，不需要任何操作。如果一直沒有恢復，系統會為了安全自動結束分享。</p>
       </div>
       <div class="viewer__meta">
         <span class="status" data-tone="warning" data-live="false"><span class="status__dot"></span>畫面延遲中</span>
         <span class="fine-print">已觀看 12:40</span>
       </div>
     </div>
+  </div>
+
+  <!-- ================= Host H1 ================= -->
+  <div class="pv-frame">
+    <p class="pv-tag">H1 host · domain（選到尚未驗證的類型 → 擋下）</p>
+    <section class="screen" data-screen="domain" aria-labelledby="h1-title">
+      <ol class="steps" aria-label="步驟">
+        <li class="steps__item" aria-current="step">選擇產品類型</li>
+        <li class="steps__item">測試前檢查</li>
+        <li class="steps__item">邀請受測者</li>
+      </ol>
+      <header class="screen__header">
+        <h1 class="screen__title" id="h1-title" tabindex="-1">這次要測試哪一類產品？<span class="en" lang="en">What kind of product are you testing?</span></h1>
+        <p class="screen__lead">遮蔽準不準，和產品類型有關：每一類產品都有自己特有的編號格式。只有驗證過的類型才能開始測試。</p>
+      </header>
+      <div class="screen__body stack">
+        <fieldset class="choice-group">
+          <legend class="visually-hidden">產品類型</legend>
+          <p class="choice-group__title">已驗證</p>
+          <label class="choice">
+            <input type="radio" name="pv-domain" value="eduAdmin">
+            <span class="choice__title">校務與教育行政（後台）</span>
+            <span class="status" data-tone="success"><span class="status__dot"></span>可以使用</span>
+            <span class="choice__desc">例如學籍、成績、選課、招生、學童接送等教職員使用的系統。</span>
+          </label>
+          <p class="choice-group__title">尚未驗證</p>
+          <label class="choice">
+            <input type="radio" name="pv-domain" value="propertyHospitality" checked>
+            <span class="choice__title">社區物業與旅宿</span>
+            <span class="status" data-tone="neutral"><span class="status__dot"></span>尚未支援</span>
+            <span class="choice__desc">例如社區管理、住戶與包裹、訂房與櫃台系統。</span>
+          </label>
+          <label class="choice">
+            <input type="radio" name="pv-domain" value="other">
+            <span class="choice__title">其他／不在清單上</span>
+            <span class="status" data-tone="neutral"><span class="status__dot"></span>尚未支援</span>
+            <span class="choice__desc">還沒驗證過的產品類型。</span>
+          </label>
+        </fieldset>
+        <div class="alert" data-tone="warning" role="alert">
+          <svg class="icon" aria-hidden="true"><use href="#i-alert"/></svg>
+          <p class="alert__title">這類產品目前還不能使用</p>
+          <div class="alert__body stack" style="--stack-gap: var(--space-2)">
+            <p>這類產品的畫面還沒有通過驗證。每一類產品都有自己特有的編號（例如社區的戶號），遮蔽可能會漏掉，受測者的個資就會外露。為了保護受測者，目前不提供。</p>
+            <p><strong>可以考慮：</strong></p>
+            <ol>
+              <li>讓受測者全程使用只有假資料的測試帳號。畫面上沒有真實個資時，就不需要遮蔽。</li>
+              <li>請產品方提供這類產品的假畫面，交給專案團隊納入驗證。</li>
+              <li>先測試已驗證類型的產品。</li>
+            </ol>
+          </div>
+        </div>
+      </div>
+      <div class="screen__actions">
+        <button class="btn btn--primary" type="button" disabled>下一步：測試前檢查</button>
+      </div>
+    </section>
+  </div>
+
+  <!-- ================= Host H3 ================= -->
+  <div class="pv-frame">
+    <p class="pv-tag">H3 host · invite</p>
+    <section class="screen" data-screen="invite" aria-labelledby="h3-title">
+      <header class="screen__header">
+        <h1 class="screen__title" id="h3-title" tabindex="-1">把連結傳給受測者<span class="en" lang="en">Send this link to the participant</span></h1>
+        <p class="screen__lead">受測者打開連結後，會先看到隱私說明和本次的產品類型，完成環境檢查後才開始分享。</p>
+      </header>
+      <div class="screen__body stack">
+        <div class="card">
+          <div class="copyfield">
+            <input class="copyfield__input" readonly value="https://example.invalid/#session-placeholder" aria-label="邀請連結">
+            <button class="btn btn--secondary copyfield__btn" type="button">複製連結</button>
+          </div>
+          <p class="fine-print">這個連結只給一位受測者，用在這次測試。連結裡只有工作階段代碼和產品類型，沒有任何畫面內容。</p>
+          <p class="fine-print">下一位受測者需要新的連結，也要重新做一次測試前檢查。</p>
+        </div>
+      </div>
+      <div class="screen__actions">
+        <button class="btn btn--primary" type="button">前往觀看頁，等待受測者</button>
+      </div>
+    </section>
+  </div>
+
+  <!-- ================= Host H2c ================= -->
+  <div class="pv-frame" style="grid-column: 1 / -1">
+    <p class="pv-tag">H2c host · check-review（示意影格只有灰條和遮罩塊；?1 = 不確定框，!1 = 主持人標記的漏遮；uncertainPolicy = keep）</p>
+    <section class="screen screen--wide" data-screen="check-review" aria-labelledby="h2c-title">
+      <header class="screen__header">
+        <div class="cluster" style="justify-content: space-between">
+          <h1 class="screen__title" id="h2c-title" tabindex="-1">逐一檢視每個畫面<span class="en" lang="en">Review each screen</span></h1>
+          <span class="status" data-tone="info"><span class="status__dot"></span>已檢視 2／4</span>
+        </div>
+        <p class="screen__lead">灰色塊是正式測試時會遮住的內容。請找找看有沒有「應該遮、卻沒遮」的假個資，點一下那段文字就能標記。</p>
+      </header>
+      <div class="screen__body review">
+        <ul class="thumbs">
+          <li><button class="thumb" type="button" data-state="ok"><span class="thumb__img"></span><span class="thumb__label">畫面 1<span class="thumb__state">沒有漏遮</span></span></button></li>
+          <li><button class="thumb" type="button" data-state="flagged"><span class="thumb__img"></span><span class="thumb__label">畫面 2<span class="thumb__state">有 1 處漏遮</span></span></button></li>
+          <li><button class="thumb" type="button" data-state="unseen" aria-current="true"><span class="thumb__img"></span><span class="thumb__label">畫面 3<span class="thumb__state">尚未檢視</span></span></button></li>
+          <li><button class="thumb" type="button" data-state="unseen"><span class="thumb__img"></span><span class="thumb__label">畫面 4<span class="thumb__state">尚未檢視</span></span></button></li>
+        </ul>
+        <div class="stack">
+          <figure class="snapshot" aria-label="畫面 3 的遮蔽結果">
+            <div class="snapshot__img pv-mock" style="aspect-ratio: 16 / 9" role="img" aria-label="遮蔽後的影格（示意）">
+              <div class="boundary__line"><span class="skeleton" style="--w:0.3"></span><span class="mask-chip" style="--w:0.2"></span><span class="skeleton" style="--w:0.5"></span></div>
+              <div class="boundary__line"><span class="skeleton" style="--w:0.45"></span><span class="skeleton" style="--w:0.2"></span><span class="skeleton" style="--w:0.35"></span></div>
+              <div class="boundary__line"><span class="skeleton" style="--w:0.55"></span><span class="skeleton" style="--w:0.25"></span></div>
+              <div class="boundary__line"><span class="skeleton" style="--w:0.15"></span><span class="mask-chip" style="--w:0.3"></span><span class="skeleton" style="--w:0.55"></span></div>
+              <div class="boundary__line"><span class="skeleton" style="--w:0.28"></span><span class="skeleton" style="--w:0.72"></span></div>
+              <div class="boundary__line"><span class="skeleton" style="--w:0.6"></span><span class="mask-chip" style="--w:0.15"></span></div>
+            </div>
+            <button class="snapshot__box" type="button" data-kind="uncertain" style="--x:.51; --y:.178; --w:.17; --h:.045" aria-label="系統不確定的內容 1，按下可標記為漏遮"><span class="snapshot__tag">?1</span></button>
+            <button class="snapshot__box" type="button" data-kind="leak" style="--x:.05; --y:.262; --w:.26; --h:.045" aria-label="你標記的漏遮 1，按下可取消"><span class="snapshot__tag">!1</span></button>
+          </figure>
+          <ul class="legend">
+            <li class="legend__item"><span class="legend__swatch" data-kind="mask"></span>會遮住</li>
+            <li class="legend__item"><span class="legend__swatch" data-kind="uncertain"></span>系統不確定</li>
+            <li class="legend__item"><span class="legend__swatch" data-kind="leak"></span>你標記的漏遮</li>
+          </ul>
+          <div class="card">
+            <h2 class="card__title">系統不確定的內容（1）</h2>
+            <div class="finding">
+              <span class="finding__tag">?1</span>
+              <span class="finding__crop pv-mock" style="width: 10rem; height: 2rem; padding: .7rem .5rem"><span class="skeleton" style="display:block; width:100%"></span></span>
+              <div class="finding__body"><span>看起來像：編號或帳號</span></div>
+            </div>
+            <p class="fine-print">正式測試時，這些內容不會被遮住。如果其中有個人資料，請標記為漏遮。</p>
+          </div>
+          <div class="cluster">
+            <button class="btn btn--secondary" type="button">上一個畫面</button>
+            <button class="btn btn--secondary" type="button">這個畫面沒有漏遮</button>
+            <button class="btn btn--secondary" type="button">下一個畫面</button>
+          </div>
+        </div>
+      </div>
+      <div class="alert" data-tone="info">
+        <svg class="icon" aria-hidden="true"><use href="#i-info"/></svg>
+        <p class="alert__body">已驗證的版面類型：表單填寫與編輯（例如結帳、註冊、可編輯表格），以及卡片牆、時間軸、對話泡泡等自由版面。其他版面的結果請特別留意。</p>
+      </div>
+      <div class="screen__actions">
+        <button class="btn btn--primary" type="button" disabled>完成檢視</button>
+      </div>
+    </section>
   </div>
 
   <!-- ================= Viewer waiting ================= -->

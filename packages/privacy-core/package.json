@@ -28,6 +28,10 @@
       "types": "./dist/router/index.d.ts",
       "import": "./dist/router/index.js"
     },
+    "./model": {
+      "types": "./dist/model/index.d.ts",
+      "import": "./dist/model/index.js"
+    },
     "./policy": {
       "types": "./dist/policy/index.d.ts",
       "import": "./dist/policy/index.js"
@@ -42,6 +46,8 @@
     "build": "tsc -p tsconfig.build.json",
     "test": "vitest run",
     "typecheck": "tsc -p tsconfig.json --noEmit",
+    "fingerprint": "node scripts/gen-rules-fingerprint.mjs",
+    "fingerprint:check": "node scripts/gen-rules-fingerprint.mjs --check",
     "vectors:update": "UPDATE_VECTORS=1 vitest run tests/random-vectors.test.ts"
   },
   "devDependencies": {

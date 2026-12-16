@@ -14,23 +14,33 @@ import {
   MaskPlanningError,
   classify,
   compareTiles,
+  explain,
   planMasks,
   toLuma,
+  type Candidate,
+  type Decision,
   type MaskRect,
   type RejectReason,
   type TextBox,
 } from '@anon/privacy-core';
 import { p95 } from '../shared/release-status';
-import { CONFIG } from '../shared/config';
+import { CONFIG, SEMANTIC_MODEL_BUILD } from '../shared/config';
 import { blankColumnFn, createPpOcr, runDet, runRec, splitLongBox, timing, warmup, type PpOcr } from './ppocr';
 import { InitError, classifyInitError } from './init-diag';
 import { INK_DELTA, RecCache, medianBoxHeight } from './rec-cache';
 import { mergeSegments } from './segments';
 import { lineCandidates, unreadableNeighborCandidates } from './lines';
-import { unreadableCandidates } from './unreadable';
+import { isUnreadable, unreadableCandidates } from './unreadable';
+import { maskProbe, spanOutcomes, type ProbeMaskInfo } from './mask-probe';
+import { conservativeCandidates } from './incomplete-failclosed';
+import { REC_SHORT_W, recWidth } from './ppocr';
 import { analysisContext, paintMasks, verifyMasks } from './sanitize';
-import { SELFTEST_TARGETS, drawSelftestScreen } from './selftest-screen';
-import type { FromWorker, ToWorker } from './worker-protocol';
+import { SELFTEST_TARGETS, drawGridScreen, drawSelftestScreen } from './selftest-screen';
+import type { FromWorker, MaskOrigin, ToWorker } from './worker-protocol';
+import { candidatesFromDecisions, maskOrigins } from './semantic/candidates';
+import { KEEP_HEADER, outcomeKind, planSemantic, type ModelCode, type ModelOutcomeKind, type ModelPath, type SemanticOutcome } from './semantic/plan';
+import { SemanticHealth, type HealthEvent } from './semantic/health';
+import { UNBOUND, deviceLost, loadSemantic, maybeInjectDeviceLost, MODEL_FAULT, runSemantic, semanticTiming, SemanticSessionError, settleSemantic, warmupSemantic, type SemanticModel } from './semantic/model';
 
 declare const self: DedicatedWorkerGlobalScope;
 
@@ -42,10 +52,53 @@ let idSeq = 0;
 const nextId = () => `b${++idSeq}`;
 
 /** 上一幀（只在記憶體）：像素與文字框，供整幀未變時沿用。complete = false：有框因 rec 預算被整框遮蔽，不可沿用。 */
-type Cache = { key: string; pixels: Uint8Array; boxes: TextBox[]; complete: boolean };
+type Cache = { key: string; pixels: Uint8Array; boxes: TextBox[]; complete: boolean; notRecognized: Set<string>; incomplete: Incomplete; nonBlankP: Map<string, number> };
+
+/** rec 沒跑完的幀（v8 阻擋項）：'budget' = 有預算內沒送的段落；'nosplit' = 只有找不到切點的框；null = 完整 */
+export type Incomplete = 'budget' | 'nosplit' | null;
+
+/**
+ * 量測建置的 rec 跳過故障注入（VITE_PERF_REC_FAULT=short｜random30:<seed>；halfbudget 在 pipeline 端把預算減半）。
+ * 正式建置整段被移除（check-dist-probe 的 REC_FAULT／rec_fault／random30／halfbudget 標記）。
+ */
+const REC_FAULT: { mode: 'short' } | { mode: 'random'; seed: number } | null = (() => {
+  if (import.meta.env.VITE_PERF_PROBE !== '1') return null;
+  const v = String(import.meta.env.VITE_PERF_REC_FAULT ?? '');
+  if (v === 'short') return { mode: 'short' };
+  const m = /^random30:(\d+)$/.exec(v);
+  return m ? { mode: 'random', seed: Number(m[1]) } : null;
+})();
+let faultFrame = 0;
+/** 自我檢測期間不注入故障（自我檢測要求讀不出字的框 = 0，故障只用在分享中的影格） */
+let inSelftest = false;
+/** 固定 seed 的雜湊亂數（mulberry32 的一步），[0, 1) */
+function faultRand(seed: number, frame: number, i: number): number {
+  let t = (seed ^ Math.imul(frame, 0x9e3779b1) ^ Math.imul(i + 1, 0x85ebca6b)) >>> 0;
+  t = Math.imul(t ^ (t >>> 15), t | 1);
+  t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+  return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+}
 let cache: Cache | null = null;
 const recCache = new RecCache();
 let lastBoxes: TextBox[] = []; // 只在量測建置使用（合成畫面除錯）
+
+/**
+ * 語意模型（ADR-013 補充 E；功能旗標 CONFIG.semanticModel）。
+ * - semantic：載入並驗證成功的模型。
+ * - semanticSessionFailClosed：工作階段層級失敗且 CONFIG.semanticSessionFailure = 'failclosed' → 每一幀 fail-closed。
+ * - 旗標開啟時，模型沒有就緒（init-semantic 尚未成功）就不可能分析影格：analyze 一律整幀 fail-closed。
+ */
+let semantic: SemanticModel | null = null;
+let semanticSessionFailClosed = false;
+let framesAnalyzed = 0;
+/** ADR-015：分享中（useCache = true）的恢復與升級；自檢不計 */
+const health = new SemanticHealth();
+/** ADR-015 事件分類：預算跳過不算失敗（不開始也不清除 T_escalate 計時）。 */
+function healthEvent(o: SemanticOutcome): HealthEvent {
+  if (o.kind === 'ok') return 'success';
+  return o.code === 'MODEL_SKIPPED_BUDGET' ? 'neutral' : 'failure';
+}
+const classifyTiming = { classify: 0, model: 0, failclosed: 0 };
 
 function post(m: FromWorker, transfer: Transferable[] = []): void {
   self.postMessage(m, transfer);
@@ -79,10 +132,25 @@ type Analysis = {
   unreadable: number;
   /** rec 時間預算內來不及辨識、整框遮蔽的 det 框數（ADR-005 補充 B；incremental 為 0） */
   budgetMasked: number;
+  incomplete: Incomplete;
+  skippedBoxes: number;
+  conservativeBoxes: number;
   /** 這一幀的 det 框數 */
   boxCount: number;
   /** 本次有跑 det（整頁分析）時才有：中位框高，行數 < 8 為 null（ADR-013 §7） */
   medianBoxH?: number | null;
+  /** 語意模型：旗標關閉時為 off */
+  modelPath: ModelPath;
+  modelTruncated: number;
+  modelCode?: ModelCode;
+  /** 量測建置：每個遮罩的來源（與 masks 同序） */
+  origins?: MaskOrigin[][];
+  /** 量測建置：模型本身的結果與 ADR-015 的累計失敗時間 F_now */
+  modelOutcome?: ModelOutcomeKind;
+  escalateFailMs?: number;
+  /** 量測建置：視窗內理由是 <unk> 的框數、其中逐框遮蔽的框數 */
+  unkBoxes?: number;
+  unkMasked?: number;
 };
 
 /** PP-OCR 整頁：det → rec（沿用相同裁切的結果）→ TextBox（chars 不填：CTC 位置估不準，planMasks 退回遮整框）。 */
@@ -93,39 +161,105 @@ async function recognize(
   h: number,
   useCache: boolean,
   deadline: number,
-): Promise<{ boxes: TextBox[]; recomputed: number; segments: number; budgetMasked: number }> {
+): Promise<{ boxes: TextBox[]; recomputed: number; segments: number; budgetMasked: number; notRecognized: Set<string>; incomplete: Incomplete; nonBlankP: Map<string, number> }> {
   if (!ocr || !rawCanvas) throw new Reject('PIPELINE_FAULT', true);
   const o = ocr;
   const src = rawCanvas;
   // 整行長框切段只為了 rec 不壓縮（ppocr.ts splitLongBox）；辨識後同一個 det 框的段落合併回一個 TextBox 再 classify（segments.ts）
+  // 同一個 ORT wasm 實例一次只能有一個 run：先等前一幀逾時後仍在跑的語意推論（model.ts settleSemantic）
+  if (SEMANTIC_MODEL_BUILD) await settleSemantic(semantic);
   const plans = (await runDet(o, px, w, h)).map((b) => ({ b, split: splitLongBox(b, blankColumnFn(luma, w, b), blankColumnFn(luma, w, b, INK_DELTA)) }));
   const segs = plans.flatMap((p) => p.split?.segs ?? []);
   // ADR-005 補充 B：超過 deadline 的批次不送，那些段落回傳 null → 所屬 det 框整框遮蔽
   const rec = (miss: typeof segs) => runRec(o, src, miss, deadline);
+  const tRec = performance.now();
+  const skipped0 = timing.recSkipped;
   const { results, recomputed } = useCache
     ? await recCache.resolve(px, w, segs, rec, luma)
     : await rec(segs).then((r) => ({ results: r, recomputed: r.filter(Boolean).length }));
+  // 量測建置的 rec 跳過故障注入（PM 12-16）：被選中的段落結果設成 null，之後和真實預算完全同一條路（mergeSegments → notRecognized → G0 → (b)）
+  if (import.meta.env.VITE_PERF_PROBE === '1' && REC_FAULT && !inSelftest) {
+    faultFrame++;
+    segs.forEach((sg, i) => {
+      if (REC_FAULT.mode === 'short' ? recWidth(sg) <= REC_SHORT_W : REC_FAULT.mode === 'random' && faultRand(REC_FAULT.seed, faultFrame, i) < 0.3) results[i] = null;
+    });
+  }
   const boxes: TextBox[] = [];
-  if (import.meta.env.VITE_PERF_PROBE === '1') lastBoxes = boxes;
+  if (import.meta.env.VITE_PERF_PROBE === '1') {
+    lastBoxes = boxes;
+    const t = performance.now();
+    probeRec = { recMs: Math.round(t - tRec), segs: segs.length, skipped: timing.recSkipped - skipped0, leftMs: Number.isFinite(deadline) ? Math.round(deadline - t) : -1 };
+  }
   let k = 0;
   let budgetMasked = 0;
+  let anyBudget = false;
+  const notRecognized = new Set<string>();
+  const nonBlankP = new Map<string, number>();
+  if (import.meta.env.VITE_PERF_PROBE === '1') boxWhy.clear();
   for (const p of plans) {
     const n = p.split?.segs.length ?? 0;
     const part = results.slice(k, k + n);
-    if (part.some((r) => r === null)) budgetMasked++;
+    const budget = part.some((r) => r === null);
+    if (budget) budgetMasked++;
     // 讀不出字、預算內沒辨識到、或找不到可切的背景欄（split = null）的框也保留：之後以 unknown_sensitive 整框遮蔽（unreadable.ts）
-    boxes.push(mergeSegments(nextId(), p.b, p.split, part));
+    const tb = mergeSegments(nextId(), p.b, p.split, part);
+    boxes.push(tb);
+    // 幾何放行 G2b：各段 CTC 軟證據取最大（有段沒跑的框屬於 notRecognized，G0 先擋）
+    if (part.length && part.every((r) => r && r.nonBlankP !== undefined)) nonBlankP.set(tb.id, Math.max(...part.map((r) => r!.nonBlankP!)));
+    // rec 沒有真的跑過（找不到切點、預算內沒送）：這些框是整幀 fail-closed (b2) 的錨點（incomplete-failclosed.ts）
+    if (!p.split || budget) notRecognized.add(tb.id);
+    if (budget) anyBudget = true;
+    // 量測建置：讀不出來的原因（usability 診斷，PM 12-16）
+    if (import.meta.env.VITE_PERF_PROBE === '1' && isUnreadable(tb))
+      boxWhy.set(tb.id, !p.split ? 'REC_NO_SPLIT' : budget ? 'REC_BUDGET' : tb.text.trim() === '' ? 'REC_EMPTY' : 'REC_LOW_CONF');
     k += n;
   }
-  return { boxes, recomputed, segments: segs.length, budgetMasked };
+  const incomplete: Incomplete = anyBudget ? 'budget' : notRecognized.size ? 'nosplit' : null;
+  return { boxes, recomputed, segments: segs.length, budgetMasked, notRecognized, incomplete, nonBlankP };
 }
 
+/**
+ * 逾時後推論還在跑（m.inflight）：通知主執行緒 busy，結束時再通知 settled。同一個 inflight 只通知一次。
+ * stall guard 終止時主執行緒據此記 SEMANTIC_INFERENCE_OVERRUN（ADR-015）。
+ */
+let watchedInflight: Promise<unknown> | null = null;
+function watchInflight(): void {
+  const p = semantic?.inflight;
+  if (!p || p === watchedInflight) return;
+  watchedInflight = p;
+  post({ type: 'semantic-inflight', busy: true });
+  const done = () => {
+    if (watchedInflight !== p) return;
+    watchedInflight = null;
+    post({ type: 'semantic-inflight', busy: false });
+  };
+  p.then(done, done);
+}
+
+/** 量測建置：probeBoxes 的一列 [x, y, w, h, text, fontPx（classify 實際用的值）, rec confidence]（QA／AI 科學家 12-16：Node 預檢對齊） */
+const probeBoxRow = (b: TextBox): (number | string)[] => [b.rect.x, b.rect.y, b.rect.w, b.rect.h, b.text, b.fontPx, b.confidence];
+/** 量測建置：這一幀 rec 的用量（Retina 診斷，PM 12-16）；incremental 幀沒有 rec，為 undefined */
+let probeRec: { recMs: number; segs: number; skipped: number; leftMs: number } | undefined;
+/** 量測建置：讀不出來的框的原因（REC_NO_SPLIT／REC_BUDGET／REC_EMPTY／REC_LOW_CONF），以框 id 為鍵。 */
+const boxWhy = new Map<string, string>();
+/** 量測建置：每個遮罩的理由代碼與逐框特徵（__anonMasks 的第 6、7 欄；mask-probe.ts）。 */
+let probeInfo: ProbeMaskInfo[] | undefined;
+
 /** 對一張來源影像做完整分析與遮蔽。useCache=false 時一律整頁且不更新快取（自檢用）。 */
-async function analyze(source: CanvasImageSource, w: number, h: number, dpiScale: number, useCache: boolean, deadline = Infinity): Promise<Analysis> {
+async function analyze(
+  source: CanvasImageSource,
+  w: number,
+  h: number,
+  dpiScale: number,
+  useCache: boolean,
+  deadline = Infinity,
+  modelDeadline = Infinity,
+): Promise<Analysis> {
   if (!ocr) throw new Reject('PIPELINE_FAULT', true);
   if (!(w > 0 && h > 0)) throw new Reject('SOURCE_ERROR', true);
   rawCanvas = sized(rawCanvas, w, h);
   outCanvas = sized(outCanvas, w, h);
+  if (import.meta.env.VITE_PERF_PROBE === '1') probeRec = undefined;
   const rctx = ctx2d(rawCanvas);
   rctx.drawImage(source, 0, 0);
 
@@ -138,6 +272,9 @@ async function analyze(source: CanvasImageSource, w: number, h: number, dpiScale
   let medianBoxH: number | null | undefined;
   let luma: Uint8Array;
   let budgetMasked = 0;
+  let notRecognized = new Set<string>();
+  let incomplete: Incomplete = null;
+  let nonBlankP = new Map<string, number>();
   try {
     const d = rctx.getImageData(0, 0, w, h).data;
     pixels = new Uint8Array(d.buffer, d.byteOffset, d.byteLength);
@@ -149,37 +286,112 @@ async function analyze(source: CanvasImageSource, w: number, h: number, dpiScale
       mode = 'incremental';
       ocrFraction = 0;
       boxes = cache.boxes;
+      notRecognized = cache.notRecognized;
+      incomplete = cache.incomplete;
+      nonBlankP = cache.nonBlankP;
     } else {
       if (!useCache || cache?.key !== key) recCache.clear();
       const r = await recognize(pixels, luma, w, h, useCache, deadline);
       boxes = r.boxes;
       budgetMasked = r.budgetMasked;
+      notRecognized = r.notRecognized;
+      incomplete = r.incomplete;
+      nonBlankP = r.nonBlankP;
       ocrFraction = r.segments ? r.recomputed / r.segments : 1; // 重新辨識的 rec 段落比例（段落數 ≥ det 框數）
       medianBoxH = medianBoxHeight(boxes);
     }
-  } catch {
+  } catch (e) {
     cache = null; // 下一幀整頁重跑
     recCache.clear();
+    if (import.meta.env.VITE_PERF_PROBE === '1') console.error('[analysis] recognize failed', e);
     throw new Reject('ANALYSIS_FAILED');
   } finally {
     rctx.fillRect(0, 0, w, h); // 用完即覆蓋原始像素（快取的像素副本只用於下一幀比對）
   }
 
   let masks: MaskRect[];
+  let conservative: Candidate[] = [];
+  let conservativeAdded = 0;
   let unreadableCount = 0;
+  let modelPath: ModelPath = 'off';
+  let modelTruncated = 0;
+  let unkBoxes = 0;
+  let unkMaskedIds: string[] = [];
+  let modelCode: ModelCode | undefined;
+  let origins: MaskOrigin[][] | undefined;
+  let probeOutcome: ModelOutcomeKind | undefined;
+  let probeFailMs: number | undefined;
   try {
     // 每一幀都對整頁文字框做完整判斷
-    const unreadable = unreadableCandidates(boxes);
-    unreadableCount = unreadable.length;
     // 逐框 classify ＋ 行片段 classify（跨 det 框的號碼，lines.ts）；planMasks 會合併重疊遮罩
     const pageCtx = analysisContext(w, h, dpiScale);
-    const cands = [...classify(boxes, pageCtx), ...lineCandidates(boxes, pageCtx), ...unreadable, ...unreadableNeighborCandidates(boxes)];
+    let t = performance.now();
+    let ruleCands: Candidate[];
+    let semanticCands: Candidate[] = [];
+    if (SEMANTIC_MODEL_BUILD) {
+      // 模型的 rule／rid 特徵要 explain() 的完整判定；規則候選由同一份判定導出（和 classify() 相同，見 candidates.ts）
+      const { decisions } = explain(boxes, pageCtx);
+      ruleCands = candidatesFromDecisions(decisions);
+      classifyTiming.classify += performance.now() - t;
+      t = performance.now();
+      const byId = new Map<string, Decision>(decisions.map((d) => [d.boxId, d]));
+      let outcome: SemanticOutcome;
+      if (semanticSessionFailClosed) outcome = { kind: 'failed', code: 'MODEL_SESSION_FAILCLOSED' };
+      else if (!semantic) outcome = { kind: 'failed', code: 'MODEL_ERROR' };
+      else outcome = await runSemantic(semantic, boxes, byId, w, h, modelDeadline, useCache);
+      if (outcome.kind === 'failed' && outcome.code === 'MODEL_TIMEOUT') watchInflight();
+      probeOutcome = outcomeKind(outcome);
+      if (useCache) {
+        const tDone = performance.now();
+        const verdict = health.record(healthEvent(outcome), tDone);
+        probeFailMs = Math.round(health.failNowMs(tDone));
+        if (verdict === 'escalate') {
+          post({ type: 'fatal', diag: 'SEMANTIC_PERSISTENT_FAILURE' });
+          throw new Reject('ANALYSIS_FAILED', true);
+        }
+        if (verdict === 'b' && outcome.kind === 'ok') outcome = { kind: 'failed', code: 'MODEL_RECOVERING', truncated: outcome.truncated ?? 0 };
+      }
+      classifyTiming.model += performance.now() - t;
+      t = performance.now();
+      const plan = planSemantic(boxes, byId, outcome, semantic?.threshold ?? 1, KEEP_HEADER);
+      classifyTiming.failclosed += performance.now() - t;
+      semanticCands = plan.candidates;
+      modelPath = plan.path;
+      modelTruncated = outcome.truncated ?? plan.truncated;
+      unkBoxes = plan.unkBoxes;
+      unkMaskedIds = plan.unkMaskedIds;
+      if (plan.code) modelCode = plan.code;
+    } else {
+      ruleCands = classify(boxes, pageCtx);
+      classifyTiming.classify += performance.now() - t;
+    }
+    // 讀不出字的框：一律整框遮（幾何放行經 PM 12-16 裁定不合併；程式留在 scratch 當紀錄）
+    const unreadable = unreadableCandidates(boxes);
+    unreadableCount = unreadable.length;
+    const lineCands = lineCandidates(boxes, pageCtx);
+    const neighborCands = unreadableNeighborCandidates(boxes);
+    // (b) 保守遮蔽（v8 阻擋項）：沒跑完的幀一定帶，和其他候選走同一次 planMasks／verifyMasks
+    conservative = incomplete ? conservativeCandidates(boxes, notRecognized) : [];
+    if (conservative.length) {
+      // 探針與 perf 的 conservativeAdded：(b) 真正多遮的框數＝框數 − 原本就有整框候選的框（只有 span 的框算多遮）
+      const whole = new Set([...ruleCands, ...lineCands, ...unreadable, ...neighborCands, ...semanticCands].filter((c) => c.span === undefined).map((c) => c.boxId));
+      conservativeAdded = conservative.filter((c) => !whole.has(c.boxId)).length;
+    }
+    const extra = [...lineCands, ...unreadable, ...neighborCands, ...conservative];
+    const cands = [...ruleCands, ...extra, ...semanticCands];
     // contracts v0.8／ADR-010：帶 luma → planMasks 以 refineToInk 校正框到真實字形
     masks = planMasks(boxes, cands, dpiScale, { width: w, height: h }, { luma });
+    if (import.meta.env.VITE_PERF_PROBE === '1') {
+      origins = maskOrigins(masks, { rule: ruleCands, extra, semantic: semanticCands, unkIds: new Set(unkMaskedIds) });
+      const spanOutcome = spanOutcomes(boxes, cands, luma, { width: w, height: h });
+      probeInfo = maskProbe(masks, boxes, { rule: ruleCands, line: lineCands, unreadable, neighbor: neighborCands, semantic: semanticCands, unkIds: new Set(unkMaskedIds), spanOutcome, nonBlankP }, boxWhy);
+    }
   } catch (e) {
     cache = null;
     // 候選無法定位：不能放行，也不能靠重試解決 → fatal（依架構 §5 終止）
+    if (e instanceof Reject) throw e; // 語意模型升級為工作階段失敗（ADR-015 T_escalate）
     if (e instanceof MaskPlanningError && e.code === 'UNLOCATABLE_CANDIDATE') throw new Reject('UNLOCATABLE', true);
+    if (import.meta.env.VITE_PERF_PROBE === '1') console.error('[analysis] classify/plan failed', e);
     throw new Reject('ANALYSIS_FAILED');
   }
 
@@ -191,8 +403,29 @@ async function analyze(source: CanvasImageSource, w: number, h: number, dpiScale
     cache = null;
     throw new Reject('INCOMPLETE');
   }
-  if (useCache) cache = { key, pixels, boxes, complete: budgetMasked === 0 };
-  return { bitmap: outCanvas.transferToImageBitmap(), masks, mode, ocrFraction, unreadable: unreadableCount, budgetMasked, boxCount: boxes.length, ...(medianBoxH !== undefined ? { medianBoxH } : {}) };
+  if (useCache) cache = { key, pixels, boxes, complete: budgetMasked === 0, notRecognized, incomplete, nonBlankP };
+  framesAnalyzed++;
+  if (SEMANTIC_MODEL_BUILD) maybeInjectDeviceLost(framesAnalyzed);
+  return {
+    bitmap: outCanvas.transferToImageBitmap(),
+    masks,
+    mode,
+    ocrFraction,
+    unreadable: unreadableCount,
+    budgetMasked,
+    incomplete,
+    skippedBoxes: notRecognized.size,
+    conservativeBoxes: conservativeAdded,
+    boxCount: boxes.length,
+    modelPath,
+    modelTruncated,
+    ...(modelCode ? { modelCode } : {}),
+    ...(origins ? { origins } : {}),
+    ...(import.meta.env.VITE_PERF_PROBE === '1' && probeOutcome ? { modelOutcome: probeOutcome } : {}),
+    ...(import.meta.env.VITE_PERF_PROBE === '1' && probeFailMs !== undefined ? { escalateFailMs: probeFailMs } : {}),
+    ...(import.meta.env.VITE_PERF_PROBE === '1' && SEMANTIC_MODEL_BUILD ? { unkBoxes, unkMasked: unkMaskedIds.length } : {}),
+    ...(medianBoxH !== undefined ? { medianBoxH } : {}),
+  };
 }
 
 async function onFrame(m: Extract<ToWorker, { type: 'frame' }>): Promise<void> {
@@ -203,7 +436,8 @@ async function onFrame(m: Extract<ToWorker, { type: 'frame' }>): Promise<void> {
     const noCache = import.meta.env.VITE_PERF_PROBE === '1' && import.meta.env.VITE_PERF_NO_CACHE === '1';
     // rec 預算：主執行緒算好剩餘毫秒數，這裡以收到的時間起算（兩個執行緒的時鐘不必對齊）
     const deadline = m.budgetMs === undefined ? Infinity : t0 + Math.max(0, m.budgetMs);
-    const r = await analyze(bitmap, bitmap.width, bitmap.height, m.dpiScale, !noCache, deadline);
+    const modelDeadline = m.modelBudgetMs === undefined ? Infinity : t0 + Math.max(0, m.modelBudgetMs);
+    const r = await analyze(bitmap, bitmap.width, bitmap.height, m.dpiScale, !noCache, deadline, modelDeadline);
     post(
       {
         type: 'sanitized',
@@ -216,10 +450,23 @@ async function onFrame(m: Extract<ToWorker, { type: 'frame' }>): Promise<void> {
         ocrRowFraction: r.ocrFraction,
         unreadableBoxes: r.unreadable,
         budgetMaskedBoxes: r.budgetMasked,
+        incomplete: r.incomplete,
+        skippedBoxes: r.skippedBoxes,
+        conservativeBoxes: r.conservativeBoxes,
         boxes: r.boxCount,
+        modelPath: r.modelPath,
+        modelTruncated: r.modelTruncated,
+        ...(r.modelCode ? { modelCode: r.modelCode } : {}),
+        ...(r.modelOutcome ? { modelOutcome: r.modelOutcome } : {}),
+        ...(r.escalateFailMs !== undefined ? { escalateFailMs: r.escalateFailMs } : {}),
+        ...(r.unkBoxes !== undefined ? { unkBoxes: r.unkBoxes, unkMasked: r.unkMasked } : {}),
         ...(r.medianBoxH !== undefined ? { medianBoxH: r.medianBoxH } : {}),
-        ...(import.meta.env.VITE_PERF_PROBE === '1' ? { probeBoxes: lastBoxes.map((b) => [b.rect.x, b.rect.y, b.rect.w, b.rect.h, b.text]) } : {}),
-        ...(import.meta.env.VITE_PERF_PROBE === '1' ? { probeMasks: r.masks.map((k) => [k.rect.x, k.rect.y, k.rect.w, k.rect.h]) } : {}),
+        ...(import.meta.env.VITE_PERF_PROBE === '1' ? { probeBoxes: lastBoxes.map(probeBoxRow) } : {}),
+        ...(import.meta.env.VITE_PERF_PROBE === '1' && probeRec ? { probeRec } : {}),
+        // 第 6 欄：理由代碼；第 7 欄：逐框特徵（不含文字）。前 5 欄不變，QA 既有的讀法照常可用
+        ...(import.meta.env.VITE_PERF_PROBE === '1'
+          ? { probeMasks: r.masks.map((k, i) => [k.rect.x, k.rect.y, k.rect.w, k.rect.h, r.origins?.[i] ?? [], probeInfo?.[i]?.reasons ?? [], probeInfo?.[i]?.boxes ?? []]) }
+          : {}),
       },
       [r.bitmap],
     );
@@ -242,17 +489,27 @@ async function selftest(dpiScale: number, runs: number): Promise<void> {
   const ctx = ctx2d(c);
   // 量測建置可改變自檢畫面的字元數以量密集畫面（VITE_PERF_SELFTEST_CHARS=1500）；正式建置一律用預設（約 400）
   const probeChars = import.meta.env.VITE_PERF_PROBE === '1' ? Number(import.meta.env.VITE_PERF_SELFTEST_CHARS) : NaN;
-  const { chars: words, regions } = probeChars > 0 ? drawSelftestScreen(ctx, W, H, probeChars) : drawSelftestScreen(ctx, W, H);
+  // 第八輪：語意模型最壞情況的格子畫面（VITE_PERF_SELFTEST_BOXES=768，VITE_PERF_SELFTEST_KIND=account|text）
+  const probeGrid = import.meta.env.VITE_PERF_PROBE === '1' ? Number(import.meta.env.VITE_PERF_SELFTEST_BOXES) : NaN;
+  const gridKind = import.meta.env.VITE_PERF_SELFTEST_KIND === 'text' ? 'text' : 'account';
+  const { chars: words, regions } =
+    probeGrid > 0 ? drawGridScreen(ctx, W, H, probeGrid, gridKind) : probeChars > 0 ? drawSelftestScreen(ctx, W, H, probeChars) : drawSelftestScreen(ctx, W, H);
   const times: number[] = [];
   let unreadableTotal = 0;
   let covered = true;
   try {
     for (const k of Object.keys(timing) as (keyof typeof timing)[]) timing[k] = 0;
+    for (const k of Object.keys(classifyTiming) as (keyof typeof classifyTiming)[]) classifyTiming[k] = 0;
+    let boxCount = 0;
+    const paths = new Set<string>();
     for (let i = 0; i < runs; i++) {
       const t0 = performance.now();
-      const r = await analyze(c, W, H, dpiScale, false);
+      inSelftest = true;
+      const r = await analyze(c, W, H, dpiScale, false).finally(() => (inSelftest = false));
       times.push(performance.now() - t0);
       unreadableTotal += r.unreadable;
+      boxCount = r.boxCount;
+      paths.add(r.modelCode ?? r.modelPath);
       covered &&= regions.every((g) =>
         r.masks.some(
           (m) => m.rect.x <= g.x + 2 && m.rect.y <= g.y + 2 && m.rect.x + m.rect.w >= g.x + g.w - 2 && m.rect.y + m.rect.h >= g.y + g.h - 2,
@@ -269,7 +526,14 @@ async function selftest(dpiScale: number, runs: number): Promise<void> {
       targets: SELFTEST_TARGETS.length,
       runsMs: times.map((t) => Math.round(t)),
       unreadableBoxes: runs ? Math.round(unreadableTotal / runs) : 0,
-      ...(import.meta.env.VITE_PERF_PROBE === '1' ? { probeTiming: Object.fromEntries(Object.entries(timing).map(([k, v]) => [k, Math.round(v / runs)])), probeBoxes: lastBoxes.map((b) => [b.rect.x, b.rect.y, b.rect.w, b.rect.h, b.text]) } : {}),
+      boxes: boxCount,
+      modelPaths: [...paths].sort(),
+      ...(import.meta.env.VITE_PERF_PROBE === '1'
+        ? {
+            probeTiming: Object.fromEntries(Object.entries({ ...timing, ...classifyTiming }).map(([k, v]) => [k, Math.round(v / runs)])),
+            probeBoxes: lastBoxes.map(probeBoxRow),
+          }
+        : {}),
     });
   } catch (e) {
     post({
@@ -281,6 +545,35 @@ async function selftest(dpiScale: number, runs: number): Promise<void> {
       targets: SELFTEST_TARGETS.length,
     });
   }
+}
+
+/**
+ * 語意模型的載入、驗證與暖機（ADR-013 補充 E）。OCR 的 session 已建立完成後才呼叫（WebGPU session 必須依序建立）。
+ * 工作階段層級失敗：CONFIG.semanticSessionFailure = 'block' → 回報 blocked（S2 擋下分享）；'failclosed' → 每一幀 fail-closed。
+ * 裝置遺失（OCR 與模型共用）一律回報 fatal，主執行緒立即終止。
+ */
+async function initSemantic(): Promise<void> {
+  if (!SEMANTIC_MODEL_BUILD) return;
+  const t0 = performance.now();
+  try {
+    semantic = await loadSemantic(self.location.origin);
+    await warmupSemantic(semantic);
+  } catch (e) {
+    const diag = e instanceof SemanticSessionError ? e.diag : 'SEMANTIC_LOAD_FAILED';
+    const detail = e instanceof SemanticSessionError ? e.detail : 'warmup';
+    if (import.meta.env.VITE_PERF_PROBE === '1') console.error('[analysis] semantic init failed', diag, detail, e);
+    semantic = null;
+    // 量測建置的 mismatch-failclosed：模擬「ADR-015 改成工作階段失敗也只做 fail-closed」
+    const failClosedMode = CONFIG.semanticSessionFailure === 'failclosed' || MODEL_FAULT === 'mismatch-failclosed';
+    semanticSessionFailClosed = failClosedMode;
+    post({ type: 'semantic-error', diag, detail, blocked: !failClosedMode });
+    return;
+  }
+  void deviceLost().then(() => {
+    semantic = null;
+    post({ type: 'fatal', diag: 'SEMANTIC_DEVICE_LOST' });
+  });
+  post({ type: 'semantic-ready', warmupMs: Math.round(performance.now() - t0), ...(UNBOUND ? { unbound: true } : {}) });
 }
 
 self.onmessage = async (e: MessageEvent<ToWorker>) => {
@@ -313,6 +606,9 @@ self.onmessage = async (e: MessageEvent<ToWorker>) => {
       }
       return;
     }
+    case 'init-semantic':
+      await initSemantic();
+      return;
     case 'frame':
       await onFrame(m);
       return;

@@ -239,7 +239,8 @@ function recallList(p: Page): void {
       [plate(r), 'pii_value'],
       // 車主為公司時是組織名稱 → text；個人車主 → pii_value
       r.chance(0.2) ? [r.pick(['駿達物流有限公司', '宏岳營造']), 'text'] : [person(r, p.lang), 'pii_value'],
-      [r.chance(0.85) ? fakeMobile(r) : '—', 'phone'],
+      // 第八輪修正（§N.8.3）：空白格「—」原本也標成 phone；改成和 layouts-a.ts 一樣標 text。亂數的消耗順序不變
+      r.chance(0.85) ? [fakeMobile(r), 'phone'] : ['—', 'text'],
       [dateStr(r), 'text'],
       [r.pick([p.L('已通知', 'Notified'), p.L('已預約', 'Booked'), p.L('已完修', 'Done'), p.L('聯絡不上', 'No answer'), p.L('車輛已過戶', 'Sold')]), 'text'],
       [r.pick(SHOPS), 'text'],

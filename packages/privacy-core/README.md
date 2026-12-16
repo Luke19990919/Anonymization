@@ -16,6 +16,7 @@ pnpm typecheck
 | `src/recording/` | 核心工程師 | 錄影生命週期 reducer（§5.1／§5.2） |
 | `src/router/` | 核心工程師 | risk-router `triage()`（L0–L3 分流，§4.1）與 `compareTiles()`（L1 逐 tile 完整像素比對） |
 | `src/policy/` | AI 科學家 | `classify`、`REASON_CODES`、`PageContext`（目前是保守預設：全部 `unknown_sensitive`） |
+| `src/model/` | 核心工程師 | 語意模型和規則的版本綁定：`verifyModelBinding`、`encodeReasonIds`、`requiredReasonCodes`、`RULES_FINGERPRINT`（自動產生）、`SEMANTIC_REASONS`（ADR-013 補充 E、ADR-015） |
 
 子路徑匯出：`@anon/privacy-core/geometry`、`/gate`、`/recording`、`/router`、`/policy`，以及測試向量 `/test-vectors/*`。
 
@@ -55,6 +56,21 @@ OCR 框可能比實際字形偏移半個字寬（tesseract 實測約 8px），�
   - 有 `ink` 時，沒有 `inkStatus` 的框會先自動校正；已有 `inkStatus` 的框直接使用 `rect`。
   - span 只遮值，必須同時滿足：有 `ink`、校正結果 OK、字元幾何合法，而且每個需要的切點都找到縫隙。否則遮整個（校正後的）框。退回原因新增 `NO_INK_EVIDENCE`、`INK_UNRESOLVED`、`NO_BACKGROUND_GAP`，可用 `resolveInkSourceRegion()` 查詢。
   - **行為變更**：沒有 `ink` 時，span 一律遮整個框。只靠 OCR 字元框決定切點，正是 ADR-010 的漏遮來源。
+
+## 模型和規則的版本綁定（ADR-014 §15、ADR-013 補充 E）
+
+- **規則指紋**（PM 2026-12-16 裁定 (b)）：`explain()`／`classify()` 的 **import 閉包**，從 `src/policy/classify.ts` 出發，跟著所有相對路徑的 import（含 `import type`）走，也就是模型的 rule／rid 特徵實際用到的程式。閉包裡出現非相對路徑的 import、動態 import，或指到 `src/` 以外，腳本直接報錯。路徑相對於 `src/`，依字典序排序；每個檔案一行 `<sha256>  <路徑>`，和 `sha256sum` 的格式相同；指紋是所有行的 sha256（演算法 `sha256-closure-v1`）。產生的檔案列出閉包裡的每一個檔案。
+  - `pnpm fingerprint`：重新產生 `src/model/rulesFingerprint.generated.ts`。**改完 policy/ 一定要跑**，否則 `tests/model-binding.test.ts` 會失敗。
+  - `pnpm fingerprint:check`：只做比對，不一致時失敗。
+  - `node scripts/gen-rules-fingerprint.mjs --json`：輸出指紋，產生 manifest 時用，不要另外重新實作。
+- **執行期驗證** `verifyModelBinding(manifest, { model, tokenizer }, { features, preprocess })`，以下任一項不符就回傳型別化的錯誤碼，呼叫端改走 ADR-015：
+  - 規則指紋、`reasons.ts` 的 sha256；
+  - 理由代碼的涵蓋：每個 `REASON_CODES` 和 `KEEP_REASONS` 的值，都必須在 `reasonVocab` 或 `untrainedReasons`（明確對應到 `<unk>`）其中之一；
+  - 特徵版本；
+  - 前處理（`preprocess`）：`fontPxScale`（網頁端的 det 框高 ÷ k）數值必須相同；`digest`（前端的 PREPROCESS_FINGERPRINT）目前兩邊都有才比對，開旗標之前改成必填（`PREPROCESS_DIGEST_REQUIRED`，ADR-013 補充 E）。不一致時回 `PREPROCESS_MISMATCH`；
+  - 模型檔和 vocab 檔的大小與 sha256。
+- `encodeReasonIds` 遇到不認得的理由就回傳錯誤，不會默默落到 `<unk>`。
+- 本輪不允許「規則改了，只驗證對應關係、不重新訓練」（PM 2026-12-16）。
 
 ## Release gate
 

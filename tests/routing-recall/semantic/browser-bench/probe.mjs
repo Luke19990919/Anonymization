@@ -1,7 +1,11 @@
 // 查 WebGPU EP 是否真的被選用，以及哪些節點退回 CPU（ORT verbose log）。
 import { createRequire } from 'node:module';
+import { resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { serve } from './server.mjs';
-const { chromium } = createRequire('/Users/luke0919/Training/Side Project/Anonymization/tests/privacy-egress/noop.js')('playwright-core');
+// repo 根目錄：本檔在 tests/routing-recall/semantic/browser-bench/，往上四層（可用 REPO 環境變數覆寫）
+const REPO = process.env.REPO ?? resolve(fileURLToPath(new URL('../../../..', import.meta.url)));
+const { chromium } = createRequire(REPO + '/tests/privacy-egress/noop.js')('playwright-core');
 const srv = await serve(4191);
 const browser = await chromium.launch({ executablePath: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', headless: true, args: ['--enable-unsafe-webgpu', '--enable-features=Vulkan,WebGPU', '--use-angle=metal'] });
 for (const model of ['fp32', 'int8']) {

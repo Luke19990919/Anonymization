@@ -71,7 +71,7 @@ getDisplayMedia → OCR → 敏感判斷 → 遮罩  ⇄  信令（Durable Objec
 **CI**：GitHub Actions（`.github/workflows/ci.yml`），每個 PR 執行：
 
 1. **禁止檔案掃描**：影片、截圖、模型權重、金鑰；另檢查設計色票的 WCAG AA 對比，以及 UI 文案與規格一致。
-2. **Node**：`pnpm install --frozen-lockfile` → 隱私外送規則 → 型別檢查 → 測試 → 建置 → 確認建置產物不含 CDN／模型託管網址。
+2. **Node**：`pnpm install --frozen-lockfile` → 隱私外送規則 → 型別檢查 → 測試 → 建置 → 確認建置產物不含 CDN／模型託管網址。web 的 `build` 本身會在最後跑 dist 檢查（資產大小、量測標記 `check-dist-probe`、第三方授權 `collect-licenses --check`），任何一項失敗建置就失敗。
 3. **Rust**：`cargo fmt --check`、`cargo clippy -D warnings`、`cargo test`、`cargo-deny`（授權與漏洞，[ADR-008](../decisions/ADR-008-dependency-and-license-policy.md)）。
 
 所有第三方 Actions 都釘在 commit SHA。
@@ -81,8 +81,11 @@ getDisplayMedia → OCR → 敏感判斷 → 遮罩  ⇄  信令（Durable Objec
 ```bash
 pnpm --filter web build
 node tests/privacy-egress/scripts/check-dist-cdn.mjs apps/web/dist
+pnpm --filter web check:dist
 pnpm --filter signaling exec wrangler deploy --config ../../deploy/staging/wrangler.jsonc
 ```
+
+`check:dist` 在部署前再確認一次 dist 沒有量測用的程式（`VITE_PERF_*`、故障注入），授權文字齊全。**不可以部署任何帶 `VITE_PERF_*` 的量測建置。**
 
 Staging 部署在 Cloudflare Workers，前面有 **Cloudflare Access**（Zero Trust）限制登入，只用於假資料（[ADR-012](../decisions/ADR-012-staging-site-behind-access.md)）。公開上線仍被 ADR-014 擋住。
 

@@ -32,7 +32,13 @@ describe('classify ctx.dpiScale (contracts v0.7)', () => {
     const src = readFileSync(new URL('../src/sender/analysis.worker.ts', import.meta.url), 'utf8');
     expect(src).toMatch(/const pageCtx = analysisContext\(w, h, dpiScale\);/);
     // 逐框 ＋ 行片段（跨 det 框的號碼）＋ 讀不出字 ＋ 讀不出字旁的數字串，全部進 planMasks
-    expect(src).toMatch(/cands = \[\.\.\.classify\(boxes, pageCtx\), \.\.\.lineCandidates\(boxes, pageCtx\), \.\.\.unreadable, \.\.\.unreadableNeighborCandidates\(boxes\)\]/);
+    // 第八輪：規則候選來自 classify（旗標關閉）或同一份 explain 判定（旗標開啟，candidates.ts）；兩者都用 pageCtx
+    expect(src).toMatch(/explain\(boxes, pageCtx\)/);
+    expect(src).toMatch(/ruleCands = classify\(boxes, pageCtx\)/);
+    expect(src).toMatch(/lineCands = lineCandidates\(boxes, pageCtx\)/);
+    expect(src).toMatch(/neighborCands = unreadableNeighborCandidates\(boxes\)/);
+    expect(src).toMatch(/extra = \[\.\.\.lineCands, \.\.\.unreadable, \.\.\.neighborCands, \.\.\.conservative\]/);
+    expect(src).toMatch(/cands = \[\.\.\.ruleCands, \.\.\.extra, \.\.\.semanticCands\]/);
     // contracts v0.8：luma 由 privacy-core 的 toLuma 產生（RGBA），本地版本已刪除
     expect(src).toMatch(/luma = toLuma\(pixels, w, h, 'RGBA'\)/);
     expect(src).toMatch(/planMasks\(boxes, cands, dpiScale, \{ width: w, height: h \}, \{ luma \}\)/);

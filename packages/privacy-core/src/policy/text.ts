@@ -1,35 +1,90 @@
 // 擁有者：AI 科學家（src/policy/）。
 /** 文字正規化、詞彙比對與個資樣式偵測（純函式，不依賴 DOM）。 */
 
+// 第八輪效能（§O）：lower()、compact() 是純函式，但同一框的文字會被每個詞彙表的每個詞重算一次
+// （plain 頁 1500 框：lower 佔 classify 自身時間約 29%，compact 和它的 regex 約 9%）。
+// 快取只在單次 explain()（classify() 經由 explain()）呼叫內有效：進入時建立、離開時丟掉（核心 review：快取存的是
+// 螢幕上的 OCR 原文，不能跨幀留在 worker 裡）。範圍外呼叫 lower()／compact() 就直接算，不快取。結果和不快取時完全相同。
+import type { PiiField } from './lexicon.js';
+
+let lowerCache: Map<string, string> | null = null;
+let compactCache: Map<string, string> | null = null;
+let cacheDepth = 0;
+
+/**
+ * 在 fn 執行期間啟用 lower()／compact() 的快取；巢狀呼叫共用最外層的快取，最外層結束（含拋出例外）時丟掉。
+ * **fn 必須是同步的**（核心 review）：如果 fn 中間 await，兩次呼叫會交錯、共用同一份快取，而且快取會在 fn 真正結束前被丟掉。
+ * 傳入回傳 Promise 的函式在型別上就不允許（參數型別變成 never）。
+ */
+export function withNormCache<T>(fn: T extends PromiseLike<unknown> ? never : () => T): T {
+  if (cacheDepth++ === 0) {
+    lowerCache = new Map();
+    compactCache = new Map();
+  }
+  try {
+    return (fn as () => T)();
+  } finally {
+    if (--cacheDepth === 0) {
+      lowerCache = null;
+      compactCache = null;
+    }
+  }
+}
+
 /** NFKC（全形轉半形）、小寫、全形冒號轉半形。 */
 export function lower(s: string): string {
-  return s.normalize('NFKC').toLowerCase().replace(/[：﹕]/g, ':');
+  let v = lowerCache?.get(s);
+  if (v === undefined) {
+    v = s.normalize('NFKC').toLowerCase().replace(/[：﹕]/g, ':');
+    lowerCache?.set(s, v);
+  }
+  return v;
 }
 
 /** 比對用的緊湊形式：去掉空白、冒號、星號、括號與常見標點。 */
 export function compact(s: string): string {
-  return lower(s).replace(/[\s:*＊()（）\[\]【】.,，、·•\-_/|>＞<]/g, '');
+  let v = compactCache?.get(s);
+  if (v === undefined) {
+    v = lower(s).replace(/[\s:*＊()（）\[\]【】.,，、·•\-_/|>＞<]/g, '');
+    compactCache?.set(s, v);
+  }
+  return v;
+}
+
+/** 只給測試用：目前有沒有快取（範圍外必須是 false）。 */
+export function __normCacheActive(): boolean {
+  return lowerCache !== null || compactCache !== null;
 }
 
 const ASCII_RE = /^[\x00-\x7f]+$/;
-const termReCache = new Map<string, RegExp>();
+/** 詞 → 英文詞的 regex；非 ASCII 的詞（用 compact 子字串比對）記成 null。第八輪：連「是不是 ASCII」也只判一次。 */
+const termReCache = new Map<string, RegExp | null>();
+function termRe(term: string): RegExp | null {
+  let re = termReCache.get(term);
+  if (re === undefined) {
+    if (ASCII_RE.test(term)) {
+      const body = [...term].map((c) => c.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&')).join('[\\s_-]*');
+      re = new RegExp(`(?<![a-z])${body}(?![a-z])`);
+    } else re = null;
+    termReCache.set(term, re);
+  }
+  return re;
+}
 
 /** 詞彙比對：中文用子字串；英文詞彙要求詞邊界（避免 'tel' 命中 'hotel'），詞內可有空白／連字號。 */
 export function hasTerm(text: string, term: string): boolean {
-  if (ASCII_RE.test(term)) {
-    let re = termReCache.get(term);
-    if (!re) {
-      const body = [...term].map((c) => c.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&')).join('[\\s_-]*');
-      re = new RegExp(`(?<![a-z])${body}(?![a-z])`);
-      termReCache.set(term, re);
-    }
-    return re.test(lower(text));
-  }
-  return compact(text).includes(term);
+  const re = termRe(term);
+  return re ? re.test(lower(text)) : compact(text).includes(term);
 }
 
+/** 第八輪：和逐詞呼叫 hasTerm 相同（regex 沒有 g／y 旗標，test 不帶狀態），只是 lower、compact 每次呼叫最多各算一次。 */
 export function findTerm(text: string, terms: readonly string[]): string | undefined {
-  for (const t of terms) if (hasTerm(text, t)) return t;
+  let lo: string | undefined;
+  let co: string | undefined;
+  for (const t of terms) {
+    const re = termRe(t);
+    if (re ? re.test((lo ??= lower(text))) : (co ??= compact(text)).includes(t)) return t;
+  }
   return undefined;
 }
 
@@ -164,6 +219,13 @@ export function detectPatternWide(raw: string, opts: { noLabelIds?: boolean } = 
   if (NO_LABEL_RULES.V && (hasNetworkAddress(t) || (fixed !== t && hasNetworkAddress(fixed)))) return { kind: 'account', reason: 'ACCOUNT_NETWORK_ADDRESS' };
   // 第五輪 X（指引 v3.2 第 1 條）：同框的分機（「分機 6918」「ext. 2231」「（分機 1o83）」）
   if (NO_LABEL_RULES.X && EXT_INLINE_RE.test(fixed)) return { kind: 'phone', reason: 'PHONE_EXTENSION' };
+  // 第八輪 Xg：「Ext:#675」（冒號後再接 #）、「Ext.2231Front desk」（OCR 把後面大寫開頭的英文字黏上來）
+  if (NO_LABEL_RULES.Xg && EXT_INLINE_R8.test(fixed)) return { kind: 'phone', reason: 'PHONE_EXTENSION' };
+  // 第八輪 Vn（指引 v3.5 第 1 條）：VIN、車身／車架號碼、引擎號碼＋值（同框、冒號黏字、OCR 吃掉空白的 VIN1HGCM82633A004352）
+  if (NO_LABEL_RULES.Vn && vinInline(t)) return { kind: 'account', reason: 'ACCOUNT_SHAPE' };
+  // 第八輪 Vs 不在這裡：它在 classify 的最後一步，只把 keep 改成 mask（PM 2026-12-16：結構上只加遮，不改變任何推導）
+  // 第八輪 Mb：「會員／Member」後面接會員編號形狀（會員 SB-318-2056 取消 19:30、會員LF2304718、Host member BB204871Guest pass）
+  if (NO_LABEL_RULES.Mb && memberInline(t)) return { kind: 'account', reason: 'ACCOUNT_SHAPE' };
   // 第五輪 L（指引 v3.2 第 2 條）：卡別＋完整末四碼（「Visa 0953」「信用卡 0953」「Mastercard •• 4410」）
   if (NO_LABEL_RULES.L && CARD_LAST4_INLINE_RE.test(fixed)) return { kind: 'card', reason: 'CARD_LAST4' };
   // 第五輪 N（指引 v3.2 第 3 條）：工作許可、居留許可的函號（「勞動發事字第 1015804217 號」）
@@ -239,6 +301,15 @@ export function detectPatternWide(raw: string, opts: { noLabelIds?: boolean } = 
   if (/passport\s*[:：#]?\s*[A-Z]{0,2}\d{7,9}\b/i.test(fixed)) return { kind: 'id', reason: 'ID_FOREIGN_FORMAT' };
   // 第 9 類形狀的 token 出現在「客戶／會員／病人…」後面，或被引號括住（「C763819」格式不符）
   if (/(?:\b(?:customer|member|patient|student|employee|client)\b|客戶|會員|病人)\s+[A-Z]{1,3}\d{5,9}\b|[「"“'][A-Z]{1,3}\d{6,9}[」"”']/.test(t)) return { kind: 'account', reason: 'ACCOUNT_SHAPE' };
+  // 第八輪 Cd：同上，編號帶連字號（UPDATE customer CU-9701273 field=phone、客戶 CU-2565087）
+  if (NO_LABEL_RULES.Cd && /(?:\b(?:customer|member|patient|student|employee|client)\b|客戶|會員|病人)\s+[A-Z]{1,3}-\d{5,9}\b/i.test(t)) return { kind: 'account', reason: 'ACCOUNT_SHAPE' };
+  // 第八輪 Lf：車隊卡、加油卡＋完整末四碼（第五輪 L 的卡別清單沒有這兩種）
+  if (NO_LABEL_RULES.Lf && FLEET_CARD_LAST4_RE.test(fixed)) return { kind: 'card', reason: 'CARD_LAST4' };
+  // 第八輪 Pn：人名後面括號裡的員編或會員編號（陳涵詩 (ST14-756)、Ryan Lin (EMP-0826)、林淑怡 (ST81…）
+  if (NO_LABEL_RULES.Pn) {
+    const pn = /^(.{2,24}?)\s*[(（]\s*([A-Z]{1,4}\d{0,2}-?\d{2,8})\s*(?:[)）]|…|\.{3}|$)$/.exec(t.trim());
+    if (pn && ((pn[2] as string).match(/\d/g) ?? []).length >= 2 && looksLikeName((pn[1] as string).trim())) return { kind: 'account', reason: 'ACCOUNT_SHAPE' };
+  }
   // 第 9 類（ADR-014 補充 B 第 2 點）：形狀像證件或帳號的獨立字串，不看標籤（1–3 個英文字母接 6–9 位數字）
   const rawWhole = t.trim();
   if (!opts.noLabelIds) {
@@ -283,7 +354,14 @@ export function userToken(tok: string, loose: boolean): boolean {
     const parts = v.split(/[,，。]/) as [string, string];
     return !parts.some((part) => USER_PUNCT_COMMON.test(part) || USER_STOP_WORDS.test(part) || USER_CODE_PARTS.test(part));
   }
+  // 第八輪 Qi：s,liu88、s.liu88（姓的部分不是常見詞或程式碼片段）
+  if (NO_LABEL_RULES.Qi && QI_RE.test(v)) {
+    const last = v.slice(2).replace(/\d+$/, '');
+    return !(USER_PUNCT_COMMON.test(last) || USER_STOP_WORDS.test(last) || USER_CODE_PARTS.test(last));
+  }
   if (/^[a-z]{2,12}\d{2,5}$/.test(v)) return loose;
+  // 第八輪 Ul：明確的登入／操作者線索後面，1–3 個大寫字母接 4–8 碼的員工代號（user=E86678、user=SA7888、user=EMP233689）
+  if (NO_LABEL_RULES.Ul && /^[A-Z]{1,3}\d{4,8}$/.test(v)) return loose;
   // 第七輪 Sn：學生帳號（1 個小寫字母＋6–8 碼，s7594214）只在明確的帳號線索或使用者欄頭下才算（同 loose）
   if (NO_LABEL_RULES.Sn && /^[a-z]\d{6,8}$/.test(v)) return loose;
   return loose && /^[a-z]{3,12}$/.test(v);
@@ -299,7 +377,11 @@ const LOG_USER_CUES: ReadonlyArray<readonly [RegExp, boolean]> = [
   // 「建單人員 ops_liu02」「覆核者 lin.yc」：中文的「…人員／…者」後面直接接帳號（只接受明確的帳號形狀，不接受純小寫字）
   [/[\u4e00-\u9fff]{1,4}(?:人員|者)\s*[:：]?\s*([a-z][A-Za-z0-9._\\-]{2,40})/g, false],
 ];
-const LOG_USER_LEAD_RE = /^\s*(?:\[[^\]]{1,24}\]\s*)?([a-z][a-z0-9._]{1,20})\s*(?:登入|登出|修改|重設|新增|刪除|將|匯出|匯入|檢視|下載|核准|駁回|停用|啟用|建立|更新|上傳|指派|加入|移除|調閱|列印|撤銷|退回|已)/;
+/** 第八輪 Ug：前面緊接大寫字母的 user=／uid=／login=（不用 /i：大寫開頭的 User= 前面是小寫字母時，例如 SuperUser=，不算）。 */
+const LOG_USER_CUE_GLUED = /(?<=[A-Z])(?:user(?:name)?|uid|login)\s*=\s*["'「]?([A-Za-z][A-Za-z0-9._\\-]{1,40})/g;
+/** 第八輪 Qi：1 個小寫字母＋分隔（逗號、全形逗號、句號、點）＋3–10 個小寫字母＋1–4 碼數字。 */
+const QI_RE = /^[a-z][,，。.][a-z]{3,10}\d{1,4}$/;
+const LOG_USER_LEAD_RE =/^\s*(?:\[[^\]]{1,24}\]\s*)?([a-z][a-z0-9._]{1,20})\s*(?:登入|登出|修改|重設|新增|刪除|將|匯出|匯入|檢視|下載|核准|駁回|停用|啟用|建立|更新|上傳|指派|加入|移除|調閱|列印|撤銷|退回|已)/;
 
 /**
  * 第六輪 J：OCR 把 token 之間的窄空白吃掉時（「8471.30.00tsai,jh」「huang,mh交換器」「HS8517.62.00user=tsai.jh」），
@@ -359,9 +441,16 @@ function logUserAccountWhole(raw: string): boolean {
   if (/^[a-z]{2}[a-z0-9]{0,11}[._][a-z][a-z0-9]{0,11}(?:[._][a-z0-9]{1,8})?$/.test(whole) && userToken(whole, false)) return true;
   // 第六輪 Q：分隔點被 OCR 讀成逗號、全形逗號或句號（tsai,jh）：整框只有它（條件見 userToken）
   if (NO_LABEL_RULES.Q && /^[a-z]{2,12}[,，。][a-z]{1,3}$/.test(whole) && userToken(whole, false)) return true;
+  // 第八輪 Qi：名字縮寫＋分隔＋姓＋數字（s,liu88、s.liu88；Q 的點被讀成逗號，但開頭只有 1 個字母）：整框只有它
+  if (NO_LABEL_RULES.Qi && QI_RE.test(whole) && userToken(whole, false)) return true;
   for (const [re, loose] of LOG_USER_CUES) {
     re.lastIndex = 0;
     for (let m = re.exec(t); m; m = re.exec(t)) if (userToken(m[1] as string, loose)) return true;
+  }
+  // 第八輪 Ug：user=、uid=、login= 黏在大寫字串後面（OCR 吃掉空白的「HSuser=tsai.jh」；原本的線索要求 \buser）
+  if (NO_LABEL_RULES.Ug) {
+    LOG_USER_CUE_GLUED.lastIndex = 0;
+    for (let m = LOG_USER_CUE_GLUED.exec(t); m; m = LOG_USER_CUE_GLUED.exec(t)) if (userToken(m[1] as string, true)) return true;
   }
   const lead = LOG_USER_LEAD_RE.exec(t);
   return !!lead && userToken(lead[1] as string, true);
@@ -397,9 +486,278 @@ export function hasNetworkAddress(t: string): boolean {
 
 /** 同框分機：「分機 6918」「ext. 2231」「Extension: 21」「02-2345-6789 轉 123」。「x30」「X12」（數量、型號）不算。 */
 const EXT_INLINE_RE = /(?:分機|\bext\b\.?|\bextension\b|(?<=\d)\s*轉)\s*(?:no\.?|號碼)?\s*[:：#]?\s*(?=(?:[OolISBZ]*\d){2})[\dOolISBZ]{2,6}(?![\dA-Za-z]|[/.-]\d)/i;
+/**
+ * 第八輪 Xg：同上，另外接受冒號後再接 #（Ext:#675），以及值後面黏著「大寫開頭、接小寫」的英文字（Ext.2231Front desk）。
+ * 不用 /i：值後面的字要分大小寫（2231Front 算，2231F、2231x、x30 不算）；標籤部分自己列出大小寫。
+ */
+const EXT_INLINE_R8 = /(?:分機|(?<![A-Za-z])(?:[Ee]xt|EXT|[Ee]xtension|EXTENSION)(?![A-Za-z])\.?)\s*(?:[Nn]o\.?|NO\.?|號碼)?\s*[:：]?\s*#?\s*(?=(?:[OolISBZ]*\d){2})[\dOolISBZ]{2,6}(?![\da-z]|[A-Z](?![a-z])|[/.-]\d)/;
+
+/**
+ * 第八輪 Vn：VIN／車身號碼／車架號碼／引擎號碼的線索詞，後面接值（可有 No.、#、冒號、開頭的刪節號；可以黏字）。
+ * 英文的 VIN 只認大寫（Vin 可能是人名），後面不能接小寫字（Vinyl）。值的後面可以黏中文或「大寫開頭、接小寫」的英文字。
+ */
+const VIN_CUE_RE = /(?:(?<![A-Za-z])(?:VIN|V\.I\.N\.?)(?![a-z])|車輛識別號?碼|車身號碼?|車架號碼?|車身碼|引擎號碼?|底盤號碼?|(?<![A-Za-z])(?:[Ee]ngine|ENGINE|[Cc]hassis|CHASSIS|[Ff]rame|FRAME)\s?(?:[Nn]o\.?|NO\.?|#|[Nn]umber|NUMBER))\s*(?:[Nn]o\.?|NO\.?|#)?\s*[:：#]?\s*(?:…|\.{2,3}|⋯)?\s*([A-Z0-9][A-Z0-9-]{4,19})(?![a-z0-9]|[A-Z](?![a-z]))/g;
+/** VIN（或引擎號碼）的值：去掉連字號後 6–20 個英數字、至少 4 個數字（完整 17 碼，或水平捲動後只剩的後段 KF317562）。 */
+export function vinRunValue(run: string): boolean {
+  const c = run.replace(/-/g, '');
+  if (c.length < 6 || c.length > 20 || (c.match(/\d/g) ?? []).length < 4) return false;
+  // 沒有英文字母的值（後段只剩數字：793512047）：不能有連字號（日期 2026-11-13、電話 0912-345-678 不算），至少 8 碼
+  if (!/[A-Z]/.test(c)) return !/-/.test(run) && c.length >= 8;
+  return true;
+}
+/** v8 Vs：整框就是一個 VIN（不靠標籤）。O／Q→0、I／L→1、S→5 只在第 13–17 碼換（序號段）。 */
+export function vinStandalone(raw: string): boolean {
+  let t = raw.normalize('NFKC').trim().replace(/^[#:：\s]+|[.,;:：\s]+$/g, '');
+  // v8 修正（核心 2026-12-16）：rec 在值中間多切出單一空白（最多 2 處，「1HGCM 82633A 004352」），接回來剛好 17 碼才判斷
+  if (/^[A-Za-z0-9]+(?: [A-Za-z0-9]+){1,2}$/.test(t) && t.replace(/ /g, '').length === 17) t = t.replace(/ /g, '');
+  // v8 修正（核心 2026-12-16）：第 1 碼的 1 被 OCR 讀成 I 或小寫 l（「IHGCM82633A004352」）
+  if (/^[Il]/.test(t)) t = `1${t.slice(1)}`;
+  if (!/^[A-Za-z0-9]{17}$/.test(t) || (t.match(/[a-z]/g) ?? []).length > 3 || (t.match(/[A-Z]/g) ?? []).length < 2) return false;
+  const u = t.toUpperCase();
+  const tail = u.slice(12).replace(/[OQ]/g, '0').replace(/[IL]/g, '1').replace(/S/g, '5');
+  if (!/^\d{5}$/.test(tail)) return false;
+  const head = u.slice(0, 11);
+  if ((head.match(/[A-Z]/g) ?? []).length < 2 || !/[A-Z]/.test(u.slice(3, 11)) || /^[0OIQ]/.test(u)) return false;
+  if (/(?:19|20)\d{2}(?:0[1-9]|1[0-2])(?:[0-2]\d|3[01])/.test(u)) return false; // 交易、訂單編號（TXN20261216000123）
+  return (u.match(/\d/g) ?? []).length >= 5;
+}
+/** v8 Vh：VIN 情境裡值的候選：去掉開頭的 No.／#／冒號／刪節號，依序接上被單一空白切開的英數段（最多 4 段、20 字）。 */
+function vinCandidates(rest: string): string[] {
+  const s = rest.normalize('NFKC').replace(/^\s*(?:no\.?|#)?\s*[:：#]?\s*(?:…|\.{2,3}|⋯)?\s*/i, '');
+  const out: string[] = [];
+  let acc = '';
+  const toks = s.split(/ (?=\S)/);
+  for (let k = 0; k < Math.min(4, toks.length); k++) {
+    const tk = toks[k] as string;
+    const m = /^[A-Za-z0-9][A-Za-z0-9-]*/.exec(tk);
+    if (!m) break;
+    acc += m[0];
+    if (acc.length > 20) break;
+    if (k === 0 || acc.length >= 10) out.push(acc);
+    if (m[0].length !== tk.length) break;
+  }
+  return out;
+}
+/** v8 Vh：VIN 情境（欄頭、標籤旁、線索詞後）的值：轉大寫、接回空白後照 vinRunValue；截斷的前段（4–16 個英數字＋刪節號、含數字）也算。 */
+export function vinRunLoose(rest: string): boolean {
+  if (vinCandidates(rest).some((c) => (c.match(/[a-z]/g) ?? []).length <= 3 && vinRunValue(c.toUpperCase()))) return true;
+  return /^\s*(?:no\.?|#)?\s*[:：#]?\s*[A-Za-z0-9]{4,16}(?:…|\.{2,3}|⋯)/i.test(rest.normalize('NFKC')) && /\d/.test(rest) && /[A-Za-z]/.test(rest.replace(/^\s*no\.?/i, ''));
+}
+const VIN_CUE_LOOSE_RE = /(?:(?<![A-Za-z])(?:VIN|V[Il1|]N|V\.I\.N\.?)(?![a-z])|車輛識別號?碼|車身號碼?|車架號碼?|車身碼|引擎號碼?|底盤號碼?|(?<![A-Za-z])(?:[Ee]ngine|ENGINE|[Cc]hassis|CHASSIS|[Ff]rame|FRAME)\s?(?:[Nn]o\.?|NO\.?|#|[Nn]umber|NUMBER))/g;
+export function vinInline(t: string): boolean {
+  if (vinInlineStrict(t)) return true;
+  if (!NO_LABEL_RULES.Vh) return false;
+  VIN_CUE_LOOSE_RE.lastIndex = 0;
+  for (let m = VIN_CUE_LOOSE_RE.exec(t); m; m = VIN_CUE_LOOSE_RE.exec(t)) if (vinRunLoose(t.slice(m.index + m[0].length))) return true;
+  return false;
+}
+function vinInlineStrict(t: string): boolean {
+  VIN_CUE_RE.lastIndex = 0;
+  for (let m = VIN_CUE_RE.exec(t); m; m = VIN_CUE_RE.exec(t)) if (vinRunValue(m[1] as string)) return true;
+  return false;
+}
+
+/**
+ * 第八輪 Mb：「會員／Member／Host member」後面接會員編號形狀：1–3 個大寫字母（可接 2 碼）＋以連字號分段的數字
+ * （SB-318-2056、S8-318-2056、DR07-51842、PF-482913、LF2304718、BB204871），或 7–12 碼純數字；數字合計至少 5 個。
+ * 「會員 3 人」「會員價 1,200」「Membership」「Member since 2019」都不符合。值後面可以黏中文或大寫開頭的英文字（BB204871Guest）。
+ */
+const MEMBER_CUE_RE = /(?:(?<![A-Za-z])(?:(?:[Hh]ost|HOST|[Mm]ain|MAIN)\s?)?(?:[Mm]ember|MEMBER)(?![a-z])|會員)\s*[:：=#]?\s*([A-Z]{1,3}\d{0,2}(?:-?\d{2,}){1,3}|\d{7,12})(?![\d-]|[a-z]|[A-Z](?![a-z]))/g;
+/** 會員編號的值（同上的形狀，整段）：給 classify.ts 的「會員」標籤、欄頭用。 */
+export function memberIdValue(raw: string): boolean {
+  const t = raw.normalize('NFKC').trim().replace(/^[#:：]\s*/, '');
+  const m = /^([A-Z]{1,3}\d{0,2}(?:-?\d{2,}){1,3}|\d{7,12})(?![\d-]|[a-z]|[A-Z](?![a-z]))/.exec(t);
+  return !!m && ((m[1] as string).match(/\d/g) ?? []).length >= 5;
+}
+// ---------------- 第八輪 Ur：網址裡的敏感片段（PM 2026-12-16） ----------------
+/** 網址的開頭：scheme、www.，或「網域＋/?#:」。 */
+const URL_START_RE = /(?:https?:\/\/|www\.)|(?<![A-Za-z0-9@._%+-])[a-z0-9][a-z0-9-]*(?:\.[a-z0-9-]+)*\.(?:com|net|org|tw|io|app|dev|co|gov|edu|me|info|biz|jp|cn|hk|uk|us)(?=[/?#:])/i;
+/** 查詢參數名稱（小寫、去掉 - _ .）→ 欄位。一般的 id、q、page、ref、utm_* 不在這裡（只看值的形狀）。 */
+const URL_PARAM_FIELD: ReadonlyMap<string, PiiField> = new Map(
+  ([
+    ['email', ['email', 'mail', 'emailaddress', 'useremail']],
+    ['phone', ['phone', 'mobile', 'tel', 'cell', 'cellphone', 'msisdn', 'phonenumber']],
+    ['account', ['user', 'userid', 'uid', 'username', 'login', 'loginid', 'account', 'acct', 'accountid', 'accountno', 'member', 'memberid', 'mid', 'memberno', 'customer', 'customerid', 'custid', 'clientid', 'userno']],
+    ['name', ['name', 'fullname', 'firstname', 'lastname', 'realname', 'nickname']],
+    ['id', ['idno', 'nationalid', 'nid', 'ssn', 'passport', 'passportno', 'idnumber']],
+    ['card', ['card', 'cardno', 'cardnumber', 'pan', 'ccnum']],
+    ['password', ['token', 'accesstoken', 'idtoken', 'refreshtoken', 'auth', 'authtoken', 'authorization', 'code', 'otp', 'session', 'sessionid', 'sid', 'jsessionid', 'phpsessid',
+      'apikey', 'secret', 'password', 'pwd', 'pass', 'passwd', 'sig', 'signature', 'key', 'resettoken']],
+    ['address', ['address', 'addr']],
+  ] as const).flatMap(([f, ns]) => ns.map((n) => [n, f as PiiField] as const)),
+);
+/** 路徑裡「指向一個人」的段落；下一段是編號或帳號時算敏感（/user/12345678、/u/wang_yt）。 */
+const URL_PERSON_SEGMENTS = new Set(['user', 'users', 'u', 'member', 'members', 'account', 'accounts', 'customer', 'customers', 'profile', 'profiles', 'people', 'person', 'client', 'clients', 'uid',
+  'staff', 'employee', 'employees', 'emp', 'student', 'students', 'patient', 'patients']);
+const URL_FIELD_RANK: Record<PiiField, number> = { card: 9, id: 8, password: 7, email: 6, phone: 5, account: 4, name: 3, address: 2, birthday: 1, pii_other: 0 };
+/** whole：span 以外的文字還有個資樣式、人名或密碼 → 不能只遮片段，要遮整框。 */
+export type UrlHit = { field: PiiField; reason?: PatternHit['reason'] | undefined; start: number; end: number; whole?: boolean };
+const urlDecode = (v: string): string => { try { return decodeURIComponent(v.replace(/\+/g, ' ')); } catch { return v; } };
+/** 值本身的形狀：email、電話、證號、卡號（帳號樣式不算：商品、文章編號太常見）。 */
+function urlValueShape(v: string): PatternHit | undefined {
+  const p = detectPattern(urlDecode(v).replace(/(?:…|\.{3})$/, ''));
+  return p && (p.kind === 'email' || p.kind === 'phone' || p.kind === 'id' || p.kind === 'card') ? p : undefined;
+}
+/** 網址的子字串（框裡任何位置）：scheme 或 www. 開頭，或「網域＋/?#:」開頭，到空白為止。 */
+const URL_ANY_RE = /(?:https?:\/\/|www\.)\S+|(?<![A-Za-z0-9@._%+-])[a-z0-9][a-z0-9-]*(?:\.[a-z0-9-]+)*\.(?:com|net|org|tw|io|app|dev|co|gov|edu|me|info|biz|jp|cn|hk|uk|us)(?=[/?#:])\S*/gi;
+/** 網址以外的文字裡的查詢片段（「重設連結 ?token=…」）。 */
+const URL_QUERY_FRAG_RE = /[?&;]([A-Za-z_][\w.-]{0,30})=([^\s&;#]*)/g;
+/** 網址以外的文字裡「指向一個人」的路徑（「個人頁面 /user/48213907」「個人頁面/user/48213907」）。 */
+const URL_PERSON_PATH_RE = /(?<=^|[\s　-鿿＀-￯])\/?(user|users|u|member|members|account|accounts|customer|customers|profile|profiles|people|person|client|clients|uid|staff|employee|employees|emp|student|students|patient|patients)\/([^\s/?#&]+)/gi;
+/** 一般的編號參數（id、no）：只有在路徑最後一段是「人」的時候才算帳號（/staff?id=B10901234）。 */
+const URL_GENERIC_ID_PARAMS = new Set(['id', 'no', 'num', 'number']);
+/** 查詢參數 name=value 的判斷（網址裡、網址外共用）。 */
+function urlKv(name0: string, val: string, personPath: boolean, add: (f: PiiField, a: number, b: number, r?: PatternHit['reason']) => void, v0: number, v1: number): void {
+  const name = name0.toLowerCase().replace(/[-_.]/g, '');
+  if (val.replace(/(?:…|\.{3})$/, '').length < 2) return;
+  const shape = urlValueShape(val);
+  const named = URL_PARAM_FIELD.get(name) ?? (personPath && URL_GENERIC_ID_PARAMS.has(name) ? 'account' : undefined);
+  if (shape) add(shape.kind as PiiField, v0, v1, shape.reason);
+  else if (named) add(named, v0, v1);
+  else if (!name.startsWith('utm') && val.length >= 20 && /^[A-Za-z0-9_\-.%~+=]+$/.test(val) && /[A-Za-z]/.test(val) && /\d/.test(val)) add('password', v0, v1);
+}
+/** v8 Uf：人名路徑段，6 個字以上的詞容許 1 個字元的差異（OCR 吃字：profil、acount、custmer）。 */
+const URL_PERSON_LONG = [...URL_PERSON_SEGMENTS].filter((w) => w.length >= 6);
+function editWithin1(a: string, b: string): boolean {
+  if (Math.abs(a.length - b.length) > 1) return false;
+  let i = 0; let j = 0; let d = 0;
+  while (i < a.length && j < b.length) {
+    if (a[i] === b[j]) { i++; j++; continue; }
+    if (++d > 1) return false;
+    if (a.length > b.length) i++; else if (b.length > a.length) j++; else { i++; j++; }
+  }
+  return d + (a.length - i) + (b.length - j) <= 1;
+}
+function urlPersonSeg(seg: string): boolean {
+  const s = seg.toLowerCase();
+  if (URL_PERSON_SEGMENTS.has(s)) return true;
+  return NO_LABEL_RULES.Uf && s.length >= 5 && /^[a-z]+$/.test(s) && URL_PERSON_LONG.some((w) => editWithin1(s, w));
+}
+/** 一條網址（u 在原文的 base 位置）裡的敏感片段：路徑與查詢字串。 */
+function urlScan(u: string, base: number, add: (f: PiiField, a: number, b: number, r?: PatternHit['reason']) => void): void {
+  const at = (f: PiiField, a: number, b: number, r?: PatternHit['reason']) => add(f, base + a, base + b, r);
+  const q = u.indexOf('?'); const h = u.indexOf('#');
+  const pathEnd = q >= 0 ? q : h >= 0 ? h : u.length;
+  let off = 0; let prevPerson = false; let lastSeg = '';
+  for (const seg of u.slice(0, pathEnd).split('/')) {
+    const st = off; off += seg.length + 1;
+    if (!seg) continue;
+    // 路徑段落的形狀只認 email、證號、卡號（8 碼數字的商品、文章編號會被當成市話）；電話、編號要接在「人」的段落後面
+    const shape = urlValueShape(seg);
+    if (shape && shape.kind !== 'phone') at(shape.kind as PiiField, st, st + seg.length, shape.reason);
+    else if (prevPerson && ((seg.match(/\d/g) ?? []).length >= 3 || userToken(urlDecode(seg), false) || /^[A-Z]{1,3}\d{0,2}(?:-?\d{2,}){1,3}$/.test(seg))) at('account', st, st + seg.length);
+    prevPerson = urlPersonSeg(seg); lastSeg = seg;
+  }
+  const personPath = urlPersonSeg(lastSeg);
+  const kvParts: [number, number][] = [];
+  if (q >= 0) kvParts.push([q + 1, h > q ? h : u.length]);
+  if (h >= 0 && u.slice(h + 1).includes('=')) kvParts.push([h + 1, u.length]);
+  for (const [a0, a1] of kvParts) {
+    let p0 = a0;
+    for (const kv of u.slice(a0, a1).split(/[&;]/)) {
+      const st = p0; p0 += kv.length + 1;
+      const eq = kv.indexOf('=');
+      if (eq <= 0) continue;
+      urlKv(kv.slice(0, eq), kv.slice(eq + 1), personPath, at, st + eq + 1, st + kv.length);
+    }
+  }
+}
+/**
+ * 第八輪 Ur：框裡的網址（任何位置）、網址以外的查詢片段（?token=…）和「人」的路徑（/user/48213907）裡的敏感片段，
+ * 回傳涵蓋全部片段的範圍（一個框只能有一個 span；片段之間的字也會遮到，但網域和其他部分不遮）。沒有敏感片段 → undefined（交給其他規則）。
+ * 敏感片段：敏感參數名稱的值（路徑最後一段是「人」時，id、no 也算）；值本身是 email、電話、證號、卡號；≥ 20 字元、英數混合的不透明值
+ * （token、session；utm_* 除外）；路徑裡 /user/、/member/、/staff/… 的下一段（有 ≥ 3 個數字、帳號形狀或 email）。
+ * 訂單、商品、文章編號不算（指引 v3.5 第 4 條）。
+ */
+export function urlSensitive(text: string): UrlHit | undefined {
+  if (!/[/?&=]/.test(text)) return undefined;
+  const hits: UrlHit[] = [];
+  const add = (field: PiiField, start: number, end: number, reason?: PatternHit['reason']) => { if (end > start) hits.push({ field, reason, start, end }); };
+  // 1. 網址子字串
+  const covered: [number, number][] = [];
+  URL_ANY_RE.lastIndex = 0;
+  for (let m = URL_ANY_RE.exec(text); m; m = URL_ANY_RE.exec(text)) {
+    const u = m[0].replace(/[)）」』,，。、]+$/, '');
+    if (u.length < 8) continue;
+    covered.push([m.index, m.index + u.length]);
+    urlScan(u, m.index, add);
+  }
+  const outside = (a: number) => !covered.some(([x, y]) => a >= x && a < y);
+  // 2. 網址以外的查詢片段
+  URL_QUERY_FRAG_RE.lastIndex = 0;
+  for (let m = URL_QUERY_FRAG_RE.exec(text); m; m = URL_QUERY_FRAG_RE.exec(text)) {
+    if (!outside(m.index)) continue;
+    const v0 = m.index + m[0].length - (m[2] as string).length;
+    urlKv(m[1] as string, m[2] as string, false, add, v0, m.index + m[0].length);
+  }
+  // 3. 網址以外「人」的路徑
+  URL_PERSON_PATH_RE.lastIndex = 0;
+  for (let m = URL_PERSON_PATH_RE.exec(text); m; m = URL_PERSON_PATH_RE.exec(text)) {
+    if (!outside(m.index)) continue;
+    const seg = m[2] as string; const st = m.index + m[0].length - seg.length;
+    if ((seg.match(/\d/g) ?? []).length >= 3 || userToken(urlDecode(seg), false) || urlValueShape(seg) || /^[A-Z]{1,3}\d{0,2}(?:-?\d{2,}){1,3}$/.test(seg)) add('account', st, st + seg.length);
+  }
+  if (hits.length === 0) return undefined;
+  const top = hits.reduce((x, y) => (URL_FIELD_RANK[y.field] > URL_FIELD_RANK[x.field] ? y : x));
+  const start = Math.min(...hits.map((x) => x.start)); const end = Math.max(...hits.map((x) => x.end));
+  // 只遮片段的前提：片段以外的文字沒有別的個資（「amy@x.com GET /user/123」的 email 在網址外面）。有的話遮整框
+  const rest0 = text.slice(0, start) + ' ' + text.slice(end);
+  // Uo 開著時，片段以外的訂單、商品編號不算個資（指引 v3.5 第 4 條）
+  const rest = NO_LABEL_RULES.Uo ? stripOneTimeIds(rest0).rest : rest0;
+  const whole = detectPatternWide(rest) !== undefined || containsEmbeddedName(rest) || containsSecret(rest);
+  return { field: top.field, reason: top.reason, start, end, ...(whole ? { whole: true } : {}) };
+}
+
+/** 第八輪 Uo：路徑裡的一次性物件（訂單、商品、文章、預約…）；下一段是它的編號。 */
+const URL_ONE_TIME_SEGMENTS = new Set(['orders', 'order', 'products', 'product', 'p', 'items', 'item', 'sku', 'articles', 'article', 'posts', 'post', 'news', 'blog',
+  'invoices', 'invoice', 'receipts', 'receipt', 'quotes', 'quote', 'bookings', 'booking', 'reservations', 'reservation', 'tickets', 'ticket', 'issues', 'issue', 'docs', 'doc', 'kb', 'help']);
+/**
+ * 第八輪 Uo：整框是網址（同 urlSensitive 的條件）、沒有 Ur 的敏感片段，路徑裡有一次性物件段落接著它的編號，
+ * 而且把這些編號拿掉之後，整框不再命中任何個資樣式 → true（帳號樣式只來自訂單、商品這類編號）。
+ */
+export function urlOneTimeOnly(text: string): boolean {
+  const m = URL_START_RE.exec(text);
+  if (!m || m.index > 12) return false;
+  const u = text.slice(m.index).replace(/\s+$/, '');
+  if (/\s/.test(u) || urlSensitive(text)) return false;
+  const r = stripOneTimeIds(text);
+  return r.found && detectPatternWide(r.rest) === undefined;
+}
+
+/**
+ * 把框裡網址的一次性物件編號（/orders/ORD-2026-558812 的 ORD-2026-558812）換成 x。只換「沒有樣式或只命中帳號樣式」的段落：
+ * /orders/0912345678 這種段落是手機號碼的形狀，不換（電話、證號、卡號、email 照遮）。
+ */
+function stripOneTimeIds(text: string): { rest: string; found: boolean } {
+  let found = false;
+  const rest = text.replace(URL_ANY_RE, (u) => {
+    const q = u.search(/[?#]/);
+    let prev = '';
+    const path = (q >= 0 ? u.slice(0, q) : u).split('/').map((seg) => {
+      const one = URL_ONE_TIME_SEGMENTS.has(prev.toLowerCase()) && /\d/.test(seg);
+      prev = seg;
+      if (!one) return seg;
+      const p = detectPatternWide(seg);
+      if (p && p.kind !== 'account') return seg;
+      found = true;
+      return 'x';
+    }).join('/');
+    return path + (q >= 0 ? u.slice(q) : '');
+  });
+  URL_ANY_RE.lastIndex = 0;
+  return { rest, found };
+}
+
+export function memberInline(t: string): boolean {
+  MEMBER_CUE_RE.lastIndex = 0;
+  for (let m = MEMBER_CUE_RE.exec(t); m; m = MEMBER_CUE_RE.exec(t)) if (((m[1] as string).match(/\d/g) ?? []).length >= 5) return true;
+  return false;
+}
 const CARD_BRANDS = '(?:\\bvisa\\b|master\\s?card|\\bjcb\\b|\\bamex\\b|american\\s?express|union\\s?pay|銀聯|\\bdiscover\\b|\\bdiners\\b|信用卡|金融卡|簽帳卡|公司卡|\\bdebit\\s?card\\b|\\bcredit\\s?card\\b|\\bcorporate\\s?card\\b)';
 /** 卡別＋完整末四碼；後面接年、元、點數的（「Visa 2026 年度回饋」「信用卡 1200 元」）不算。 */
 const CARD_LAST4_INLINE_RE = new RegExp(`${CARD_BRANDS}\\s*(?:[•●*·xX]{1,8}\\s*|ending(?:\\s?in)?\\s*|末四碼\\s*|尾號\\s*)?[-:：]?\\s*\\d{4}(?![\\d,.])(?!\\s*(?:年|元|點|points?\\b|pts\\b|ntd|twd|usd))`, 'i');
+/** 第八輪 Lf：車隊卡、加油卡＋完整末四碼（後面接年、元、點數的不算，同 CARD_LAST4_INLINE_RE）。 */
+const FLEET_CARD_LAST4_RE = /(?:車隊卡|加油卡|油卡|\bfleet\s?card\b|\bfuel\s?card\b)\s*(?:[•●*·xX]{1,8}\s*|ending(?:\s?in)?\s*|末四碼\s*|尾號\s*)?[-:：]?\s*\d{4}(?![\d,.])(?!\s*(?:年|元|點|points?\b|pts\b|ntd|twd|usd))/i;
 /** 第五輪 X、L 的「短值」：去掉前綴後只剩 2–6（分機）或 4（末四碼）個類數字字元，OCR 混淆字母（O、l、I、S、B、Z）可以有，但真正的數字要占多數。 */
 export function shortDigitsValue(raw: string, kind: 'ext' | 'last4'): boolean {
   // OCR 在短號碼中間多切一個空白（「8 000」「#6 691」）：去掉一個內部空白再比
@@ -477,6 +835,7 @@ function isPlausibleDate(s: string): boolean {
 export const NO_LABEL_RULES: {
   A: boolean; C: boolean; D: boolean; P: boolean; E: boolean; F: boolean; Bn: boolean; X: boolean; L: boolean; V: boolean; N: boolean; H: boolean; U: boolean; I: boolean; G: boolean; T: boolean; K: boolean; M: boolean; Q: boolean; W: boolean; O: boolean; J: boolean;
   R: boolean; Rn: boolean; Y: boolean; S: boolean; Sn: boolean; Ac: boolean; Wc: boolean; Um: boolean; Pc: boolean; Cu: boolean; Vb: boolean; Sr: boolean;
+  Vn: boolean; Mb: boolean; Xg: boolean; Ug: boolean; Qi: boolean; Ka: boolean; Fp: boolean; Ul: boolean; Cd: boolean; Lf: boolean; Pn: boolean; Ur: boolean; Uo: boolean; Vs: boolean; Vh: boolean; Uf: boolean;
 } = {
   A: true, C: true, D: true,
   // 第四輪候選（§K）：P 句中保單代號、E 多一個空白的號碼、F 使用者代號、Bn 窄化版形狀 B（旁邊有人名才遮，在 classify.ts）
@@ -509,6 +868,34 @@ export const NO_LABEL_RULES: {
   // Cu 門禁卡、感應卡的卡片識別碼欄（欄頭只寫「Card」「卡片」，值是 3D:D0:6B:06、0498529AA8031E；v3.2 第 3 條 → account）；
   // Vb 訪客證、識別證欄的 3 碼代號（V-005；G 的 weak 欄頭原本只接受 4–6 碼）；Sr 句中「密碼／code 重設為 0150」的說法
   R: true, Rn: true, Y: true, S: true, Sn: true, Ac: true, Wc: true, Um: true, Pc: true, Cu: true, Vb: true, Sr: true,
+  // 第八輪（指引 v3.5，ADR-014 §15，§O）。每一條都可以單獨關掉，理由代碼沿用既有的（不新增代碼，模型的 reason vocab 不變）。
+  // Vn 車輛識別碼、車身／車架號碼、引擎號碼 → account（v3.5 第 1 條）：同框、黏字（VIN1HGCM…）、標籤旁、欄頭（含水平捲動後的後段 …793512047）；
+  // Mb 只寫「會員／Member」的標籤或句中線索＋會員編號形狀（會員 SB-318-2056、會員LF2304718、Host member BB204871Guest pass）；
+  // Xg 同框分機的寬鬆版（Ext:#675、Ext.2231Front desk：冒號後的 #，以及後面黏著大寫開頭的英文字）；
+  // Ug 日誌線索 user= 黏在大寫字串後面（HSuser=tsai.jh，原本要求 \buser）；Qi 名字縮寫＋分隔＋姓＋數字的帳號（s,liu88、s.liu88）；
+  // Ka 第七輪標籤的欄頭（Account…）沿欄往上走時，已經被遮成同一類的格子（user=lin_amy）不中斷欄位；
+  // Fp 標籤距離的字級改用 fontPx，不再用 max(fontPx, 框高 ÷ 1.2)（PM 2026-12-16：網頁的 det 框是字級的約 1.5 倍）
+  Vn: true, Mb: true, Xg: true, Ug: true, Qi: true, Ka: true, Fp: true,
+  // 第八輪，z11／z12 tune 集的缺口：Ul 日誌線索（user=、Created by…）後面接員工代號形狀（user=E86678、user=EMP233689）；
+  // Cd 句中「customer／客戶…」後面接帶連字號的編號（UPDATE customer CU-9701273）；Lf 車隊卡、加油卡＋完整末四碼（車隊卡 6657）；
+  // Pn 人名後面括號裡的員編（陳涵詩 (ST14-756)、林淑怡 (ST81…)）。
+  // （試過、沒採用：Mn「會員編號形狀的格子＋同一列有人名」，tune 集新遮 260 個敏感框，但把 OT-2026-58394、KC-725-125168 這類申請單、派工單號
+  //  誤遮 1,482 個；形狀分不出會員編號和單號，留給模型，見 §O）
+  Ul: true, Cd: true, Lf: true, Pn: true,
+  // Ur 網址列的敏感片段（PM 2026-12-16，設計師提醒）：只遮那一段（span），訂單編號這類一次性交易照指引 v3.5 第 4 條不遮（classify.ts 第 1b 步）
+  Ur: true,
+  // Uo 網址的路徑是一次性物件（/orders/ORD-2026-558812、/products/12345678），而且只有那一段命中帳號樣式：不遮（指引 v3.5 第 4 條；PM 2026-12-16，
+  // 減少遮蔽的規則：只在像網址的框、框裡沒有 Ur 的敏感片段、拿掉物件編號之後沒有任何樣式時才生效；classify.ts 第 2 步）
+  Uo: true,
+  // v8 修正（QA 2026-12-16 mislabel 第 2 頁：真實 OCR 把三個字的「VIN」欄頭讀錯或讀成低信心，整欄 VIN 漏遮）：
+  // Vs 整框就是 VIN 形狀的值（17 碼大寫英數字、後 5 碼是數字、前 11 碼至少 2 個英文字母、第 4–11 碼至少 1 個英文字母、
+  //    第 1 碼不是 0／O／I／Q、沒有 yyyymmdd 日期）→ account，不依賴標籤
+  Vs: true,
+  // Vh VIN 情境的 OCR 容錯：值先轉大寫（o、l、s 讀成小寫）、去掉值中間 OCR 多切的單一空白、欄頭與線索詞 V[Il1|]N、
+  //    截斷的前段（1HGCM…）在 VIN 欄或 VIN 標籤旁照遮
+  Vh: true,
+  // Uf 網址的人名路徑段（6 個字以上：profile、member、account…）容許 1 個字元的 OCR 差異（profil、acount）
+  Uf: true,
 };
 /** 舊開關：只控制 C（連字號版本）。 */
 export function setNoLabelIdHyphen(v: boolean): void { NO_LABEL_RULES.C = v; }

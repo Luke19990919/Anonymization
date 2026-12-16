@@ -1,0 +1,25 @@
+Semantic page model (served at /semantic/)
+==========================================
+
+The files in this folder (page.fp16.onnx and vocab.txt) are a Derivative Work of
+hfl/rbt3 (Chinese-BERT-wwm, RBT3), Copyright the HFL authors (Joint Laboratory of
+HIT and iFLYTEK Research), licensed under the Apache License, Version 2.0.
+
+  Upstream model:  huggingface.co/hfl/rbt3 (Hugging Face)
+  Upstream repo:   github.com/ymcui/Chinese-BERT-wwm
+
+Modifications: the model was fine-tuned for page-level box classification
+(screen de-identification), exported to ONNX and converted to fp16. vocab.txt is
+the upstream vocabulary file, unchanged. These files are MODIFIED from the upstream
+work.
+
+The full text of the Apache License, Version 2.0 is in LICENSE-Apache-2.0.txt in
+this folder. The upstream authors ask users to cite:
+
+  Yiming Cui, Wanxiang Che, Ting Liu, Bing Qin, Ziqing Yang.
+  Pre-Training With Whole Word Masking for Chinese BERT.
+  IEEE/ACM Transactions on Audio, Speech, and Language Processing, 29, 2021.
+
+  Yiming Cui, Wanxiang Che, Ting Liu, Bing Qin, Shijin Wang, Guoping Hu.
+  Revisiting Pre-Trained Models for Chinese Natural Language Processing.
+  Findings of EMNLP 2020.

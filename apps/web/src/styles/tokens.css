@@ -54,14 +54,16 @@
 
   --target-min: 44px;          /* 最小點擊尺寸 */
   --content-max: 46rem;        /* 受測者頁內容寬度 */
+  --content-wide: 76rem;       /* 主持人端 H2c 檢視（縮圖＋結果圖） */
   --stage-max: 120rem;         /* 管理者觀看區最大寬度 */
 
   --duration-fast: 120ms;
   --duration-base: 200ms;
   --ease-standard: cubic-bezier(0.2, 0, 0, 1);
 
-  --z-topbar: 10;
   --z-overlay: 20;
+  --z-masthead: 30;             /* 頁首＋試用版橫幅，必須蓋在所有內容（含觀看區 overlay）之上 */
+  --masthead-reserve: 10rem;    /* sticky 頁首的保留高度：實測最高 147 px（首頁 768 寬）＋焦點框，見 ui-spec §2.1 */
 
   /*
    * 觀看區（管理者）與主題無關，一律深色底，讓影片邊界清楚、
@@ -80,6 +82,17 @@
    */
   --stage-scrim: rgba(11, 13, 16, 0.62);
   --stage-warning: #f5b83d;
+
+  /*
+   * 測試前檢查的結果圖（主持人端 H2，ADR-014 §13）：疊在任意產品畫面上，
+   * 所以每個框都帶一圈 --overlay-halo（深色）外框，讓框線在淺色或深色畫面上都看得到。
+   * 框線顏色只和 halo 比對比（≥ 3:1）；另外用虛線／實線和編號區分，不只靠顏色。
+   */
+  --overlay-halo: #0b0d10;
+  --overlay-uncertain: #f5b83d;   /* 系統不確定：虛線 */
+  --overlay-leak: #ff6b5e;        /* 主持人標記的漏遮：實線 */
+  --overlay-target: #e7ebf0;      /* 可以點選標記的文字：hover／focus 時才出現 */
+  --overlay-tag-text: #ffffff;
 
   /*
    * 遮罩色（建議值，供 privacy-core／前端在 canvas 上合成時參考）。

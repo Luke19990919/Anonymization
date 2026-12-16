@@ -2,7 +2,7 @@
  * 受測者頁流程（ui-spec §3：S1–S8）。
  * 擷取在 capture.ts、遮蔽在 pipeline.ts、傳輸在 transport.ts；本檔只負責流程與 UI。
  */
-import { CONFIG } from '../shared/config';
+import { CONFIG, SEMANTIC_MODEL_BUILD } from '../shared/config';
 import { requiredScalePercent } from '../shared/display';
 import { applyCopy, setCopy, setTitle, t } from '../shared/i18n';
 import type { SignalMsg, TerminateReason } from '../shared/protocol';
@@ -11,7 +11,7 @@ import { newRoomId, viewerLink } from '../shared/room';
 import { checkSignalingHealth, connectSignaling, fetchIceServers, type Signaling } from '../shared/signaling';
 import { $, el, formatElapsed, setStep, showScreen, type Tone } from '../shared/ui';
 import { captureScreen, type CaptureResult } from './capture';
-import { SanitizedPipeline, runSelftest, startAnalysisWorker, type FatalReason, type PipelineStats } from './pipeline';
+import { SanitizedPipeline, runSelftest, startAnalysisWorker, startSemantic, type FatalReason, type PipelineStats } from './pipeline';
 import { SenderTransport } from './transport';
 import { isChromium, watchDisplay } from '../shared/zoom';
 
@@ -70,7 +70,17 @@ for (const b of document.querySelectorAll<HTMLButtonElement>('[data-action="rest
 }
 window.addEventListener('pagehide', () => {
   if (active) endSession({ kind: 'user' });
+  dropWorker(); // S2／S3 時 worker 還沒交給 pipeline：分頁關閉也要結束（PM 12-16：所有結束路徑都 terminate）
 });
+
+/**
+ * 結束還沒交給 pipeline 的 worker（S2 自檢失敗、重試、擋下、分頁關閉）。
+ * 交給 pipeline 之後由 pipeline.stop() 結束（fatal、privacy_failure、使用者停止、來源結束都會走到 stop）。
+ */
+function dropWorker(): void {
+  worker?.terminate();
+  worker = null;
+}
 
 // ───────────── S2 環境自檢 ─────────────
 function setCheck(id: string, state: CheckState, detail = ''): void {
@@ -99,24 +109,32 @@ async function goSelfcheck(): Promise<void> {
   const retry = $<HTMLButtonElement>('#btn-retry');
   next.hidden = true;
   retry.hidden = true;
-  for (const id of ['browser', 'compute', 'model', 'perf', 'network']) {
+  // 語意模型那一列只在旗標開啟時出現（ADR-013 補充 E；ui-spec S2 第 3b 項）
+  $('[data-check="semantic"]').hidden = !SEMANTIC_MODEL_BUILD;
+  for (const id of ['browser', 'compute', 'model', ...(SEMANTIC_MODEL_BUILD ? ['semantic'] : []), 'perf', 'network']) {
     setCheck(id, 'pending', t('sender.selfcheck.status.pending'));
   }
+  // 重試：先結束上一次自檢留下的 worker，不要讓兩個 worker 同時存在
+  dropWorker();
   const fail = (id: string, key: string): void => {
+    dropWorker();
     setCheck(id, 'fail', t(key));
     retry.hidden = false;
     retry.focus();
   };
 
   $('#selfcheck-alert-slot').replaceChildren();
-  for (const id of ['compute', 'model']) delete $(`[data-check="${id}"]`).dataset.diag;
+  for (const id of ['compute', 'model', 'semantic']) {
+    delete $(`[data-check="${id}"]`).dataset.diag;
+    delete $(`[data-check="${id}"]`).dataset.diagDetail;
+  }
   setCheck('browser', 'running', t('sender.selfcheck.status.running'));
   if (missingApis()) return fail('browser', 'sender.selfcheck.browser.fail');
   // ADR-004 補充 A／ADR-011 §5：縮放與螢幕檢查只在 Chromium 驗證過；其他瀏覽器在這裡就擋下。
   // 重試結果不會改變，所以不顯示重試按鈕（ui-spec S2：browser_unverified）
   if (!isChromium(uaData())) {
     setCheck('browser', 'fail', t('sender.selfcheck.browser.fail.unverified'));
-    return;
+    return; // worker 還沒建立
   }
   setCheck('browser', 'pass', t('sender.selfcheck.browser.pass'));
 
@@ -143,6 +161,8 @@ async function goSelfcheck(): Promise<void> {
     return fail('model', 'sender.selfcheck.model.fail');
   }
   setCheck('model', 'pass', t('sender.selfcheck.model.pass'));
+
+  if (SEMANTIC_MODEL_BUILD && !(await checkSemantic(fail))) return;
 
   setCheck('perf', 'running', t('sender.selfcheck.perf.running'));
   // ADR-005 §5：1080p 約 400 字的合成畫面，p95 < 1000 ms 才能開始分享
@@ -189,6 +209,52 @@ function blockNoGpu(): void {
   const ol = el('ol');
   ol.append(el('li', {}, t(`${base}.fix.1`)), el('li', {}, t(`${base}.fix.2`)), el('li', {}, t(`${base}.fix.3`)));
   body.append(el('p', {}, t(`${base}.body`)), fix, ol, el('p', { class: 'fine-print' }, t(`${base}.note`)));
+  box.append(title, body);
+  $('#selfcheck-alert-slot').replaceChildren(box);
+}
+
+/**
+ * S2 第 3b 項：語意模型（ADR-013 補充 E、ADR-015 暫定）。回傳 false = 擋下（不進 perf／network）。
+ * 診斷代碼記在 data-diag（SEMANTIC_*），核心驗證器的細項記在 data-diag-detail；不顯示原始錯誤。
+ */
+async function checkSemantic(fail: (id: string, key: string) => void): Promise<boolean> {
+  setCheck('semantic', 'running', t('sender.selfcheck.semantic.running'));
+  const s = await startSemantic(worker!);
+  if (s.ok) {
+    setCheck('semantic', 'pass', t('sender.selfcheck.semantic.pass'));
+    // 量測建置的 UNBOUND（PM 12-16）：標示出來，QA 只能拿時間數字
+    if (import.meta.env.VITE_PERF_PROBE === '1' && s.unbound) $('[data-check="semantic"]').dataset.diagDetail = 'UNBOUND_PROBE';
+    return true;
+  }
+  const li = $('[data-check="semantic"]');
+  li.dataset.diag = s.diag;
+  li.dataset.diagDetail = s.detail;
+  if (import.meta.env.VITE_PERF_PROBE === '1') (globalThis as { __anonSemanticDiag?: string }).__anonSemanticDiag = s.diag;
+  if (!s.blocked) {
+    // ADR-015 若改成「工作階段失敗也只做 fail-closed」：照常分享，每一幀 fail-closed
+    setCheck('semantic', 'pass', t('sender.selfcheck.semantic.degraded'));
+    return true;
+  }
+  if (s.diag === 'SEMANTIC_VERSION_MISMATCH') {
+    dropWorker();
+    blockSemanticMismatch();
+    return false;
+  }
+  fail('semantic', 'sender.selfcheck.semantic.fail.load');
+  return false;
+}
+
+/** ui-spec S2 第 3b 項：版本不一致 → 擋下、不顯示重試（版面同 gpu_unavailable）。 */
+function blockSemanticMismatch(): void {
+  const base = 'sender.selfcheck.semantic.fail.mismatch';
+  setCheck('semantic', 'fail', t(base));
+  const box = el('div', { class: 'alert', 'data-tone': 'warning', role: 'alert' });
+  const title = el('p', { class: 'alert__title' });
+  setCopy(title, `${base}.title`);
+  const body = el('div', { class: 'alert__body stack' });
+  const fix = el('p');
+  fix.append(el('strong', {}, t(`${base}.fix`)));
+  body.append(el('p', {}, t(`${base}.body`)), fix, el('p', { class: 'fine-print' }, t(`${base}.note`)));
   box.append(title, body);
   $('#selfcheck-alert-slot').replaceChildren(box);
 }

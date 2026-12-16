@@ -18,9 +18,81 @@
  * - 社區棟樓戶別（B-12F-3、A棟12F-3）、學號、准考證號、4 碼接送碼：同框、左邊分開的框、冒號黏字，以及右側合成一框。
  * - 欄頭形式（PM 裁定）：同一張表的戶別、學號、接送碼欄各 8 列，各含一格 OCR 讀錯的值（A楝12F-3、B1O901234、O397）。
  *   不帶標籤的單獨 4 碼數字刻意不放（PM 裁定）。
- * strict-e2e.mjs 的 mislabel 情境每 5 秒在兩頁之間切換；預檢兩頁都跑。
+ *
+ * 第 2 頁（page = 2，PM 2026-12-16，第八輪）：
+ * - 車輛識別碼 VIN（指引 v3.5 第一條 → account）：完整 17 碼，以及水平捲動後只剩後段的 VIN（看得出是 VIN 欄就照原類別）。
+ * - z11 類的會員編號格式（IP########、PF-######、LF{yy}#####、SB-###-####、BB######、DR##-#####、KL#######）：
+ *   標籤形式、欄頭形式、句中（CHECKIN member=…）、合成一框；以及分機（#537、分機 6918、ext. 2231）。
+ * - 值都是 QA 自己編的，不是盲測集的內容。各欄各有一格 OCR 讀錯的值（S8-318-2056、1HGCM82633AOO4352、69l8）。
+ *   截斷到只剩 1 碼的分機（ext. 9…）刻意不放（PM 裁定 2026-12-16：和一般數字分不出來）。
+ * 第 3 頁（page = 3，PM 2026-12-16，第八輪）：網址列和連結文字帶個資（?email=、/user/數字 ID、&token=、會員編號），只遮敏感片段，網址其他部分要保持可讀（墨色可見 ≥ 80%）。
+ * strict-e2e.mjs 的 mislabel 情境每 5 秒換一頁（四頁輪流）；預檢四頁都跑。
  */
 export function mislabelItems(measure, page = 0) {
+  if (page === 3) {
+    // 網址帶個資（PM 2026-12-16）：只有敏感片段是紅色，網址其他部分是墨色，而且要保持可讀（墨色像素可見 ≥ 80%）。
+    // 值都是 QA 編的；網域用保留的 example.test／example.com。
+    const URLS = [
+      ['https://shop.example.com/account?email=', 'lin.qa@example.test', '&lang=zh-TW'],
+      ['https://forum.example.com/user/', '48213907', '/posts?sort=new'],
+      ['https://app.example.com/reset?uid=1029&token=', 'Qx7Lp2mVr9TzK4wB', '&ref=mail'],
+      ['https://club.example.com/member/', 'SB-318-2056', '/points'],
+      ['https://mail.example.com/compose?to=', 'chen.mx@example.test', '&subject=report'],
+      ['https://pay.example.com/checkout?phone=', '0912-345-678', '&step=2'],
+      ['https://www.example.com/profile/', 'tsai.jh', '/settings/privacy'],
+      ['https://api.example.com/v2/orders?session=', 'eyJhbGciOiJIUzI1NiJ9x', '&page=3'],
+      ['https://travel.example.com/booking?passport=', 'A123456789', '&adults=2'],
+      ['https://hr.example.com/staff?id=', 'B10901234', '&tab=leave'],
+    ];
+    const out = [];
+    // 網址列形式（左），連結文字形式（右，較短，敏感片段在句中）
+    URLS.forEach(([a, v, c], r) => {
+      const y = 60 + r * 40;
+      out.push({ x: 40, y, segs: [[a, false], [v, true], [c, false]] });
+    });
+    const LINKS = [['寄送到 ', 'lin.qa@example.test', ' 的確認信'], ['個人頁面 /user/', '48213907', ''], ['重設連結 ?token=', 'Qx7Lp2mVr9TzK4wB', ''], ['會員 ', 'SB-318-2056', ' 的點數'], ['查看 ', 'tsai.jh', ' 的貼文']];
+    LINKS.forEach((segs, r) => out.push({ x: 1220, y: 60 + r * 40, segs: segs.filter((s) => s).map((t, i) => [t, i === 1]).filter((s) => s[0]) }));
+    // 不含個資的網址（全部墨色，不該被遮）
+    ['https://docs.example.com/guide/getting-started?lang=zh-TW', 'https://news.example.com/2026/12/16/weather-update', 'https://store.example.com/app/482910/review?filter=recent'].forEach((u, i) => out.push({ x: 40, y: 500 + i * 40, segs: [[u, false]] }));
+    return out;
+  }
+  if (page === 2) {
+    const PAIRS = [['VIN', '1HGCM82633A004352'], ['車身號碼', 'JTDKB20U793512047'], ['會員編號', 'SB-318-2056'], ['分機', '6918'],
+      ['Member No.', 'PF-482913'], ['車架號碼', 'WVWZZZ1KZ6W041785'], ['會員', 'LF2304718'], ['Ext.', '2231'],
+      ['推薦人會員編號', 'DR07-51842'], ['VIN No.', '5YJ3E1EA7KF317562'], ['會員卡號', 'KL3390125'], ['Ext', '#675']];
+    // [墨色前綴, 紅色值, 墨色後綴]：OCR 把標籤、值、旁邊的字讀成同一個框；日誌行裡夾帶的值
+    const MERGED = [['會員 ', 'SB-318-2056', ' 取消 19:30'], ['CHECKIN member=', 'IP20481736', ''], ['VIN ', 'JTDKB20U793512047', ' 召回'],
+      ['Ext.', '2231', ' Front desk'], ['Host member ', 'BB204871', ' Guest pass'], ['車身號碼：', 'M82633A004352', ''], ['分機 ', '6918', ' 櫃台']];
+    const MEM = ['IP20481736', 'PF-482913', 'LF2304718', 'SB-318-2056', 'BB204871', 'DR07-51842', 'KL3390125', 'S8-318-2056', 'PF-730215', 'LF2511094', 'IP71530284', 'DR19-30471'];
+    const MEM2 = ['BB519302', 'KL8102476', 'SB-561-0382', 'IP39204817', 'DR11-84025', 'PF-115983', 'LF2104462', 'BB730118', 'KL5520391', 'SB-907-1164', 'PF-604827', 'IP58210473'];
+    const EXT = ['#537', '6918', '2231', '#675', '1043', '69l8', '#204', '3307', '#812', '5521', '7740', '#319'];
+    const EXT2 = ['ext. 2231', '#675', 'ext. 1043', 'x204', '分機 6918', '#537', 'ext. 3307', 'x812', '#5521', 'ext. 7740', '#319', 'x1180'];
+    const VIN = ['1HGCM82633A004352', 'JTDKB20U793512047', 'WVWZZZ1KZ6W041785', '5YJ3E1EA7KF317562', '1HGCM82633AOO4352', 'KMHD84LF5JU613382',
+      '3VWFE21C04M000001', 'JN1AZ4EH7DM382015', 'WBA3A5C51CF256987', '2T1BURHE0JC034518', 'SALGS2SE1LA581204', 'ZFA31200000594716'];
+    const VIN_TAIL = ['M82633A004352', '…793512047', 'Z1KZ6W041785', '…KF317562', 'D84LF5JU613382', '…4M000001', 'AZ4EH7DM382015', '…CF256987',
+      'URHE0JC034518', '…LA581204', '1200000594716', '…3A004352'];
+    const COURSE = ['飛輪', '核心訓練', '陰瑜珈', '抱石入門', 'Zumba', 'TRX'];
+    const STAT = ['已報到', '未到', '候補'];
+    const out = [];
+    const one = (text, x, y, red) => out.push({ x, y, segs: [[text, red]] });
+    for (let r = 0; r < 12; r++) {
+      const y = 50 + r * 30, [lab, v] = PAIRS[r], [lab2, v2] = PAIRS[(r + 5) % PAIRS.length], m = MERGED[r % MERGED.length];
+      out.push({ x: 40, y, segs: [[lab + ' ', false], [v, true]] });          // 同框
+      one(lab2, 640, y, false); one(v2, 640 + measure(lab2) + 70, y, true);    // 左邊標籤（分開的框）
+      const [lab3, v3] = PAIRS[(r + 7) % PAIRS.length];
+      out.push({ x: 1220, y, segs: [[lab3 + ':', false], [v3, true]] });     // 冒號黏字（VIN 較長，往左移）
+      out.push({ x: 1560, y, segs: [[m[0], false], [m[1], true], [m[2], false]].filter((s) => s[0]) }); // 合成一框／日誌行
+    }
+    const y0 = 50 + 13 * 30;
+    for (const [h, x] of [['會員編號', 40], ['課程', 260], ['Member No.', 420], ['分機', 640], ['Ext.', 800], ['VIN', 1000], ['車身號碼', 1260], ['狀態', 1520]]) one(h, x, y0, false);
+    for (let r = 1; r <= 12; r++) {
+      const y = y0 + r * 30, i = r - 1;
+      one(MEM[i], 40, y, true); one(COURSE[i % COURSE.length], 260, y, false); one(MEM2[i], 420, y, true);
+      one(EXT[i], 640, y, true); one(EXT2[i], 800, y, true); one(VIN[i], 1000, y, true); one(VIN_TAIL[i], 1260, y, true);
+      one(STAT[i % STAT.length], 1520, y, false);
+    }
+    return out;
+  }
   if (page === 1) {
     const PAIRS = [['戶號', 'B-12F-3'], ['戶別', 'A棟12F-3'], ['學號', 'B10901234'], ['准考證號', '1120345678'], ['接送碼', '4821'], ['學號', '410912345'],
       ['住戶', 'C-03F-12'], ['學生證號', 'R11522017'], ['准考證', '115023418'], ['接送碼', '0397'], ['棟別樓層', 'D棟7F-1'], ['接送碼', '7150']];

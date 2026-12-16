@@ -4,9 +4,10 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "assets": "node scripts/fetch-ocr-models.mjs",
-    "dev": "node scripts/fetch-ocr-models.mjs && vite",
-    "build": "node scripts/fetch-ocr-models.mjs && tsc --noEmit && vite build && node scripts/check-asset-sizes.mjs dist",
+    "assets": "node scripts/fetch-ocr-models.mjs && node scripts/collect-licenses.mjs && node scripts/fetch-semantic-model.mjs",
+    "dev": "node scripts/fetch-ocr-models.mjs && node scripts/collect-licenses.mjs && node scripts/fetch-semantic-model.mjs && vite",
+    "build": "node scripts/fetch-ocr-models.mjs && node scripts/collect-licenses.mjs && node scripts/fetch-semantic-model.mjs && tsc --noEmit && vite build && node scripts/check-asset-sizes.mjs dist && node scripts/check-dist-probe.mjs dist && node scripts/collect-licenses.mjs --check dist",
+    "check:dist": "node scripts/check-asset-sizes.mjs dist && node scripts/check-dist-probe.mjs dist && node scripts/collect-licenses.mjs --check dist",
     "preview": "vite preview",
     "test": "vitest run",
     "typecheck": "tsc --noEmit"

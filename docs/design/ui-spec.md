@@ -1,8 +1,8 @@
 # UI 規格：網頁版受測者控制頁與管理者觀看頁
 
-版本：0.2｜日期：2026-12-14｜負責：UI／UX 設計師｜狀態：§9 已由 PM 裁定（ADR-003），文案已輸出為 JSON
+版本：0.3｜日期：2026-12-16｜負責：UI／UX 設計師｜狀態：§9 為已裁定事項；§4A（主持人端，第八輪）的待定項見 §4A.7；文案已輸出為 JSON
 
-依據：`docs/brief.md`、`docs/decisions/ADR-001-web-edition-on-cloudflare.md`、`ADR-002-web-security-decisions.md`（§3）、`ADR-003-web-ux-decisions.md`、`ADR-004-web-display-support.md`、`ADR-011-web-scroll-and-scene-change.md`（§3、補充 A）、`ADR-013-web-ocr-engine-and-semantic-model.md`（§2、§4）、`docs/architecture/architecture-v0.2.md`（§1、§4、§5.3）、`docs/architecture/contracts.md`。
+依據：`docs/brief.md`、`docs/decisions/ADR-001-web-edition-on-cloudflare.md`、`ADR-002-web-security-decisions.md`（§3）、`ADR-003-web-ux-decisions.md`、`ADR-004-web-display-support.md`、`ADR-011-web-scroll-and-scene-change.md`（§3、補充 A）、`ADR-013-web-ocr-engine-and-semantic-model.md`（§2、§4）、`ADR-014-masking-scope-boundaries.md`（§13、§14）、`docs/architecture/architecture-v0.2.md`（§1、§4、§5.3）、`docs/architecture/contracts.md`。
 
 樣式檔：`apps/web/src/styles/tokens.css`、`apps/web/src/styles/base.css`
 元件預覽：`docs/design/preview.html`（用瀏覽器直接開啟，可切換淺色和深色）
@@ -47,6 +47,9 @@
   錯誤（連結無效、分享不存在、已有人觀看、瀏覽器不支援）：使用 waiting 的版面，換掉 overlay 文案
 ```
 
+主持人頁 /host（page--host）：H1 選擇產品類型 → H2 測試前檢查 → H3 邀請受測者 → 管理者頁（見 §4A）
+  第八輪起由主持人建立工作階段；受測者只能從主持人的連結進入（受測者頁先做 E0 連結檢查）
+
 上方的路由只是建議，以前端實作為準。
 
 ---
@@ -68,6 +71,35 @@
 - `.topbar__brand`：產品名稱。`.topbar__badge`：`<span class="status" data-tone="warning">試用版</span>`
 - `.banner[data-tone="warning"]`：受測者頁與管理者頁的文案不同（見 §5 `common.*`）。
 - 橫幅不可關閉。正式驗收前不移除（ADR-001 表格「正式隱私驗收：不宣稱通過」）。
+
+**頁首和橫幅的堆疊（2026-12-16 修正，staging 發現橫幅被頁首蓋住）**
+
+橫幅是隱私警示，**任何時候都要完整看得到**，不能被頁首或其他內容蓋住一部分。**PM 2026-12-16 裁定**：「完整看得到」是指不能被其他元素蓋住一部分、也不能讀不到，不要求永遠固定在畫面上。小視窗時隨頁面捲走可以接受，但進入每個畫面時都要捲回頂端、完整看得到。原本只有 `.topbar` 是 sticky，橫幅在一般文件流裡。前端實測：切換畫面時 `showScreen()` 把焦點移到標題，瀏覽器跟著捲動 23–151 px，橫幅就滑到頁首底下（1366×768 上半被蓋，正是 staging 看到的情況；1280×720、1024×640 整條被蓋）。使用者自己往下捲時也一樣。受測者頁、主持人頁、觀看頁都有這個問題。
+
+```html
+<div class="masthead">
+  <header class="topbar">…</header>
+  <div class="banner" data-tone="warning">…</div>
+</div>
+<main>…</main>
+```
+
+| 規則 | 說明 |
+|---|---|
+| 頁首和橫幅是同一塊 | 包在 `.masthead` 裡，一起 sticky。`.topbar` 自己**不再** sticky，橫幅不會捲到頁首底下 |
+| 只在夠大的視窗 sticky | 寬 ≥ 48rem **而且**高 ≥ 40rem 時才 sticky（桌面實測固定區 124 px，在 640 高的視窗約佔 19%）。視窗較小或放大很多倍時改成一般文件流（手機實測會佔 203 px，約 24%），避免頁首佔掉大半畫面、遮住鍵盤焦點（WCAG 2.4.11）。一般文件流時，頁首和橫幅一起捲走，**不會只被蓋住一部分**：看得到的時候一定是完整的 |
+| 焦點不被遮住 | sticky 時，`html` 設 `scroll-padding-top: var(--masthead-reserve)`（10rem = 160 px。前端 Playwright 實測：sticky 時大多是 124 px，首頁在 768×800 時橫幅多換一行，變成 147 px；再加上焦點框的外框和間距。**不為了版面縮短橫幅文字**，隱私警示的內容優先。主持人頁的橫幅文字較長，做好後要再量一次），焦點元素捲進畫面時會停在頁首下方 |
+| 堆疊順序 | `.masthead` 的 z-index 是 `--z-masthead`（30），高於所有內容。`.stage` 加上 `isolation: isolate`，裡面 overlay 和 badge 的 z-index 只在 stage 內比較，捲動時不會蓋過頁首 |
+| **切換畫面時捲回頂端** | `showScreen()` 先 `window.scrollTo(0, 0)`，再用 `focus({ preventScroll: true })` 把焦點移到標題。這樣不論視窗大小、有沒有 sticky，每個畫面一開始都看得到完整的橫幅（前端） |
+| 間距 | `.masthead` 下方直接接 `main`，不加額外的外距。橫幅的下框線（`--tone-fg`）就是分隔線 |
+| 三個頁面都一樣 | 受測者頁、主持人頁、管理者觀看頁都用 `.masthead` |
+
+QA 驗收：
+- 在 S2 捲到底再進 S3，橫幅的中英文兩行都完整看得到。
+- 在各畫面捲到底，橫幅仍然完整，沒有被蓋住一部分。
+- 觀看頁捲動時，`.stage` 的 badge 和 overlay 不會蓋到橫幅上。
+- 前端的 Playwright 測試：1366×768、1280×720、1024×640、390×844，以及 S1 → S2、捲到底的情況下，橫幅文字取 9 個點，`elementFromPoint` 都要落在橫幅上。
+- 縮放 200% 和 400% 時，Tab 到的元素都不會被頁首遮住。
 
 ### 2.2 受測者頁版面
 
@@ -96,20 +128,25 @@
 ┌ .topbar ─────────────────────────────────────────────────┐
 ├ .banner ─────────────────────────────────────────────────┤
 │ .viewer                                                  │
-│ ┌ .stage[data-state] ──────────────────────────────────┐ │
-│ │ [已遮蔽畫面 · 約延遲 1–2 秒] .stage__badge            │ │
+│ ┌ .stage-bar：[已遮蔽畫面 · 約延遲 1–2 秒] .stage__badge ┐ │
+│ ├ .stage[data-state] ──────────────────────────────────┤ │
 │ │                                                      │ │
 │ │              video.stage__video                      │ │
 │ │                 或 .stage__overlay（等待／結束訊息）  │ │
-│ │        stale：整個畫面壓暗＋警示外框；>5 秒再加     │ │
-│ │        置中的 .stage__stale 說明                     │ │
+│ │        stale：整個畫面壓暗＋警示外框                 │ │
 │ └──────────────────────────────────────────────────────┘ │
+│ .stage__stale（stale > 5 秒才出現，在影片下方）          │
 │ .viewer__meta：[● 觀看中] 已觀看 12:34 · 觀看須知連結     │
 └──────────────────────────────────────────────────────────┘
 ```
 
 - `.stage` 的背景固定為深色（`--stage-bg`），和主題無關，讓遮蔽後的畫面邊界清楚。
-- `.stage__badge` 在 `live`／`stale` 狀態下常駐，提醒觀看者「這是遮蔽後的畫面」。
+- **影片區域內不放任何 UI**（PM 2026-12-16；staging 截圖中，徽章疊在影片左上角，蓋住了受測者的分頁列）。`live`、`stale` 時，`.stage` 裡只有 `video.stage__video`。唯一的例外是 stale 的壓暗 `.stage::after`：它對整個畫面做視覺處理，`pointer-events: none`，不遮任何區域。`waiting`、`ended`、`terminated`、`lost` 時沒有影片，overlay 照舊放在 `.stage` 裡。
+- `.stage__badge` 在 `.stage` 正上方的深色條 `.stage-bar` 裡，和 `.stage` 接成一體，只在 `live`／`stale` 狀態下顯示（CSS 用 `.viewer:has(.stage[data-state=…])` 判斷，JS 不用改），提醒觀看者「這是遮蔽後的畫面」。`.stage-bar` 高度固定一行，影片位置不會跳動。
+- `.stage__stale` 放在 `.stage` 正下方、`.viewer__meta` 前面。class 名稱 `.stage__badge`、`.stage__stale` 保留不改（前端用 id 操作）。
+- `video.stage__video` 絕對定位填滿 `.stage`，用 `object-fit: contain` 顯示整張畫面（比例不同時留黑邊），**分享畫面不能被切掉任何一部分**。`live`、`stale` 時 `.stage` 四角都是直角，圓角會切掉影片四角的像素。
+- QA／前端驗收：`live`、`stale` 時，影片矩形內取 9 個點（含四角），`elementFromPoint` 都只能拿到 `video`；`.stage-bar` 在影片上方、不重疊；video 的框不超出 `.stage`（容許 1 px）。
+- 分享到期前 10 分鐘，`.stage` 上方（`.viewer` 的第一個子元素）出現一則 `.alert[data-tone="warning"]`，平常是 `hidden`。不疊在畫面上，不遮住受測者的畫面（§4「分享時間上限」）。
 - 前端在 `terminated`／`lost` 狀態下會**把 video 從 DOM 移除**。CSS 雖然也會把它藏起來，但那只是第二道保險。移除 video 前要先把 `srcObject` 設為 `null`，並對所有 track 呼叫 `stop()`。
 
 ---
@@ -140,13 +177,14 @@
 
 **目的**：在碰到受測者的螢幕前，先確認這台電腦能在時限內完成遮蔽（架構 §4.2：「能力不足不進入分享」）。
 
-元件：`ul.checklist`，共 5 項，依序執行。每項 `data-state` 的變化是 `pending → running → pass|fail`。
+元件：`ul.checklist`，共 5 項（模型旗標開啟時 6 項，見 3b），依序執行。每項 `data-state` 的變化是 `pending → running → pass|fail`。
 
 | # | key | 檢查內容（建議實作） |
 |---|---|---|
 | 1 | `sender.selfcheck.browser` | `getDisplayMedia`、`captureStream`、`RTCPeerConnection`、Web Worker；另外確認是已驗證頁面縮放偵測的瀏覽器（目前只有 Chromium，見下方） |
 | 2 | `sender.selfcheck.compute` | WebGPU（ADR-013 §2：**沒有 WebGPU 就擋下**；WASM 只作開發備援，正式版不走這條路） |
-| 3 | `sender.selfcheck.model` | 下載 OCR／規則程式到本機並暖機 |
+| 3 | `sender.selfcheck.model` | 把 OCR／規則程式載入瀏覽器分頁並暖機（只在記憶體裡，不會產生下載檔案） |
+| 3b | `sender.selfcheck.semantic` | **只在模型旗標開啟時出現**（`[data-check="semantic"]`）：把語意判斷模型載入瀏覽器分頁，並在 WebGPU 上建立工作階段，檢查模型和規則版本一致（§M.10 第 4 項） |
 | 4 | `sender.selfcheck.perf` | 用**內建合成測試畫面**（不讀受測者螢幕）跑完整遮蔽，量 p95 |
 | 5 | `sender.selfcheck.network` | 連上信令服務並取得 TURN 憑證 |
 
@@ -164,12 +202,18 @@
   - 沒有 WebGPU（`navigator.gpu` 不存在，或 `requestAdapter()` 回傳 null）→ `.checklist__detail` 用 `sender.selfcheck.gpu.fail`，checklist 下方加一則 `.alert[data-tone="warning"]`，版面同 S3「螢幕規格錯誤的版面」（title、body、`<strong>` fix、`<ol>` fix.1–3、`.fine-print` note），文案 `sender.selfcheck.gpu.fail.*`。**不顯示重試**：開啟硬體加速後要重新啟動瀏覽器，重試不會改變結果。
   - 有 WebGPU，但初始化或執行時失敗 → `sender.selfcheck.compute.fail`，顯示重試。
   - ADR-013 §4：Windows、Intel 內顯、Safari 都還沒驗證，所以文案不宣稱「這些電腦支援」，只寫可以嘗試的做法，並在 note 說明試用版只在部分電腦上驗證過。
+- **第 3b 項（語意判斷模型）的失敗**：
+  - 載入或建立工作階段失敗（`SEMANTIC_LOAD_FAILED`）→ `sender.selfcheck.semantic.fail.load`，顯示重試。
+  - 模型和規則版本不一致（`SEMANTIC_VERSION_MISMATCH`）→ `.checklist__detail` 用 `sender.selfcheck.semantic.fail.mismatch`，checklist 下方加一則 `.alert[data-tone="warning"]`，版面同「沒有 WebGPU」：`sender.selfcheck.semantic.fail.mismatch.title`、`.body`、`<strong>` `.fix`、`.fine-print` `.note`。**不顯示重試按鈕**。文案建議受測者重新整理頁面一次（部署更新期間，瀏覽器快取可能拿到新舊混合的檔案），還是一樣就聯絡管理者。
+  - 分享中裝置遺失（`SEMANTIC_DEVICE_LOST`）：照現有規則以 `privacy_failure` 終止，進入 S7，原因用既有的 `sender.terminated.reason.gpu`（「本機運算發生錯誤」）和預設的 tip。不另外寫文案：對受測者來說，它就是 GPU 出錯。
+  - **降級模式（待 ADR-015 裁定）**：如果改成「模型失敗時照常分享，沒命中規則的內容一律遮住（fail-closed）」，那麼：第 3b 項不再擋下，改成 `data-state="pass"` 加上 `sender.selfcheck.semantic.degraded`；S5 顯示 `.alert[data-tone="info"]` `sender.sharing.degraded.title`／`.text`；管理者端在 `.viewer__meta` 顯示 `viewer.degraded.notice`（需要一個訊號，例如心跳加欄位，屬於契約變更）。版本不一致是否也降級，由 ADR-015 決定；在那之前一律擋下。
+- 主持人端 H2a 的自檢同樣包含第 3b 項（模型旗標開啟時）。
 
 ### S3 選擇分享螢幕 `data-screen="select"`
 
 分兩步，用編號卡片呈現：
 
-1. **把連結傳給管理者**：`.card` 內放 `.copyfield`。按下複製後，按鈕文字改成「已複製」，2 秒後還原；同時用 `role="status"` 朗讀「已複製連結」。
+1. ~~**把連結傳給管理者**~~：**第八輪起刪除**（主持人建立工作階段，見 §4A.4），前端改完後刪除 `sender.select.step1.*`。舊規則：`.card` 內放 `.copyfield`。按下複製後，按鈕文字改成「已複製」，2 秒後還原；同時用 `role="status"` 朗讀「已複製連結」。
 2. **選擇整個螢幕**：說明文字加上 `.btn.btn--primary`「選擇螢幕」。
 
 **呼叫 `getDisplayMedia` 的建議參數**（給前端參考）：`video: { displaySurface: 'monitor' }`、`audio: false`、`selfBrowserSurface: 'exclude'`、`surfaceSwitching: 'exclude'`、`monitorTypeSurfaces: 'include'`。
@@ -266,7 +310,7 @@
 
 ### S6 已停止 `data-screen="stopped"`
 
-觸發：受測者按「停止分享」、按瀏覽器的「停止共用」（track `ended`），或管理者離開（`peer-left`）。三者共用同一個畫面，只有導言不同（`sender.stopped.lead.*`）。
+觸發：受測者按「停止分享」、按瀏覽器的「停止共用」（track `ended`），或管理者離開（`peer-left`）。三者共用同一個畫面，只有導言不同（`sender.stopped.lead.*`）。分享到達 3 小時上限時也用這個畫面，導言是 `.lead.timeLimit`（DO 到期時以 `4411` 關閉 sender，見 §4A.8）。
 
 - 標題：`sender.stopped.title`
 - `.card.card--emphasis`：本次結果，三行：
@@ -304,6 +348,9 @@
 | `first_frame_timeout` | S4 | → S7（處理速度不足） | `sender.terminated.{lead,reason}.firstFrameTimeout` |
 | `small_text` | S5 | → S7（ADR-013 §7） | `sender.terminated.{lead,reason,tip}.smallText` |
 | `model_load_failed` | S2 #3 | checklist fail + 重試 | `sender.selfcheck.model.fail` |
+| `SEMANTIC_LOAD_FAILED` | S2 #3b | checklist fail + 重試 | `sender.selfcheck.semantic.fail.load` |
+| `SEMANTIC_VERSION_MISMATCH` | S2 #3b | checklist fail＋warning alert，不顯示重試 | `sender.selfcheck.semantic.fail.mismatch`、`.fail.mismatch.*` |
+| `SEMANTIC_DEVICE_LOST` | S4／S5 | → S7（privacy_failure） | `sender.terminated.reason.gpu` |
 | `perf_insufficient` | S2 #4 | checklist fail | `sender.selfcheck.perf.fail` |
 | `signaling_unreachable` | S2 #5 | checklist fail + 重試 | `sender.selfcheck.network.fail` |
 | `picker_cancelled` | S3 | alert info | `sender.select.error.cancelled` |
@@ -313,6 +360,7 @@
 | `multi_display` | S3 | alert warning | `sender.select.error.multiDisplay.*` |
 | `viewer_timeout` | S4 | alert info（繼續等待或取消） | `sender.preparing.error.viewerTimeout` |
 | `user_stop` / `browser_stop` / `peer_left` | S5 | → S6 | `sender.stopped.lead.*` |
+| 到達 3 小時上限（close code `4411`） | S5 | → S6 | `sender.stopped.lead.timeLimit` |
 | `privacy_failure` | S5 / S4 | → S7 | `sender.terminated.*` |
 | `display_changed`（分享中縮放或 dpr 改變，送出 `privacy_failure`） | S5 | → S7 | `sender.terminated.lead.displayChanged`、`.reason.displayChanged`、`.tip.displayChanged` |
 | `connection_lost` | S5 | → S8 | `sender.lost.*` |
@@ -327,8 +375,9 @@
 |---|---|---|---|---|---|
 | `waiting` | 無 | 轉圈圖示 + 等待說明 | 隱藏 | status（polite） | `viewer.waiting.*`／`viewer.connecting.*` |
 | `live` | 有 | 隱藏 | 顯示 | status：「已開始觀看」 | `viewer.live.*` |
-| `stale` | 有，**壓暗** | 隱藏；延遲 > 5 秒才顯示置中的 `.stage__stale` | 顯示，換成延遲文案 | 進入時 polite 朗讀一次（有頻率上限） | `viewer.stale.*` |
+| `stale` | 有，**壓暗** | 隱藏；延遲 > 5 秒才在影片下方顯示 `.stage__stale` | 顯示，換成延遲文案 | 進入時 polite 朗讀一次（有頻率上限） | `viewer.stale.*` |
 | `ended` | 移除 | 結束說明 | 隱藏 | status | `viewer.ended.*` |
+| `ended`（到達 3 小時上限） | 移除 | 時間上限說明 + 錄影狀態 | 隱藏 | status | `viewer.ended.timeLimit.*` |
 | `terminated` | **立即移除，含最後一幀** | 異常終止說明 + 錄影狀態 | 隱藏 | **alert（assertive）** | `viewer.terminated.*` |
 | `terminated`（`performance_insufficient`） | 移除（照理不存在） | 處理速度不足說明 + 錄影狀態 | 隱藏 | alert（assertive） | `viewer.terminated.performance.*` |
 | `lost` | **立即移除，含最後一幀** | 連線中斷說明 | 隱藏 | alert | `viewer.lost.*` |
@@ -338,7 +387,7 @@
 - overlay：`.spinner`、標題 `viewer.waiting.title`、說明 `viewer.waiting.body`。
 - 正在連信令時用 `viewer.connecting.title`。
 - **受測者端準備中**（ADR-011 補充 A 的首幀寬限）：已收到受測者的心跳，但 `lastReleaseAgeMs = -1`（還沒放行過任何畫面），而且還沒有 video 時，overlay 改成 `viewer.preparing.title`／`viewer.preparing.body`，保留轉圈圖示。仍是 `data-state="waiting"`，不需要新 CSS。首幀逾時後，管理者端收到 `terminate{reason:"performance_insufficient"}`，見下方「處理速度不足而結束」。
-- `.stage` 下方是 `.card`「觀看須知」（`viewer.guide.*`），共 4 點：看到的是遮蔽後畫面、灰色方塊代表遮蔽、畫面約延遲 1–2 秒、更新變慢的原因，再加一行請勿截圖或錄影。等待時展開；觀看時收進 `.viewer__meta` 的連結（用 `<details>` 即可）。
+- `.stage` 下方是 `.card`「觀看須知」（`viewer.guide.*`），共 5 點：看到的是遮蔽後畫面、灰色方塊代表遮蔽、畫面約延遲 1–2 秒、更新變慢的原因、可能多遮（`viewer.guide.5`，第八輪），再加一行請勿截圖或錄影。等待時展開；觀看時收進 `.viewer__meta` 的連結（用 `<details>` 即可）。
 
 ### 觀看（live）
 
@@ -365,7 +414,7 @@
 **畫面處理**（CSS 已提供，JS 只切 `data-state` 和 `hidden`）：
 - `.stage[data-state="stale"]`：video 保留，`::after` 疊上 `--stage-scrim`（約 62% 黑）把畫面壓暗，並加 3 px 的 `--stage-warning` 內框。
 - `.stage__badge`：邊框和圖示改成警示色，文字換成 `viewer.stale.badge`（`{seconds}` = `floor(age / 1000)`，每秒更新）。圖示建議改用時鐘 `#i-clock`（見 preview.html 的 symbol）。
-- `.stage__stale`（> 5 秒）：時鐘圖示＋`viewer.stale.title`＋`viewer.stale.body`。
+- `.stage__stale`（> 5 秒）：時鐘圖示＋`viewer.stale.title`＋`viewer.stale.body`，放在影片正下方的深色卡片（警示色左框），不疊在影片上。
 - `.viewer__meta` 的 `.status`：改成 `data-tone="warning"`、`data-live="false"`（停止脈動），文字 `viewer.stale.status`。恢復時改回 `success`／`true`／`viewer.live.status`。
 - `document.title` **不改**：捲動時分頁標題會一直跳，干擾大於幫助。
 - 恢復時 scrim 以 `--duration-base` 淡出；`prefers-reduced-motion` 時直接消失。
@@ -408,6 +457,20 @@ overlay 內容：
 - 觸發：`terminate{reason:"user_stop"}`，包含受測者用瀏覽器停止共用的情況（已和前端確認）。
 - overlay：`viewer.ended.*`，加上錄影狀態列。
 
+### 分享時間上限（host-session-contract §2.3、§6 待決 3）
+
+進入 `sharing` 時，工作階段的 expiresAt 重設為 3 小時後。這是硬上限，不能延長。到了 expiresAt，DO 會刪除工作階段並關閉所有連線。
+
+| 時間點 | 呈現 | 文案 |
+|---|---|---|
+| 到期前 10 分鐘 | `.viewer` 最上方的 `.alert[data-tone="warning"]` 取消 `hidden`。**不遮住畫面**，`data-state` 不變（仍是 `live` 或 `stale`）。出現時用 polite 區域朗讀一次標題，之後不再朗讀。`{time}` 是到期的本地時間（HH:MM），由 `GET /session/:id` 回傳的 `expiresAt` 換算，主持人頁自己計時。**不顯示每秒倒數**：倒數會讓觀看者分心，螢幕報讀器也會一直被打斷 | `viewer.expiry.title`、`viewer.expiry.body` |
+| 到期，分享自動結束 | `ended`，overlay 換成時間上限的文案，加上錄影狀態列。提示 alert 一起隱藏 | `viewer.ended.timeLimit.*` |
+| 到期，受測者端 | 收到 `4411` → S6，導言換成時間上限版本（PM 2026-12-16 核准，見 §4A.8）。例外：到期時受測者正好在重連的 grace 期間、不在線，收不到 `4411`，重連會拿到 `4404`，照舊進入 S8 | `sender.stopped.lead.timeLimit` |
+
+**到期和斷線要分得出來**：DO 在 `sharing` 到期時，以 `4411` 關閉 sender 和 viewer。觀看頁收到 `4411` 就進入 `ended`（`viewer.ended.timeLimit.*`），不要顯示成 `lost`（網路問題）。沒收到 `4411`、但連線在 expiresAt 前後 60 秒內關閉的，也當成到期處理（契約 §6 裁定 3）。
+
+**轉成 `used` 之後的 `4410`**：照契約，viewer 會先收到 `peer-left`，接著以 `4410` 關閉。這時觀看頁已經在 `ended`、`terminated` 或 `lost`，**`4410` 不改變畫面**，維持原本的結束說明（就是契約說的「本次測試已結束」）。只有重新整理後恢復失敗時，`4410` 才有作用（§4A.8）。
+
 ### 管理者端錯誤
 
 都使用 `waiting` 的版面，換掉 overlay 的標題與說明，不顯示轉圈圖示：
@@ -419,6 +482,211 @@ overlay 內容：
 | `room_occupied` | `viewer.error.occupied` |
 | `browser_unsupported` | `viewer.error.browser` |
 | `signaling_unreachable` | `viewer.error.network` |
+
+---
+
+## 4A. 主持人端：測試前（第八輪，ADR-014 §13）
+
+> 依據：ADR-014 §13（分領域上線，使用者 2026-12-15 裁定）、§14（目前只有 z6 的領域通過），`semantic-model-evaluation.md` §M.10 第 9 項，探索稿 `docs/design/explore/uncertain-box-review.md`。PM 2026-12-16 裁定見 §9 第 10 列。
+>
+> 用語：規格裡稱「主持人端（host）」；**文案裡仍稱「管理者」**，和受測者頁、觀看頁一致，避免同一個人有兩種叫法。
+
+### 4A.0 原則
+
+| 原則 | 做法 |
+|---|---|
+| 主持人先建立工作階段 | 主持人選好產品類型、完成測試前檢查之後，才產生受測者連結。受測者不再自己建立房間，也不再把連結傳給管理者。 |
+| 關卡只是 UX，不是安全邊界 | 連結裡的「檢查通過」標記和產品類型代碼，只用來決定受測者頁要不要放行。**遮蔽一律由規則和模型決定，不看這兩個值**；受測者竄改連結也不能讓遮蔽變少。 |
+| 連結不含任何內容 | 連結只放工作階段 ID、產品類型代碼和檢查標記，放在網址的 `#` 後面（ADR-002 §1）。不放任何個資、產品名稱或畫面內容。 |
+| 檢查用的畫面不離開分頁 | H2 收集到的畫面雖然是假資料，仍然只存在這個分頁的記憶體裡：不上傳、不寫入 IndexedDB 或 localStorage，離開 H2 或關閉分頁就清除。 |
+| 檢查和正式測試用同一套遮蔽 | H2 跑的規則、模型和門檻，必須和受測者端完全相同，結果才有意義（見 4A.6 C4）。 |
+| 不支援就擋下 | 選到尚未驗證的產品類型時，不產生連結，也**不提供**「我了解風險，仍要繼續」。是否開放由使用者日後決定（待定）。 |
+| 預覽只在主持人端 | §0「沒有預覽、沒有覆核」仍然適用於受測者頁。H2 的預覽只出現在主持人自己的電腦上，而且只用假資料。 |
+
+### 4A.1 資訊架構
+
+```
+主持人頁 /host（page--host）
+  H1 選擇產品類型 ─(不支援)→ 同一畫面顯示擋下說明，「下一步」維持 disabled
+     └→ H2 測試前檢查
+          H2a 準備（前提說明＋自檢第 1–4 項＋選擇螢幕）
+          H2b 收集（主持人切到產品視窗逐頁瀏覽）
+          H2c 逐一檢視（每個畫面都要標成「沒有漏遮」或「有漏遮」）
+          H2d 確認（摘要＋聲明）
+        └→ H3 邀請受測者（受測者連結）→ 管理者觀看頁（waiting …，見 §4）
+
+受測者頁 /#<工作階段連結>
+  E0 連結檢查（沒有工作階段／還不能用／已失效）→ 失敗就停在錯誤說明
+  S1 隱私揭露（多顯示「本次測試的產品類型」）→ S2 → S3（只剩「選擇整個螢幕」）→ S4 → S5 …
+```
+
+步驟列 `.steps` 用 `host.steps.1`–`3`。頁首與橫幅沿用 §2.1，橫幅文案用 `common.banner.host`。
+
+### H1 選擇產品類型 `data-screen="domain"`
+
+- `fieldset.choice-group`，`legend` 是 `host.domain.title`。分兩組，各有一個 `.choice-group__title`：
+  - 「已驗證」：目前只有 `eduAdmin`。
+  - 「尚未驗證」：`propertyHospitality`、`fitness`、`autoService`、`other`。
+- 每個選項是 `label.choice`：`input[type=radio]`、`.choice__title`、`.choice__desc`，右上角 `.status`（`data-tone="success"` 寫「可以使用」，`data-tone="neutral"` 寫「尚未支援」）。狀態一定要有文字，不能只靠顏色。
+- 選到**已驗證**的類型：下方顯示 `.alert[data-tone="info"]`，`host.domain.supported.note`，說明可能多遮（ADR-014 §14：分領域上線時要告訴使用者可用性代價）。`.btn--primary`「下一步：測試前檢查」可以按。
+- 選到**尚未驗證**的類型：下方顯示 `.alert[data-tone="warning"]`，版面同 S3「螢幕規格錯誤的版面」：`host.domain.unsupported.title`、`.body`、`<strong>` `.fix`、`<ol>` `.fix.1`–`.fix.3`。「下一步」維持 `disabled`，旁邊不提供任何繞過的按鈕。
+- 選項清單由設定檔提供（代碼、文案 key、是否支援），**不要寫死在 HTML**。支援與否的依據是 ADR-014 §13 的 LOGO 判定，由 PM 和 AI 科學家維護；新增或移除類型只改設定檔和 §5 文案。
+
+| 代碼 | 文案 key | 支援 | 依據 |
+|---|---|---|---|
+| `eduAdmin` | `host.domain.option.eduAdmin` | 是 | z6 LOGO 99.11%（ADR-014 §14） |
+| `propertyHospitality` | `host.domain.option.propertyHospitality` | 否 | z7 LOGO 91.48% |
+| `fitness` | `host.domain.option.fitness` | 否 | z11 只有盲測值，沒有 LOGO |
+| `autoService` | `host.domain.option.autoService` | 否 | z12 只有盲測值，沒有 LOGO |
+| `other` | `host.domain.option.other` | 否 | — |
+
+z2（表單填寫與編輯）、z3（自由版面）是**版面類型**，不是產品類型，所以不放進選單，改在 H2c 用 `host.check.review.layouts` 說明。其他沒有 LOGO 判定的來源（dev、A、B、x、y、z1、z4、z5）依 §13 都不算支援（PM 確認）。
+
+### H2 測試前檢查
+
+#### H2a 準備 `data-screen="check-prepare"`
+
+- 標題與導言：`host.check.title`／`.lead`。
+- `.card`「開始前請確認」：`host.check.before.title`，`ul` 列 `.before.1`–`.before.3`。這是說明，不是勾選項；聲明放在 H2d。
+- 自檢：沿用 S2 的 `ul.checklist` 第 1–4 項（瀏覽器、GPU 加速、遮蔽程式、速度測試）和同一套失敗處理與文案（`sender.selfcheck.*`）。標題改用 `host.check.selfcheck`。第 5 項（連線服務）不需要，因為 H2 不送出任何東西。
+- 全部通過後，`.btn--primary`「選擇螢幕並開始檢查」（`host.check.start`）。`getDisplayMedia` 參數、頁面縮放、多螢幕和字太小的判斷都和 S3 相同，錯誤沿用 `sender.select.error.*`（同樣的版面）。
+
+#### H2b 收集 `data-screen="check-collect"`
+
+- 標題與導言：`host.check.collect.title`／`.lead`。
+- `.status[data-tone="info"]`：`host.check.collect.count`（數量改變時更新，不朗讀）。
+- `.fine-print`：`host.check.collect.note`。
+- 行動：`.btn--primary`「檢視結果」（收集到 1 個以上才能按）、`.btn--secondary`「清除並重新收集」。
+- **收集規則**（給前端）：
+  - **只在這個頁面不在前景時收集**（`document.hasFocus() === false`）。主持人回到這個分頁時就停止收集，避免把檢查頁本身拍進去。
+  - 場景改變而且畫面穩定約 2 秒後，存一張「遮蔽後的影格」加上每個框的分析結果（4A.6 C5）。和上一張幾乎相同的畫面不重複存。
+  - 最多 30 張。到上限就停止，顯示 `host.check.collect.limit`。
+  - 主持人回到這個分頁時，如果已經有結果，就自動把焦點移到「檢視結果」按鈕。
+
+#### H2c 逐一檢視 `data-screen="check-review"`
+
+```
+┌ H2c ──────────────────────────────────────────────────────────────┐
+│ 逐一檢視每個畫面                          已檢視 3／7               │
+│ 灰色塊是正式測試時會遮住的內容。請找找看有沒有「應該遮、卻沒遮」的假個資 │
+│ ┌ .thumbs ─────────┐ ┌ figure.snapshot ──────────────────────────┐ │
+│ │ [▭] 畫面 1 沒有漏遮│ │ ████ ▬▬▬▬▬▬▬▬  ?1┄┄┄┄┄┐                   │ │
+│ │ [▭] 畫面 2 有 1 處 │ │ ▬▬▬ ████▬▬▬   ┆▬▬▬▬▬┆   !1━━━━┓          │ │
+│ │▶[▭] 畫面 3 尚未檢視│ │ ▬▬▬▬▬▬▬▬▬▬    └┄┄┄┄┄┘   ┃▬▬▬▬┃          │ │
+│ │ [▭] 畫面 4 …      │ └──────────────────────────────────────────┘ │
+│ └──────────────────┘ 圖例：▇ 會遮住  ┄ 系統不確定  ━ 你標記的漏遮       │
+│                      系統不確定的內容（1）                            │
+│                      ?1 [原文裁切圖] 看起來像：編號或帳號               │
+│                      正式測試時，這些內容不會被遮住。如果是個人資料，請標記。│
+│                      [上一個畫面] [這個畫面沒有漏遮] [下一個畫面]         │
+└───────────────────────────────────────────────────────────────────┘
+```
+
+- 版面：`.screen.screen--wide`（最大寬度 `--content-wide`，76rem）裡放 `.review`（桌面兩欄，窄螢幕一欄），左邊 `ul.thumbs`，右邊單一畫面。
+- **縮圖** `button.thumb`：縮圖、`畫面 {index}`、狀態文字 `.thumb__state`。`data-state="unseen|ok|flagged"`，目前顯示的那一張加 `aria-current="true"`。
+- **結果圖** `figure.snapshot`：
+  - 底圖 `img.snapshot__img` 是**遮蔽後的影格**，就是管理者在正式測試時會看到的樣子（灰色塊已燒進去）。
+  - 每個沒有被遮住的文字框，放一個 `button.snapshot__box[data-kind="text"]`。平常看不見，hover 或 focus 時出現虛線。按下去就標記成漏遮，變成 `data-kind="leak"`，加上 `.snapshot__tag`「!n」；再按一次取消標記。
+  - 系統不確定的框（4A.5）用 `data-kind="uncertain"`（琥珀色虛線＋「?n」）。它也是按鈕，按下去同樣標記成漏遮。
+  - 框的位置用 `style="--x;--y;--w;--h"`（0–1 的比例）。
+- **圖例** `ul.legend`：`host.check.review.legend.mask`、`.uncertain`、`.leak`。
+- **不確定內容清單**（有不確定框時才顯示）：標題 `host.check.review.uncertain.title`，每一項是 `.finding`：`.finding__tag`「?n」、`img.finding__crop`（原文裁切圖；只有假資料，只在本機）、`host.check.review.uncertain.kind`。清單下方一行依政策顯示 `.policy.masked` 或 `.policy.unmasked`（4A.5）。
+- **畫面判定**：
+  - 這個畫面沒有任何漏遮標記時，可以按 `.btn--secondary`「這個畫面沒有漏遮」（`host.check.review.ok`）→ `data-state="ok"`，並自動跳到下一個未檢視的畫面。
+  - 標了任何漏遮，畫面就自動變成 `flagged`，「沒有漏遮」按鈕變成 `disabled`。
+  - **沒有「全部標為沒有漏遮」**：每個畫面都要打開來看過（防止不看就按）。
+- 頁首 `.status`：`host.check.review.progress`。全部畫面都不是 `unseen` 時，`.btn--primary`「完成檢視」（`host.check.review.done`）才能按。
+- 頁面底部 `.alert[data-tone="info"]`：`host.check.review.layouts`（z2、z3 版面類型已驗證）。
+- **鍵盤**：每個框都是按鈕，可以用 Tab 走訪，並用 Enter 或空白鍵標記。`aria-label` 用 `a11y.host.box.text`／`.uncertain`／`.leak`。縮圖列表用 Tab 走訪；上一個、下一個用按鈕，不做快捷鍵。
+- 框太多時（> 150 個文字框），Tab 走訪會很累。前端可以只把不確定框和已標記的框放進 Tab 順序，其他文字框另外提供「依序標記文字」的清單模式。這項列為實作後的易用性觀察項目。
+
+#### H2d 確認 `data-screen="check-confirm"`
+
+- `.result` 三列：`host.check.confirm.screens`、`.uncertain`、`.leaks`，各附數字。
+- 有漏遮時：`.alert[data-tone="warning"]`，`host.check.confirm.leaks.title`／`.body`。
+- 聲明（`label.consent`，全部勾選才能繼續）：
+  - `host.check.confirm.fakeData`：一律顯示。
+  - `host.check.confirm.avoid`：只有標了漏遮時才顯示。
+- 行動：`.btn--primary`「完成檢查，建立受測者連結」（`host.check.confirm.cta`），`.btn--secondary`「回去繼續檢查」（`.back`，回到 H2c，結果保留）。
+- 按下 CTA 後：先清掉所有檢查畫面、裁切圖和分析結果，再進 H3。H3 用 `role="status"` 朗讀 `host.check.confirm.cleared`。
+- 有漏遮仍然可以完成檢查。是否繼續由主持人判斷，因為漏遮的畫面可能根本不在測試範圍內；但聲明要求主持人明確承諾。
+
+### H3 邀請受測者 `data-screen="invite"`
+
+- 標題與導言：`host.invite.title`／`.lead`。
+- `.card`：`.copyfield`（受測者連結，`aria-label` 用 `a11y.inviteLink`），複製按鈕 `host.invite.copy` → 按下後變成 `.copied`，2 秒後還原（同 S3 的舊規則）。
+- `.fine-print`：`host.invite.note`、`host.invite.recheck`。
+- `.btn--primary`「前往觀看頁，等待受測者」（`host.invite.cta`）→ 管理者觀看頁的 `waiting` 狀態。觀看頁的 `.viewer__meta` 加一行 `viewer.meta.domain`。
+
+### 4A.4 受測者端的變更
+
+| 位置 | 變更 |
+|---|---|
+| **E0 連結檢查**（S1 之前） | 打開頁面時先檢查網址，再用 `GET /session/:id` 的**伺服器狀態**決定要不要放行（連結上的 `d`、`c` 只用來提早顯示，不作為判斷依據）。狀態和文案的對應見 §4A.8。版面用 `.screen` 加上 `.alert[data-tone="warning"]`，不顯示任何按鈕。**這只是 UX 關卡**：就算被繞過，遮蔽也不會變少。 |
+| S1 | 標題下方加一行 `.status[data-tone="info"]`：`sender.disclosure.domain`，`{domain}` 用 `host.domain.option.<代碼>` 的文字。 |
+| S3 | 刪掉第 1 步「把連結傳給管理者」，只剩「選擇整個螢幕」。`sender.select.step1.*` 在前端改完後刪除。 |
+| S4 | `sender.preparing.viewer`（等待管理者加入）保留，但不再顯示邀請連結。主持人通常已經在觀看頁等待。 |
+| 觀看須知 | `viewer.guide.5`：說明可能多遮，需要看清楚的內容請在測試後用假資料重現（ADR-014 §14 的可用性代價）。 |
+
+### 4A.5 不確定框（§M.10 第 9 項；收斂探索稿）
+
+**定義**：規則沒有遮、模型機率 0.1 ≤ p < 0.9 的文字框。模型同時輸出「ID 形狀」旗標，用來決定顯示的類型（`host.check.review.uncertain.kind.id` 或 `.kind.other`）。
+
+**已裁定的原則**（PM 2026-12-15，探索稿 §0）：
+1. 受測者端**沒有任何確認介面**（第一階段不做介面）。
+2. 管理者觀看頁看到的不確定遮罩，和一般遮罩完全一樣；**沒有**「請受測者解除」的按鈕。研究者端只能加遮，本輪也不做加遮工具。
+3. 確認或標示只出現在 **H2**。H2 用的是假資料、主持人自己的電腦，而且不送出任何畫面，所以探索稿 §1.3「確認介面會被分享出去」的問題不存在。
+
+**還在等使用者裁定：正式測試時不確定框遮不遮**（誤遮預算；在 z5 上，ID 形狀而且 p ≥ 0.1 就遮，會讓 dev 誤遮變成 0.84%）。UI 只有 H2 的一行說明不同，由設定 `uncertainPolicy: "mask" | "keep"` 決定，這個設定要和遮蔽程式綁在同一個版本：
+
+| 政策 | 正式測試時 | H2 結果圖 | H2 說明文案 | 主持人要做的事 |
+|---|---|---|---|---|
+| `mask`（預設遮） | 遮住 | 底圖上已經是灰色塊；另外用虛線框標出位置，清單裡附原文裁切圖 | `host.check.review.uncertain.policy.masked` | 不用標記，只是了解會多遮哪些 |
+| `keep`（現行，不遮） | 不遮 | 底圖上看得到原文，加虛線框 | `host.check.review.uncertain.policy.unmasked` | 如果是個資（假資料），就標記為漏遮 |
+
+### 4A.6 給前端與核心的需求（契約由你們定案）
+
+| # | 需求 | 備註 |
+|---|---|---|
+| C1 | 主持人建立工作階段：拿到工作階段 ID，主持人以觀看者身分加入；受測者用連結加入。一個連結只給一位受測者，每次測試一個新的工作階段（ADR-003） | 取代「受測者建立房間」 |
+| C2 | 受測者連結只帶：工作階段 ID、產品類型代碼、檢查標記，全部放在 `#` 後面 | PM 要求：不得包含任何個資或畫面內容 |
+| C3 | 遮蔽流程不讀取產品類型代碼和檢查標記。QA 要有一個「竄改連結」的案例：改掉這兩個值以後，遮蔽結果逐位元組相同 | PM 要求：關卡只是 UX |
+| C4 | （建議）建立工作階段時，記下主持人檢查時的遮蔽程式指紋（規則＋模型＋`uncertainPolicy`）。受測者端版本不同時，停在 E0 `.versionChanged`。指紋存在工作階段的伺服器端狀態裡，不放進連結 | PM 傾向要做，待前端、核心評估可行性。沒有 C4 的話，部署更新後，檢查結果可能和正式測試不一致 |
+| C5 | H2 需要每個框的：位置、是否遮住、規則或模型的判定、模型機率 p、ID 形狀旗標。只在本機使用，不送出 | §M.10 第 9 項 |
+| C6 | H2 的畫面、裁切圖和分析結果只存在分頁記憶體裡；按下 H2d 的 CTA、離開 H2、關閉分頁時立即清除 | |
+| C7 | 每一個新的受測者連結，都要重新做一次 H2（ADR-014 §13「每次」） | PM 2026-12-16：本輪不允許沿用 |
+
+### 4A.7 待定事項
+
+1. 不支援的產品類型要不要開放「我了解風險，仍要繼續」（使用者）。
+2. 正式測試時不確定框遮不遮（`uncertainPolicy`，使用者，誤遮預算）。
+3. ~~H2 結果能不能在短時間內沿用~~：**PM 2026-12-16 裁定本輪不允許**，每個新連結都要重新檢查（C7）。等試用有回饋再評估。
+4. C4 版本綁定：PM 傾向要做；可行性由前端和核心評估後回報 PM。
+5. 研究者端的加遮工具（PM，本輪不做）。
+6. ~~分享到期時給受測者端的專用 close code~~：**PM 2026-12-16 核准**（§4A.8），代碼是 `4411`，已寫進 host-session-contract。
+
+### 4A.8 工作階段的恢復、失效與 E0 對應（host-session-contract §2.3、§2.5、§6）
+
+分享時間上限見 §4「分享時間上限」。
+
+| 情境 | 誰看到 | 呈現 | 文案 |
+|---|---|---|---|
+| **舊連結等不到主持人**（例如主持人重新整理後重建了工作階段，受測者手上還是舊連結） | 受測者（S4） | 沿用 S4 的 viewer-timeout 版面：`.alert[data-tone="info"]`，按鈕「繼續等待」「取消」不變。文案改寫成：等了好幾分鐘的話，連結可能已失效，請向管理者索取新的連結 | `sender.preparing.error.viewerTimeout`（改寫） |
+| **主持人重新整理，恢復成功** | 主持人 | 回到原本的畫面。H2 的檢查畫面不會回來（只存在分頁記憶體，C6），在 H2 中途重新整理的話，要從 H2a 重新開始。用 polite 區域朗讀一次 | `host.session.restored` |
+| **主持人重新整理，恢復失敗**（`404`、`4403`、`4410`），重建工作階段 | 主持人 | 回到 H1，標題下方一則 `.alert[data-tone="warning"]`、`role="alert"`，主持人選了產品類型以後就隱藏。主持人要重新選產品類型、重做 H2（C7），才拿得到新連結 | `host.session.rebuilt.title`、`.body` |
+
+**E0 狀態對應**（前端 2026-12-16 確認）：
+
+| `GET /session/:id` 或 sender 的 close code | E0 文案 |
+|---|---|
+| 網址沒有 `s=` | `sender.entry.error.noSession.*` |
+| 不存在或已到期（`404`／`4404`） | `sender.entry.error.expired.*` |
+| `created`：主持人還沒完成檢查（`4412`） | `sender.entry.error.notReady.*` |
+| `checked`，但產品類型不支援（照理不會發生：H1 擋下了，`POST /session` 也只接受白名單） | `sender.entry.error.notReady.*` |
+| `sharing` 或 `used`，而且不是本人重連（`4410`） | `sender.entry.error.expired.*` |
+| 指紋和檢查時不同（C4，採用後才有） | `sender.entry.error.versionChanged.*` |
+
+**分享到期時的受測者端（PM 2026-12-16 核准）**：受測者頁不知道 expiresAt，如果只是一般的斷線，會進入 S8，把到期說成網路問題。所以 DO 在 `sharing` 到期時以 **`4411`** 關閉 sender 和 viewer（host-session-contract）。受測者頁收到時進入 S6，導言用 `sender.stopped.lead.timeLimit`。其他的關閉照原規則進入 S8。**例外**：到期時受測者正好在重連的 grace 期間、不在線，收不到 `4411`；重連時拿到 `4404`，照舊進入 S8。
 
 ---
 
@@ -444,6 +712,7 @@ python3 -I docs/design/tools/copy-export.py --check  # 只檢查 JSON 是否和 
 | `common.brand` | 畫面去識別化 | Screen De-identification |
 | `common.badge` | 試用版 | Preview |
 | `common.banner.sender` | 試用版：遮蔽尚未通過正式隱私驗收，可能會漏遮。請使用測試帳號或假資料，不要顯示真實的餘額或證件號碼。 | Preview build: masking has not passed formal privacy validation and may miss items. Please use test accounts or dummy data. |
+| `common.banner.host` | 試用版：遮蔽尚未通過正式隱私驗收，只支援已驗證的產品類型。每次測試前都要先用假資料檢查。 | Preview build: masking has not passed formal privacy validation and only verified product types are supported. Check with dummy data before every session. |
 | `common.banner.viewer` | 試用版：遮蔽尚未通過正式隱私驗收，可能會漏遮。請勿截圖、錄影或轉傳畫面。 | Preview build: masking has not passed formal privacy validation. Do not capture, record or forward the screen. |
 | `common.steps.1` | 了解處理方式 | How it works |
 | `common.steps.2` | 環境檢查 | System check |
@@ -459,6 +728,9 @@ python3 -I docs/design/tools/copy-export.py --check  # 只檢查 JSON 是否和 
 | `title.sender.slow` | ⚠ 處理較慢・分享中 | ⚠ Slower · Sharing |
 | `title.sender.stopped` | 已停止分享・畫面去識別化 | Sharing stopped · Screen De-identification |
 | `title.sender.terminated` | ⚠ 分享已自動停止・畫面去識別化 | ⚠ Sharing stopped automatically · Screen De-identification |
+| `title.host.domain` | 選擇產品類型・畫面去識別化 | Product type · Screen De-identification |
+| `title.host.check` | 測試前檢查・畫面去識別化 | Pre-test check · Screen De-identification |
+| `title.host.invite` | 邀請受測者・畫面去識別化 | Invite participant · Screen De-identification |
 | `title.viewer.waiting` | 等待分享・畫面去識別化 | Waiting · Screen De-identification |
 | `title.viewer.live` | ● 觀看中・畫面去識別化 | ● Watching · Screen De-identification |
 | `title.viewer.ended` | 分享已結束・畫面去識別化 | Session ended · Screen De-identification |
@@ -469,6 +741,7 @@ python3 -I docs/design/tools/copy-export.py --check  # 只檢查 JSON 是否和 
 |---|---|---|
 | `.title` | 開始前，先說明你的畫面會怎麼被處理 | Before you start: how your screen is handled |
 | `.lead` | 遮蔽在你這台電腦的瀏覽器裡完成，原始畫面不會離開你的電腦。管理者只會收到遮蔽後的畫面。 | Masking happens inside this browser on your computer. Your original screen never leaves it; the facilitator only receives the masked version. |
+| `.domain` | 本次測試的產品類型：{domain} | Product type for this session: {domain} |
 | `.diagram.local` | 你的電腦 | Your computer |
 | `.diagram.local.note` | 在這裡完成遮蔽 | Masked here |
 | `.diagram.cloud` | 連線服務 | Relay service |
@@ -518,10 +791,20 @@ python3 -I docs/design/tools/copy-export.py --check  # 只檢查 JSON 是否和 
 | `.gpu.fail.fix.2` | 確認硬體加速已開啟：打開瀏覽器設定，搜尋「圖形加速」，開啟相關選項後重新啟動瀏覽器，再開啟這個頁面。 | Make sure hardware acceleration is on: open browser settings, search for "graphics acceleration", turn it on, restart the browser and reopen this page. |
 | `.gpu.fail.fix.3` | 如果是公司或學校管理的電腦，GPU 加速可能被關閉，請洽 IT 人員，或改用另一台電腦。 | On a work- or school-managed computer, GPU acceleration may be turned off. Ask your IT team or use another computer. |
 | `.gpu.fail.note` | 試用版目前只在部分電腦上驗證過，不保證每台電腦都能使用。這不代表你的電腦有問題。 | The preview has only been checked on some computers, so not every computer can use it. Nothing is wrong with yours. |
-| `.model` | 下載遮蔽程式到本機 | Loading the masking engine |
-| `.model.running` | 只會下載程式，不會上傳任何資料。 | Download only; nothing is uploaded. |
+| `.model` | 載入遮蔽程式 | Loading the masking engine |
+| `.model.running` | 程式會載入到這個瀏覽器分頁裡執行，不會在「下載」資料夾產生檔案，載入時也不會上傳任何資料。 | The engine loads into this browser tab. Nothing is saved to your Downloads folder, and nothing is uploaded while it loads. |
 | `.model.pass` | 已就緒 | Ready |
-| `.model.fail` | 下載失敗，請檢查網路後重試。 | Download failed. Check your connection and try again. |
+| `.model.fail` | 載入失敗，請檢查網路後重試。 | The engine couldn't load. Check your connection and try again. |
+| `.semantic` | 載入語意判斷模型 | Loading the context model |
+| `.semantic.running` | 模型會載入到這個瀏覽器分頁，在這台電腦上執行，不會在「下載」資料夾產生檔案，載入時也不會上傳任何資料。 | The model loads into this browser tab and runs on this computer. Nothing is saved to your Downloads folder, and nothing is uploaded while it loads. |
+| `.semantic.pass` | 已就緒 | Ready |
+| `.semantic.fail.load` | 模型載入或啟動失敗，請檢查網路後重試。 | The model couldn't load or start. Check your connection and try again. |
+| `.semantic.fail.mismatch` | 模型和遮蔽規則的版本不一致 | The model and masking rules don't match |
+| `.semantic.fail.mismatch.title` | 遮蔽程式的版本不一致，無法開始分享 | Masking components don't match, so sharing can't start |
+| `.semantic.fail.mismatch.body` | 這個頁面載入的語意判斷模型和遮蔽規則不是同一個版本，無法確定遮蔽結果正確，所以不會開始分享，也沒有讀取你的螢幕。這不是你的電腦造成的問題。 | This page loaded a context model and masking rules from different versions, so masking can't be trusted. Sharing won't start and your screen hasn't been read. This isn't caused by your computer. |
+| `.semantic.fail.mismatch.fix` | 請重新整理這個頁面一次；如果還是看到這則訊息，請聯絡管理者。 | Reload this page once. If you still see this message, contact the facilitator. |
+| `.semantic.fail.mismatch.note` | 網站更新期間偶爾會發生，通常幾分鐘內就會恢復。 | This can happen briefly while the site is being updated. |
+| `.semantic.degraded` | 無法使用，會改用較保守的遮蔽（多遮一些內容） | Unavailable; stricter masking will be used (more will be masked) |
 | `.perf` | 遮蔽速度測試 | Masking speed test |
 | `.perf.running` | 用測試畫面試跑遮蔽… | Running masking on a test image… |
 | `.perf.pass` | 通過（約 {seconds} 秒完成一張畫面） | Passed (about {seconds}s per frame) |
@@ -585,7 +868,7 @@ python3 -I docs/design/tools/copy-export.py --check  # 只檢查 JSON 是否和 
 | `.connect` | 建立加密連線 | Creating encrypted connection |
 | `.connect.pass` | 已建立加密連線 | Encrypted connection ready |
 | `.cancel` | 取消 | Cancel |
-| `.error.viewerTimeout` | 管理者還沒加入。你可以繼續等待，或先取消。 | The facilitator hasn't joined yet. Keep waiting or cancel. |
+| `.error.viewerTimeout` | 管理者還沒加入。如果已經等了好幾分鐘，你手上的連結可能已經失效（例如管理者重新建立了這次測試）。請向管理者索取新的連結，或先取消。 | The facilitator hasn't joined yet. If you've waited several minutes, your link may no longer work (for example, the facilitator set up the session again). Ask them for a new link, or cancel. |
 
 ### 5.7 S5 分享中 `sender.sharing.*`
 
@@ -609,6 +892,8 @@ python3 -I docs/design/tools/copy-export.py --check  # 只檢查 JSON 是否和 
 | `.hud.elapsed` | 已分享時間 | Time shared |
 | `.stop` | 停止分享 | Stop sharing |
 | `.keepOpen` | 請保持這個分頁開啟；關閉分頁也會結束分享。你可以切換到其他視窗繼續測試。 | Keep this tab open. Closing it also ends sharing. You can switch to other windows. |
+| `.degraded.title` | 正在使用較保守的遮蔽 | Using stricter masking |
+| `.degraded.text` | 語意判斷模型沒有啟動，系統會多遮一些內容以策安全。分享照常進行，你不需要做任何事。 | The context model isn't running, so more content is masked to be safe. Sharing continues as normal; you don't need to do anything. |
 | `.keepZoom` | 分享期間請不要縮放這個頁面，也不要把這個視窗移到其他螢幕，否則分享會自動結束。 | While sharing, don't zoom this page or move this window to another screen, or sharing will end automatically. |
 
 ### 5.8 S6 已停止 `sender.stopped.*`
@@ -619,6 +904,7 @@ python3 -I docs/design/tools/copy-export.py --check  # 只檢查 JSON 是否和 
 | `.lead.user` | 管理者已無法再看到你的畫面。 | The facilitator can no longer see your screen. |
 | `.lead.browser` | 你已用瀏覽器停止共用，分享已結束。管理者已無法再看到你的畫面。 | You stopped sharing from the browser. The facilitator can no longer see your screen. |
 | `.lead.peerLeft` | 管理者已離開，分享已結束。 | The facilitator left, so sharing has ended. |
+| `.lead.timeLimit` | 這次分享已達 3 小時上限，已自動結束。管理者已無法再看到你的畫面。 | This session reached its 3-hour limit and ended automatically. The facilitator can no longer see your screen. |
 | `.summary.title` | 本次結果 | This session |
 | `.summary.local` | 原始畫面沒有離開你的電腦 | Your original screen never left this computer |
 | `.summary.cleared` | 尚未送出的畫面已從記憶體清除 | Unsent frames have been cleared from memory |
@@ -676,6 +962,8 @@ python3 -I docs/design/tools/copy-export.py --check  # 只檢查 JSON 是否和 
 | `.guide.2` | 灰色方塊是遮罩，蓋住了個人資料欄位、帳號密碼、餘額與通知內容。 | Grey blocks are masks covering personal fields, credentials, balances and notification text. |
 | `.guide.3` | 畫面大約比受測者的操作晚 1–2 秒。受測者捲動或換頁時，畫面可能暫停更新，這是為了不送出沒遮好的畫面；這時畫面會變暗，並標示「畫面暫停更新」。 | The view runs about 1–2 seconds behind. While the participant scrolls or switches pages, updates may pause so unmasked frames are never sent; the view then dims and shows "Paused". |
 | `.guide.4` | 請勿截圖、錄影或轉傳畫面。 | Please don't capture, record or forward the screen. |
+| `.guide.5` | 為了不漏遮，可能會多遮一些不是個資的編號或金額。需要看清楚的內容，請在測試後用假資料重現。 | To avoid misses, some IDs or amounts that aren't personal may be masked too. If you need to see them, recreate them with dummy data after the session. |
+| `.meta.domain` | 產品類型：{domain} | Product type: {domain} |
 | `.live.badge` | 已遮蔽畫面 · 約延遲 1–2 秒 | Masked view · ~1–2 s delay |
 | `.live.status` | 觀看中 | Watching |
 | `.live.announce` | 已開始觀看受測者的遮蔽後畫面 | Now viewing the participant's masked screen |
@@ -686,8 +974,13 @@ python3 -I docs/design/tools/copy-export.py --check  # 只檢查 JSON 是否和 
 | `.stale.body` | 你看到的不是即時畫面。受測者電腦正在處理畫面變化（例如捲動或換頁），處理完會自動恢復，不需要任何操作。如果一直沒有恢復，系統會為了安全自動結束分享。 | This isn't the live screen. The participant's computer is processing a change such as scrolling or a page switch, and the view resumes on its own. If it can't catch up, sharing ends automatically for safety. |
 | `.stale.announce` | 畫面更新延遲，目前看到的不是即時畫面。 | Updates delayed; this isn't the live screen. |
 | `.stale.recovered` | 畫面已恢復即時更新。 | The view is live again. |
+| `.degraded.notice` | 受測者電腦的語意判斷模型沒有啟動，畫面會比平常遮得多。 | The context model isn't running on the participant's computer, so more of the screen is masked than usual. |
 | `.ended.title` | 受測者已結束分享 | The participant ended sharing |
 | `.ended.body` | 本次分享已正常結束，畫面已移除。 | This session ended normally and the view has been removed. |
+| `.ended.timeLimit.title` | 已達 3 小時上限，分享已結束 | The 3-hour limit was reached and sharing has ended |
+| `.ended.timeLimit.body` | 畫面已移除。需要繼續測試的話，請建立新的測試，並重新做測試前檢查。 | The view has been removed. To keep testing, set up a new session and run the pre-test check again. |
+| `.expiry.title` | 這次分享將在 {time} 自動結束 | This session will end automatically at {time} |
+| `.expiry.body` | 每次分享最長 3 小時，到期會自動結束，不能延長。需要繼續測試的話，請在結束後建立新的測試，重新做測試前檢查，再把新的連結傳給受測者。 | Each session lasts up to 3 hours and ends automatically; it can't be extended. To keep testing, set up a new session afterwards, run the pre-test check again and send the participant a new link. |
 | `.terminated.title` | 分享因隱私處理異常而結束 | Sharing ended due to a privacy-processing error |
 | `.terminated.body` | 受測者電腦上的遮蔽處理無法安全完成，系統已自動停止分享並移除畫面。 | Masking on the participant's computer couldn't complete safely, so sharing was stopped and the view removed. |
 | `.terminated.next` | 這個頁面不會自動重新連線。如需繼續，請受測者重新完成環境檢查後，開始新的分享。 | This page won't reconnect automatically. To continue, the participant must rerun the system check and start a new session. |
@@ -724,7 +1017,118 @@ python3 -I docs/design/tools/copy-export.py --check  # 只檢查 JSON 是否和 
 | `.stepOf` | 第 {current} 步，共 {total} 步 | Step {current} of {total} |
 | `.checkPass` | {label}：通過 | {label}: passed |
 | `.checkFail` | {label}：未通過 | {label}: failed |
+| `.host.snapshot` | 畫面 {index} 的遮蔽結果 | Masking result for screen {index} |
+| `.host.box.text` | 標記這段文字為漏遮 | Mark this text as missed |
+| `.host.box.uncertain` | 系統不確定的內容 {n}，按下可標記為漏遮 | Uncertain item {n}; press to mark as missed |
+| `.host.box.leak` | 你標記的漏遮 {n}，按下可取消 | Marked as missed {n}; press to unmark |
 | `.theme` | 切換深色或淺色主題 | Toggle dark or light theme |
+
+
+### 5.13 主持人端 `host.*`
+
+H1–H3（§4A）。文案裡稱主持人為「你」，稱受測者為「受測者」。
+
+| key | 繁中 | English |
+|---|---|---|
+| `.steps.1` | 選擇產品類型 | Product type |
+| `.steps.2` | 測試前檢查 | Pre-test check |
+| `.steps.3` | 邀請受測者 | Invite participant |
+| `.domain.title` | 這次要測試哪一類產品？ | What kind of product are you testing? |
+| `.domain.lead` | 遮蔽準不準，和產品類型有關：每一類產品都有自己特有的編號格式。只有驗證過的類型才能開始測試。 | How well masking works depends on the product type: each type has its own ID formats. Only verified types can be tested. |
+| `.domain.group.supported` | 已驗證 | Verified |
+| `.domain.group.unsupported` | 尚未驗證 | Not yet verified |
+| `.domain.status.supported` | 可以使用 | Available |
+| `.domain.status.unsupported` | 尚未支援 | Not supported yet |
+| `.domain.option.eduAdmin` | 校務與教育行政（後台） | School and education administration (back office) |
+| `.domain.option.eduAdmin.desc` | 例如學籍、成績、選課、招生、學童接送等教職員使用的系統。 | Staff systems such as student records, grades, course enrolment, admissions or school pick-up. |
+| `.domain.option.propertyHospitality` | 社區物業與旅宿 | Residential property and hospitality |
+| `.domain.option.propertyHospitality.desc` | 例如社區管理、住戶與包裹、訂房與櫃台系統。 | Such as building management, residents and parcels, or booking and front-desk systems. |
+| `.domain.option.fitness` | 健身房與課程預約 | Gyms and class booking |
+| `.domain.option.fitness.desc` | 例如會員、課程預約、教練排班系統。 | Such as membership, class booking or trainer scheduling systems. |
+| `.domain.option.autoService` | 汽車維修與租車 | Car repair and rental |
+| `.domain.option.autoService.desc` | 例如維修工單、租車櫃台、車輛管理系統。 | Such as repair orders, rental counters or fleet systems. |
+| `.domain.option.other` | 其他／不在清單上 | Other / not listed |
+| `.domain.option.other.desc` | 還沒驗證過的產品類型。 | Product types that haven't been verified. |
+| `.domain.supported.note` | 為了不漏遮，可能會多遮一些不是個資的編號或金額。下一步會用假資料檢查你要測試的畫面，你可以先看到實際會遮住哪些內容。 | To avoid missing anything, some IDs or amounts that aren't personal may also be masked. In the next step you'll check your screens with dummy data and see exactly what gets masked. |
+| `.domain.unsupported.title` | 這類產品目前還不能使用 | This product type isn't supported yet |
+| `.domain.unsupported.body` | 這類產品的畫面還沒有通過驗證。每一類產品都有自己特有的編號（例如社區的戶號），遮蔽可能會漏掉，受測者的個資就會外露。為了保護受測者，目前不提供。 | Screens for this product type haven't been verified. Each type has its own ID formats (such as unit numbers in residential buildings) that masking may miss, exposing participants' personal data. To protect participants, it isn't available yet. |
+| `.domain.unsupported.fix` | 可以考慮： | You could: |
+| `.domain.unsupported.fix.1` | 讓受測者全程使用只有假資料的測試帳號。畫面上沒有真實個資時，就不需要遮蔽。 | Have the participant use a test account with dummy data only. If no real personal data appears, masking isn't needed. |
+| `.domain.unsupported.fix.2` | 請產品方提供這類產品的假畫面，交給專案團隊納入驗證。 | Ask the product team for dummy screens of this type and give them to the project team for verification. |
+| `.domain.unsupported.fix.3` | 先測試已驗證類型的產品。 | Test a product of a verified type instead. |
+| `.domain.cta` | 下一步：測試前檢查 | Next: pre-test check |
+| `.check.title` | 用假資料檢查要測試的畫面 | Check the screens you'll test, using dummy data |
+| `.check.lead` | 在這台電腦上打開要測試的產品，逐一看過這次會用到的畫面，確認哪些內容會被遮住。檢查只在這台電腦上進行，不會送出或上傳任何畫面。 | Open the product on this computer and go through the screens you'll use to see what gets masked. The check runs on this computer only; no screen is sent or uploaded. |
+| `.check.before.title` | 開始前請確認 | Before you start |
+| `.check.before.1` | 產品裡只有假資料或測試帳號，沒有真實的個人資料。 | The product shows only dummy data or test accounts, no real personal data. |
+| `.check.before.2` | 準備好這次測試會用到的畫面，包括列表、詳細資料、表單和通知。 | The screens for this test are ready, including lists, detail pages, forms and notifications. |
+| `.check.before.3` | 這台電腦的解析度和縮放，盡量和受測者的電腦相同。 | This computer's resolution and scaling match the participant's as closely as possible. |
+| `.check.selfcheck` | 先確認這台電腦能執行遮蔽 | First, checking that this computer can run masking |
+| `.check.start` | 選擇螢幕並開始檢查 | Choose screen and start the check |
+| `.check.collect.title` | 切到產品視窗，逐一打開要測試的畫面 | Switch to the product and open each screen you'll test |
+| `.check.collect.lead` | 每個畫面停留約 3 秒。這個頁面在前景時不會收集，所以不會把它自己拍進去。看完後回到這裡。 | Stay on each screen for about 3 seconds. Nothing is collected while this page is in front, so it won't capture itself. Come back here when you're done. |
+| `.check.collect.count` | 已收集 {count} 個畫面 | {count} screens collected |
+| `.check.collect.limit` | 已達上限 {max} 個畫面，請先檢視結果。 | Limit of {max} screens reached. Please review the results. |
+| `.check.collect.review` | 檢視結果 | Review results |
+| `.check.collect.restart` | 清除並重新收集 | Clear and start over |
+| `.check.collect.note` | 收集到的畫面只存在這個分頁的記憶體裡，離開檢查就會清除。 | Collected screens stay in this tab's memory only and are cleared when you leave the check. |
+| `.check.review.title` | 逐一檢視每個畫面 | Review each screen |
+| `.check.review.lead` | 灰色塊是正式測試時會遮住的內容。請找找看有沒有「應該遮、卻沒遮」的假個資，點一下那段文字就能標記。 | Grey blocks are what will be masked during the test. Look for dummy personal data that should be masked but isn't, and click that text to mark it. |
+| `.check.review.progress` | 已檢視 {done}／{total} | Reviewed {done} of {total} |
+| `.check.review.screen` | 畫面 {index} | Screen {index} |
+| `.check.review.state.unseen` | 尚未檢視 | Not reviewed |
+| `.check.review.state.ok` | 沒有漏遮 | No misses |
+| `.check.review.state.flagged` | 有 {count} 處漏遮 | {count} missed |
+| `.check.review.legend.mask` | 會遮住 | Will be masked |
+| `.check.review.legend.uncertain` | 系統不確定 | System unsure |
+| `.check.review.legend.leak` | 你標記的漏遮 | Marked as missed |
+| `.check.review.ok` | 這個畫面沒有漏遮 | No misses on this screen |
+| `.check.review.prev` | 上一個畫面 | Previous screen |
+| `.check.review.next` | 下一個畫面 | Next screen |
+| `.check.review.done` | 完成檢視 | Finish review |
+| `.check.review.uncertain.title` | 系統不確定的內容（{count}） | Items the system is unsure about ({count}) |
+| `.check.review.uncertain.kind` | 看起來像：{kind} | Looks like: {kind} |
+| `.check.review.uncertain.kind.id` | 編號或帳號 | an ID or account |
+| `.check.review.uncertain.kind.other` | 可能是個人資料 | possibly personal data |
+| `.check.review.uncertain.policy.masked` | 正式測試時，這些內容會先遮住。 | During the test, these will be masked. |
+| `.check.review.uncertain.policy.unmasked` | 正式測試時，這些內容不會被遮住。如果其中有個人資料，請標記為漏遮。 | During the test, these will not be masked. If any of them is personal data, mark it as missed. |
+| `.check.review.layouts` | 已驗證的版面類型：表單填寫與編輯（例如結帳、註冊、可編輯表格），以及卡片牆、時間軸、對話泡泡等自由版面。其他版面的結果請特別留意。 | Verified layout types: forms being filled in or edited (such as checkout, sign-up and editable tables), and free layouts such as card walls, timelines and chat bubbles. Look at results on other layouts with extra care. |
+| `.check.confirm.title` | 確認檢查結果 | Confirm the check |
+| `.check.confirm.screens` | 檢查的畫面 | Screens checked |
+| `.check.confirm.uncertain` | 系統不確定的內容 | Items the system is unsure about |
+| `.check.confirm.leaks` | 你標記的漏遮 | Marked as missed |
+| `.check.confirm.leaks.title` | 有 {count} 個畫面發現漏遮 | Misses found on {count} screens |
+| `.check.confirm.leaks.body` | 正式測試時，這些畫面可能會讓受測者的個資外露。請避免在測試中用到這些畫面，或請受測者在這些畫面只用假資料。也請把畫面類型告訴專案團隊（不要附上真實資料），以便改善遮蔽。 | During the test, these screens may expose participants' personal data. Avoid them, or have the participant use dummy data on them. Please also tell the project team what kind of screens they were (without real data) so masking can improve. |
+| `.check.confirm.fakeData` | 檢查時，畫面上只有假資料或測試帳號的內容。 | Only dummy data or test accounts were on screen during the check. |
+| `.check.confirm.avoid` | 有漏遮的畫面不會出現在這次測試中，或者只會用假資料操作。 | Screens with misses won't appear in this test, or will only be used with dummy data. |
+| `.check.confirm.cta` | 完成檢查，建立受測者連結 | Finish and create participant link |
+| `.check.confirm.back` | 回去繼續檢查 | Back to the check |
+| `.check.confirm.cleared` | 檢查用的畫面已從這個分頁清除。 | The check screens have been cleared from this tab. |
+| `.invite.title` | 把連結傳給受測者 | Send this link to the participant |
+| `.invite.lead` | 受測者打開連結後，會先看到隱私說明和本次的產品類型，完成環境檢查後才開始分享。 | When the participant opens the link, they'll see the privacy explanation and this session's product type, then run the system check before sharing starts. |
+| `.invite.copy` | 複製連結 | Copy link |
+| `.invite.copied` | 已複製 | Copied |
+| `.invite.note` | 這個連結只給一位受測者，用在這次測試。連結裡只有工作階段代碼和產品類型，沒有任何畫面內容。 | This link is for one participant and this session only. It contains only a session code and the product type, no screen content. |
+| `.invite.recheck` | 下一位受測者需要新的連結，也要重新做一次測試前檢查。 | The next participant needs a new link and a new pre-test check. |
+| `.invite.cta` | 前往觀看頁，等待受測者 | Go to the viewer and wait for the participant |
+| `.session.restored` | 已回到原本的測試。 | Back in your session. |
+| `.session.rebuilt.title` | 之前的測試已失效，已改為建立新的測試 | Your previous session has ended, so a new one is being set up |
+| `.session.rebuilt.body` | 之前的測試已經到期或用過，重新整理後無法回到原本的測試，之前傳給受測者的連結也已經失效。請重新選擇產品類型、完成測試前檢查，再把新的連結傳給受測者。 | Your previous session expired or was already used, so it couldn't be restored after the reload, and the link you sent the participant no longer works. Choose the product type again, run the pre-test check and send the participant the new link. |
+
+### 5.14 受測者頁的連結檢查 `sender.entry.*`
+
+E0（§4A.4）。只顯示說明，不提供按鈕。
+
+| key | 繁中 | English |
+|---|---|---|
+| `.error.noSession.title` | 請使用管理者提供的連結 | Please use the link from the facilitator |
+| `.error.noSession.body` | 這個頁面要從管理者傳給你的連結開啟。請向管理者索取連結。 | This page must be opened from the link the facilitator sent you. Please ask them for it. |
+| `.error.notReady.title` | 這個連結還不能使用 | This link isn't ready yet |
+| `.error.notReady.body` | 管理者還沒完成測試前檢查，或這類產品目前還不支援。請聯絡管理者。 | The facilitator hasn't finished the pre-test check, or this product type isn't supported yet. Please contact the facilitator. |
+| `.error.expired.title` | 這個連結已失效 | This link has expired |
+| `.error.expired.body` | 每個連結只能用在一次測試。請向管理者索取新的連結。 | Each link works for one session only. Please ask the facilitator for a new one. |
+| `.error.versionChanged.title` | 需要重新檢查 | A new check is needed |
+| `.error.versionChanged.body` | 遮蔽程式在管理者檢查之後更新過了。請管理者重新做一次測試前檢查，再傳新的連結給你。 | The masking engine was updated after the facilitator's check. Please ask them to run the pre-test check again and send you a new link. |
 
 ---
 
@@ -737,12 +1141,57 @@ python3 -I docs/design/tools/copy-export.py --check  # 只檢查 JSON 是否和 
 | 主色 | 深青色 `--color-primary`。語意是「留在你的電腦」，只用在本機保護、主要行動和完成狀態。 |
 | 色調 | `data-tone`：`neutral`、`info`、`success`、`warning`、`danger`、`local`（本機，主色）。 |
 | 停止 | `--color-stop`（紅），只用在「停止分享」，其他地方不使用。 |
-| 遮罩色 | `--mask-fill: #3d434c`：不透明、單色、不隨主題改變。建議 canvas 合成時使用這個顏色，讓示意圖與實際畫面一致。最後由核心工程師決定。 |
+| 遮罩色 | `--mask-fill: #3d434c`：不透明、單色、不隨主題改變。現行做法，也是 §6.1 方案 B 的退回色。示意圖用這個顏色。 |
 | 字體 | 系統字為主，CJK fallback 依序為 PingFang TC、Noto Sans TC、Microsoft JhengHei，避免落到簡中字型。 |
 | 字級 | 內文 16px，中文最小 14px；13px 只用在英文輔助行。中文內文行高 1.65。 |
 | 間距 | 以 4px 為基準（`--space-1`～`--space-8`）。 |
 | 主題 | 跟隨系統 `prefers-color-scheme`；`<html data-theme="light|dark">` 可以強制指定。管理者觀看區固定深色。 |
 | 動態 | 只有轉圈圖示和分享中的脈動點。`prefers-reduced-motion` 開啟時，轉場歸零，脈動點停止，轉圈圖示大幅放慢（仍保留「進行中」的意思）。 |
+
+### 6.1 遮罩的呈現（方案 B：PM 2026-12-16 有條件核准）
+
+**順序**：排在誤遮的根本修正之後。根本修正是不該遮的就不要遮（圖示、縮圖、跨標籤的框；易用性優先順序見下表）。方案 B 只是讓不得不遮的地方比較不干擾。
+
+**主持人一定要看得到的內容**（誤遮修正的優先順序）：
+
+| 層級 | 內容 |
+|---|---|
+| 一定要看得到 | 游標、焦點框、選取和 hover 狀態；導覽（分頁標籤、選單、麵包屑、頁面和區塊標題）；按鈕、連結、選單項目、表單欄位的**標籤和 placeholder**（不是填入的值）；系統回饋（錯誤和驗證訊息、toast、對話框標題、載入中、空狀態）；圖示和其他非文字的視覺元素（頭像照片除外） |
+| 有最好 | 內文、搜尋結果摘要、商品說明、一般金額 |
+| 預期會遮 | 欄位填入的值、姓名、證號、電話、Email、地址、餘額、頭像照片、通知和聊天內容 |
+
+- 遮罩要對齊整個字詞或整個欄位值，**不能切掉半個字，也不能橫跨兩個標籤**。
+- 「欄位填入的值」指使用者自己輸入的內容，不包括系統選項的值；系統選項的值（例如下拉選單目前選的「110%」「靠右顯示」）屬於「有最好」。這只是這張清單的 UX 定義，**是否遮蔽仍然由規則決定**：選項的值如果是個人資料（例如選了某個帳號或某個人名），照遮。（PM 2026-12-16）
+- **圖示和縮圖不遮是目標，目前做不到**（PM 2026-12-16 裁定）：這輪不採用「幾何放行」，也就是不直接放行沒有文字像素的區域。窄的字母串（例如英文名字裡的 `Il`、`ii`）和圖示在幾何上分不開，實測收益也接近 0。圖示誤遮改靠 v8.1 提升文字辨識（rec）品質來減少，主要處理讀不好的寬框。同一組圖示有的遮、有的不遮，就是辨識信心忽高忽低的症狀。
+
+**誤遮修正的順序**（依易用性頁的審查，PM 2026-12-16 同意）：
+1. 遮罩不得跨元素：最終遮罩不能超出它所屬的那一行文字，不能把相鄰的分頁、網址列、書籤列、清單項目或卡片合成一塊。成因（det 把多個元素框成一框，或遮罩合併）由前端和核心判斷。
+2. 字詞邊界：需要遮的時候，擴到整個字或整個字詞，不停在半個字。
+3. 重量「一定要看得到」：1 和 2 修好後重新量一次，確認導覽、選取狀態、開關狀態和欄位標籤都看得到。
+4. 圖示：依上面的限制，跟著 v8.1 的辨識品質改善處理。
+5. 價格和其他「有最好」的內容。
+
+**硬性前提**：遮罩框內不能透出任何文字像素。一律不透明；不使用半透明、模糊、馬賽克、輪廓或邊緣描繪。
+
+**方案 B 的做法**：遮罩改用框外周圍的底色填滿，亮度偏移約 4–6%，加 1 px 的內框線（對比約 1.5:1）。這樣遮罩融入原本的版面，主持人仍然看得出「這裡被遮了」。不採用「完全融入背景、不加框線」：主持人會分不出「被遮了」和「本來就空白」。
+
+| 項目 | 規格 |
+|---|---|
+| **隱私上唯一的硬性條件**（核心） | 取樣環 ⊆ 這一幀最後會放行的像素：**扣掉這一幀所有遮罩的聯集**（含鄰近遮罩、fail-closed、預算遮蔽、整框遮蔽），不只是自己這個遮罩。這樣填色只由觀看端本來就看得到的像素算出來，不帶任何被遮內容的資訊 |
+| 取樣環 | 從 planMasks 輸出的**最終遮罩矩形**（已外擴）往外算，不用偵測框。間距 2 px、環寬 2 px |
+| 退回固定灰色 | 以下任一情況，退回 `--mask-fill`：(1) 扣除後剩下的像素少於環的 25%，或少於 16 個像素（例如密集表格、整幀 fail-closed）；(2) 量化後，出現最多的那一階佔不到取樣像素的 50%（環裡大多是相鄰的字，或背景是漸層、圖片）。這些判斷都只依賴放行的像素，符合硬性條件 |
+| 計算依據 | 只依賴放行的像素和遮罩的幾何；**不得依賴框內的任何東西**（文字內容、reason 等） |
+| 顏色 | 用直方圖取中位數，每個色版量化成 16 階（讓填色在幀與幀之間穩定）。**排除高飽和的紅色，並把飽和度夾低**（例如 HSL 飽和度 ≤ 30%），讓填色維持安靜的中性色，也不會被外露判定誤認成紅字 |
+| 在哪裡算 | worker 裡，用分析的那一幀像素一次算完，在覆蓋原始像素之前；顏色附在 MaskRect 上回傳。不要在主執行緒對每個框各呼叫一次 getImageData |
+
+**上線條件**（七項全部滿足才上線；前三項是 PM 指定的前提）：
+1. 量測建置的探針 `__anonMasks`，每個遮罩帶實際的填色 RGB 和框線顏色（正式建置不帶）。
+2. QA 的 viewerSpot 改成依每個遮罩的填色判定，並實測確認對得上幀。現行判定假設遮罩是暗色，方案 B 上線後會靜悄悄地失效。
+3. 取樣時排除高飽和紅色。
+4. 取樣環扣掉這一幀所有遮罩的聯集；不足時退回固定灰色。
+5. sanitize.ts 的 verifyMasks 改成依每個遮罩自己的顏色比對，仍然要求不透明。
+6. 新增測試：相鄰的兩個遮罩其中一個是紅字時，另一個遮罩的填色不受影響。
+7. 效能：填色計算的 p95 ≤ 10 ms（1500 框和 768 框，QA 實測），加進 ADR-013 D 的預算表。
 
 ---
 
@@ -760,7 +1209,7 @@ python3 -I docs/design/tools/copy-export.py --check  # 只檢查 JSON 是否和 
 
 | 項目 | 規則 |
 |---|---|
-| 對比 | 所有文字 ≥ 4.5:1；UI 元件邊界、焦點框和圖示 ≥ 3:1。兩個主題加觀看區共 79 組，全部通過（含 stale 警示色與徽章底疊在全白影格上的最差情況），見 `contrast-report.md`。 |
+| 對比 | 所有文字 ≥ 4.5:1；UI 元件邊界、焦點框和圖示 ≥ 3:1。兩個主題加觀看區共 83 組，全部通過（含 stale 警示色、徽章底疊在全白影格上的最差情況，以及 H2 結果圖的框線與標籤），見 `contrast-report.md`。 |
 | 不只靠顏色 | 每個狀態都有文字；checklist 同時有圖示形狀（✓、!）與文字；`.status` 有點和文字。 |
 | 焦點 | `:focus-visible` 為 3px 外框加 2px 間距。切換畫面時，把焦點移到 `.screen__title`（`tabindex="-1"`）。 |
 | 即時朗讀 | 一般狀態放在 `role="status"`；S7 與管理者的 `terminated`／`lost` 用 `role="alert"`；延遲數字**不要**放進 live region（每秒更新會干擾報讀）。 |
@@ -773,7 +1222,7 @@ python3 -I docs/design/tools/copy-export.py --check  # 只檢查 JSON 是否和 
 
 ---
 
-## 9. 已裁定事項（ADR-003、ADR-004，2026-12-14）
+## 9. 已裁定事項（ADR-003、ADR-004、ADR-011、ADR-013、ADR-014）
 
 | # | 議題 | 裁定 | 本規格對應 |
 |---|---|---|---|
@@ -784,8 +1233,9 @@ python3 -I docs/design/tools/copy-export.py --check  # 只檢查 JSON 是否和 
 | 5 | 放行狀態門檻（暫定） | normal p95 ≤ 1000 ms；slow > 1000 ms；critical > 1300 ms 或連續拒絕 ≥ 10 幀；終止：deadline 1500 ms、連續拒絕 30 幀或 fatal | S5 放行狀態表 |
 | 6 | 文案格式 | 設計師提供 `apps/web/src/copy/zh-TW.json`、`en.json` | §5 |
 | 7 | 螢幕規格（ADR-004） | 以「分析時字形不小於 1080p、100% 基準」判定（`s × dpr ≥ 1.0`），不寫死解析度；Retina Mac、4K 200% 支援；2560×1440 100%、4K 150%、多螢幕擋下；一律不做降解析度。補充 A：頁面縮放必須是 100%（±3%），無法可靠判斷也擋下；分享中縮放或 dpr 改變就重新判定，不符合即終止。執行期最低字高檢查列為待驗證。 | S3 結果處理、S5 縮放監測、`sender.select.error.pageZoom.*`、`.display.*`、`.multiDisplay.*`、`sender.terminated.*.displayChanged` |
-| 8 | 畫面更新延遲（ADR-011 §3） | 捲動或換頁時沒有影格放行，不送凍結或黑畫面；管理者端依心跳的 `lastReleaseAgeMs` 標示延遲，不能讓舊畫面看起來像即時畫面。設計：> 1500 ms 立即進入，≤ 1000 ms 且至少顯示 2 秒才離開，> 5 秒加置中說明 | §4 stale、`viewer.stale.*` |
+| 8 | 畫面更新延遲（ADR-011 §3） | 捲動或換頁時沒有影格放行，不送凍結或黑畫面；管理者端依心跳的 `lastReleaseAgeMs` 標示延遲，不能讓舊畫面看起來像即時畫面。設計：> 1500 ms 立即進入，≤ 1000 ms 且至少顯示 2 秒才離開，> 5 秒在影片下方加說明 | §4 stale、`viewer.stale.*` |
 | 9 | OCR 引擎與首幀寬限（ADR-013 §2、§4；ADR-011 補充 A） | 沒有 WebGPU 就在 S2 擋下，不宣稱 Windows、Intel 內顯、Safari 支援；首幀只在 S4 給最多 15 秒寬限，管理者端顯示「準備中」，逾時以「處理速度不足」結束，`terminate.reason = performance_insufficient`（contracts v0.9；送出過任何一幀就一律 `privacy_failure`） | S2 第 2 項、`sender.selfcheck.gpu.fail.*`、S4 首幀寬限、`sender.preparing.warmup.running`、`sender.terminated.*.firstFrameTimeout`、`viewer.preparing.*`、`viewer.terminated.performance.*` |
+| 10 | 分領域上線與主持人端（ADR-014 §13；PM 2026-12-16） | 選單只列產業類型，目前只有「校務與教育行政（後台）」支援；z2、z3 是版面類型，放在 H2 說明；沒有 LOGO 判定的來源都不算支援。不支援就擋下，不提供繞過（是否開放由使用者決定）。主持人建立工作階段；連結只放工作階段 ID、產品類型代碼和檢查標記，標記只是 UX 關卡，遮蔽不看它。不確定框只在 H2 標示，正式測試時遮不遮等使用者裁定 | §4A、`host.*`、`sender.entry.*` |
 
 仍待實測：支援的瀏覽器清單。受測者端：Chrome 已實測頁面縮放偵測（`docs/architecture/web-zoom-findings.md`），Edge 預期相同但未實測；Firefox、Safari 在 S2 以 `sender.selfcheck.browser.fail.unverified` 擋下，實測通過後再放行並移除這則文案的適用範圍。管理者端暫定 Chrome／Edge／Safari／Firefox，以前端實測為準。
 
@@ -797,10 +1247,10 @@ python3 -I docs/design/tools/copy-export.py --check  # 只檢查 JSON 是否和 
 
 | 區塊 | class | 狀態屬性 |
 |---|---|---|
-| 頁面 | `.page`、`.page--sender`、`.page--viewer` | `html[data-theme]`（選用） |
-| 頁首 | `.topbar`、`.topbar__brand`、`.topbar__badge` | |
+| 頁面 | `.page`、`.page--sender`、`.page--viewer`、`.page--host` | `html[data-theme]`（選用） |
+| 頁首 | `.masthead`（包住 `.topbar` 和 `.banner`，§2.1）、`.topbar`、`.topbar__brand`、`.topbar__badge` | |
 | 橫幅 | `.banner` | `data-tone` |
-| 畫面 | `.screen`、`.screen__header`、`.screen__title`、`.screen__lead`、`.screen__body`、`.screen__actions` | `hidden`、`data-screen`（只用來辨識，CSS 不依賴） |
+| 畫面 | `.screen`、`.screen--wide`、`.screen__header`、`.screen__title`、`.screen__lead`、`.screen__body`、`.screen__actions` | `hidden`、`data-screen`（只用來辨識，CSS 不依賴） |
 | 文字 | `.en`、`.en--inline`、`.muted`、`.fine-print` | |
 | 排版工具 | `.stack`（`--stack-gap`）、`.cluster`（`--cluster-gap`）、`.visually-hidden`、`.icon`、`.spinner` | |
 | 卡片 | `.card`、`.card--emphasis`、`.card__title` | |
@@ -813,7 +1263,8 @@ python3 -I docs/design/tools/copy-export.py --check  # 只檢查 JSON 是否和 
 | 表單 | `.field`、`.field__label`、`.input`、`.consent`、`.copyfield`、`.copyfield__input`、`.copyfield__btn` | |
 | HUD | `.hud`、`.hud__row`、`.hud__label`、`.hud__value`、`.meter` | `data-tone`、`style="--value:0–1"` |
 | 示意圖 | `.boundary`、`.boundary__zone`、`.boundary__label`、`.boundary__note`、`.boundary__screen`、`.boundary__line`、`.boundary__arrow`、`.boundary__caption`、`.skeleton`、`.mask-chip` | `data-zone="local|cloud|viewer"`、`style="--w:0–1"` |
-| 觀看 | `.viewer`、`.viewer__meta`、`.stage`、`.stage__video`、`.stage__badge`、`.stage__overlay`、`.stage__overlay-title`、`.stage__stale`、`.stage__stale-title`、`.stage__stale-body`、`.result`、`.result__row` | `.stage[data-state="waiting|live|stale|ended|terminated|lost"]`、`.stage__stale[hidden]` |
+| 主持人端 | `.choice-group`、`.choice-group__title`、`.choice`、`.choice__title`、`.choice__desc`、`.review`、`.thumbs`、`.thumb`、`.thumb__img`、`.thumb__label`、`.thumb__state`、`.snapshot`、`.snapshot__img`、`.snapshot__box`、`.snapshot__tag`、`.legend`、`.legend__item`、`.legend__swatch`、`.finding`、`.finding__tag`、`.finding__crop`、`.finding__body` | `.thumb[data-state="unseen|ok|flagged"]`、`.thumb[aria-current="true"]`、`.snapshot__box[data-kind="text|uncertain|leak"]`、`style="--x;--y;--w;--h"`（0–1）、`.legend__swatch[data-kind="mask|uncertain|leak"]` |
+| 觀看 | `.viewer`、`.viewer__meta`、`.stage-bar`、`.stage`、`.stage__video`、`.stage__badge`（在 `.stage-bar` 裡）、`.stage__overlay`、`.stage__overlay-title`、`.stage__stale`（在 `.stage` 下方）、`.stage__stale-title`、`.stage__stale-body`、`.result`、`.result__row` | `.stage[data-state="waiting|live|stale|ended|terminated|lost"]`、`.stage__stale[hidden]` |
 
 `data-tone` 的值：`neutral`、`info`、`success`、`warning`、`danger`、`local`。
 

@@ -14,28 +14,34 @@
       <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 4l9 16H3z"/><path d="M12 10v4M12 17h.01"/></symbol>
       <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
     </svg>
-    <header class="topbar">
-      <div class="topbar__brand">
-        <svg class="icon" aria-hidden="true"><use href="#i-shield" /></svg>
-        <span data-copy="common.brand" data-copy-en="none"></span>
-        <span class="status topbar__badge" data-tone="warning" data-copy="common.badge" data-copy-en="none"></span>
+    <!-- ui-spec §2.1：頁首與試用版橫幅包在 .masthead，大視窗一起 sticky（PM 12-16 橫幅被蓋住的修正） -->
+    <div class="masthead">
+      <header class="topbar">
+        <div class="topbar__brand">
+          <svg class="icon" aria-hidden="true"><use href="#i-shield" /></svg>
+          <span data-copy="common.brand" data-copy-en="none"></span>
+          <span class="status topbar__badge" data-tone="warning" data-copy="common.badge" data-copy-en="none"></span>
+        </div>
+      </header>
+      <div class="banner" data-tone="warning">
+        <svg class="icon" aria-hidden="true"><use href="#i-alert" /></svg>
+        <p data-copy="common.banner.viewer"></p>
       </div>
-    </header>
-    <div class="banner" data-tone="warning">
-      <svg class="icon" aria-hidden="true"><use href="#i-alert" /></svg>
-      <p data-copy="common.banner.viewer"></p>
     </div>
     <main class="viewer">
       <!-- video.stage__video 由程式在收到串流時建立；結束時從 DOM 移除 -->
-      <div class="stage" id="stage" data-state="waiting">
+      <!-- 影片區域內不放任何 UI（PM 12-16，ui-spec §2.3）：徽章在 .stage 上方的 .stage-bar，stale 說明在 .stage 下方 -->
+      <div class="stage-bar">
         <span class="stage__badge"><svg class="icon" aria-hidden="true"><use id="stage-badge-icon" href="#i-shield" /></svg><span id="stage-badge-text" data-copy="viewer.live.badge" data-copy-en="none"></span></span>
+      </div>
+      <div class="stage" id="stage" data-state="waiting">
         <div class="stage__overlay" id="stage-overlay" role="status">
           <span class="spinner" id="stage-spinner" aria-hidden="true"></span>
           <p class="stage__overlay-title" id="overlay-title" tabindex="-1"></p>
           <div class="result" id="overlay-result"></div>
         </div>
-        <div class="stage__stale" id="stage-stale" hidden><svg class="icon" aria-hidden="true"><use href="#i-clock" /></svg><p class="stage__stale-title" data-copy="viewer.stale.title" data-copy-en="none"></p><p class="stage__stale-body" data-copy="viewer.stale.body" data-copy-en="none"></p></div>
       </div>
+      <div class="stage__stale" id="stage-stale" hidden><svg class="icon" aria-hidden="true"><use href="#i-clock" /></svg><p class="stage__stale-title" data-copy="viewer.stale.title" data-copy-en="none"></p><p class="stage__stale-body" data-copy="viewer.stale.body" data-copy-en="none"></p></div>
       <div class="viewer__meta" id="viewer-meta" hidden>
         <span class="status" id="viewer-status" data-tone="success" data-live="true"><span class="status__dot"></span><span id="viewer-status-text" data-copy="viewer.live.status" data-copy-en="none"></span></span>
         <span class="fine-print" id="viewer-elapsed"></span>

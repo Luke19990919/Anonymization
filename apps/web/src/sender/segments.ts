@@ -9,11 +9,22 @@
  * - 某段的結果為 null（rec 時間預算內來不及辨識，ADR-005 補充 B）→ 同樣整框遮蔽。
  */
 import type { CharBox, TextBox } from '@anon/privacy-core';
-import type { DetBox, RecResult, Split } from './ppocr';
+import { DET_UNCLIP, type DetBox, type RecResult, type Split } from './ppocr';
+
+/**
+ * det 框高 → 字級（fontPx）的換算（PM 12-16 裁定 (a)）。
+ * det 後處理以 unclip 1.5 外擴（ppocr.ts DET_UNCLIP），框高約為字級的 1.5 倍（QA mislabel 頁：16px 字、框高中位數 24）。
+ * 規則的字級門檻（MAX_LABEL_FONT 28、中位字級等）是在「字級」的語意下調的，所以 TextBox.fontPx 必須是字級，不是框高。
+ * 初值 1.5 = DET_UNCLIP；正式值由前端和 AI 科學家用 dev／QA 的合成頁（12–24px，繁中與英數）在瀏覽器跑真的 PP-OCR 校準，
+ * 校準紀錄見 docs/acceptance/web-ocr-performance.md「第八輪」。改這個值會改變網頁上規則的行為，必須重跑 QA 嚴格 E2E 與 mislabel 預檢。
+ */
+export const WEB_FONT_K = DET_UNCLIP;
+
+export const fontPxFromDetHeight = (h: number): number => h / WEB_FONT_K;
 
 export function mergeSegments(id: string, det: DetBox, split: Split | null, results: readonly (RecResult | null)[]): TextBox {
   const rect = { x: det.x0, y: det.y0, w: det.x1 - det.x0, h: det.y1 - det.y0 };
-  if (!split || results.length !== split.segs.length || results.some((r) => !r)) return { id, text: '', rect, confidence: 0, fontPx: rect.h };
+  if (!split || results.length !== split.segs.length || results.some((r) => !r)) return { id, text: '', rect, confidence: 0, fontPx: fontPxFromDetHeight(rect.h) };
   let text = '';
   const chars: CharBox[] = [];
   let confidence = 1;
@@ -27,7 +38,7 @@ export function mergeSegments(id: string, det: DetBox, split: Split | null, resu
     confidence = Math.min(confidence, r.confidence);
     if (r.text.length > 0) chars.push({ start, end: text.length, rect: { x: s.x0, y: s.y0, w: s.x1 - s.x0, h: s.y1 - s.y0 } });
   });
-  const box: TextBox = { id, text, rect, confidence: anyEmpty ? 0 : confidence, fontPx: rect.h };
+  const box: TextBox = { id, text, rect, confidence: anyEmpty ? 0 : confidence, fontPx: fontPxFromDetHeight(rect.h) };
   if (split.segs.length > 1) box.chars = chars;
   return box;
 }

@@ -2,7 +2,11 @@ node_modules/
 dist/
 # OCR 資產（PP-OCRv5 權重與字典）由 scripts/fetch-ocr-models.mjs 在建置時下載並驗證，不提交（ADR-002 §2、ADR-013 §3）
 public/ocr/
+# 語意模型（manifest＋fp16 模型＋vocab）由 scripts/fetch-semantic-model.mjs 從本機資料夾以鎖檔驗證後放入，不提交（ADR-013 補充 E）
+public/semantic/
 .env
 .env.*
 !.env.example
 .cache/
+# 第三方授權文字由 scripts/collect-licenses.mjs 從 licenses/ 與套件本身複製（原始檔在 licenses/，這裡是產生的）
+public/licenses/

@@ -133,7 +133,15 @@ describe('CTC greedy decode', () => {
     expect(r.confidence).toBeCloseTo((0.8 + 0.6) / 2, 6);
     const idx = rows.map((p) => BigInt(p.indexOf(Math.max(...p))));
     const mx = rows.map((p) => Math.max(...p));
-    expect(ctcDecodeArgmax(idx, mx, 0, 5, 4, chars)).toEqual(r);
+    expect(ctcDecodeArgmax(idx, mx, 0, 5, 4, chars)).toEqual({ ...r, nonBlankP: 1 });
+  });
+
+  it('G2b 的軟證據：解碼為空時 nonBlankP = max_t (1 − p_blank(t))；補白的時間步不算', () => {
+    const idx = [0n, 0n, 0n, 1n].map(BigInt);
+    const mx = [0.95, 0.7, 0.9, 1];
+    const r = ctcDecodeArgmax(idx, mx, 0, 4, 3, chars);
+    expect(r.text).toBe('');
+    expect(r.nonBlankP).toBeCloseTo(0.3, 6);
   });
 
 });

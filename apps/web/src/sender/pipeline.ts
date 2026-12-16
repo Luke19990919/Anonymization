@@ -21,11 +21,13 @@ import {
   type RejectReason,
   type TerminationState,
 } from '@anon/privacy-core';
-import { CONFIG } from '../shared/config';
+import { CONFIG, SEMANTIC_MODEL_BUILD } from '../shared/config';
 import type { DisplayPlan } from '../shared/display';
 import { ReleaseStatusTracker, type ReleaseStatus } from '../shared/release-status';
 import { SmallTextGuard } from './small-text';
 import { StallGuard } from './stall-guard';
+import { shouldHold } from './incomplete-failclosed';
+import { countLocal } from './local-telemetry';
 import type { FromWorker, ToWorker } from './worker-protocol';
 
 export type PipelineStats = {
@@ -37,11 +39,14 @@ export type PipelineStats = {
   status: ReleaseStatus;
   /** 累計：rec 讀不出字而整框遮蔽的框數（REC_UNREADABLE，計入誤遮統計） */
   unreadableBoxes: number;
+  /** 累計：rec 沒跑完而扣住、沒有放行的幀數（HELD_REC_INCOMPLETE；不是拒絕） */
+  held: number;
 };
 
 /** displayChanged：分享中頁面縮放、dpr 或螢幕改變（ADR-004 補充 A），由 main.ts 的監看觸發。 */
 /** firstFrameTimeout：尚未放行任何影格就逾時（ADR-011 補充 A；對外送 performance_insufficient，contracts v0.9）。 */
-export type FatalReason = 'timeout' | 'firstFrameTimeout' | 'engine' | 'capture' | 'unknown' | 'displayChanged' | 'smallText';
+/** gpu：WebGPU 裝置遺失（OCR 與語意模型共用；S7 用 sender.terminated.reason.gpu） */
+export type FatalReason = 'timeout' | 'firstFrameTimeout' | 'engine' | 'gpu' | 'capture' | 'unknown' | 'displayChanged' | 'smallText';
 
 export type PipelineCallbacks = {
   onStats: (s: PipelineStats) => void;
@@ -57,7 +62,53 @@ type Plan = Extract<DisplayPlan, { ok: true }>;
  * 效能量測探針（ADR-005 驗收）：只有以 VITE_PERF_PROBE=1 建置時存在，正式建置會被移除。
  * 只記錄延遲數字與拒絕原因，不含任何畫面內容。
  */
-type PerfSample = { t: number; latency: number; released: boolean; reason?: string; mode?: string; rows?: number; analysisMs?: number; unreadable?: number; budgetMasked?: number; boxes?: number };
+type PerfSample = {
+  t: number;
+  latency: number;
+  released: boolean;
+  reason?: string;
+  mode?: string;
+  rows?: number;
+  analysisMs?: number;
+  unreadable?: number;
+  budgetMasked?: number;
+  boxes?: number;
+  /** 語意模型（第八輪）：路徑、截斷框數、代碼、模型本身的結果、ADR-015 的 F_now */
+  modelPath?: string;
+  modelTruncated?: number;
+  modelCode?: string;
+  outcome?: string;
+  escalateFailMs?: number;
+  /** 逐框 fail-closed（PM 12-16）：視窗內理由是 <unk> 的框數、其中逐框遮蔽的框數 */
+  unkBoxes?: number;
+  unkMasked?: number;
+  /** Retina 診斷（PM 12-16）：擷取與分析解析度、縮放比、dpiScale、交給 worker 的 rec 預算、rec 用量 */
+  cap?: [number, number];
+  ana?: [number, number];
+  scale?: number;
+  dpiScale?: number;
+  recBudgetMs?: number;
+  rec?: { recMs: number; segs: number; skipped: number; leftMs: number };
+  /** 整幀 fail-closed（v8 阻擋項）：normal 完整放行；held 扣住（released false）；fallback 超過 T_hold 或只有 nosplit，放行帶 (b) 的版本（outcome 已是語意模型的結果，所以另取名） */
+  frameOutcome?: 'normal' | 'held' | 'fallback';
+  incomplete?: 'budget' | 'nosplit' | null;
+  held?: boolean;
+  holdFallback?: boolean;
+  /** 這段扣住到目前為止的時間（ms） */
+  heldMs?: number;
+  /** rec 沒跑過的框數 */
+  skipped?: number;
+  /** 沒跑完的幀：結果回來時距離上一次放行的時間（ms；從未放行為 −1）——核心 12-16，看有多少超過 T_hold 直接走 (b) */
+  sinceReleaseMs?: number;
+  /** 這段扣住的第一個沒跑完的幀：結果回來時距離上一次放行（ms） */
+  firstIncompleteSinceRelease?: number;
+  /** 放行的幀：距離上一次放行的間隔（ms）；> 1500 時 viewer 會出現延遲提示（stale.ts） */
+  releaseGapMs?: number;
+  /** (b) 額外遮蔽的可讀框數 */
+  conservativeAdded?: number;
+  /** 幾何放行：每條擋下的框數、RELEASED 放行的框數 */
+  release?: Record<string, number>;
+};
 const perfProbe: PerfSample[] | null = import.meta.env.VITE_PERF_PROBE === '1' ? [] : null;
 if (perfProbe) (globalThis as { __anonPerf?: PerfSample[] }).__anonPerf = perfProbe;
 /** 量測建置可放寬 deadline 與逾時，只為檢查遮蔽覆蓋率（VITE_PERF_DEADLINE_MS）；正式建置一律用 CONFIG。 */
@@ -65,7 +116,13 @@ const probeDeadline = perfProbe ? Number(import.meta.env.VITE_PERF_DEADLINE_MS) 
 const DEADLINE_MS = probeDeadline > 0 ? probeDeadline : CONFIG.frameDeadlineMs;
 /** 量測建置可改 rec 預算（VITE_PERF_REC_BUDGET_MS，例如設 0 測試全部預算遮蔽）；正式建置一律用 CONFIG。 */
 const probeBudget = perfProbe ? Number(import.meta.env.VITE_PERF_REC_BUDGET_MS) : NaN;
-const REC_BUDGET_MS = probeBudget >= 0 ? probeBudget : CONFIG.recBudgetMs;
+const REC_BUDGET_MS = (probeBudget >= 0 ? probeBudget : CONFIG.recBudgetMs) * (import.meta.env.VITE_PERF_PROBE === '1' && import.meta.env.VITE_PERF_REC_FAULT === 'halfbudget' ? 0.5 : 1);
+/** 量測建置可改 T_hold（VITE_PERF_HOLD_MS；0 = 一律不扣住，沒跑完的幀直接放行帶 (b) 的版本，單獨證明 (b)）；正式建置一律用 CONFIG。 */
+const probeHold = perfProbe ? Number(import.meta.env.VITE_PERF_HOLD_MS) : NaN;
+const HOLD_MS = probeHold >= 0 ? probeHold : CONFIG.recHoldMs;
+/** 量測建置可改語意模型時限（VITE_PERF_SEMANTIC_DEADLINE_MS）；正式建置一律用 CONFIG。 */
+const probeSemantic = perfProbe ? Number(import.meta.env.VITE_PERF_SEMANTIC_DEADLINE_MS) : NaN;
+const SEMANTIC_DEADLINE_MS = probeSemantic >= 0 ? probeSemantic : CONFIG.semanticDeadlineMs;
 const ANALYSIS_TIMEOUT_MS = probeDeadline > 0 ? Math.max(probeDeadline, CONFIG.analysisTimeoutMs) : CONFIG.analysisTimeoutMs;
 
 export type WorkerStartError = 'no_webgpu' | 'gpu_init_failed' | 'worker_error';
@@ -87,6 +144,26 @@ export async function startAnalysisWorker(warmupWidth: number, warmupHeight: num
     w.terminate();
     throw e;
   }
+}
+
+export type SemanticStart =
+  | { ok: true; warmupMs: number; unbound?: boolean }
+  | { ok: false; diag: Extract<FromWorker, { type: 'semantic-error' }>['diag']; detail: string; blocked: boolean };
+
+/** 旗標開啟時（SEMANTIC_MODEL_BUILD）：OCR 就緒後載入、驗證並暖機語意模型（ADR-013 補充 E）。 */
+export function startSemantic(w: Worker): Promise<SemanticStart> {
+  return new Promise((resolve) => {
+    const onMsg = (e: MessageEvent<FromWorker>) => {
+      const d = e.data;
+      if (d.type === 'semantic-ready') resolve({ ok: true, warmupMs: d.warmupMs, ...(d.unbound ? { unbound: true } : {}) });
+      else if (d.type === 'semantic-error') resolve({ ok: false, diag: d.diag, detail: d.detail, blocked: d.blocked });
+      else if (d.type === 'fatal') resolve({ ok: false, diag: d.diag, detail: 'device_lost', blocked: true });
+      else return;
+      w.removeEventListener('message', onMsg);
+    };
+    w.addEventListener('message', onMsg);
+    w.postMessage({ type: 'init-semantic' } satisfies ToWorker);
+  });
 }
 
 export function runSelftest(w: Worker, dpiScale: number, runs = 5): Promise<Extract<FromWorker, { type: 'selftest-result' }>> {
@@ -160,7 +237,15 @@ export class SanitizedPipeline {
   private seq = 0;
   private timer: number | undefined;
   private lastReleaseAt: number | null = null;
-  private stats: PipelineStats = { released: 0, rejected: 0, lastLatencyMs: null, p95Ms: null, status: 'normal', unreadableBoxes: 0 };
+  /** 首幀寬限期內（還沒放行過）扣住的起算點：第一幀的擷取時間 */
+  private firstCaptureAt: number | null = null;
+  /** 目前這段扣住的開始時間（放行任何一幀就清掉） */
+  private holdStartAt: number | null = null;
+  /** worker 回報：有語意推論逾時後仍在 GPU 上跑（ADR-015 overrun） */
+  private semanticBusy = false;
+  /** 量測建置：最近一次交給 worker 的 rec 預算（ms） */
+  private lastRecBudgetMs = 0;
+  private stats: PipelineStats = { released: 0, rejected: 0, lastLatencyMs: null, p95Ms: null, status: 'normal', unreadableBoxes: 0, held: 0 };
 
   constructor(
     private readonly raw: MediaStream,
@@ -186,6 +271,16 @@ export class SanitizedPipeline {
       });
     }
     worker.addEventListener('error', () => this.fatal('engine'));
+    // 語意模型的分享中失敗（ADR-015）：裝置遺失 → gpu；持續失敗升級 → engine。量測建置記下診斷代碼
+    worker.addEventListener('message', (e: MessageEvent<FromWorker>) => {
+      if (e.data.type === 'semantic-inflight') {
+        this.semanticBusy = e.data.busy;
+        return;
+      }
+      if (e.data.type !== 'fatal') return;
+      if (perfProbe) (globalThis as { __anonFatalDiag?: string }).__anonFatalDiag = e.data.diag;
+      this.fatal(e.data.diag === 'SEMANTIC_DEVICE_LOST' ? 'gpu' : 'engine');
+    });
   }
 
   async start(): Promise<void> {
@@ -221,6 +316,7 @@ export class SanitizedPipeline {
         continue;
       }
       const capturedAt = performance.now();
+      this.firstCaptureAt ??= capturedAt;
       let frame = createFrame(`f${++this.seq}`, capturedAt, 0);
       let bitmap: ImageBitmap;
       try {
@@ -264,9 +360,57 @@ export class SanitizedPipeline {
       // MVP 不做快路：TRIAGED → FULL_ANALYSIS → MASK_READY → SANITIZED（worker 已驗證遮罩）
       frame = transition(transition(transition(transition(frame, 'TRIAGED'), 'FULL_ANALYSIS'), 'MASK_READY'), 'SANITIZED');
       const sizeOk = result.width === aw && result.height === ah;
-      if (perfProbe) (globalThis as { __anonMasks?: unknown[] }).__anonMasks = [...((globalThis as { __anonMasks?: unknown[] }).__anonMasks ?? []).slice(-3), { mode: result.mode, masks: result.probeMasks, boxes: result.probeBoxes }];
+      const model = {
+        modelPath: result.modelPath,
+        modelTruncated: result.modelTruncated,
+        ...(result.modelCode ? { modelCode: result.modelCode } : {}),
+        ...(result.modelOutcome ? { outcome: result.modelOutcome } : {}),
+        ...(result.escalateFailMs !== undefined ? { escalateFailMs: result.escalateFailMs } : {}),
+        ...(result.unkBoxes !== undefined ? { unkBoxes: result.unkBoxes, unkMasked: result.unkMasked ?? 0 } : {}),
+      };
+      // 整幀 fail-closed (a)（v8 阻擋項，設計 v3）：rec 預算沒跑完、而且距離上一次放行（或首幀擷取）< T_hold → 不放行這一幀。
+      // 輸出 canvas 不動，viewer 繼續看上一張已放行的影像（從未放行過就什麼都不送）。這不是拒絕：不計入、也不重設連續拒絕，StallGuard 不受影響。
+      // 超過 T_hold 就照常走 release gate，放行的點陣圖已經帶保守遮蔽 (b)（worker 保證）。只有 REC_NO_SPLIT 的幀不扣住（下一幀也切不開）。
+      const holdNow = performance.now();
+      // 第一個沒跑完的幀：結果回來時距離上一次放行多久（核心 12-16；超過 T_hold 的直接走 (b)）
+      const firstIncompleteSinceRelease = this.holdStartAt === null && result.incomplete === 'budget' && this.lastReleaseAt !== null ? Math.round(holdNow - this.lastReleaseAt) : undefined;
+      if (shouldHold(result.incomplete, holdNow, this.lastReleaseAt, this.firstCaptureAt ?? capturedAt, HOLD_MS)) {
+        this.holdStartAt ??= holdNow; // 只用於遙測（heldMs），不影響判定
+        result.bitmap.close();
+        perfProbe?.push({
+          t: holdNow, latency: holdNow - capturedAt, released: false, reason: 'HELD_REC_INCOMPLETE', frameOutcome: 'held', held: true,
+          heldMs: Math.round(holdNow - this.holdStartAt), incomplete: result.incomplete, skipped: result.skippedBoxes,
+          sinceReleaseMs: this.lastReleaseAt === null ? -1 : Math.round(holdNow - this.lastReleaseAt),
+          ...(firstIncompleteSinceRelease !== undefined ? { firstIncompleteSinceRelease } : {}),
+          mode: result.mode, rows: +result.ocrRowFraction.toFixed(2), analysisMs: Math.round(result.analysisMs), budgetMasked: result.budgetMaskedBoxes, boxes: result.boxes,
+        });
+        this.stats.held += 1;
+        continue;
+      }
+      if (perfProbe)
+        (globalThis as { __anonMasks?: unknown[] }).__anonMasks = [
+          ...((globalThis as { __anonMasks?: unknown[] }).__anonMasks ?? []).slice(-3),
+          // capturedAt：擷取時間的 epoch ms（QA usability：依時間分頁、丟掉換頁後的幀、算閃爍）
+          // frame：分析影格的尺寸與 dpiScale（classify 的 PageContext；AI 科學家用來在 Node 重跑同一份輸入）
+          { capturedAt: Math.round(performance.timeOrigin + capturedAt), frame: { width: result.width, height: result.height, dpiScale }, mode: result.mode, masks: result.probeMasks, boxes: result.probeBoxes, ...model },
+        ];
       this.stats.unreadableBoxes += result.unreadableBoxes;
-      const probeInfo = { mode: result.mode, rows: +result.ocrRowFraction.toFixed(2), analysisMs: Math.round(result.analysisMs), unreadable: result.unreadableBoxes, budgetMasked: result.budgetMaskedBoxes, boxes: result.boxes };
+      const probeInfo = {
+        mode: result.mode,
+        rows: +result.ocrRowFraction.toFixed(2),
+        analysisMs: Math.round(result.analysisMs),
+        unreadable: result.unreadableBoxes,
+        budgetMasked: result.budgetMaskedBoxes,
+        boxes: result.boxes,
+        ...(perfProbe ? model : {}),
+        ...(perfProbe
+          ? { cap: [vw, vh] as [number, number], ana: [aw, ah] as [number, number], scale: +this.plan.scale.toFixed(4), dpiScale: +dpiScale.toFixed(4), recBudgetMs: this.lastRecBudgetMs, ...(result.probeRec ? { rec: result.probeRec } : {}),
+              incomplete: result.incomplete, skipped: result.skippedBoxes, frameOutcome: (result.incomplete ? 'fallback' : 'normal') as 'fallback' | 'normal',
+              releaseGapMs: this.lastReleaseAt === null ? -1 : Math.round(holdNow - this.lastReleaseAt),
+              ...(firstIncompleteSinceRelease !== undefined ? { firstIncompleteSinceRelease } : {}),
+              ...(result.incomplete ? { sinceReleaseMs: this.lastReleaseAt === null ? -1 : Math.round(holdNow - this.lastReleaseAt), holdFallback: true, heldMs: this.holdStartAt === null ? 0 : Math.round(performance.now() - this.holdStartAt), conservativeAdded: result.conservativeBoxes } : {}) }
+          : {}),
+      };
       const now = performance.now();
       const decision = sizeOk
         ? releaseGate(frame, now, { deadlineMs: DEADLINE_MS })
@@ -289,6 +433,7 @@ export class SanitizedPipeline {
     this.stats.released += 1;
     this.stats.lastLatencyMs = latency;
     this.lastReleaseAt = now;
+    this.holdStartAt = null;
     this.status.released(now, latency);
     this.termination = recordFrameOutcome(this.termination, { decision: 'RELEASED' });
     if (first) this.cb.onFirstRelease();
@@ -336,8 +481,15 @@ export class SanitizedPipeline {
       };
       this.worker.addEventListener('message', onMsg);
       // ADR-005 補充 B：rec 預算從擷取時間起算，傳剩餘毫秒數（worker 的時鐘與這裡不同）
-      const budgetMs = Math.max(0, capturedAt + REC_BUDGET_MS - performance.now());
-      this.worker.postMessage({ type: 'frame', frameId, bitmap, dpiScale, budgetMs } satisfies ToWorker, [bitmap]);
+      const now = performance.now();
+      const budgetMs = Math.max(0, capturedAt + REC_BUDGET_MS - now);
+      if (perfProbe) this.lastRecBudgetMs = Math.round(budgetMs);
+      // 第八輪：語意模型的時限（CONFIG.semanticDeadlineMs，同樣從擷取時間起算）；旗標關閉時不送
+      const modelBudgetMs = SEMANTIC_MODEL_BUILD ? Math.max(0, capturedAt + SEMANTIC_DEADLINE_MS - now) : undefined;
+      this.worker.postMessage(
+        { type: 'frame', frameId, bitmap, dpiScale, budgetMs, ...(modelBudgetMs !== undefined ? { modelBudgetMs } : {}) } satisfies ToWorker,
+        [bitmap],
+      );
     });
   }
 
@@ -349,6 +501,11 @@ export class SanitizedPipeline {
   private fatal(reason: FatalReason): void {
     if (!this.running) return;
     if (perfProbe) (globalThis as { __anonFatal?: string }).__anonFatal = reason;
+    // ADR-015：stall guard／逾時終止時，語意推論還在跑 → 這是推論超出時間（overrun），不是一般的卡住。只記在本機
+    if ((reason === 'timeout' || reason === 'firstFrameTimeout') && this.semanticBusy) {
+      countLocal('SEMANTIC_INFERENCE_OVERRUN');
+      if (perfProbe) (globalThis as { __anonFatalDiag?: string }).__anonFatalDiag = 'SEMANTIC_INFERENCE_OVERRUN';
+    }
     this.stop();
     this.cb.onFatal(reason);
   }

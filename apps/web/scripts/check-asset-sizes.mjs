@@ -13,4 +13,12 @@ if (over.length) {
   for (const p of over) console.error(`[check-asset-sizes] ${p} is ${(statSync(p).size / 1048576).toFixed(2)} MiB > 25 MiB`);
   process.exit(1);
 }
+// ADR-013 補充 E：旗標關閉的建置不得帶任何語意模型檔（public/semantic/ 已由 fetch-semantic-model.mjs 清掉，這裡再確認 dist）
+if (process.env.VITE_SEMANTIC_MODEL !== '1') {
+  const leaked = walk(dir).filter((p) => /(^|[\\/])semantic[\\/]/.test(p.slice(dir.length)));
+  if (leaked.length) {
+    for (const p of leaked) console.error(`[check-asset-sizes] semantic model file in a flag-off build: ${p}`);
+    process.exit(1);
+  }
+}
 console.log('[check-asset-sizes] ok');

@@ -4,3 +4,4 @@ export * from './gate/index.js';
 export * from './recording/index.js';
 export * from './policy/index.js';
 export * from './router/index.js';
+export * from './model/index.js';
