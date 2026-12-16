@@ -89,6 +89,9 @@ const LAYOUT_SHIFT = Number(process.env.USAB_SHIFT ?? 0);
 const CROPS = resolve(opt('crops', join(tmpdir(), 'anon-strict-e2e-crops')));
 // QA_NO_CROPS=1：外露／未確認亮色的截圖不寫檔（只記中繼資料的探針 run 用；報告裡 crop 欄位為 null）。預設照寫，但只能寫在 repo 外。
 const NO_CROPS = process.env.QA_NO_CROPS === '1';
+// QA_ALLOW_FRACTIONAL_MASKS=1（PM 2026-12-16）：只給 v0.10 以前的基準建置（v8e）做 A/B。設了的 run 一律標 baselineOnly，不能當任何 v8.1 判定；報告開頭要標明
+const BASELINE_ONLY = process.env.QA_ALLOW_FRACTIONAL_MASKS === '1';
+if (BASELINE_ONLY) console.error('*** QA_ALLOW_FRACTIONAL_MASKS=1: BASELINE-ONLY run (pre-v0.10 build) — results must not be used for any v8.1 verdict ***');
 // 截圖（合成畫面的外露、未確認亮色）和所有診斷輸出（QA_RAW、META_DUMP、MIS_DUMP、USAB_DUMP）一律不能寫進 repo（PM 2026-12-15；Forbidden files CI 也會擋）
 {
   const repoRoot = resolve(fileURLToPath(new URL('../../..', import.meta.url)));
@@ -717,7 +720,7 @@ async function runOnce(scenario, runNo) {
     const s2Done = () => p.waitForFunction(() => !document.querySelector('#btn-next').hidden || !document.querySelector('#btn-retry').hidden, null, { timeout: 240000 });
     const s2Checks = () => p.$$eval('.checklist__item', (l) => l.map((e) => `${e.dataset.check}:${e.dataset.state}${e.dataset.diag ? `(${e.dataset.diag})` : ''}`));
     await s2Done();
-    const out = { scenario, run: runNo, at: new Date().toISOString(), base: BASE };
+    const out = { scenario, run: runNo, at: new Date().toISOString(), base: BASE, ...(BASELINE_ONLY ? { baselineOnly: 'QA_ALLOW_FRACTIONAL_MASKS=1 — pre-v0.10 baseline comparison only, not a v8.1 verdict' } : {}) };
     outRef = out; out.senderEvents = senderEvents;
     out.checks = await s2Checks();
     // QA_PERF_RETRY=<0–2>（v8.1，預設 0）：「電腦較忙」時照受測者的流程點「再測一次速度」（#btn-retry[data-retry="perf"]）。

@@ -82,7 +82,7 @@ pnpm --filter privacy-egress e2e -- --base http://127.0.0.1:4190 --scenario misl
   - (1) `__anonMasks` 的**原始**遮罩，x、y、w、h 必須是整數，w、h > 0，而且落在 `[0, frame.width] × [0, frame.height]` 內，這和 paintMasks 用的是同一個網格。harness 換算到擷取或螢幕座標後出現的小數不算。報告欄位是 `secondary.geometry.nonIntegerMaskFrames`。
   - (2) 探針建置的 `__anonTelemetry` 裡，`plan:NON_INTEGER_MASK`、`paint:*`、`verify:PIXEL` 任一計數 > 0。這些幀會 fail-closed、不會送出，所以只看得到計數，看不到遮罩。其他 `plan:*` 只列出。
   - `__anonTelemetry` 是 null，表示沒有任何代碼被計數。held 幀本來就不會寫進 `__anonMasks`。
-  - `QA_ALLOW_FRACTIONAL_MASKS=1` 只給 v0.10 以前的基準建置做 A/B 用，報告要註明。
+  - `QA_ALLOW_FRACTIONAL_MASKS=1` 只給 v0.10 以前的基準建置做 A/B 用，**不能用在任何 v8.1 的判定 run**。設了以後，harness 會在開頭印 BASELINE-ONLY，每個 run 也會帶 `baselineOnly`；報告開頭要標明，那次 run 只能當基準比較。
 - 框數一律用 `boxes`（det 框）。遮罩的 sourceBoxIds 在 v0.10 會重複出現，各理由的面積加總會大於總面積，總面積用聯集算。
 
 **前端診斷輸出（2026-12-16，預設關閉，只做診斷、不影響判定）**：
