@@ -193,7 +193,7 @@ QA 驗收：
 **行為**：
 - 進入 S2 就自動開始，不用再按一次。
 - 每項結果都要有文字（`.checklist__detail`），不能只靠勾勾或顏色表示。
-- 報讀器（v8.1）：狀態圖示是裝飾，CSS 給它空的替代文字（`content: "!" / ""`），不會被念成「驚嘆號」。`pass`、`fail` 時，在 `.checklist__label` 後面放 `span.visually-hidden.checklist__status`，文字用 `a11y.checkPass`／`a11y.checkFail`（「{label}：通過／未通過」），同時把可見的 `.checklist__label` 設成 `aria-hidden="true"`，避免重複朗讀。`pending`、`running` 時，清空 `.checklist__status`，並移除 label 的 `aria-hidden`。
+- 報讀器（v8.1；所有 `ul.checklist` 都適用：S2、S4 本機準備、主持人端 H2）：狀態圖示是裝飾，CSS 給它空的替代文字（`content: "!" / ""`），不會被念成「驚嘆號」。`pass`、`fail` 時，在 `.checklist__label` 後面放 `span.visually-hidden.checklist__status`，文字用 `a11y.checkPass`／`a11y.checkFail`（「{label}：通過／未通過」），同時把可見的 `.checklist__label` 設成 `aria-hidden="true"`，避免重複朗讀。`pending`、`running` 時，清空 `.checklist__status`，並移除 label 的 `aria-hidden`。
 - 任一項失敗就停在該項，後面各項維持 `pending`。這時 `.screen__actions` 顯示 `sender.selfcheck.retry`，加上對應的失敗說明。
 - 全部通過後，自動把焦點移到「下一步」按鈕，但不自動跳頁，讓受測者自己確認。
 - 效能測試的門檻由核心工程師和 AI 科學家決定，UI 只顯示「通過／不足」和實測值。
