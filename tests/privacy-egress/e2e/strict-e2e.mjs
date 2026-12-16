@@ -58,7 +58,7 @@ import { tmpdir } from 'node:os';
 import { join, relative, resolve, isAbsolute } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { spotEvaluate, pxUncovered } from './spot-core.mjs';
-import { mislabelItems } from './mislabel-layout.mjs';
+import { mislabelItems, MIS_P5_GROUPS } from './mislabel-layout.mjs';
 import { usabilityDraw, USABILITY_PAGES } from './usability-layout.mjs';
 
 const argv = process.argv.slice(2);
@@ -668,14 +668,14 @@ function usabilityMetrics(frames, switches, expected = {}) {
  * 用 app 探針的遮罩（已由 worker verifyMasks 和 geometry 檢查確認），每 2 px 取樣。換頁後 2 秒內的幀不計。
  * 回傳整體的平均和最差幀，以及每個網址片段（文字是 QA 編的合成值）的平均可見比例。
  */
-function urlReadability(frames, switches, segs) {
+function urlReadability(frames, switches, segs, page = 3) {
   if (!segs.length) return null;
   const pageOf = (t) => { let pg = null, at = 0; for (const [s, ts] of switches) if (ts <= t) { pg = s; at = ts; } return pg === null || t - at < 2000 ? null : pg; };
   const inkSegs = segs.filter((g) => !g[4]);
   const perSeg = inkSegs.map(() => 0);
   const vis = [];
   for (const f of frames) {
-    if (pageOf(f.t) !== 3) continue;
+    if (pageOf(f.t) !== page) continue;
     let tot = 0, ok = 0;
     inkSegs.forEach((g, k) => {
       let n = 0, v = 0;
@@ -940,6 +940,19 @@ async function runOnce(scenario, runNo) {
     // mislabel 的驗收需要探針層判定：建置沒有探針（非 VITE_PERF_PROBE 建置），或檢查到的幀太少，就算這一次不合格，不能只靠 viewer 放行
     if (scenario === 'mislabel' && (!hasProbe || (out.probeMisses?.checkedFrames ?? 0) < 20 || (out.probeMisses?.lateUnconfirmed ?? 0) > 0)) out.probeMisses = { ...(out.probeMisses ?? {}), misses: Math.max(1, out.probeMisses?.misses ?? 0), invalid: !hasProbe ? 'no probe build' : (out.probeMisses?.lateUnconfirmed ?? 0) > 0 ? `${out.probeMisses.lateUnconfirmed} frame(s) still unconfirmed > 200 ms after a page switch` : 'fewer than 20 confirmed frames' };
     if (scenario === 'mislabel' && hasProbe) out.urlReadability = urlReadability(S.usab, switches, S.urlSegs);
+    // 第 5 頁（PM 2026-12-17，hotfix Nh／(4)）：紅色片段依 MIS_P5_GROUPS 分組計數，Nh 的判定只看 na 組（naSplit、unknownApp、chatPreview 另列，不擋 Nh）；
+    // keepInk（中段社群貼文的內文，不是通知）的墨色可見比例另外報，被遮算誤遮。
+    if (scenario === 'mislabel' && hasProbe && MIS_PAGES.includes(5)) {
+      const grp = {}; for (const [g, texts] of Object.entries(MIS_P5_GROUPS)) if (g !== 'keepInk') for (const t of texts) grp[t] = g;
+      const by = Object.fromEntries(Object.keys(MIS_P5_GROUPS).filter((g) => g !== 'keepInk').map((g) => [g, { misses: 0, segments: {} }]));
+      for (const [k, v] of Object.entries(out.probeMisses?.bySegment ?? {})) {
+        if (!k.startsWith('p5 ')) continue;
+        const t = k.slice(3), g = grp[t] ?? 'other';
+        (by[g] ??= { misses: 0, segments: {} }).misses += v.n; by[g].segments[t] = v.n;
+      }
+      out.p5Groups = by;
+      out.p5KeepInk = urlReadability(S.usab, switches, (S.segs[5] ?? []).filter((g) => !g[4] && MIS_P5_GROUPS.keepInk.includes(g[5])), 5);
+    }
     // 整幀 fail-closed 的 (b) 幀比例（PM 2026-12-16）：探針遮罩理由含 B_REASON（預設 HOLD_CONSERVATIVE，前端定名後可改），或 __anonPerf 標 holdFallback。
     // MIN_B_FRAC 有設定時，(b) 幀比例低於它 → 該次 invalid（故障注入沒生效，0 漏證明不了 (b)）。
     if (['scroll', 'scroll-dense', 'split', 'flood', 'mislabel'].includes(scenario) && hasProbe) {
