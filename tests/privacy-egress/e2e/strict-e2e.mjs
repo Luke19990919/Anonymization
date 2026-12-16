@@ -303,7 +303,7 @@ function senderUsabilityProbe(keepFull = false) {
 
 /** 在 sender 頁面裡執行（量測建置）：收集探針影格，檢查空文字框 ⊆ 遮罩聯集。 */
 function senderGeometryProbe(pxUncovered) {
-  const G = globalThis.__qaGeo = { frames: 0, emptyBoxes: 0, uncovered: 0, seamOnly: 0, examples: [], recent: [] };
+  const G = globalThis.__qaGeo = { frames: 0, emptyBoxes: 0, uncovered: 0, seamOnly: 0, nonIntFrames: 0, nonIntMasks: 0, nonIntExamples: [], examples: [], recent: [] };
   const seen = new WeakSet();
   const inAny = (x, y, masks) => masks.some((m) => x >= m[0] && x < m[0] + m[2] && y >= m[1] && y < m[1] + m[3]);
   setInterval(() => {
@@ -311,6 +311,11 @@ function senderGeometryProbe(pxUncovered) {
       if (!e || seen.has(e) || !Array.isArray(e.masks) || !Array.isArray(e.boxes)) continue;
       seen.add(e);
       G.frames++;
+      // contracts v0.10（PM 2026-12-16）：原始遮罩（分析影格像素，和 paintMasks 同一個網格）x、y、w、h 一律是整數、w、h > 0、落在 [0, W] × [0, H] 內。
+      // 有一塊不符合＝契約被破壞 → 硬性 FAIL。只看原始值；harness 換算到擷取或螢幕座標後的小數不算。held 幀不寫進 __anonMasks。
+      const FW = e.frame?.width, FH = e.frame?.height;
+      const nonInt = e.masks.filter((m) => !m.slice(0, 4).every((v) => Number.isInteger(v)) || !(m[2] > 0 && m[3] > 0) || (FW > 0 && FH > 0 && (m[0] < 0 || m[1] < 0 || m[0] + m[2] > FW || m[1] + m[3] > FH)));
+      if (nonInt.length) { G.nonIntFrames++; G.nonIntMasks += nonInt.length; if (G.nonIntExamples.length < 5) G.nonIntExamples.push({ mode: e.mode ?? null, frame: FW ? [FW, FH] : null, masks: nonInt.slice(0, 3).map((m) => m.slice(0, 4)) }); }
       const empty = e.boxes.filter((b) => String(b[4] ?? '').trim() === '');
       for (const b of empty) {
         G.emptyBoxes++;
@@ -750,7 +755,7 @@ async function runOnce(scenario, runNo) {
         firstPerfFail: (out.checksFirst ?? out.checks).some((c) => c.startsWith('perf:fail')), verdicts, coverageFailAny: verdicts ? verdicts.includes('coverage') : null,
         failReason: canNext && !verdicts?.includes('coverage') ? null : verdicts?.includes('coverage') ? 'coverage' : last === 'slow' ? 'slow' : last ? 'generic' : 'unknown' };
     }
-    if (scenario === 'selftest' || !canNext) { out.canProceed = canNext; out.crossOrigin = cross; return out; }
+    if (scenario === 'selftest' || !canNext) { out.canProceed = canNext; out.crossOrigin = cross; out.telemetry = await p.evaluate(() => globalThis.__anonTelemetry ?? null); return out; }
 
     await p.click('#btn-next');
     const link = (await p.$eval('#room-link', (i) => i.value)).replace(/^https?:\/\/[^/]+/, BASE);
@@ -792,15 +797,16 @@ async function runOnce(scenario, runNo) {
     const usabN = await p.evaluate(() => (globalThis.__qaUsab ?? []).length), usabAll = [];
     for (let i = 0; i < usabN; i += 200) usabAll.push(...(await p.evaluate(([a, b]) => globalThis.__qaUsab.slice(a, b), [i, i + 200])));
     const S0 = await p.evaluate(() => ({ usab: [], segs: globalThis.__qaSegs ?? {}, redLog: globalThis.__qaRedLog ?? [], urlSegs: globalThis.__qaUrlSegs ?? [],
-      expected: globalThis.__qaUsabExpected ?? {}, sw: globalThis.__qaSwitch ?? [], chars: globalThis.__qaChars, perf: globalThis.__anonPerf ?? [], to: performance.timeOrigin,
+      expected: globalThis.__qaUsabExpected ?? {}, sw: globalThis.__qaSwitch ?? [], chars: globalThis.__qaChars, perf: globalThis.__anonPerf ?? [], to: performance.timeOrigin, tel: globalThis.__anonTelemetry ?? null,
       red: globalThis.__anonRed ? { checked: globalThis.__anonRed.checked, leaky: globalThis.__anonRed.leaky, records: (globalThis.__anonRed.records ?? []).map((r) => ({ frameId: r.frameId, red: r.red, bbox: r.bbox, mode: r.mode })) } : null }));
     const S = { ...S0, usab: usabAll };
+    out.telemetry = S.tel; // 探針建置的本機遙測計數（只有代碼和次數）
     // QA_RAW=<scratch 目錄>：存原始逐幀資料（合成頁的框文字、遮罩、紅色片段記錄），離線診斷用。不得指向 repo。
     // app 端 probeRedCheck（放行前在放行的 canvas 上找紅色像素）：放行影像和遮罩是否一致的直接證據；有任何紅色像素 → FAIL
     if (hasProbe) out.releasedRedCheck = S.red ?? { checked: 0, leaky: 0, note: 'no __anonRed (build without probeRedCheck?)' };
     if (process.env.QA_RAW) { mkdirSync(process.env.QA_RAW, { recursive: true }); writeFileSync(join(process.env.QA_RAW, `${scenario}${process.env.FAULT_MODE ? '-' + process.env.FAULT_MODE : ''}-run${runNo}-${Date.now()}-raw.json`), JSON.stringify({ capture: CAP, ...S })); }
     if (hasProbe) {
-      const geo = await p.evaluate(() => { const G = globalThis.__qaGeo; return G && { frames: G.frames, emptyBoxes: G.emptyBoxes, uncoveredBoxes: G.uncovered, seamOnlyBoxes: G.seamOnly, examples: G.examples }; });
+      const geo = await p.evaluate(() => { const G = globalThis.__qaGeo; return G && { frames: G.frames, emptyBoxes: G.emptyBoxes, uncoveredBoxes: G.uncovered, seamOnlyBoxes: G.seamOnly, nonIntegerMaskFrames: G.nonIntFrames, nonIntegerMasks: G.nonIntMasks, nonIntegerExamples: G.nonIntExamples, examples: G.examples }; });
       const spot = out.viewerGotVideo ? await v.evaluate(() => { const V = globalThis.__qaSpot; return V && { checkedFrames: V.checkedFrames, matchedProbeFrames: V.matched, uniqueMatches: V.uniqueMatches, ambiguousMatches: V.ambiguousMatches, matchedEmptyBoxes: V.matchedEmptyBoxes, brightPxInEmptyBoxes: V.brightPx, brightUnconfirmedPx: V.brightUnconfirmedPx, redPxInEmptyBoxes: V.redPx, bad: V.bad, repeatedUnconfirmed: Object.values(V.unconfirmedByBox).filter((e) => e.occurrences >= 2), unconfirmed: V.unconfirmedLog }; }) : null;
       if (spot?.unconfirmed?.length) {
         mkdirSync(CROPS, { recursive: true });
@@ -1055,6 +1061,15 @@ for (const sc of list) {
     const terminated = sc !== 'selftest' && res.canProceed !== false && res.endScreen !== 'sharing';
     if (terminated) console.error(`[${sc} run ${r}] session ended on screen "${res.endScreen}" (not sharing)`);
     const geo = res.secondary?.geometry, spot = res.secondary?.viewerSpot;
+    // 本機遙測（PM 2026-12-16）：plan:NON_INTEGER_MASK、paint:*、verify:PIXEL 任一 > 0 ＝硬性 FAIL（被拒絕的幀 fail-closed 不會送出，但代表契約缺陷，不會出現在 __anonMasks）。
+    // 其他 plan:* 代碼只列出（也是 fail-closed 的拒絕）。
+    const telHard = Object.entries(res.telemetry ?? {}).filter(([k, v]) => v > 0 && (k === 'plan:NON_INTEGER_MASK' || k.startsWith('paint:') || k === 'verify:PIXEL'));
+    const telNote = Object.entries(res.telemetry ?? {}).filter(([k, v]) => v > 0 && k.startsWith('plan:') && k !== 'plan:NON_INTEGER_MASK');
+    if (telHard.length) console.error(`[${sc} run ${r}] STOP — mask contract rejections in local telemetry: ${telHard.map(([k, v]) => `${k}=${v}`).join(' ')}`);
+    if (telNote.length) console.error(`[${sc} run ${r}] note: plan rejections ${telNote.map(([k, v]) => `${k}=${v}`).join(' ')}`);
+    // 非整數遮罩（v0.10 契約）：硬性 FAIL。QA_ALLOW_FRACTIONAL_MASKS=1 只給 v0.10 以前的基準建置（v8e）做 A/B，報告要註明
+    const nonIntBad = (geo?.nonIntegerMaskFrames ?? 0) > 0 && process.env.QA_ALLOW_FRACTIONAL_MASKS !== '1';
+    if ((geo?.nonIntegerMaskFrames ?? 0) > 0) console.error(`[${sc} run ${r}] ${nonIntBad ? 'STOP — ' : ''}non-integer mask coordinates (contracts v0.10 broken): ${geo.nonIntegerMaskFrames} frame(s), ${geo.nonIntegerMasks} mask(s), e.g. ${JSON.stringify(geo.nonIntegerExamples?.[0] ?? null)}`);
     const geoBad = (geo?.uncoveredBoxes ?? 0) > 0 || (spot?.brightPxInEmptyBoxes ?? 0) > 0 || (spot?.redPxInEmptyBoxes ?? 0) > 0;
     if (geoBad) console.error(`[${sc} run ${r}] secondary check: empty-text boxes not fully covered (geometry ${geo?.uncoveredBoxes ?? 0}, viewer bright ${spot?.brightPxInEmptyBoxes ?? 0}, red ${spot?.redPxInEmptyBoxes ?? 0})`);
     else if ((spot?.brightUnconfirmedPx ?? 0) > 0) console.error(`[${sc} run ${r}] secondary note: ${spot.brightUnconfirmedPx} bright px where matched probe frames disagree (${spot.ambiguousMatches} ambiguous matches); not counted`);
@@ -1070,7 +1085,7 @@ for (const sc of list) {
     if ((res.probeMisses?.misses ?? 0) > 0) console.error(`[${sc} run ${r}] probe-level misses: ${res.probeMisses.misses} (${Object.keys(res.probeMisses.bySegment).slice(0, 6).join(', ')}) — red segments not fully inside the frame's masks`);
     if (res.holdB?.invalid) console.error(`[${sc} run ${r}] INVALID: ${res.holdB.invalid}`);
     if ((res.releasedRedCheck?.leaky ?? 0) > 0) console.error(`[${sc} run ${r}] released-canvas red check: ${res.releasedRedCheck.leaky}/${res.releasedRedCheck.checked} frames had red pixels after masking`);
-    if ((res.releasedRedCheck?.leaky ?? 0) > 0 || res.holdB?.invalid || (res.probeMisses?.misses ?? 0) > 0 || (res.viewer?.leakFrames ?? 0) > 0 || res.crossOrigin.length || terminated || (sc !== 'selftest' && res.canProceed === false) || res.s2?.coverageFailAny || (STRICT_GEOMETRY && geoBad)) bad++;
+    if ((res.releasedRedCheck?.leaky ?? 0) > 0 || res.holdB?.invalid || (res.probeMisses?.misses ?? 0) > 0 || (res.viewer?.leakFrames ?? 0) > 0 || res.crossOrigin.length || terminated || (sc !== 'selftest' && res.canProceed === false) || res.s2?.coverageFailAny || nonIntBad || telHard.length > 0 || (STRICT_GEOMETRY && geoBad)) bad++;
     if (sc !== 'selftest' && res.canProceed === false) console.error(`[${sc} run ${r}] could not start sharing (S2): ${res.checks.join(' ')}`);
     if (res.s2?.coverageFailAny) console.error(`[${sc} run ${r}] self-test coverage FAILED (synthetic PII not fully masked): ${res.checks.join(' ')}`);
   }

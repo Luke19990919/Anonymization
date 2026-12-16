@@ -78,6 +78,11 @@ pnpm --filter privacy-egress e2e -- --base http://127.0.0.1:4190 --scenario misl
 - 所有覆蓋判定都是「逐點對所有遮罩取 any」，也就是聯集，同一個框被拆成好幾塊也不會被判成沒蓋住。
 - 探針層的取樣間隔是 2–3 px，可能跳過多塊之間 1–2 px 的接縫。所以 redLogMisses、mislabel 探針和 geometry 都會再用 `spot-core.mjs` 的 `pxUncovered` 做一次精確判定：內縮區域的每個像素中心都要在遮罩聯集內。只被精確判定抓到的另外計數（`seamOnlySegs`、`seamOnlyBoxes`），而且算進漏遮。
 - 反鋸齒的半覆蓋接縫（小數座標）不在這個判定範圍內，由 app 的整數矩形規則保證。
+- **遮罩契約是硬性 FAIL**（PM 2026-12-16），看到要立刻停下來回報：
+  - (1) `__anonMasks` 的**原始**遮罩，x、y、w、h 必須是整數，w、h > 0，而且落在 `[0, frame.width] × [0, frame.height]` 內，這和 paintMasks 用的是同一個網格。harness 換算到擷取或螢幕座標後出現的小數不算。報告欄位是 `secondary.geometry.nonIntegerMaskFrames`。
+  - (2) 探針建置的 `__anonTelemetry` 裡，`plan:NON_INTEGER_MASK`、`paint:*`、`verify:PIXEL` 任一計數 > 0。這些幀會 fail-closed、不會送出，所以只看得到計數，看不到遮罩。其他 `plan:*` 只列出。
+  - `__anonTelemetry` 是 null，表示沒有任何代碼被計數。held 幀本來就不會寫進 `__anonMasks`。
+  - `QA_ALLOW_FRACTIONAL_MASKS=1` 只給 v0.10 以前的基準建置做 A/B 用，報告要註明。
 - 框數一律用 `boxes`（det 框）。遮罩的 sourceBoxIds 在 v0.10 會重複出現，各理由的面積加總會大於總面積，總面積用聯集算。
 
 **前端診斷輸出（2026-12-16，預設關閉，只做診斷、不影響判定）**：
