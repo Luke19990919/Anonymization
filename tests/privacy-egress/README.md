@@ -78,6 +78,8 @@ pnpm --filter privacy-egress e2e -- --base http://127.0.0.1:4190 --scenario misl
 - `META_DUMP=<scratch 目錄>`：每個情境寫 `${scenario}-meta-run${n}.jsonl`（每幀一列：capturedAt、mode、遮罩的 rect／reasons，以及逐框 src、w、h、ar、conf、pUb；不含文字、不含影格），以及 `${scenario}-perf-run${n}.json`（`__anonPerf` 每一筆，含探針欄位 rec、sfb、md、i81、om、ud、recBudgetMs，有的話）。
 - mislabel 在 `META_DUMP` 時另外輸出 `probeMissesVariants`：同一套 mislabel 判定，遮罩換成探針帶出的變體（`omv.s1`、`s12a`、`s12b`、`spanEst`），每個變體列前 5 個漏遮例子（頁、片段長度、位置、未遮取樣點、重疊的框、segRect、variantRects）。`spanEst` 要等 F1 進 repo、探針帶出 `omv.spanEst` 才有意義。
 - `QA_NO_CROPS=1`：外露和未確認亮色的截圖不寫檔（只記中繼資料的探針 run 用）。預設照寫，因為外露時截圖是最直接的證據。
+- `QA_PERF_RETRY=<0–2>`（v8.1，預設 0）：自檢「電腦較忙」時，照受測者的流程點「再測一次速度」（`#btn-retry[data-retry="perf"]`），最多 N 次；「重新檢查」不自動點。報告的 `checksFirst` 是第一次的結果，`perfRetries` 是每次重測前的結果，`selftest.attempts` 是 app 的 `__anonSelftestAttempts`。`selftest.p95ms` 是最近排名 p95（5 筆時＝最大值，20 筆時＝第 19 個），`appMs` 是 app 自己的判定值。
+  - S2 判定（PM 2026-12-16 v8.1）：v8.1 驗收設 `QA_PERF_RETRY=2`，重測後通過算 PASS。任何一次 coverage 就是 FAIL，不算重測；出現「重新檢查」就是 FAIL。`s2.failReason` 照 app 的判定分類：slow、coverage、generic。報告同時列第一次就 perf:fail 的比例（`s2.firstPerfFail`）和重測次數（`s2.perfRetriesUsed`）。
 - `--crops`、`QA_RAW`、`META_DUMP`、`MIS_DUMP`、`USAB_DUMP` 指向 repo 內時，harness 直接結束（exit 2）。
 - **判定漏遮一律用 repo 的這份 harness**：2026-12-16 用舊副本判定，造成一次假漏。
 

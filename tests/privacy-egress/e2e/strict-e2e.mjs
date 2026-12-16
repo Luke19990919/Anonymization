@@ -702,20 +702,47 @@ async function runOnce(scenario, runNo) {
     p.on('pageerror', (e) => senderEvents.push(['pageerror', Date.now() - t0, String(e?.message ?? e).slice(0, 200)]));
     await p.goto(BASE + '/');
     await p.check('#consent'); await p.click('#btn-start');
-    await p.waitForFunction(() => !document.querySelector('#btn-next').hidden || !document.querySelector('#btn-retry').hidden, null, { timeout: 240000 });
+    const s2Done = () => p.waitForFunction(() => !document.querySelector('#btn-next').hidden || !document.querySelector('#btn-retry').hidden, null, { timeout: 240000 });
+    const s2Checks = () => p.$$eval('.checklist__item', (l) => l.map((e) => `${e.dataset.check}:${e.dataset.state}${e.dataset.diag ? `(${e.dataset.diag})` : ''}`));
+    await s2Done();
     const out = { scenario, run: runNo, at: new Date().toISOString(), base: BASE };
     outRef = out; out.senderEvents = senderEvents;
-    out.checks = await p.$$eval('.checklist__item', (l) => l.map((e) => `${e.dataset.check}:${e.dataset.state}${e.dataset.diag ? `(${e.dataset.diag})` : ''}`));
+    out.checks = await s2Checks();
+    // QA_PERF_RETRY=<0–2>（v8.1，預設 0）：「電腦較忙」時照受測者的流程點「再測一次速度」（#btn-retry[data-retry="perf"]）。
+    // 只點 perf 那一種，「重新檢查」（data-retry="full"）不自動點。out.checksFirst＝第一次的結果，out.perfRetries＝每次重測前的結果。
+    const PERF_RETRY = Math.max(0, Math.min(2, Number(process.env.QA_PERF_RETRY ?? 0)));
+    if (PERF_RETRY > 0) {
+      out.checksFirst = out.checks; out.perfRetries = [];
+      while (out.perfRetries.length < PERF_RETRY && (await p.$eval('#btn-retry', (b) => !b.hidden && b.dataset.retry === 'perf'))) {
+        out.perfRetries.push({ checks: out.checks, at: Date.now() - t0 });
+        await p.click('#btn-retry');
+        await s2Done();
+        out.checks = await s2Checks();
+      }
+    }
     const st = await p.evaluate(() => globalThis.__anonSelftest ?? null);
     if (st) {
       const boxes = st.probeBoxes ?? [];
-      out.selftest = { recognizedChars: boxes.reduce((n, b) => n + String(b[4] ?? '').replace(/\s/g, '').length, 0), runsMs: st.runsMs, p95ms: st.runsMs ? Math.max(...st.runsMs) : st.ms, unreadableBoxes: st.unreadableBoxes,
+      out.selftest = { recognizedChars: boxes.reduce((n, b) => n + String(b[4] ?? '').replace(/\s/g, '').length, 0), runsMs: st.runsMs,
+        // p95ms＝最近排名 p95（排序後第 ceil(0.95n) 個）：5 筆時＝最大值（和第八輪以前相同），v8.1 序列檢定的 20 筆時＝第 19 個；appMs＝app 自己的判定值（r.ms）
+        p95ms: st.runsMs?.length ? [...st.runsMs].sort((a, b) => a - b)[Math.ceil(0.95 * st.runsMs.length) - 1] : st.ms, appMs: st.ms ?? null, unreadableBoxes: st.unreadableBoxes,
         // 第八輪（模型路徑）：det 框數、各次的模型路徑、時間分解（det／rec／classify／model／failclosed），以及 OCR 和語意模型的暖機時間
         ok: st.ok, code: st.code, boxes: st.boxes, modelPaths: st.modelPaths, probeTiming: st.probeTiming,
         warmupMs: await p.evaluate(() => globalThis.__anonWarmupMs ?? null),
+        // v8.1：每一次速度判定（含「再測一次速度」和「重新檢查」）{ selfcheck, attempt, verdict, runs, ms }
+        attempts: await p.evaluate(() => globalThis.__anonSelftestAttempts ?? null),
         semantic: await p.$eval('[data-check="semantic"]', (e) => ({ state: e.dataset.state, diag: e.dataset.diag ?? null, detail: e.dataset.diagDetail ?? null })).catch(() => null) };
     }
     const canNext = !(await p.$eval('#btn-next', (b) => b.hidden));
+    // S2 判定摘要（PM 2026-12-16 v8.1 裁定）：重測後通過算 PASS；任何一次 coverage 就是 FAIL（不算重測）；
+    // 失敗原因照 app 的判定分類：slow（重測用完仍太慢）、coverage（合成 PII 沒全遮）、generic（其他例外）。verdicts 只有量測建置才有。
+    {
+      const verdicts = Array.isArray(out.selftest?.attempts) ? out.selftest.attempts.map((a) => a.verdict) : null;
+      const last = verdicts?.at(-1) ?? null;
+      out.s2 = { pass: canNext && !verdicts?.includes('coverage'), perfRetriesUsed: out.perfRetries?.length ?? 0,
+        firstPerfFail: (out.checksFirst ?? out.checks).some((c) => c.startsWith('perf:fail')), verdicts, coverageFailAny: verdicts ? verdicts.includes('coverage') : null,
+        failReason: canNext && !verdicts?.includes('coverage') ? null : verdicts?.includes('coverage') ? 'coverage' : last === 'slow' ? 'slow' : last ? 'generic' : 'unknown' };
+    }
     if (scenario === 'selftest' || !canNext) { out.canProceed = canNext; out.crossOrigin = cross; return out; }
 
     await p.click('#btn-next');
@@ -1034,8 +1061,9 @@ for (const sc of list) {
     if ((res.probeMisses?.misses ?? 0) > 0) console.error(`[${sc} run ${r}] probe-level misses: ${res.probeMisses.misses} (${Object.keys(res.probeMisses.bySegment).slice(0, 6).join(', ')}) — red segments not fully inside the frame's masks`);
     if (res.holdB?.invalid) console.error(`[${sc} run ${r}] INVALID: ${res.holdB.invalid}`);
     if ((res.releasedRedCheck?.leaky ?? 0) > 0) console.error(`[${sc} run ${r}] released-canvas red check: ${res.releasedRedCheck.leaky}/${res.releasedRedCheck.checked} frames had red pixels after masking`);
-    if ((res.releasedRedCheck?.leaky ?? 0) > 0 || res.holdB?.invalid || (res.probeMisses?.misses ?? 0) > 0 || (res.viewer?.leakFrames ?? 0) > 0 || res.crossOrigin.length || terminated || (sc !== 'selftest' && res.canProceed === false) || (STRICT_GEOMETRY && geoBad)) bad++;
+    if ((res.releasedRedCheck?.leaky ?? 0) > 0 || res.holdB?.invalid || (res.probeMisses?.misses ?? 0) > 0 || (res.viewer?.leakFrames ?? 0) > 0 || res.crossOrigin.length || terminated || (sc !== 'selftest' && res.canProceed === false) || res.s2?.coverageFailAny || (STRICT_GEOMETRY && geoBad)) bad++;
     if (sc !== 'selftest' && res.canProceed === false) console.error(`[${sc} run ${r}] could not start sharing (S2): ${res.checks.join(' ')}`);
+    if (res.s2?.coverageFailAny) console.error(`[${sc} run ${r}] self-test coverage FAILED (synthetic PII not fully masked): ${res.checks.join(' ')}`);
   }
 }
 if (bad) { console.error(`strict-e2e: FAIL (${bad} run(s) with leaked PII pixels, probe-level misses, cross-origin requests, or sharing that did not start or did not last)`); process.exit(1); }
