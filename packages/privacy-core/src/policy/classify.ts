@@ -939,6 +939,125 @@ function detectNotificationsNh(all: Info[], ctx: PageContext, out: Map<string, '
   return extra;
 }
 
+/** v8e hotfix Nu：側欄、導覽列的整框詞（中英、繁簡）。卡片內文任一行整框是這些詞就不是通知。 */
+const NU_NAV_WORDS = new Set([
+  '首頁', '首页', '主頁', '主页', '設定', '设定', '設置', '设置', '會員中心', '会员中心', '個人資料', '个人资料', '帳號設定', '账号设置', '帳戶', '账户',
+  '訂單查詢', '订单查询', '我的訂單', '我的订单', '我的收藏', '收藏', '收藏庫', '遊戲庫', '游戏库', '說明中心', '帮助中心', '幫助中心', '意見回饋', '意见反馈',
+  '登出', '登入', '登录', '退出', '總覽', '总览', '活動紀錄', '活动记录', '通知設定', '通知设置', '匯出資料', '导出数据', '帳單與方案', '账单与方案',
+  '商店', '社群', '社区', '好友', '好友列表', '下載', '下载', '歷史紀錄', '历史记录', '書籤', '书签', '最近造訪', '最近更新', '探索', '搜尋', '搜索', '訊息', '消息',
+  'home', 'settings', 'library', 'store', 'community', 'friends', 'profile', 'downloads', 'history', 'bookmarks', 'account', 'help', 'sign out', 'log out',
+  'sign in', 'log in', 'logout', 'login', 'overview', 'dashboard', 'activity', 'explore', 'discover', 'search', 'favorites', 'recent', 'wishlist', 'news', 'support',
+  // 信箱的資料夾（核心 12-17 審查：左上角「wei.447 · 10:32」下面的「收件匣」「寄件備份」「草稿」）
+  '收件匣', '收件夾', '寄件備份', '寄件匣', '草稿', '草稿匣', '垃圾郵件', '垃圾桶', '封存', '已傳送', '已加星號', '收件箱', '发件箱', '草稿箱', '垃圾箱', '已发送',
+  'inbox', 'sent', 'drafts', 'spam', 'trash', 'archive', 'starred', 'outbox', 'junk',
+]);
+function navWordNu(text: string): boolean {
+  const c = text.normalize('NFKC').toLowerCase().replace(/\s+/g, ' ').trim();
+  if (NU_NAV_WORDS.has(c)) return true;
+  // 圖示讀成的前綴（「三 訂單查詢」「8 會員中心」「*設定」「☆ 收藏」）
+  const s = c.replace(/^(?:[^\p{L}\p{N}]+|\S\s+)/u, '').trim();
+  return s !== c && NU_NAV_WORDS.has(s);
+}
+/** v8e hotfix Nu：好友清單的狀態、下載清單的狀態（QA 第 7 頁左側面板：「線上·10:32」「遊戲中·剛剛」「已完成·5分鐘前」）。 */
+const NU_STATUS = '線上|在線|在线|離線|离线|遊戲中|游戏中|忙碌|離開|离开|閒置|闲置|勿擾|勿扰|上次上線|上次上线|最後上線|最后上线|已完成|下載中|下载中|已暫停|已暂停|失敗|失败|已取消|' +
+  'online|offline|in-?game|in game|away|busy|idle|playing|last online|last seen|last active|completed|downloading|paused|failed|cancell?ed|canceled';
+/** X4：框的結尾（「王小明 遊戲中」「Kevin · Online」）或開頭（「遊戲中·剛剛」「離線·昨天」「上次上線：3天前」）是狀態詞。 */
+const NU_STATUS_RE = new RegExp(`(?:^|[\\s·•|,，、(（-])(?:${NU_STATUS})[)）]?$|^(?:${NU_STATUS})(?:[\\s·•|:：,，.]|$)`, 'i');
+/** 標頭的標題整個是狀態詞（「線上·10:32」「已完成·5分鐘前」）時不當未知 App 的標頭。 */
+const NU_STATUS_HEAD_RE = new RegExp(`^(?:${NU_STATUS})$`, 'i');
+/** 日期形狀的標題（「Aug 8」「11/15」「Yesterday」「週三」）。 */
+const NU_DATE_HEAD_RE = /^(?:(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?\s*\d{0,2}|\d{1,4}\s*[/.\-年月]\s*\d{1,2}(?:\s*[/.\-月日]\s*\d{0,4})?\s*日?|yesterday|today|tomorrow|昨天|今天|明天|前天|(?:週|周|星期)[一二三四五六日天]|(?:mon|tue|wed|thu|fri|sat|sun)[a-z]*\.?)$/i;
+/**
+ * v8e hotfix Nu（(4)）：未知 App 的通知標頭「短標題＋分隔＋尾端時間片語」（「範例通訊·剛剛」「ExampleChat · 10:32」「tsaijh5·5分鐘前」）。
+ * 標題 1–3 個 token、2–20 字；不是日期、純數字、句子、個資或表單標籤、導覽詞、狀態詞；數字只能在帳號形狀的 token 裡。
+ * 時間要是時鐘、「剛剛／現在／now／昨天」或「N 單位＋前／ago」（時長「2h」不算）。App 名稱不必認得。
+ */
+function unknownHeaderNu(i: Info): boolean {
+  if (i.compact.length > 24) return false;
+  const tail = timeTailNh(i);
+  if (!tail || tail.head.length < 1 || tail.head.length > 3) return false;
+  // 標題和時間之間要有分隔（「範例通訊·剛剛」「ExampleChat · 10:32」「範例通訊.2 分鐘前」）；黏在一起的（OCR 的「war ro0m」）不算
+  const t = i.box.text.normalize('NFKC').trim();
+  if (!/[\s·•・.|｜,，、:：-]/.test(t[t.length - tail.time.length - 1] ?? '')) return false;
+  const head = tail.head.join(' ');
+  // 日期（「Aug 8 10:18」「Yesterday 12:39pm」「11/15 10:32」「週三 10:32」）不是 App 標題
+  if (NU_DATE_HEAD_RE.test(head.trim())) return false;
+  // 時間要是時鐘、「剛剛／現在／now／昨天」或「N 單位＋前／ago」：只有時長的「加班 2h」「USB-C cable 2m」「3h 06m」不算
+  if (!/:\d{2}|剛剛|現在|昨天|now|yesterday|前$|ago$/i.test(tail.time.trim())) return false;
+  // 標題裡的數字只能在帳號形狀的 token 裡（「tsaijh5」「chen.0912」）；編號、日期（「S45924 · 12/27」「FD-9250」「Thu, Feb 13」）不是 App 標題
+  if (tail.head.some((k) => /\d/.test(k) && !/^[a-z]{3,12}\d{1,5}$/.test(k) && !isAccountTokenNh(k))) return false;
+  const hc = compact(head);
+  if (hc.length < 2 || hc.length > 20 || /^[\d.,:]+$/.test(hc) || /[，。！？!?：:;；]/.test(head)) return false;
+  return piiFieldOf(head) === undefined && findTerm(head, GENERIC_FORM_LABELS) === undefined && !navWordNu(head) && !NU_STATUS_HEAD_RE.test(head.trim());
+}
+/** v8e hotfix Nu：卡片標頭裡 OCR 吃掉點的帳號（「tsaijh5」）。只在確定的卡片裡用（卡片外照 PM 12-17 的裁定不遮）。 */
+function looseAccountNu(i: Info): boolean {
+  return timeTailNh(i)?.head.some((t) => /^[a-z]{3,12}\d{1,5}$/.test(t)) ?? false;
+}
+/**
+ * v8e hotfix Nu（(4)，PM 12-17 核准）：未知 App 的通知卡片。種子是 unknownHeaderNu，位置是右側 30%（x ≥ 0.7W）或左緣（x ≤ 0.12W），只看桌面寬度（W ≥ 1000）。
+ * 卡片形狀用 notifCard（2.5 行的時間欄檢查＝X1 疊放的標頭，未知 App 的標頭也算），再排除：
+ *   X2 清單：內文最後一行下面還接著左緣對齊的行（4 行以上的清單、側欄）；
+ *   X3 導覽詞：內文任一行整框是導覽詞（首頁、設定、Home、Library…）；
+ *   X4 好友清單：內文（含同列右邊的框）有「名字＋狀態」（線上、遊戲中、Online、Away…）；
+ *   X5 明細：內文有欄位標籤（「Phone」「收件人」）；
+ *   X6 紀錄：標頭那一列有別的框，或內文有只有時間的框、「X · 時間」的列，或內文沒有文字（看板、紀錄、語音信箱、成員清單）；
+ *   X7 左緣清單（PM 12-17 裁定）：左緣的種子上下 4 行內（用種子的行高算）還有左緣對齊的標頭形狀的框 → 聊天、郵件、動態清單，不是卡片。
+ *      左緣只認孤立的單張卡片；真實的 macOS、Windows 通知在右側，左緣疊放的通知卡片不偵測（已知限制）。
+ * 距離門檻都相對於種子的行高（框高；normalizeGeometry 已經除過 dpiScale），用 max(原本的 px, 倍數 × 行高)：一般字高時和原本一樣，
+ * dpiScale 沒有給或字比較大的畫面門檻跟著放大（只會排除更多，不會多遮）。
+ * 回傳要遮的 id：內文全部；標頭只有帳號形狀（含 tsaijh5）時才遮。已經在原本通知或 Nh 卡片裡的種子跳過。
+ */
+function detectNotificationsNu(all: Info[], ctx: PageContext, done: (id: string) => boolean): Set<string> {
+  const extra = new Set<string>();
+  if (!NO_LABEL_RULES.Nu) return extra;
+  const W = ctx.frameWidth;
+  const H = ctx.frameHeight;
+  // 位置：右側 30%（macOS 右上、Windows 右下）或左緣 12%（瀏覽器通知的左下）。上方中間、下方中間的通知不在範圍（已知限制）。只看桌面寬度的畫面（W ≥ 1000）：
+  // 手機、平板版型的左緣和右側就是一般內容（golden 的值班表、房務看板）
+  if (W < 1000) return extra;
+  const zone = (i: Info): boolean => i.r.y >= 0.03 * H && (i.r.x >= 0.7 * W || i.r.x <= 0.12 * W);
+  const memo = new Map<Info, boolean>();
+  const metaNu = (i: Info): boolean => { let v = memo.get(i); if (v === undefined) { v = isNotifMeta(i) || isMergedHeaderNh(i) || unknownHeaderNu(i); memo.set(i, v); } return v; };
+  for (const seed of all) {
+    if (done(seed.box.id) || extra.has(seed.box.id) || seed.compact.length > 24 || !zone(seed) || !unknownHeaderNu(seed)) continue;
+    const lh = seed.r.h; // 行高
+    const tolX = Math.max(14, 0.7 * lh);
+    // X7：左緣的種子上下 4 行內還有左緣對齊的標頭形狀的框（「阿明 · 10:32」「Kevin · 09:15」…）→ 清單；
+    // 拆開的標頭（「ExampleChat」｜「剛剛」：同列右邊 12 行高內是只有時間的框）也算
+    const splitHdr = (o: Info): boolean => all.some((t) => t !== o && sameRow(o, t) && t.r.x >= o.r.x + o.r.w && t.r.x - (o.r.x + o.r.w) <= 12 * lh && NOTIF_TIME_RE.test(t.compact));
+    if (seed.r.x <= 0.12 * W && all.some((o) => o !== seed && Math.abs(o.r.x - seed.r.x) <= tolX && Math.abs(o.r.y - seed.r.y) <= 4 * lh && o.compact.length <= 24 && (metaNu(o) || splitHdr(o)))) continue;
+    const card = notifCard(all, seed, metaNu, 2.5);
+    if (!card) continue;
+    const { header } = card;
+    if (header.length !== 1) continue; // X6：標頭那一列只有種子自己（看板、表格列不是通知標頭）
+    // 疊放的通知卡片：內文到下一個標頭形狀的框（下一張卡片的「App · 時間」）為止
+    const next = card.body.filter((o) => metaNu(o)).sort((p, q) => p.r.y - q.r.y)[0];
+    const body = next ? card.body.filter((o) => o.r.y < next.r.y - Math.max(2, 0.1 * lh)) : card.body;
+    if (body.length === 0) continue;
+    const x0 = Math.min(...header.map((o) => o.r.x));
+    const bottom = Math.max(...[...header, ...body].map((o) => o.r.y + o.r.h));
+    // X2：下一行不是下一張卡片的標頭，而且還接著左緣對齊的行
+    if (!next && all.some((o) => !header.includes(o) && !body.includes(o) && Math.abs(o.r.x - x0) <= tolX && o.r.y >= bottom - Math.max(2, 0.1 * lh) && o.r.y - bottom <= Math.max(1.6 * o.r.h, 14))) continue;
+    if (body.some((o) => navWordNu(o.box.text))) continue; // X3
+    if (body.some((o) => o.formLabel || o.piiLabel !== undefined)) continue; // X5：內文有欄位標籤（「Phone」「收件人」）是表單或明細，不是通知
+    // X6 紀錄：內文沒有只有時間的框、沒有「X · 時間」的列（紀錄、語音信箱、成員清單），而且至少一行是文字
+    const timeRow = (o: Info): boolean => {
+      const tl = timeTailNh(o);
+      if (!tl) return false;
+      const s = o.box.text.normalize('NFKC').trim();
+      return tl.head.length === 0 || /[·•|｜]/.test(s.slice(0, s.length - tl.time.length)); // 「管理員 · 12/04 22:14」「mobile · 2:43」
+    };
+    if (body.some(timeRow)) continue;
+    if (!body.some((o) => /[\u4e00-\u9fff].*[\u4e00-\u9fff]|[A-Za-z]{3}/.test(o.box.text))) continue;
+    // X4：內文那幾列（同列、卡片寬度內）有狀態詞
+    if (body.some((b) => all.some((o) => sameRow(b, o) && o.r.x >= x0 - Math.max(4, 0.2 * lh) && o.r.x <= x0 + Math.max(560, 28 * lh) && NU_STATUS_RE.test(o.box.text.normalize('NFKC').trim())))) continue;
+    for (const m of header) if (!metaNu(m) || hasAccountToken(m) || looseAccountNu(m)) extra.add(m.box.id);
+    for (const m of body) extra.add(m.box.id);
+  }
+  return extra;
+}
+
 // ---------------- 個資填寫頁 ----------------
 function detectPiiForm(all: Info[]): boolean {
   const fields = new Set<PiiField>();
@@ -1849,7 +1968,13 @@ function explainPage(rawBoxes: readonly TextBox[], rawCtx: PageContext): { decis
       decided.set(id, { boxId: id, action: 'mask', category: 'notification_text', reason: inRegion ? REASON_CODES.NOTIF_REGION_TEXT : REASON_CODES.NOTIF_TEXT, confidence: 0.9 });
     }
     // (3) 合併標頭「App 或網域＋時間片語」的卡片
-    for (const id of detectNotificationsNh(all, ctx, notif)) {
+    const nhIds = detectNotificationsNh(all, ctx, notif);
+    for (const id of nhIds) {
+      if (decided.get(id)?.action !== 'keep') continue;
+      decided.set(id, { boxId: id, action: 'mask', category: 'notification_text', reason: REASON_CODES.NOTIF_TEXT, confidence: 0.9 });
+    }
+    // (4) Nu：未知 App 的通知卡片（「範例通訊·剛剛」｜「志強」｜訊息）
+    for (const id of detectNotificationsNu(all, ctx, (id) => notif.has(id) || nhIds.has(id))) {
       if (decided.get(id)?.action !== 'keep') continue;
       decided.set(id, { boxId: id, action: 'mask', category: 'notification_text', reason: REASON_CODES.NOTIF_TEXT, confidence: 0.9 });
     }

@@ -846,6 +846,7 @@ export const NO_LABEL_RULES: {
   Lv: boolean;
   Nh: boolean;
   Cp: boolean;
+  Nu: boolean;
 } = {
   A: true, C: true, D: true,
   // 第四輪候選（§K）：P 句中保單代號、E 多一個空白的號碼、F 使用者代號、Bn 窄化版形狀 B（旁邊有人名才遮，在 classify.ts）
@@ -917,6 +918,9 @@ export const NO_LABEL_RULES: {
   // v8e hotfix Cp（PM 12-17，只加遮，整框）：聊天預覽「人名：訊息」（「林志豪:報告我已經上傳到雲端了」「Kevin Wu: On my way」），
   // 冒號前面是人名形狀、最後仍是 keep 的框整框遮；冒號前面是標籤詞、常用詞的不算
   Cp: true,
+  // v8e hotfix Nu（(4)，PM 12-17）：未知 App 的通知卡片（「範例通訊·剛剛」下面單獨一行的「志強」和訊息）。右側 30%、左緣 12%，W ≥ 1000
+  // （上方中間、下方中間不在範圍）；疊放的標頭、清單、導覽詞、「名字＋狀態」清單、明細、紀錄都不算卡片（在 classify.ts）
+  Nu: true,
 };
 /** 舊開關：只控制 C（連字號版本）。 */
 export function setNoLabelIdHyphen(v: boolean): void { NO_LABEL_RULES.C = v; }
