@@ -55,6 +55,7 @@ import {
   MEMBER_BARE_EXACT,
   type PiiField,
 } from './lexicon.js';
+import * as LEXICON from './lexicon.js';
 import { KEEP_REASONS, REASON_CODES } from './reasons.js';
 import { urlSensitive, urlOneTimeOnly, vinRunValue, vinRunLoose, vinStandalone, memberIdValue, withNormCache, NO_LABEL_RULES, unitShape, UNIT_STRONG_IN, UNIT_LEAD, pickupCodeValue, userToken, logUserAccount, gluedPieces, shortDigitsValue, isLabelOnlyWithH, compact, containsEmbeddedName, containsSecret, detectPattern, detectPatternWide, looksLikeAddress, looksLikeName, findTerm, PLATE_RE, fuzzyFindTerm, isNumericLike, lower, parseAmount, type AmountParse, type PatternHit } from './text.js';
 
@@ -458,6 +459,70 @@ function lgLatinName(v: string): boolean {
     if (ws.every((x) => !LG_UI_WORDS.has(x.toLowerCase()))) return true;
   }
   return false;
+}
+
+// ---------------- Lv：標籤的簡體詞、OCR 異體字（QA 12-16 22:4x mislabel 第 4 頁：「戶别9F-1」沒有候選；只加遮，整框） ----------------
+// 核心審查 12-16 22:5x：簡體的「詞」和繁體不同（联系人／聯絡人、手机号／手機號碼），不能只靠逐字換，所以先換詞、再換字。
+/** 簡體（含大陸用語）的標籤詞 → 規則詞表裡的繁體詞。長的放前面。 */
+const LV_WORDS: ReadonlyArray<readonly [string, string]> = ([
+  ['联系人', '聯絡人'], ['联系电话', '聯絡電話'], ['联系方式', '聯絡方式'], ['联系地址', '聯絡地址'], ['手机号码', '手機號碼'], ['手机号', '手機號碼'], ['手机', '手機'],
+  ['身份证号码', '身分證號碼'], ['身份证号', '身分證號碼'], ['身份证', '身分證'], ['电子邮箱', '電子郵件'], ['邮箱地址', '電子郵件'], ['邮箱', '電子郵件'],
+  ['用户名', '使用者名稱'], ['用户账号', '使用者帳號'], ['账户', '帳戶'], ['银行卡号', '銀行卡號'], ['银行账号', '銀行帳號'], ['收货人', '收貨人'], ['收货地址', '收貨地址'],
+  ['详细地址', '詳細地址'], ['护照号码', '護照號碼'], ['出生日期', '出生日期'], ['验证码', '驗證碼'], ['密码', '密碼'], ['车牌号', '車牌號碼'], ['工号', '員工編號'],
+  ['学号', '學號'], ['门牌号', '門牌號碼'], ['房号', '房號'],
+] as const).slice().sort((a, b) => b[0].length - a[0].length);
+/** OCR 異體字、簡體字 → 繁體字。 */
+const LV_PAIRS = '别別号號码碼话話证證户戶帐帳账帳机機邮郵联聯络絡护護车車学學员員门門层層区區县縣乡鄉镇鎮楼樓电電编編关關龄齡岁歲签簽亲親属屬监監负負责責请請収收発發単單缴繳费費额額统統资資项項数數总總' +
+  // 簡體的常見姓氏（「收件人陈大文」：人名本身也是簡體時，looksLikeName 要繁體的姓）
+  '陈陳吴吳黄黃张張刘劉杨楊赵趙郑鄭谢謝许許邓鄧冯馮韩韓叶葉罗羅苏蘇卢盧蒋蔣贾賈钟鍾骆駱龙龍顾顧孙孫马馬韦韋庄莊严嚴欧歐';
+const LV_FOLD: ReadonlyMap<string, string> = new Map([...LV_PAIRS].flatMap((ch, i, a) => (i % 2 === 0 ? [[ch, a[i + 1] as string] as [string, string]] : [])));
+const LV_RE = new RegExp(`[${[...LV_FOLD.keys()].join('')}]`, 'g');
+const LV_WORD_RE = new RegExp(LV_WORDS.map(([w]) => w).join('|'), 'g');
+const LV_WORD_MAP: ReadonlyMap<string, string> = new Map(LV_WORDS);
+function lvFold(text: string): string {
+  LV_RE.lastIndex = 0;
+  if (!LV_RE.test(text)) return text;
+  LV_WORD_RE.lastIndex = 0; LV_RE.lastIndex = 0;
+  return text.replace(LV_WORD_RE, (w) => LV_WORD_MAP.get(w) ?? w).replace(LV_RE, (ch) => LV_FOLD.get(ch) ?? ch);
+}
+/**
+ * 換字後才出現就要再判的標籤詞：只取 lexicon.ts 裡「後面接個資值」的標籤表（核心審查 12-16 23:2x：不收金額、頁面線索、App 名稱這類詞），
+ * 而且詞裡要有換字目標字（戶別、電話、號碼…）。
+ */
+const LV_TERM_LISTS: ReadonlyArray<readonly string[]> = [
+  LEXICON.PII_LABELS.flatMap(([, t]) => t), LEXICON.UNIT_LABELS, LEXICON.ACCOUNT_NAME_HEADERS, LEXICON.USER_COLUMN_HEADERS_STRONG, LEXICON.PERSON_ISSUED_LABELS,
+  LEXICON.SCHOOL_ID_LABELS, LEXICON.STAFF_ID_LABELS, LEXICON.V33_PERSON_LABELS, LEXICON.VIN_LABELS, LEXICON.BADGE_COLUMN_HEADERS,
+  LEXICON.CARD_BACK_CODE_LABELS, LEXICON.CARD_TAIL_LABELS, LEXICON.PAYMENT_CODE_LABELS, LEXICON.PICKUP_CODE_LABELS, LEXICON.EXT_LABELS,
+  LEXICON.BILL_CODE_LABELS, LEXICON.BALANCE_LABELS, LEXICON.AVAILABLE_CREDIT_LABELS, LEXICON.STRONG_OTHER_AMOUNT_LABELS,
+];
+const LV_TERM_RE: RegExp = (() => {
+  const targets = new Set<string>([...LV_FOLD.values(), ...LV_WORDS.flatMap(([, t]) => [...t])]);
+  const terms = new Set<string>();
+  for (const list of LV_TERM_LISTS) for (const v of list) if (/^[\u4e00-\u9fff]{2,}$/.test(v) && [...v].some((ch) => targets.has(ch))) terms.add(v);
+  return new RegExp([...terms].sort((a, b) => b.length - a.length).join('|'));
+})();
+/** 簡體姓氏、地址用字（換到這些字時才需要看人名、地址的形狀）。 */
+const LV_SURNAME_SRC = new Set([...'陈吴黄张刘杨赵郑谢许邓冯韩叶罗苏卢蒋贾钟骆龙顾孙马韦庄严欧']);
+const LV_ADDR_SRC = new Set([...'区县乡镇号楼层门']);
+/**
+ * 便宜的篩選（核心審查 12-16 22:5x：簡中頁每個框都呼叫 explain 會 +105 ms）。號碼形狀和換字無關，原文已經判過。
+ * 回傳 'explain'（換字後才出現規則詞表裡的詞，而且框裡不只是那個詞：單獨的標籤框本來就不會遮）、'name'（換到簡體姓氏後才像人名，直接判，不呼叫 explain）、或 undefined。
+ */
+function lvTrigger(orig: string, folded: string): 'explain' | PiiField | undefined {
+  const m = LV_TERM_RE.exec(folded);
+  if (m && !LV_TERM_RE.test(orig) && compact(folded).length > compact(m[0]).length + 1) {
+    // 詞後面要有像值的部分（數字、@、人名或地址形狀）；只有說明文字的句子（「请确认手机号码是否正确」）單獨判也不會遮
+    const rest = (folded.slice(0, m.index) + ' ' + folded.slice(m.index + m[0].length)).trim();
+    if (/\d|@/.test(rest) || looksLikeName(rest) || containsEmbeddedName(rest) || looksLikeAddress(rest)) return 'explain';
+  }
+  const changed = (set: ReadonlySet<string>): boolean => { for (const ch of orig) if (set.has(ch)) return true; return false; };
+  if (changed(LV_SURNAME_SRC)) {
+    const g = lgGluedValue(folded);
+    if (g) return g;
+    if (!looksLikeName(orig) && looksLikeName(folded)) return 'name';
+  }
+  if (changed(LV_ADDR_SRC) && !looksLikeAddress(orig) && looksLikeAddress(folded)) return 'explain';
+  return undefined;
 }
 
 // ---------------- 幾何 ----------------
@@ -1602,6 +1667,33 @@ function explainPage(rawBoxes: readonly TextBox[], rawCtx: PageContext): { decis
     }
   }
 
+  // v8e hotfix Lv（QA 12-16 22:4x，只加遮）：仍是 keep、而且有簡體詞或異體字的框，換成繁體後，換字才出現的標籤或值形狀成立時，再判一次；
+  // 會遮就整框遮（reason、category 照換字後的判定，不給 span）。已遮的框不動
+  if (NO_LABEL_RULES.Lv) {
+    // 需要再判的框一起送進一次 explain（核心審查 12-16 22:5x 的效能：逐框呼叫每次 0.2～0.5 ms），座標照舊。
+    // 已知限制：單獨的標籤框不送（lvTrigger），所以標籤和值分在兩個框（「户别」＋「9F-1」）不在範圍內
+    const batch: TextBox[] = [];
+    const orig = new Map<string, string>();
+    for (const i of all) {
+      if (decided.get(i.box.id)?.action !== 'keep') continue;
+      const folded = lvFold(i.box.text);
+      if (folded === i.box.text) continue;
+      const trig = lvTrigger(i.box.text, folded);
+      if (!trig) continue;
+      if (trig !== 'explain') {
+        // 換到簡體姓氏後才成立的人名（「陈大文」「收件人陈大文」）：直接遮，和繁體時的 NAME_PATTERN／LABEL_ADJ_NAME 相同
+        decided.set(i.box.id, { boxId: i.box.id, action: 'mask', category: PII_FIELD_CATEGORY[trig], reason: trig === 'name' && !lgGluedValue(folded) ? REASON_CODES.NAME_PATTERN : PII_FIELD_REASON[trig], confidence: 0.7 });
+        continue;
+      }
+      orig.set(`${i.box.id}#lv`, i.box.id);
+      batch.push({ ...i.box, id: `${i.box.id}#lv`, text: folded });
+    }
+    if (batch.length) for (const alt of explain(batch, ctx).decisions) {
+      if (alt.action !== 'mask' || !alt.category) continue;
+      const id = orig.get(alt.boxId);
+      if (id !== undefined && decided.get(id)?.action === 'keep') decided.set(id, { boxId: id, action: 'mask', category: alt.category, reason: alt.reason, confidence: Math.min(0.8, alt.confidence ?? 0.8) });
+    }
+  }
   // v8.1／v8e hotfix Lg（PM 12-16 22:4x，只加遮）：所有規則判完以後仍是 keep 的框，開頭是人名標籤、後面緊接人名形狀的字（OCR 吃掉空白的
   //「姓名林美華」、英文的「Name Iris Okafor Note: none」「NameMaryLee」），或地址、生日標籤黏著值（「地址台北市信義區松仁路」「DOB1990-03-28」）→ 整框遮，不給 span；已遮的框不動（不改 reason、category、span）
   if (NO_LABEL_RULES.Lg) {

@@ -837,6 +837,7 @@ export const NO_LABEL_RULES: {
   R: boolean; Rn: boolean; Y: boolean; S: boolean; Sn: boolean; Ac: boolean; Wc: boolean; Um: boolean; Pc: boolean; Cu: boolean; Vb: boolean; Sr: boolean;
   Vn: boolean; Mb: boolean; Xg: boolean; Ug: boolean; Qi: boolean; Ka: boolean; Fp: boolean; Ul: boolean; Cd: boolean; Lf: boolean; Pn: boolean; Ur: boolean; Uo: boolean; Vs: boolean; Vh: boolean; Uf: boolean;
   Lg: boolean;
+  Lv: boolean;
 } = {
   A: true, C: true, D: true,
   // 第四輪候選（§K）：P 句中保單代號、E 多一個空白的號碼、F 使用者代號、Bn 窄化版形狀 B（旁邊有人名才遮，在 classify.ts）
@@ -899,6 +900,8 @@ export const NO_LABEL_RULES: {
   Uf: true,
   // v8e hotfix Lg（PM 12-16 22:4x，只加遮，整框）：開頭的人名標籤和人名黏在一起（OCR 吃掉空白的「姓名林美華」、「NameMaryLee」）
   Lg: true,
+  // v8e hotfix Lv（QA 12-16 22:4x，只加遮，整框）：仍是 keep 的框把簡體標籤詞、OCR 異體字（别、号、码…）換成繁體，換字後才出現標籤或值形狀時單獨再判一次，會遮就整框遮
+  Lv: true,
 };
 /** 舊開關：只控制 C（連字號版本）。 */
 export function setNoLabelIdHyphen(v: boolean): void { NO_LABEL_RULES.C = v; }
