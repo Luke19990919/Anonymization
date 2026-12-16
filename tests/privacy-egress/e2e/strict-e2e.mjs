@@ -829,7 +829,7 @@ async function runOnce(scenario, runNo) {
       const n = await p.evaluate(() => (globalThis.__qaMeta ?? []).length), rows = [];
       for (let i = 0; i < n; i += 50) rows.push(...(await p.evaluate(([a, b]) => (globalThis.__qaMeta ?? []).slice(a, b).map((f) => ({ capturedAt: f.capturedAt, mode: f.mode,
         masks: f.masks.map((m) => ({ rect: m.slice(0, 4), reasons: m[5] ?? [], boxes: (Array.isArray(m[6]) ? m[6] : []).map((bi) => ({ src: bi?.src ?? null, w: bi?.w ?? null, h: bi?.h ?? null, ar: bi?.ar ?? null, conf: bi?.conf ?? null, pUb: bi?.pUb ?? null })) })) })), [i, i + 50])));
-      const K = ['latency', 'released', 'reason', 'frameOutcome', 'incomplete', 'budgetMasked', 'heldMs', 'analysisMs', 'skipped', 'sinceReleaseMs', 'mode', 'holdFallback', 'rec', 'sfb', 'md', 'i81', 'om', 'ud', 'recBudgetMs'];
+      const K = ['latency', 'released', 'reason', 'frameOutcome', 'incomplete', 'budgetMasked', 'heldMs', 'analysisMs', 'probeMs', 'skipped', 'sinceReleaseMs', 'mode', 'holdFallback', 'rec', 'sfb', 'md', 'i81', 'om', 'ud', 'recBudgetMs'];
       const perf = S.perf.map((x) => Object.fromEntries([['t', S.to + x.t], ...K.filter((k) => x[k] !== undefined).map((k) => [k, x[k]])]));
       writeFileSync(join(process.env.META_DUMP, `${scenario}-meta-run${runNo}.jsonl`), rows.map((r) => JSON.stringify(r)).join('\n') + '\n');
       writeFileSync(join(process.env.META_DUMP, `${scenario}-perf-run${runNo}.json`), JSON.stringify(perf));
@@ -1018,10 +1018,17 @@ async function runOnce(scenario, runNo) {
     const rel = samples.filter((s) => s.released).map((s) => s.latency).sort((a, b) => a - b);
     const rejects = {};
     for (const s of samples.filter((s) => !s.released)) rejects[s.reason] = (rejects[s.reason] ?? 0) + 1;
-    out.probe = samples.length ? { released: rel.length, p50: pct(rel, 0.5), p95: pct(rel, 0.95), max: Math.round(rel.at(-1) ?? 0), rejects } : null;
+    // probeMs（PM 2026-12-16 v8.1）：探針建置的 maskProbe 耗時（正式建置沒有）。有這個欄位時另列扣除後的延遲；v8.1 vs v8e 比較用扣除後的值，
+    // v8e 沒有這個欄位（未扣除，對 v8.1 是保守的方向），報告要註明。
+    const hasProbeMs = samples.some((s) => typeof s.probeMs === 'number');
+    const relNet = hasProbeMs ? samples.filter((s) => s.released).map((s) => s.latency - (s.probeMs ?? 0)).sort((a, b) => a - b) : null;
+    out.probe = samples.length ? { released: rel.length, p50: pct(rel, 0.5), p95: pct(rel, 0.95), max: Math.round(rel.at(-1) ?? 0), rejects,
+      probeMsDeducted: hasProbeMs, ...(relNet ? { netP50: pct(relNet, 0.5), netP95: pct(relNet, 0.95), netMax: Math.round(relNet.at(-1) ?? 0) } : {}) } : null;
     // rec 預算：每幀因預算整框遮的框數（budgetMasked）和分析時間（PM 2026-12-16：看有沒有超時造成的整框遮）
     const full = samples.filter((s) => s.mode === 'full' || s.analysisMs !== undefined);
-    if (full.length) { const am = full.map((s) => s.analysisMs ?? 0).sort((a, b) => a - b); out.recBudget = { frames: full.length, framesWithBudgetMask: full.filter((s) => (s.budgetMasked ?? 0) > 0).length, budgetMaskedBoxes: full.reduce((n, s) => n + (s.budgetMasked ?? 0), 0), analysisMsP50: pct(am, 0.5), analysisMsP95: pct(am, 0.95), analysisMsMax: Math.round(am.at(-1)) }; }
+    if (full.length) { const am = full.map((s) => s.analysisMs ?? 0).sort((a, b) => a - b); out.recBudget = { frames: full.length, framesWithBudgetMask: full.filter((s) => (s.budgetMasked ?? 0) > 0).length, budgetMaskedBoxes: full.reduce((n, s) => n + (s.budgetMasked ?? 0), 0), analysisMsP50: pct(am, 0.5), analysisMsP95: pct(am, 0.95), analysisMsMax: Math.round(am.at(-1)),
+      probeMsDeducted: hasProbeMs, ...(hasProbeMs ? (() => { const an = full.map((s) => (s.analysisMs ?? 0) - (s.probeMs ?? 0)).sort((a, b) => a - b), pm = full.map((s) => s.probeMs ?? 0).sort((a, b) => a - b);
+        return { netAnalysisMsP50: pct(an, 0.5), netAnalysisMsP95: pct(an, 0.95), netAnalysisMsMax: Math.round(an.at(-1)), probeMsP50: pct(pm, 0.5), probeMsP95: pct(pm, 0.95) }; })() : {}) }; }
     out.capture = { size: CAP, dpr: CAP_DPR, misPages: MIS_PAGES, glyph: USAB_GLYPH, layoutScale: LAYOUT_DS, layoutShift: LAYOUT_SHIFT };
     if (leak) {
       const lat = [];

@@ -83,6 +83,7 @@ pnpm --filter privacy-egress e2e -- --base http://127.0.0.1:4190 --scenario misl
   - (2) 探針建置的 `__anonTelemetry` 裡，`plan:NON_INTEGER_MASK`、`paint:*`、`verify:PIXEL` 任一計數 > 0。這些幀會 fail-closed、不會送出，所以只看得到計數，看不到遮罩。其他 `plan:*` 只列出。
   - `__anonTelemetry` 是 null，表示沒有任何代碼被計數。held 幀本來就不會寫進 `__anonMasks`。
   - `QA_ALLOW_FRACTIONAL_MASKS=1` 只給 v0.10 以前的基準建置做 A/B 用，**不能用在任何 v8.1 的判定 run**。設了以後，harness 會在開頭印 BASELINE-ONLY，每個 run 也會帶 `baselineOnly`；報告開頭要標明，那次 run 只能當基準比較。
+- **計時要扣除 probeMs**（PM 2026-12-16）：探針建置的 maskProbe 在 v0.10 下會重算整群的框，耗時算在 analysisMs 和延遲裡，正式建置沒有這段。`__anonPerf` 有 `probeMs` 時，`probe` 另列 `netP50`、`netP95`、`netMax`（延遲 − probeMs），`recBudget` 另列 `netAnalysisMs*` 和 `probeMs*`。v8.1 和 v8e 比較時用扣除後的值；v8e 沒有這個欄位，註明「未扣除」，這是對 v8.1 保守的方向。報告要記下計時用的 sha。
 - 框數一律用 `boxes`（det 框）。遮罩的 sourceBoxIds 在 v0.10 會重複出現，各理由的面積加總會大於總面積，總面積用聯集算。
 
 **前端診斷輸出（2026-12-16，預設關閉，只做診斷、不影響判定）**：
