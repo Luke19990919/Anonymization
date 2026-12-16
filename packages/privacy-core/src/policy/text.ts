@@ -836,6 +836,7 @@ export const NO_LABEL_RULES: {
   A: boolean; C: boolean; D: boolean; P: boolean; E: boolean; F: boolean; Bn: boolean; X: boolean; L: boolean; V: boolean; N: boolean; H: boolean; U: boolean; I: boolean; G: boolean; T: boolean; K: boolean; M: boolean; Q: boolean; W: boolean; O: boolean; J: boolean;
   R: boolean; Rn: boolean; Y: boolean; S: boolean; Sn: boolean; Ac: boolean; Wc: boolean; Um: boolean; Pc: boolean; Cu: boolean; Vb: boolean; Sr: boolean;
   Vn: boolean; Mb: boolean; Xg: boolean; Ug: boolean; Qi: boolean; Ka: boolean; Fp: boolean; Ul: boolean; Cd: boolean; Lf: boolean; Pn: boolean; Ur: boolean; Uo: boolean; Vs: boolean; Vh: boolean; Uf: boolean;
+  Lg: boolean;
 } = {
   A: true, C: true, D: true,
   // 第四輪候選（§K）：P 句中保單代號、E 多一個空白的號碼、F 使用者代號、Bn 窄化版形狀 B（旁邊有人名才遮，在 classify.ts）
@@ -896,6 +897,8 @@ export const NO_LABEL_RULES: {
   Vh: true,
   // Uf 網址的人名路徑段（6 個字以上：profile、member、account…）容許 1 個字元的 OCR 差異（profil、acount）
   Uf: true,
+  // v8e hotfix Lg（PM 12-16 22:4x，只加遮，整框）：開頭的人名標籤和人名黏在一起（OCR 吃掉空白的「姓名林美華」、「NameMaryLee」）
+  Lg: true,
 };
 /** 舊開關：只控制 C（連字號版本）。 */
 export function setNoLabelIdHyphen(v: boolean): void { NO_LABEL_RULES.C = v; }
