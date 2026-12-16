@@ -195,3 +195,12 @@ type FrameState = 'CAPTURED'|'TRIAGED'|'FULL_ANALYSIS'|'MASK_READY'|'SANITIZED'|
    - 前端瀏覽器（`apps/web/e2e/mask-seams.mjs`，Chromium，真的 OffscreenCanvas，context 選項和 worker 相同）：同一組向量經 paintMasks 畫到 outCanvas 上，逐像素檢查 draft 聯集內的每個像素，必須是不透明的遮蔽色，**縫線像素 0**。verifyMasks 對同一組向量要回傳 true。反例：畫完之後把 `negativeHole` 那 1 px 改回原圖，verifyMasks 必須回傳 false。這個洞避開了所有抽樣點，抽樣版會回傳 true，這個反例就是用來證明抽樣不夠。非整數和非單位變換都要被拒絕。(b) 的縮放示範只記錄，不判定。
    - 給前端的向量檔 `test-vectors/geometry/plan-masks-v0.10-union.json`（含 `seams`、`negativeHole`）由 privacy-core 的測試看守：每個案例的 `expect` 必須等於 planMasks 目前的輸出，`negativeHole` 必須在 draft 聯集內、在某條接縫上、避開所有遮罩的四角和中心。檔案過期的話 TS 測試失敗。
    - 前端 12-16 的結果（修改還沒進 repo 時，在工作複本上跑）：vitest 7 個向量全部通過；Chromium 7 個向量 draftBad 0、seamBad 0、verify 全部 true；4 個 negativeHole 案例逐像素版回傳 false、抽樣版回傳 true；非整數和非單位變換都被拒絕。
+5. **覆蓋判定**（PM 12-16；核心在審查前端時發現）：v0.10 起，一個區域可能由同一群的好幾塊合起來蓋住，沒有任何一塊單獨包住它。所以「某一塊遮罩完整包住區域」**不能**再當成「區域被遮住」的判定。
+   - 凡是要判斷「這個區域有沒有被遮住」的程式（S2 自檢、測試、harness），一律用 privacy-core 的 `rectCoveredByMasks(region, masks, inset = 0)`。
+   - 實作**不依賴遮罩互不重疊**：先把每塊遮罩夾到區域內，再用 `unionPieces` 算這些交集的聯集面積，和區域面積比。重疊的部分不會被算兩次，所以就算以後有人破壞了第 1 點的「互不重疊」，也只會判成「沒蓋住」（fail-closed），不會誤判成「蓋住了」。
+   - fail-closed 的細節：
+     - 區域或 inset 不是有限數、區域面積 ≤ 0、inset < 0 → false；
+     - 不是有限數或面積 ≤ 0 的遮罩不算數；
+     - inset 把某一軸縮到沒有寬度時，改成那一軸中央、寬 1 px 的一條，不會因為縮成空的而自動通過。
+   - 測試（`packages/privacy-core/tests/coverage.test.ts`）：L 形（舊寫法 false、新寫法 true）、梳子形、上下接縫、差 1 px 和多 3 px 的反例、重疊遮罩加空隙（交集面積加總會誤判）、inset、不合法輸入；另外和像素 oracle 比對 2000 組隨機矩形；planMasks 的 7 個 union 向量和 500 組隨機頁上，每個 draft 都被完整覆蓋。
+   - 只有 TS 版。Rust 沒有使用端（release-gate 不判覆蓋）。
