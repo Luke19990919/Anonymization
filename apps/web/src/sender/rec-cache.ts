@@ -94,7 +94,11 @@ export class RecCache {
       return { bytes, key: `${tag}:${k.x1 - k.x0}x${k.y1 - k.y0}:${hashBytes(bytes)}`, w: k.x1 - k.x0, h: k.y1 - k.y0 };
     });
     const find = (m: Map<string, Entry[]>, key: string, bytes: Uint8Array) => m.get(key)?.find((e) => same(e.bytes, bytes))?.result;
-    const results: (RecResult | null)[] = keys.map(({ key, bytes }) => find(this.map, key, bytes) ?? find(this.prev, key, bytes) ?? null);
+    const results: (RecResult | null)[] = keys.map(({ key, bytes }) => {
+      const r = find(this.map, key, bytes) ?? find(this.prev, key, bytes) ?? null;
+      // 量測建置限定（☆ 信心漂移調查）：命中時回傳標了 hit 的複本（快取條目本身不改）
+      return r && import.meta.env.VITE_PERF_PROBE === '1' ? { ...r, hit: true } : r;
+    });
     const missIdx = results.flatMap((r, i) => (r ? [] : [i]));
     let skipped = 0;
     if (missIdx.length) {
@@ -105,12 +109,18 @@ export class RecCache {
         if (!fresh[k]) skipped++;
       });
     }
+    if (import.meta.env.VITE_PERF_PROBE === '1') keys.forEach(({ key }, i) => results[i] && (results[i]!.ck = key));
     const next = new Map<string, Entry[]>();
     keys.forEach(({ key, bytes, w, h }, i) => {
       const r = results[i];
       if (!r) return;
       const list = next.get(key) ?? next.set(key, []).get(key)!;
-      if (!list.some((e) => same(e.bytes, bytes))) list.push({ w, h, bytes, result: { text: r.text, confidence: r.confidence } });
+      if (!list.some((e) => same(e.bytes, bytes))) {
+        const result: RecResult = { text: r.text, confidence: r.confidence };
+        // 量測建置限定：保留第一次辨識時的批次、掃描與幀序號，命中時才看得到信心是在哪個 bw、哪一幀算出來的
+        if (import.meta.env.VITE_PERF_PROBE === '1') Object.assign(result, { rb: r.rb, sweep: r.sweep, fr: r.fr });
+        list.push({ w, h, bytes, result });
+      }
     });
     this.prev = this.map;
     this.map = next;

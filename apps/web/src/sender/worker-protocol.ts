@@ -14,6 +14,13 @@ import type { ProbeBoxInfo } from './mask-probe';
 /** 量測建置：遮罩的來源種類（rule：explain 規則；line：行片段候選；unreadable：讀不出字或預算遮蔽；model：語意模型；failclosed：模型沒有結果） */
 /** unk：理由對應到 <unk> 的逐框 fail-closed（PM 12-16） */
 export type MaskOrigin = 'rule' | 'line' | 'unreadable' | 'model' | 'failclosed' | 'unk';
+/**
+ * 量測建置：probeBoxes 第 8 欄的每段一列（☆ 信心漂移調查，PM 12-17）：
+ * [bw, nb, 批次序號, cacheHit 0/1, 信心, 快取鍵, 第一次辨識的幀序號, 逐分桶掃描（REC_BUCKETS 順序，-1 = 比自己窄）| null]；沒辨識到的段落為 null。
+ */
+export type ProbeSegRow = [number, number, number, 0 | 1, number, string, number, number[] | null] | null;
+/** 量測建置：probeBoxes 的一列 [x, y, w, h, text, fontPx, confidence, 每段（ProbeSegRow[]）| null] */
+export type ProbeBoxRow = [number, number, number, number, string, number, number, ProbeSegRow[] | null];
 
 export type ToWorker =
   /** 建立 PP-OCR（WebGPU）並以 warmupWidth×warmupHeight 的 det 與所有 rec 分桶暖機 */
@@ -89,8 +96,8 @@ export type FromWorker =
       /** 只在量測建置（VITE_PERF_PROBE=1）存在：遮罩座標，用於覆蓋率除錯 */
       /** [x, y, w, h, 來源, 理由代碼, 逐框特徵]（後兩欄見 mask-probe.ts；不含文字） */
       probeMasks?: (number | MaskOrigin[] | string[] | ProbeBoxInfo[])[][];
-      /** 只在量測建置存在：文字框與辨識結果 [x, y, w, h, text, fontPx, confidence]（合成畫面除錯、Node 預檢對齊） */
-      probeBoxes?: (number | string)[][];
+      /** 只在量測建置存在：文字框與辨識結果 [x, y, w, h, text, fontPx, confidence, 每段]（合成畫面除錯、Node 預檢對齊；第 8 欄見 ProbeSegRow） */
+      probeBoxes?: ProbeBoxRow[];
       /** 只在量測建置存在：rec 的用量（recMs 實際耗時、segs 段數、skipped 預算內沒送的段數、leftMs 結束時剩餘預算；Infinity 預算為 -1） */
       probeRec?: { recMs: number; segs: number; skipped: number; leftMs: number };
       /** 只在量測建置存在：這一幀的探針耗時（ms，已含在 analysisMs 裡） */
@@ -115,5 +122,5 @@ export type FromWorker =
       probeTiming?: Record<string, number>;
       /** 只在量測建置存在：逐次的時間分解（det／rec／classify／model 等計數器在這一次的增量，ms 或次數） */
       probePerRun?: Record<string, number>[];
-      probeBoxes?: (number | string)[][];
+      probeBoxes?: ProbeBoxRow[];
     };

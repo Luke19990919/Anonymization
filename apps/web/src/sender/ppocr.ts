@@ -54,6 +54,16 @@ export type RecResult = {
    * 任一時間步 argmax 不是 blank 時為 1。
    */
   nonBlankP?: number;
+  /** 量測建置限定（☆ 信心漂移調查，PM 12-17）：算出這個結果的批次 [批寬 bw, 批次大小 nb, 本次 runRec 的批次序號]。正式建置不填。 */
+  rb?: [number, number, number];
+  /** 量測建置限定（VITE_PERF_REC_SWEEP=1）：同一份裁切依 REC_BUCKETS 各補到該寬度單獨跑一次的信心；比自己寬度窄的分桶為 -1。 */
+  sweep?: number[];
+  /** 量測建置限定：RecCache 命中（這一幀沒有重新辨識，沿用的是 fr 那一幀算出的結果）。 */
+  hit?: boolean;
+  /** 量測建置限定：RecCache 的鍵（墨水緊框的背景亮度、尺寸、位元組雜湊），用來分辨「輸入像素不同」和「補白不同」。 */
+  ck?: string;
+  /** 量測建置限定：第一次辨識出這個結果的幀序號（worker 的 framesAnalyzed）。 */
+  fr?: number;
 };
 
 export const pad32 = (n: number) => Math.ceil(n / 32) * 32;
@@ -355,15 +365,24 @@ export function recBatchCostMs(nb: number, bw: number): number {
  */
 /** 量測建置的 A/B 開關（VITE_PERF_PROBE=1 且 VITE_PERF_REC_SPLIT=off 才不切批，給 flood 量基準用）；正式建置一律切批。 */
 const SPLIT_ON_SKIP = !(import.meta.env.VITE_PERF_PROBE === '1' && import.meta.env.VITE_PERF_REC_SPLIT === 'off');
+/**
+ * 量測建置限定（PM 12-17，☆ 信心漂移調查）：rec 跑完以後，把信心 < REC_SWEEP_MAX_CONF 的段落（最多 REC_SWEEP_MAX 個）
+ * 分別補到每個 REC_BUCKETS 寬度再跑一次，只記信心（結果不取代正式辨識）。同一個 bw 下批次夥伴和位置不影響輸出（12-17 實測），
+ * 所以同寬度的段落合成一批。不在自檢中做。check-dist-probe 以 REC_SWEEP 擋正式建置。
+ */
+const REC_SWEEP = import.meta.env.VITE_PERF_PROBE === '1' && import.meta.env.VITE_PERF_REC_SWEEP === '1';
+const REC_SWEEP_MAX_CONF = 0.95;
+const REC_SWEEP_MAX = 16;
 
-export async function runRec(ocr: PpOcr, src: OffscreenCanvas, boxes: readonly DetBox[], deadline = Infinity): Promise<(RecResult | null)[]> {
+export async function runRec(ocr: PpOcr, src: OffscreenCanvas, boxes: readonly DetBox[], deadline = Infinity, sweep = false): Promise<(RecResult | null)[]> {
   const out: (RecResult | null)[] = new Array(boxes.length).fill(null);
   const items = boxes.map((b, i) => ({ i, b, w: recWidth(b) }));
   const crop = new OffscreenCanvas(8, REC_H);
   const g = crop.getContext('2d', { willReadFrequently: true });
   if (!g) throw new Error('no_2d_context');
   type Item = (typeof items)[number];
-  const runBatch = async (batch: readonly Item[], bw: number) => {
+  let batchSeq = 0;
+  const runBatch = async (batch: readonly Item[], bw: number): Promise<RecResult[]> => {
     let t = now();
     const nb = batchSizeFor(batch.length);
     const x = new Float32Array(nb * 3 * REC_H * bw); // 空位與補白都是 0
@@ -394,16 +413,26 @@ export async function runRec(ocr: PpOcr, src: OffscreenCanvas, boxes: readonly D
     r.max!.dispose();
     timing.recRun += now() - t;
     t = now();
-    batch.forEach((it, bi) => {
-      out[it.i] = ctcDecodeArgmax(idx, mx, bi * T, T, Math.ceil(it.w / 8), ocr.chars);
+    const seq = batchSeq++;
+    const res = batch.map((it, bi) => {
+      const rr = ctcDecodeArgmax(idx, mx, bi * T, T, Math.ceil(it.w / 8), ocr.chars);
+      if (import.meta.env.VITE_PERF_PROBE === '1') rr.rb = [bw, nb, seq];
+      return rr;
     });
     timing.recDecode += now() - t;
     timing.recBatches += 1;
+    return res;
+  };
+  const runInto = async (batch: readonly Item[], bw: number) => {
+    const res = await runBatch(batch, bw);
+    batch.forEach((it, bi) => {
+      out[it.i] = res[bi]!;
+    });
   };
   const small = REC_BATCH_SIZES[0];
   for (const { bw, nb: planned, batch: list } of planRecBatches(items)) {
     if (now() + recBatchCostMs(planned, bw) <= deadline) {
-      await runBatch(list, bw);
+      await runInto(list, bw);
       continue;
     }
     if (planned <= small || !SPLIT_ON_SKIP) {
@@ -416,7 +445,21 @@ export async function runRec(ocr: PpOcr, src: OffscreenCanvas, boxes: readonly D
       const part = list.slice(k, k + small);
       const pbw = bucketFor(Math.max(...part.map((it) => it.w)));
       if (now() + recBatchCostMs(batchSizeFor(part.length), pbw) > deadline) timing.recSkipped += part.length;
-      else await runBatch(part, pbw);
+      else await runInto(part, pbw);
+    }
+  }
+  if (REC_SWEEP && sweep) {
+    // 量測建置限定：逐分桶掃描（不計入預算、不改正式結果）。這個 mark 字串讓 check-dist-probe 能在誤進正式建置時抓到。
+    performance.mark('REC_SWEEP');
+    const cand = items.filter((it) => out[it.i] && out[it.i]!.confidence < REC_SWEEP_MAX_CONF).slice(0, REC_SWEEP_MAX);
+    for (const it of cand) out[it.i]!.sweep = REC_BUCKETS.map(() => -1);
+    for (const [k, bw] of REC_BUCKETS.entries()) {
+      const fit = cand.filter((it) => it.w <= bw);
+      if (!fit.length) continue;
+      const res = await runBatch(fit, bw);
+      fit.forEach((it, bi) => {
+        out[it.i]!.sweep![k] = Math.round(res[bi]!.confidence * 10000) / 10000;
+      });
     }
   }
   return out;

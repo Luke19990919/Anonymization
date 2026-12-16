@@ -26,7 +26,7 @@ import {
 } from '@anon/privacy-core';
 import { p95 } from '../shared/release-status';
 import { CONFIG, SEMANTIC_MODEL_BUILD } from '../shared/config';
-import { blankColumnFn, createPpOcr, runDet, runRec, splitLongBox, timing, warmup, type PpOcr } from './ppocr';
+import { blankColumnFn, createPpOcr, runDet, runRec, splitLongBox, timing, warmup, type PpOcr, type RecResult } from './ppocr';
 import { InitError, classifyInitError } from './init-diag';
 import { INK_DELTA, RecCache, medianBoxHeight } from './rec-cache';
 import { mergeSegments } from './segments';
@@ -38,7 +38,7 @@ import { conservativeCandidates } from './incomplete-failclosed';
 import { REC_SHORT_W, recWidth } from './ppocr';
 import { MaskPaintError, analysisContext, paintMasks, verifyMasks } from './sanitize';
 import { SELFTEST_TARGETS, drawGridScreen, drawSelftestScreen } from './selftest-screen';
-import type { FromWorker, MaskOrigin, RejectDetail, ToWorker } from './worker-protocol';
+import type { FromWorker, MaskOrigin, ProbeBoxRow, ProbeSegRow, RejectDetail, ToWorker } from './worker-protocol';
 import { candidatesFromDecisions, maskOrigins } from './semantic/candidates';
 import { KEEP_HEADER, outcomeKind, planSemantic, type ModelCode, type ModelOutcomeKind, type ModelPath, type SemanticOutcome } from './semantic/plan';
 import { SemanticHealth, type HealthEvent } from './semantic/health';
@@ -180,7 +180,12 @@ async function recognize(
   const plans = (await runDet(o, px, w, h)).map((b) => ({ b, split: splitLongBox(b, blankColumnFn(luma, w, b), blankColumnFn(luma, w, b, INK_DELTA)) }));
   const segs = plans.flatMap((p) => p.split?.segs ?? []);
   // ADR-005 補充 B：超過 deadline 的批次不送，那些段落回傳 null → 所屬 det 框整框遮蔽
-  const rec = (miss: typeof segs) => runRec(o, src, miss, deadline);
+  const rec = (miss: typeof segs) =>
+    runRec(o, src, miss, deadline, !inSelftest).then((rs) => {
+      // 量測建置限定（☆ 信心漂移調查）：記下第一次辨識的幀序號（命中快取時沿用這個值）
+      if (import.meta.env.VITE_PERF_PROBE === '1') for (const r of rs) if (r) r.fr = framesAnalyzed;
+      return rs;
+    });
   const tRec = performance.now();
   const skipped0 = timing.recSkipped;
   const { results, recomputed } = useCache
@@ -204,7 +209,10 @@ async function recognize(
   let anyBudget = false;
   const notRecognized = new Set<string>();
   const nonBlankP = new Map<string, number>();
-  if (import.meta.env.VITE_PERF_PROBE === '1') boxWhy.clear();
+  if (import.meta.env.VITE_PERF_PROBE === '1') {
+    boxWhy.clear();
+    probeSegs.clear();
+  }
   for (const p of plans) {
     const n = p.split?.segs.length ?? 0;
     const part = results.slice(k, k + n);
@@ -213,6 +221,7 @@ async function recognize(
     // 讀不出字、預算內沒辨識到、或找不到可切的背景欄（split = null）的框也保留：之後以 unknown_sensitive 整框遮蔽（unreadable.ts）
     const tb = mergeSegments(nextId(), p.b, p.split, part);
     boxes.push(tb);
+    if (import.meta.env.VITE_PERF_PROBE === '1') probeSegs.set(tb.id, part.map(probeSegRow));
     // 幾何放行 G2b：各段 CTC 軟證據取最大（有段沒跑的框屬於 notRecognized，G0 先擋）
     if (part.length && part.every((r) => r && r.nonBlankP !== undefined)) nonBlankP.set(tb.id, Math.max(...part.map((r) => r!.nonBlankP!)));
     // rec 沒有真的跑過（找不到切點、預算內沒送）：這些框是整幀 fail-closed (b2) 的錨點（incomplete-failclosed.ts）
@@ -246,7 +255,14 @@ function watchInflight(): void {
 }
 
 /** 量測建置：probeBoxes 的一列 [x, y, w, h, text, fontPx（classify 實際用的值）, rec confidence]（QA／AI 科學家 12-16：Node 預檢對齊） */
-const probeBoxRow = (b: TextBox): (number | string)[] => [b.rect.x, b.rect.y, b.rect.w, b.rect.h, b.text, b.fontPx, b.confidence];
+const probeBoxRow = (b: TextBox): ProbeBoxRow => [b.rect.x, b.rect.y, b.rect.w, b.rect.h, b.text, b.fontPx, b.confidence, probeSegs.get(b.id) ?? null];
+/**
+ * 量測建置：probeBoxes 第 8 欄，每段一列 [bw, nb, 批次序號, cacheHit(0/1), 信心, 快取鍵, 第一次辨識的幀序號, 逐分桶掃描 | null]；
+ * 沒有辨識到的段落為 null（☆ 信心漂移調查，PM 12-17）。批次欄位是「算出這個信心的那一次」，命中快取時是當初那一幀的值。
+ */
+const probeSegs = new Map<string, ProbeSegRow[]>();
+const probeSegRow = (r: RecResult | null): ProbeSegRow =>
+  r ? [r.rb?.[0] ?? -1, r.rb?.[1] ?? -1, r.rb?.[2] ?? -1, r.hit ? 1 : 0, Math.round(r.confidence * 10000) / 10000, r.ck ?? '', r.fr ?? -1, r.sweep ?? null] : null;
 /** 量測建置：這一幀 rec 的用量（Retina 診斷，PM 12-16）；incremental 幀沒有 rec，為 undefined */
 let probeRec: { recMs: number; segs: number; skipped: number; leftMs: number } | undefined;
 /** 量測建置：讀不出來的框的原因（REC_NO_SPLIT／REC_BUDGET／REC_EMPTY／REC_LOW_CONF），以框 id 為鍵。 */
