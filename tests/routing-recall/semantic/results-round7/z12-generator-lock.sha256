@@ -1,0 +1,8 @@
+d77fa83bc652011ddd0a44360e0fbd85676b2fc6b3bade8018b9fc73300f1cb1  datasets/synthetic/src/train-z12/README.md
+cdb06e7de50dc7a84cd332bb1b85776af55d25cdbca3abf7aeb9e22a2ed3063b  datasets/synthetic/src/train-z12/cli.ts
+d0ec623a859ebe044cf6b1c806ae3cb89fc8b2f77dae83225459c8b53754a7b7  datasets/synthetic/src/train-z12/generate.ts
+6a7a63de84d79d62a43bf3da82a7e370ec1a0a1fb0d73526f12420b07a5c8063  datasets/synthetic/src/train-z12/layouts-a.ts
+058630835b5c2aa3f89a25a3c28c4312ebe3173b64ada09871d1e943e73f2be0  datasets/synthetic/src/train-z12/layouts-b.ts
+ba2ab9665a830435b11bec35136d688c8133c9957ba78ec9af1f94cdf11d056a  datasets/synthetic/src/train-z12/layouts-c.ts
+180b521374b60b0218be0a9331b89b65ec9d0d1e5d93dbd13179b46c644c7f8b  datasets/synthetic/src/train-z12/lib.ts
+20:58:30 lock

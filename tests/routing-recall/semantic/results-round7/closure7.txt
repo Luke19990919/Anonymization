@@ -1,0 +1,46 @@
+main-6k      /dev  rules fmt 100.00%（0／2947） → union 100.00%（0） | total 100.00% | over 0.271%（規則 0.247%，+0.02 pp）
+main-6k      /a    rules fmt 100.00%（0／1547） → union 100.00%（0） | total 99.91% | over 2.059%（規則 2.059%，+0.00 pp）
+main-6k      /b    rules fmt 100.00%（0／1672） → union 100.00%（0） | total 99.93% | over 2.956%（規則 2.953%，+0.00 pp）
+main-6k      /x    rules fmt 99.89%（2／1767） → union 99.89%（2） | total 99.87% | over 4.273%（規則 4.273%，+0.00 pp）
+main-6k      /y    rules fmt 99.33%（27／4013） → union 99.95%（2） | total 99.54% | over 5.828%（規則 5.825%，+0.00 pp）
+main-6k      /z1   rules fmt 99.38%（15／2406） → union 99.71%（7） | total 98.04% | over 5.151%（規則 5.024%，+0.13 pp）
+main-6k      /z2   rules fmt 98.34%（40／2410） → union 99.42%（14） | total 93.74% | over 5.390%（規則 4.948%，+0.44 pp）
+main-6k      /z3   rules fmt 99.19%（36／4462） → union 99.62%（17） | total 97.39% | over 8.699%（規則 8.634%，+0.06 pp）
+main-6k      /z4   rules fmt 97.91%（392／18737） → union 99.24%（142） | total 99.07% | over 5.126%（規則 5.063%，+0.06 pp）
+main-6k      /z5   rules fmt 95.81%（463／11039） → union 99.76%（26） | total 99.52% | over 17.306%（規則 17.286%，+0.02 pp）
+main-6k      /z6   rules fmt 95.55%（420／9438） → union 99.92%（8） | total 99.94% | over 4.731%（規則 4.726%，+0.01 pp）
+main-6k      /z7   rules fmt 90.21%（1111／11344） → union 99.33%（76） | total 99.14% | over 5.806%（規則 5.775%，+0.03 pp）
+main-6k      /z11  rules fmt 87.71%（819／6662） → union 92.98%（468） | total 91.66% | over 8.651%（規則 7.402%，+1.25 pp）
+main-6k      /z12  rules fmt 83.39%（1310／7885） → union 86.91%（1032） | total 88.95% | over 20.080%（規則 16.115%，+3.96 pp）
+logo-z6-6k   /dev  rules fmt 100.00%（0／2947） → union 100.00%（0） | total 100.00% | over 0.256%（規則 0.247%，+0.01 pp）
+logo-z6-6k   /z6   rules fmt 95.55%（420／9438） → union 99.11%（84） | total 98.10% | over 6.021%（規則 4.726%，+1.29 pp）
+logo-z6-6k   /z11  rules fmt 87.71%（819／6662） → union 92.95%（470） | total 90.99% | over 8.355%（規則 7.402%，+0.95 pp）
+logo-z6-6k   /z12  rules fmt 83.39%（1310／7885） → union 86.95%（1029） | total 88.76% | over 19.905%（規則 16.115%，+3.79 pp）
+logo-z7-6k   /dev  rules fmt 100.00%（0／2947） → union 100.00%（0） | total 100.00% | over 0.354%（規則 0.247%，+0.11 pp）
+logo-z7-6k   /z7   rules fmt 90.21%（1111／11344） → union 91.48%（967） | total 90.79% | over 7.343%（規則 5.775%，+1.57 pp）
+logo-z7-6k   /z11  rules fmt 87.71%（819／6662） → union 92.61%（492） | total 91.40% | over 8.435%（規則 7.402%，+1.03 pp）
+logo-z7-6k   /z12  rules fmt 83.39%（1310／7885） → union 86.56%（1060） | total 88.66% | over 19.864%（規則 16.115%，+3.75 pp）
+logo-z2-6k   /dev  rules fmt 100.00%（0／2947） → union 100.00%（0） | total 100.00% | over 0.461%（規則 0.247%，+0.21 pp）
+logo-z2-6k   /z2   rules fmt 98.34%（40／2410） → union 99.21%（19） | total 79.23% | over 6.326%（規則 4.948%，+1.38 pp）
+logo-z2-6k   /z11  rules fmt 87.71%（819／6662） → union 92.92%（472） | total 91.63% | over 8.607%（規則 7.402%，+1.21 pp）
+logo-z2-6k   /z12  rules fmt 83.39%（1310／7885） → union 85.97%（1106） | total 88.63% | over 19.991%（規則 16.115%，+3.88 pp）
+logo-z3-6k   /dev  rules fmt 100.00%（0／2947） → union 100.00%（0） | total 100.00% | over 0.449%（規則 0.247%，+0.20 pp）
+logo-z3-6k   /z3   rules fmt 99.19%（36／4462） → union 99.57%（19） | total 94.12% | over 9.545%（規則 8.634%，+0.91 pp）
+logo-z3-6k   /z11  rules fmt 87.71%（819／6662） → union 92.60%（493） | total 91.42% | over 8.817%（規則 7.402%，+1.42 pp）
+logo-z3-6k   /z12  rules fmt 83.39%（1310／7885） → union 86.40%（1072） | total 89.15% | over 20.148%（規則 16.115%，+4.03 pp）
+
+dev（main-6k）：誤遮 0.271%（≤ 0.5%：True），格式型召回 100.00%（100%：True）
+新條件（分領域，ADR-014 §13）：
+  z2：LOGO 99.21%（漏 19）→ 支援
+  z3：LOGO 99.57%（漏 19）→ 支援
+  z6：LOGO 99.11%（漏 84）→ 支援（規則看過 z6、z7 的 tune：量的是領域可支援度，不是泛化）
+  z7：LOGO 91.48%（漏 967）→ 不支援（規則看過 z6、z7 的 tune：量的是領域可支援度，不是泛化）
+舊條件（§7、§9、§10）：
+  LOGO-z2 ≥ 99%：99.21% → 過
+  LOGO-z3 ≥ 99%：99.57% → 過
+  盲測 z11 ≥ 99%（main-6k）：92.98% → 不過
+  盲測 z12 ≥ 99%（main-6k）：86.91% → 不過
+  dev 誤遮 ≤ 0.5%：0.271% → 過
+  未見過撰寫者的誤遮增加 ≤ 1 pp（§K.10：對第六輪同名模型）：logo-z2-6k/z2 +0.11, logo-z3-6k/z3 -0.31；不適用（第六輪沒有同名模型或沒評估過）：logo-z6-6k/z6, logo-z7-6k/z7, main-6k/z11, main-6k/z12 → 過
+  參考（不做判定）：對規則單跑的誤遮增加 pp：main-6k/z11 +1.25, main-6k/z12 +3.96, logo-z6-6k/dev +0.01, logo-z6-6k/z6 +1.29, logo-z6-6k/z11 +0.95, logo-z6-6k/z12 +3.79, logo-z7-6k/dev +0.11, logo-z7-6k/z7 +1.57, logo-z7-6k/z11 +1.03, logo-z7-6k/z12 +3.75, logo-z2-6k/dev +0.21, logo-z2-6k/z2 +1.38, logo-z2-6k/z11 +1.21, logo-z2-6k/z12 +3.88, logo-z3-6k/dev +0.20, logo-z3-6k/z3 +0.91, logo-z3-6k/z11 +1.42, logo-z3-6k/z12 +4.03
+  舊條件整體：不結案

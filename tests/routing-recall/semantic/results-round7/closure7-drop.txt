@@ -1,0 +1,14 @@
+main-6k-drop /dev  rules fmt 100.00%（0／2947） → union 100.00%（0） | total 100.00% | over 0.398%（規則 0.247%，+0.15 pp）
+main-6k-drop /a    rules fmt 100.00%（0／1547） → union 100.00%（0） | total 99.98% | over 2.059%（規則 2.059%，+0.00 pp）
+main-6k-drop /b    rules fmt 100.00%（0／1672） → union 100.00%（0） | total 99.93% | over 2.956%（規則 2.953%，+0.00 pp）
+main-6k-drop /x    rules fmt 99.89%（2／1767） → union 99.89%（2） | total 99.84% | over 4.277%（規則 4.273%，+0.00 pp）
+main-6k-drop /y    rules fmt 99.33%（27／4013） → union 99.98%（1） | total 99.55% | over 5.828%（規則 5.825%，+0.00 pp）
+main-6k-drop /z1   rules fmt 99.38%（15／2406） → union 99.79%（5） | total 98.29% | over 5.168%（規則 5.024%，+0.14 pp）
+main-6k-drop /z2   rules fmt 98.34%（40／2410） → union 99.38%（15） | total 94.06% | over 5.502%（規則 4.948%，+0.55 pp）
+main-6k-drop /z3   rules fmt 99.19%（36／4462） → union 99.82%（8） | total 97.66% | over 8.738%（規則 8.634%，+0.10 pp）
+main-6k-drop /z4   rules fmt 97.91%（392／18737） → union 99.56%（82） | total 99.19% | over 5.154%（規則 5.063%，+0.09 pp）
+main-6k-drop /z5   rules fmt 95.81%（463／11039） → union 99.89%（12） | total 99.61% | over 17.305%（規則 17.286%，+0.02 pp）
+main-6k-drop /z6   rules fmt 95.55%（420／9438） → union 99.97%（3） | total 99.97% | over 4.743%（規則 4.726%，+0.02 pp）
+main-6k-drop /z7   rules fmt 90.21%（1111／11344） → union 99.59%（46） | total 99.31% | over 5.819%（規則 5.775%，+0.04 pp）
+main-6k-drop /z11  rules fmt 87.71%（819／6662） → union 94.78%（348） | total 92.57% | over 8.744%（規則 7.402%，+1.34 pp）
+main-6k-drop /z12  rules fmt 83.39%（1310／7885） → union 87.65%（974） | total 90.55% | over 21.227%（規則 16.115%，+5.11 pp）

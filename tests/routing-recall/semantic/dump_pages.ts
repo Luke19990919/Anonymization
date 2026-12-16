@@ -12,12 +12,16 @@
  *          規則調校 7811、驗證 7821；eval 6801 保留為參考集（看過失敗分析，不能用來結案）。
  *   z5   ：src/train-z5（第五輪的盲測撰寫者：物流營運後台）。第六輪起進訓練（ADR-014 §11）：訓練 seed 7901，
  *          規則調校 7911、驗證 7921；eval 6901 保留為參考集（看過失敗分析，不能用來結案）。
- *   z6, z7：src/train-z6／z7（第六輪的盲測撰寫者：校務行政／社區物業與旅宿）。**只用來評估**：只接受 eval seed
- *          （z6 8601、z7 8701），其他 seed 一律拒絕，避免誤用於訓練或調規則。
+ *   z6, z7：src/train-z6／z7（第六輪的盲測撰寫者：校務行政／社區物業與旅宿）。第七輪起進訓練（ADR-014 §12）：
+ *          訓練 8611／8711，規則調校 8621／8721，驗證 8631／8731，修正驗證用的 eval 8641／8741（**不是盲測**）。
+ *          第六輪盲測用的 eval 8601／8701 保留為紀錄，可以重新匯出，但不得用於訓練或調規則。
  *   z8, z9, z10：src/train-z8／z9／z10（第六輪新增的訓練撰寫者：醫療院所後台／保險與銀行內部作業／電信與 IT 服務台）。
  *          訓練 8801／8901／9001，規則調校 8811／8911／9011，驗證 8821／8921／9021，參考評估 8831／8931／9031。
+ *          （三位都被 API 安全機制中止，沒有生成器。）
+ *   z11, z12, z13：src/train-z11／z12／z13（第七輪的盲測撰寫者）。**只用來評估**：只接受 eval seed
+ *          （z11 9101、z12 9201、z13 9301），其他 seed 一律拒絕。
  * --augment [比例]：資料擴充（src/augment/inject.ts），只允許用在訓練 seed；統計寫到 <out>.augment.json。
- * --augment-profile r4|r5|r6：擴充的內容組合（預設 r4，可重現第四輪；第五輪用 r5；第六輪用 r6，§M.5）。
+ * --augment-profile r4|r5|r6|r7：擴充的內容組合（預設 r4，可重現第四輪；第五輪用 r5；第六輪用 r6，§M.5；第七輪用 r7，§N）。
  * holdout-C 的生成器永遠不讀（凍結，語意模型完成後才在 holdout-C 上驗收一次）。
  *
  * 用法：
@@ -35,8 +39,8 @@ const args = process.argv.slice(2);
 const out = args[0]!;
 const arg = (k: string) => { const i = args.indexOf(k); return i >= 0 ? args[i + 1] : undefined; };
 
-// 第六輪的盲測撰寫者：只能匯出 eval seed（模型數字鎖定前只看彙總）
-const BLIND_EVAL_SEEDS: Record<string, number> = { z6: 8601, z7: 8701 };
+// 盲測撰寫者：只能匯出 eval seed（模型數字鎖定前只看彙總）。第七輪：z11–z13
+const BLIND_EVAL_SEEDS: Record<string, number> = { z11: 9101, z12: 9201, z13: 9301 };
 
 const FORBIDDEN_SEEDS: Record<string, number[]> = {
   dev: [20261213], // dev.json 本身：評估集，不得拿來訓練
@@ -84,6 +88,12 @@ async function load(): Promise<{ source: string; scenes: Scene[] }> {
     case 'z9': return { source, scenes: (await import('../../../datasets/synthetic/src/train-z9/generate.js')).generateTrainZ9(seed, count) };
     // @ts-ignore 同上
     case 'z10': return { source, scenes: (await import('../../../datasets/synthetic/src/train-z10/generate.js')).generateTrainZ10(seed, count) };
+    // @ts-ignore 第七輪盲測撰寫者，檔案可能尚未存在
+    case 'z11': return { source, scenes: (await import('../../../datasets/synthetic/src/train-z11/generate.js')).generateTrainZ11(seed, count) };
+    // @ts-ignore 同上
+    case 'z12': return { source, scenes: (await import('../../../datasets/synthetic/src/train-z12/generate.js')).generateTrainZ12(seed, count) };
+    // @ts-ignore 同上
+    case 'z13': return { source, scenes: (await import('../../../datasets/synthetic/src/train-z13/generate.js')).generateTrainZ13(seed, count) };
     default: throw new Error(`未知來源 ${source}（holdout-C 的生成器不可讀）`);
   }
 }
@@ -108,13 +118,18 @@ function shortFragment(sc: Scene, b: TextBox): boolean {
 
 // 不看標籤的形狀規則 A／C／D 的實驗開關（ADR-014 補充 B，PM 裁定依 A → C 順序拿掉）
 {
-  const off = process.argv.indexOf('--no-label-off'); // 例如 --no-label-off AC：關掉 A 和 C；Bn 是一個開關（--no-label-off PEFBn）
-  if (off >= 0) { const r = (await import('../../../packages/privacy-core/src/policy/text.js')).NO_LABEL_RULES; for (const k of (process.argv[off + 1] ?? '').match(/Bn|[A-Z]/g) ?? []) if (k in r) (r as Record<string, boolean>)[k] = false; }
+  // 例如 --no-label-off AC：關掉 A 和 C；兩個字母的開關各算一個（Bn，第七輪的 Rn、Sn、Ac、Wc、Um、Pc、Cu、Vb、Sr；--no-label-off PEFBn、--no-label-off RRn）
+  const off = process.argv.indexOf('--no-label-off');
+  if (off >= 0) {
+    const r = (await import('../../../packages/privacy-core/src/policy/text.js')).NO_LABEL_RULES;
+    const ks = (process.argv[off + 1] ?? '').match(/Bn|Rn|Sn|Ac|Wc|Um|Pc|Cu|Vb|Sr|[A-Z]/g) ?? [];
+    for (const k of ks) { if (!(k in r)) throw new Error(`未知的規則開關 ${k}`); (r as Record<string, boolean>)[k] = false; }
+  }
 }
 const { source, scenes } = await load();
 // 第四輪資料擴充：只能用在訓練 seed（評估、dev、交叉驗證、規則調校／驗證的檔案必須和第三輪逐位元組相同）
-// 第五輪：z4 加入訓練（seed 7801，ADR-014 §9）。第六輪：z5、z8、z9、z10 加入訓練（ADR-014 §11）；z6、z7 是盲測，沒有訓練 seed
-const TRAIN_SEEDS: Record<string, number> = { a: 5101, b: 5201, x: 5301, y: 5401, z1: 7501, z2: 7601, z3: 7701, z4: 7801, z5: 7901, z8: 8801, z9: 8901, z10: 9001 };
+// 第五輪：z4 加入訓練（seed 7801，ADR-014 §9）。第六輪：z5、z8、z9、z10 加入訓練（ADR-014 §11）。第七輪：z6、z7 加入訓練（ADR-014 §12）
+const TRAIN_SEEDS: Record<string, number> = { a: 5101, b: 5201, x: 5301, y: 5401, z1: 7501, z2: 7601, z3: 7701, z4: 7801, z5: 7901, z6: 8611, z7: 8711, z8: 8801, z9: 8901, z10: 9001 };
 if (args.includes('--augment')) {
   const seed = Number(arg('--seed'));
   if (TRAIN_SEEDS[source] !== seed || arg('--file')) throw new Error(`--augment 只能用在訓練 seed（${source} 的訓練 seed 是 ${TRAIN_SEEDS[source] ?? '無：不進訓練'}），收到 ${seed}`);
@@ -122,7 +137,7 @@ if (args.includes('--augment')) {
   const rate = rateArg && /^[0-9.]+$/.test(rateArg) ? Number(rateArg) : undefined;
   const { augmentScenes } = await import('../../../datasets/synthetic/src/augment/inject.js');
   const profile = arg('--augment-profile') ?? 'r4';
-  if (profile !== 'r4' && profile !== 'r5' && profile !== 'r6') throw new Error(`未知的 --augment-profile ${profile}`);
+  if (profile !== 'r4' && profile !== 'r5' && profile !== 'r6' && profile !== 'r7') throw new Error(`未知的 --augment-profile ${profile}`);
   const { stats } = augmentScenes(scenes, seed, { ...(rate === undefined ? {} : { rate }), profile });
   writeFileSync(out + '.augment.json', JSON.stringify(stats, null, 1));
   console.error(`[${source}] augment: ${stats.pagesAugmented}/${stats.pages} pages, +${stats.boxesAdded} boxes, placement failed ${stats.placementFailed}`);

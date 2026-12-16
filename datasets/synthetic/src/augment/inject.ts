@@ -25,8 +25,9 @@ export type AugmentOptions = {
   maxBoxesPerPage: number;
   /** 代號帶 OCR 混淆（O/0、l/1、S/5、B/8）的機率。 */
   confuse: number;
-  /** r4：第四輪的組合（預設，可重現第四輪的訓練檔）；r5：第五輪的組合（§L，ADR-014 §9 第 3 條）；r6：第六輪（§M.5，ADR-014 §11）。 */
-  profile: 'r4' | 'r5' | 'r6';
+  /** r4：第四輪的組合（預設，可重現第四輪的訓練檔）；r5：第五輪的組合（§L，ADR-014 §9 第 3 條）；r6：第六輪（§M.5，ADR-014 §11）；
+   *  r7：第七輪（§N，ADR-014 §12）＝ r6，但房號對照組只用旅館客房與會議室的情境（指引 v3.4 第 1、2 條）。 */
+  profile: 'r4' | 'r5' | 'r6' | 'r7';
 };
 export const AUGMENT_DEFAULTS: AugmentOptions = { rate: 0.4, maxGroups: 3, maxBoxesPerPage: 760, confuse: 0.12, profile: 'r4' };
 
@@ -76,6 +77,8 @@ const ROLES = ['專員', '主任', '經理', 'Associate', 'Lead', 'Intern', 'Ana
 const PERSON_STATUS = ['在職', '試用期', 'Active', 'On leave', '已驗證', 'Pending', 'VIP', '一般會員'];
 const PRODUCTS = ['無線滑鼠', '人體工學椅', 'USB-C 充電器', '藍牙耳機', 'Standing desk', 'Monitor arm', '保溫瓶', 'Laptop stand', '行動電源', 'Webcam'];
 const PLACES = ['會議室', 'Room', '機房', 'Locker', '倉庫', 'Gate', '月台', 'Bay'];
+/** r7：不用單獨的「Room」（可能被讀成住宅單位），改成會議室。指引 v3.4 第 1 條：居住單位編號 → account。 */
+const PLACES_R7 = ['會議室', 'Meeting room', '機房', 'Locker', '倉庫', 'Gate', '月台', 'Bay'];
 const THING_STATUS = ['已出貨', '庫存 12', 'In stock', 'Shipped', '已完成', 'Delayed', 'On time', '待處理', 'v2 stable', 'Deployed'];
 
 function personName(r: Rng): string { return r.chance(0.6) ? fakeName(r) : fakeNameEn(r); }
@@ -121,7 +124,8 @@ function sensitiveGroup(r: Rng, c: string, f: number): Group {
 }
 
 /** 對照組：同樣形狀的代號指向物品或交易，照指引不遮。forced 只給 r5 用（指定情境，降低「列」的比例）；r4 不傳，亂數消耗和第四輪相同。 */
-function contrastGroup(r: Rng, c: string, f: number, forced?: number): Group {
+function contrastGroup(r: Rng, c: string, f: number, forced?: number, places: readonly string[] = PLACES): Group {
+  const PLACES = places;
   const kind = forced ?? r.int(0, 3);
   if (kind === 0) {
     const thing = r.chance(0.6) ? r.pick(PRODUCTS) : `${r.pick(PLACES)} ${r.int(1, 30)}`;
@@ -332,6 +336,23 @@ function auditLine(r: Rng, actor: string, d: string): string {
 }
 /** HS 稅則的章（01–97）。 */
 function hsChapter(r: Rng): string { return String(r.int(1, 97)).padStart(2, '0'); }
+// ---------- 第七輪（profile r7）：房號對照組只用旅館客房與會議室（§N；ADR-014 §12；指引 v3.4 第 1、2 條） ----------
+// r6 的 short_number、glued_contrast 用「房號」「Room」當對照（text），和社區的戶別（v3.4 → account）衝突（§M.8b）。
+// r7 只換掉這兩組裡的房號標籤：旅館客房、會議室；值只用旅館式的 3–4 位數字，不出現棟、樓、戶別的形狀（A-101、12F-3）。
+const R7_ROOM_LABELS = ['客房', '旅館房號', 'Hotel room', 'Guest room', '會議室', 'Meeting room'];
+const R7_GEN: Record<string, (r: Rng, f: number, confuse: number) => Group> = {
+  short_number: (r, f) => {
+    const label = r.pick(['數量', 'Qty', R7_ROOM_LABELS[r.int(0, R7_ROOM_LABELS.length - 1)] as string, '樓層', 'Gate', '桌號', 'Table', '頁', 'Page', '座位', 'Seat', '分數', 'Score']);
+    return labelValue('short_number', label, String(r.chance(0.7) ? r.int(100, 999) : r.int(1000, 9999)), 'text', f, r);
+  },
+  glued_contrast: (r, f, confuse) => {
+    const [label, v] = r.pick<[string, string]>([
+      ['訂單編號', code(r, r.pick(SHAPES), confuse)], ['Order#', r.digits(r.int(6, 9))], ['數量', String(r.int(1, 99))], ['Qty', String(r.int(1, 99))],
+      ['Hotel room', String(r.int(101, 1299))], ['客房', String(r.int(101, 1299))], ['SKU', `${letters(r, 2)}-${r.digits(4)}`], ['型號', `${letters(r, 2)}${r.digits(3)}`],
+    ]);
+    return { name: 'glued', items: [{ text: `${label}${r.chance(0.4) ? ':' : ''}${v}`, dx: 0, dy: 0, font: f, kind: 'text' }] };
+  },
+};
 const R6_GEN: Record<string, (r: Rng, f: number, confuse: number) => Group> = {
   chat_pair: (r, f, confuse) => {
     const rows: Cell[][] = [];
@@ -408,8 +429,9 @@ export function augmentScenes(scenes: Scene[], seed: number, opts: Partial<Augme
     for (let gi = 0; gi < n; gi++) {
       if (sc.boxes.length + 3 > o.maxBoxesPerPage) break;
       let g: Group, sens: boolean, shape: string;
-      if (o.profile === 'r5' || o.profile === 'r6') {
-        const [side, what] = weighted(r, o.profile === 'r6' ? R6_MIX : R5_MIX).split(':') as [string, string];
+      if (o.profile === 'r5' || o.profile === 'r6' || o.profile === 'r7') {
+        const r7 = o.profile === 'r7';
+        const [side, what] = weighted(r, o.profile === 'r5' ? R5_MIX : R6_MIX).split(':') as [string, string];
         sens = side === '敏感';
         if (what in R6_GEN) {
           g = (R6_GEN[what] as (r: Rng, f: number, confuse: number) => Group)(r, f, o.confuse);
@@ -417,10 +439,11 @@ export function augmentScenes(scenes: Scene[], seed: number, opts: Partial<Augme
         } else if (what === 'r4' || what in CONTRAST_SCENES) {
           const sh = r.pick(SHAPES);
           const c = code(r, sh, o.confuse);
-          g = sens ? sensitiveGroup(r, c, f) : contrastGroup(r, c, f, CONTRAST_SCENES[what]);
+          g = sens ? sensitiveGroup(r, c, f) : r7 ? contrastGroup(r, c, f, CONTRAST_SCENES[what], PLACES_R7) : contrastGroup(r, c, f, CONTRAST_SCENES[what]);
           shape = sh;
         } else {
-          g = (R5_GEN[sens || what !== 'glued' ? what : 'glued_contrast'] as (r: Rng, f: number, confuse: number) => Group)(r, f, o.confuse);
+          const key = sens || what !== 'glued' ? what : 'glued_contrast';
+          g = ((r7 && key in R7_GEN ? R7_GEN[key] : R5_GEN[key]) as (r: Rng, f: number, confuse: number) => Group)(r, f, o.confuse);
           shape = '—';
         }
         if (sc.boxes.length + g.items.length > o.maxBoxesPerPage) break;

@@ -1,0 +1,191 @@
+{
+ "note": "logo-z7-6k 在 z7-eval（8741，不是盲測），門檻 0.9；02:24 鎖定後才做。",
+ "logo-z7-6k": {
+  "missed": 967,
+  "missed_by_kind": {
+   "account": [
+    928,
+    8607
+   ],
+   "card": [
+    0,
+    197
+   ],
+   "email": [
+    0,
+    265
+   ],
+   "id_number": [
+    0,
+    321
+   ],
+   "password": [
+    21,
+    365
+   ],
+   "phone": [
+    18,
+    1589
+   ]
+  },
+  "missed_by_layout": {
+   "z7:z7_visitor_log": 211,
+   "z7:z7_work_order_board": 160,
+   "z7:z7_device_inventory": 104,
+   "z7:z7_announcement_admin": 96,
+   "z7:z7_amenity_booking": 95,
+   "z7:z7_complaint_ticket": 65,
+   "z7:z7_resident_roster": 43,
+   "z7:z7_housekeeping_board": 40,
+   "z7:z7_access_card_modal": 34,
+   "z7:z7_parcel_list": 27,
+   "z7:z7_access_events": 23,
+   "z7:z7_parking_registry": 20,
+   "z7:z7_staff_schedule": 9,
+   "z7:z7_lost_found": 7,
+   "z7:z7_minibar_posting": 6,
+   "z7:z7_guest_profile": 5,
+   "z7:z7_key_encoder": 4,
+   "z7:z7_checkin_registration": 4,
+   "z7:z7_id_scan_result": 3,
+   "z7:z7_visitor_form": 3,
+   "z7:z7_lpr_gate_monitor": 2,
+   "z7:z7_str_host_inbox": 2,
+   "z7:z7_fee_household_phone": 1,
+   "z7:z7_checkout_settlement": 1,
+   "z7:z7_guard_handover": 1,
+   "z7:z7_repair_request_form": 1
+  },
+  "missed_by_template_top30": {
+   "account A-9{3}": 230,
+   "account A9{2}-9": 82,
+   "account A9-9": 69,
+   "account A{2}9{2}A9{6}": 63,
+   "account A9{4}": 50,
+   "account 9{4}-9{4}-A9{3}": 40,
+   "account A{2}9{3}": 36,
+   "account 9{2}A-9": 35,
+   "account 9A-9": 28,
+   "account A9{5} · 9{2}/9{2} 9{2}:9{2}": 21,
+   "account 9{2}A-9 中{4}": 20,
+   "account A9{4} Aa{3} a{6} a{5}": 15,
+   "account A{2}9{3} · 9{2}/9{2} 9{2}:9{2}": 13,
+   "account A9{4} Aa{9} a{5}": 13,
+   "account A-9{3} · 9{2}/9{2} 9{2}:9{2}": 12,
+   "account A9{4} Aa{4} a{7}": 12,
+   "account A9{4} A/A a{3} a{7}": 12,
+   "account A9{4} Aa{7} a{6}": 12,
+   "password 9{3} 9{3}": 11,
+   "account 9A-9 中{5}": 10,
+   "password 9{4}": 10,
+   "account A9{4} 中{4}": 9,
+   "account A9{4} Aa{3} a{5}": 9,
+   "account 9A-9 中{4}": 8,
+   "account A9{5}": 8,
+   "account A9{4} 中{5}": 8,
+   "account A9{4} Aa{7} a{4}": 7,
+   "account 9{2}A-9 中{5}": 6,
+   "account 中{2} A9 中{3},中{3} 9{2}A-9 中{3},中{5}。": 6,
+   "account 中{2} A9 中{3},中{3} A9{4} 中{3},中{5}。": 6
+  },
+  "rule_reason_of_missed": {
+   "NO_RULE": 954,
+   "TOLL_FREE_NUMBER": 13
+  },
+  "model_p_of_missed": {
+   "<0.1": 566,
+   "0.1-0.5": 251,
+   "0.5-0.9": 150
+  }
+ },
+ "main-6k（對照，z7 在訓練裡）": {
+  "missed": 76,
+  "missed_by_kind": {
+   "account": [
+    68,
+    8607
+   ],
+   "card": [
+    0,
+    197
+   ],
+   "email": [
+    0,
+    265
+   ],
+   "id_number": [
+    0,
+    321
+   ],
+   "password": [
+    5,
+    365
+   ],
+   "phone": [
+    3,
+    1589
+   ]
+  },
+  "missed_by_layout": {
+   "z7:z7_work_order_board": 33,
+   "z7:z7_visitor_log": 5,
+   "z7:z7_parcel_list": 5,
+   "z7:z7_access_events": 4,
+   "z7:z7_lost_found": 4,
+   "z7:z7_resident_roster": 4,
+   "z7:z7_announcement_admin": 3,
+   "z7:z7_minibar_posting": 3,
+   "z7:z7_checkin_registration": 2,
+   "z7:z7_visitor_form": 2,
+   "z7:z7_device_inventory": 2,
+   "z7:z7_amenity_booking": 2,
+   "z7:z7_lpr_gate_monitor": 1,
+   "z7:z7_id_scan_result": 1,
+   "z7:z7_access_card_modal": 1,
+   "z7:z7_checkout_settlement": 1,
+   "z7:z7_guest_profile": 1,
+   "z7:z7_str_host_inbox": 1,
+   "z7:z7_repair_request_form": 1
+  },
+  "missed_by_template_top30": {
+   "account A9{4} Aa{9} a{5}": 9,
+   "account A9{4} Aa{3} a{6} a{5}": 7,
+   "account A9{5}": 6,
+   "account A-9{3}": 5,
+   "account A9{4} Aa{7} a{4}": 5,
+   "account A9{4} Aa{3} a{5}": 5,
+   "account A9{4}": 4,
+   "account A9{4} Aa{4} a{7}": 3,
+   "account A9{4} A/A a{3} a{7}": 3,
+   "account A9-9": 3,
+   "password 9{4}": 3,
+   "account 9 9A-9": 2,
+   "account A{2}9{3}": 2,
+   "password 9{3} 9{3}": 2,
+   "account A{2}9{2}A9{6}": 2,
+   "account Aa9{3}": 1,
+   "account A{2}:9A:9{2}:9{2}": 1,
+   "phone #9{3}": 1,
+   "phone A9 a{6} a{2} 9{2}:9{2} a{3} a{3} a{6}. Aa{8}: a{10} a{6} a{3}.": 1,
+   "account 中{3} A{2}9{3}": 1,
+   "account A9{3}a Aa{3} a{5}": 1,
+   "account A-9 9{2}": 1,
+   "account Aa{3} · A-9{7}": 1,
+   "account A9 9{3}": 1,
+   "phone Aa a{3} a{6} a{4} a{2} a{4} a{2} a{2} +9{2}": 1,
+   "account A-9{2}A-A": 1,
+   "account Aa{6} a{2} A{2}9{3}": 1,
+   "account A{2}:A{2}:A9:A{2}": 1,
+   "account 9{2}A-9": 1,
+   "account 9{2}A-9 · 中{2}": 1
+  },
+  "rule_reason_of_missed": {
+   "NO_RULE": 76
+  },
+  "model_p_of_missed": {
+   "<0.1": 8,
+   "0.5-0.9": 58,
+   "0.1-0.5": 10
+  }
+ }
+}

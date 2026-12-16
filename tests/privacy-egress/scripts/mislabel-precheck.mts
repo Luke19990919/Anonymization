@@ -1,6 +1,6 @@
 /**
  * mislabel 頁的 box 層級預檢（QA，2026-12-15）。在跑嚴格 E2E 之前，用和 strict-e2e.mjs 同一份版面
- * （e2e/mislabel-layout.mjs）直接餵 classify：紅色的值在每一種 OCR 變體下都必須被判成要遮。
+ * （e2e/mislabel-layout.mjs，第 0、1 頁）直接餵 classify：紅色的值在每一種 OCR 變體下都必須被判成要遮。
  *
  * 變體來自實跑觀察：rec 會吃掉 token 間的窄空白（8471.30.00tsai,jh）、把英文黏到中文（huang,mh交換器），
  * 也會把帳號裡的點讀成逗號（tsai,jh）。框寬是近似值；預檢通過不代表 E2E 通過，判定以 E2E 為準。
@@ -20,7 +20,7 @@ const core = (await import(corePath)) as { classify: (boxes: unknown[], ctx: { f
 
 // 16px sans-serif 的近似字寬
 const measure = (s: string) => [...s].reduce((a, ch) => a + (/[　-鿿＀-￯]/.test(ch) ? 16 : ch === ' ' ? 4.5 : 9), 0);
-const boxes: Box[] = (mislabelItems(measure) as Array<{ x: number; y: number; segs: Array<[string, boolean]> }>).map((it, i) => {
+const pageBoxes = (page: number): Box[] => (mislabelItems(measure, page) as Array<{ x: number; y: number; segs: Array<[string, boolean]> }>).map((it, i) => {
   const text = it.segs.map((s) => s[0]).join('');
   return { id: String(i), text, rect: { x: it.x, y: it.y, w: measure(text), h: 20 }, confidence: 0.95, fontPx: 16, red: it.segs.some((s) => s[1]) };
 });
@@ -35,13 +35,16 @@ const VARIANTS: Record<string, (s: string) => string> = {
 };
 
 let missTotal = 0;
-const redCount = boxes.filter((b) => b.red).length;
-for (const [name, f] of Object.entries(VARIANTS)) {
-  const bx = boxes.map((b) => ({ ...b, text: f(b.text) }));
-  const masked = new Set(core.classify(bx, { frameWidth: 1920, frameHeight: 1080 }).map((c) => c.boxId));
-  const miss = bx.filter((b) => b.red && !masked.has(b.id));
-  missTotal += miss.length;
-  console.log(`${name.padEnd(15)} red ${redCount}  unmasked ${miss.length}${miss.length ? '  ' + miss.map((b) => JSON.stringify(b.text)).join(' ') : ''}`);
+for (const page of [0, 1]) {
+  const boxes = pageBoxes(page);
+  const redCount = boxes.filter((b) => b.red).length;
+  for (const [name, f] of Object.entries(VARIANTS)) {
+    const bx = boxes.map((b) => ({ ...b, text: f(b.text) }));
+    const masked = new Set(core.classify(bx, { frameWidth: 1920, frameHeight: 1080 }).map((c) => c.boxId));
+    const miss = bx.filter((b) => b.red && !masked.has(b.id));
+    missTotal += miss.length;
+    console.log(`page ${page} ${name.padEnd(15)} red ${redCount}  unmasked ${miss.length}${miss.length ? '  ' + miss.map((b) => JSON.stringify(b.text)).join(' ') : ''}`);
+  }
 }
 console.log(`mislabel-precheck: ${missTotal === 0 ? 'OK' : `FAIL (${missTotal} unmasked red box-variants)`} — core ${corePath}`);
 process.exit(missTotal === 0 ? 0 : 1);

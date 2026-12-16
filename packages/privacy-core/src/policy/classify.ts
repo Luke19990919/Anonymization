@@ -40,10 +40,21 @@ import {
   USER_COLUMN_HEADERS_WEAK,
   CARD_BACK_CODE_LABELS,
   HS_CODE_LABELS,
+  STAFF_ID_LABELS,
+  CARD_UID_HEADER_EXACT,
+  BADGE_COLUMN_HEADERS,
+  UNIT_LABELS,
+  UNIT_LABELS_EN_EXACT,
+  PICKUP_CODE_LABELS,
+  SCHOOL_ID_LABELS,
+  ACCOUNT_HEADER_EXACT,
+  ACCOUNT_NAME_HEADERS,
+  PAYMENT_CODE_LABELS,
+  BILL_CODE_LABELS,
   type PiiField,
 } from './lexicon.js';
 import { KEEP_REASONS, REASON_CODES } from './reasons.js';
-import { NO_LABEL_RULES, userToken, logUserAccount, gluedPieces, shortDigitsValue, isLabelOnlyWithH, compact, containsEmbeddedName, containsSecret, detectPattern, detectPatternWide, looksLikeAddress, looksLikeName, findTerm, PLATE_RE, fuzzyFindTerm, isNumericLike, lower, parseAmount, type AmountParse, type PatternHit } from './text.js';
+import { NO_LABEL_RULES, unitShape, UNIT_STRONG_IN, UNIT_LEAD, pickupCodeValue, userToken, logUserAccount, gluedPieces, shortDigitsValue, isLabelOnlyWithH, compact, containsEmbeddedName, containsSecret, detectPattern, detectPatternWide, looksLikeAddress, looksLikeName, findTerm, PLATE_RE, fuzzyFindTerm, isNumericLike, lower, parseAmount, type AmountParse, type PatternHit } from './text.js';
 
 export type AmountSemantic = 'balance' | 'other_amount' | 'unknown';
 
@@ -79,6 +90,10 @@ type Info = {
   kLabel: boolean;
   /** 第六輪：同框「標籤 值」只因第六輪的標籤才成立（不算填寫頁的個資欄位）。 */
   inline6: boolean;
+  /** 第七輪：這個標籤只因第七輪新增的詞才成立（Y、S、Ac、Pc），記下是哪一類：值有額外限制，也不算填寫頁的個資欄位。 */
+  label7: R7Kind | undefined;
+  /** 第七輪：同框「標籤 值」只因第七輪的標籤才成立。 */
+  inline7: boolean;
   inlinePii: PiiField | undefined;
   formLabel: boolean;
   placeholder: boolean;
@@ -124,8 +139,56 @@ const MAX_LABEL_LEN = 28;
 /** 標籤字高上限（邏輯 px）。OCR 方框高約為字級的 0.95×（tesseract）到 1.45×（PP-OCR），28 涵蓋到約 19px 的標籤字。 */
 const MAX_LABEL_FONT = 28;
 
-/** use6 = false：不看第六輪新增的標籤（K、I），用來判斷一個標籤是不是只因第六輪才成立。 */
-function piiFieldOf(text: string, use6 = true): PiiField | undefined {
+/** 第七輪新增的標籤類別（只在第六輪的標籤都沒命中時才看）。 */
+type R7Kind = 'pickup' | 'school' | 'acct' | 'pay' | 'bill' | 'carduid';
+const R7_FIELD: Record<R7Kind, PiiField> = { pickup: 'password', school: 'account', acct: 'account', pay: 'password', bill: 'account', carduid: 'account' };
+function r7LabelKind(text: string): R7Kind | undefined {
+  // 標籤詞要佔框的大部分（框比詞最多多 6 個字）：「…您的包裹已放置於管理室，取件碼」這種句子不是標籤
+  const short = (terms: readonly string[]) => { const t = findTerm(text, terms); return t !== undefined && compact(text).length - compact(t).length <= 6; };
+  if (NO_LABEL_RULES.Y && short(PICKUP_CODE_LABELS)) return 'pickup';
+  if (NO_LABEL_RULES.Pc && short(PAYMENT_CODE_LABELS)) return 'pay';
+  if (NO_LABEL_RULES.Pc && short(BILL_CODE_LABELS)) return 'bill';
+  if (NO_LABEL_RULES.S && (short(SCHOOL_ID_LABELS) || short(STAFF_ID_LABELS))) return 'school';
+  if (NO_LABEL_RULES.Cu && CARD_UID_HEADER_EXACT.includes(compact(text))) return 'carduid';
+  // Ac：整框就是 Account／Login（Account balance、My account 不算）
+  if (NO_LABEL_RULES.Ac && ACCOUNT_HEADER_EXACT.includes(compact(text))) return 'acct';
+  return undefined;
+}
+/**
+ * 第七輪 Ac：Account／Login 欄頭或標籤旁的值要像帳號：只有帳號用的英數字和分隔符號（不含冒號、中文、空白），有英文字母，
+ * 而且有帳號的分隔符號（hank.lee、s,liu88、CORP\\lee.k）或數字。排除：全大寫的底線代碼（VIEW_PII 是動作名稱）、
+ * 只有 1 個數字而且換回字母就是一般英文字的 OCR 錯字（5ecurity）。
+ */
+function acValue(text: string): boolean {
+  const t = text.normalize('NFKC').trim();
+  if (!/^[A-Za-z0-9._@\\,，-]{3,40}$/.test(t) || !/[A-Za-z]/.test(t) || NON_PII_SHORT.test(t) || /^[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+$/.test(t)) return false;
+  if (/[A-Za-z0-9][._\\@,，][A-Za-z0-9]/.test(t)) return true;
+  const digits = (t.match(/\d/g) ?? []).length;
+  if (digits === 1 && /^[A-Za-z]+$/.test(t.replace(/5/g, 's').replace(/0/g, 'o').replace(/1/g, 'l').replace(/8/g, 'b'))) return false;
+  return digits >= 1;
+}
+/** 第七輪標籤的值限制（避免把旁邊的欄頭、狀態詞、按鈕當成值）。 */
+function r7Value(kind: R7Kind, text: string): boolean {
+  const t = text.normalize('NFKC').trim();
+  switch (kind) {
+    case 'pickup':
+      return pickupCodeValue(t);
+    case 'pay':
+      return pickupCodeValue(t) || ((t.match(/\d/g) ?? []).length >= 6 && t.length <= 40);
+    case 'bill':
+      return (t.match(/\d/g) ?? []).length >= 4;
+    case 'school':
+      return /\d/.test(t) && t.length <= 24;
+    case 'acct':
+      return acValue(t);
+    case 'carduid':
+      // 冒號分隔的十六進位（3D:D0:6B:06）、8–20 碼英數（0498529AA8031E、4F08480E）、或 1–3 字母＋4 碼以上的卡號（V-5350）
+      return /^[0-9A-F]{2}(?::[0-9A-F]{2}){3,9}$/i.test(t) || (/^[0-9A-F]{8,20}$/i.test(t) && /\d/.test(t)) || /^[A-Z]{1,3}-?\d{4,10}$/.test(t) || /^\d{6,20}$/.test(t);
+  }
+}
+
+/** use6 = false：不看第六輪新增的標籤（K、I），用來判斷一個標籤是不是只因第六輪才成立。use7 = false：不看第七輪新增的標籤。 */
+function piiFieldOf(text: string, use6 = true, use7 = true): PiiField | undefined {
   // 第五輪 N：發給個人的編號（停車證號、門禁卡號、Permit no.、Badge no.）→ account；放在最前面，避免「門禁卡號」先命中卡號
   // 第六輪 K：卡片背面末三碼的通用說法 → 密碼（放最前面：「卡片背面末三碼」不能先被當成卡號）
   if (use6 && NO_LABEL_RULES.K && findTerm(text, CARD_BACK_CODE_LABELS)) return 'password';
@@ -133,6 +196,9 @@ function piiFieldOf(text: string, use6 = true): PiiField | undefined {
   // 第六輪 I（指引 v3.3 第 3、9 條）：裝置識別碼、司機／外包人員代號、員編
   if (use6 && NO_LABEL_RULES.I && findTerm(text, V33_PERSON_LABELS)) return 'account';
   for (const [field, terms] of PII_LABELS) if (findTerm(text, terms)) return field;
+  // 第七輪：第六輪以前的標籤都沒命中時，才看第七輪新增的詞（不改變既有標籤的類別）
+  const k7 = use7 ? r7LabelKind(text) : undefined;
+  if (k7) return R7_FIELD[k7];
   // R1：OCR 把標籤裡的字母讀成數字（Security c0de、M0bile、EmaiI、Pers0nal）時，換回字母再比一次
   const unconf = letterFix(text);
   if (unconf !== text) for (const [field, terms] of PII_LABELS) if (findTerm(unconf, terms)) return field;
@@ -156,12 +222,20 @@ function isPlaceholder(text: string): boolean {
 }
 
 /** 同框「標籤：值」→ 標籤部分的欄位 */
-function inlinePiiField(text: string, use6 = true): PiiField | undefined {
+function inlinePiiField(text: string, use6 = true, use7 = true): PiiField | undefined {
+  // 第七輪：只因第七輪的標籤才成立時，值（第一個 token）要通過該類標籤的值限制
+  const r7Ok = (head: string, value: string, field: PiiField | undefined): boolean => {
+    if (!field || piiFieldOf(head, use6, false) === field) return true;
+    const k = r7LabelKind(head);
+    const first = /^\S+/.exec(value.normalize('NFKC').trim())?.[0] ?? '';
+    return k !== undefined && (r7Value(k, first) || r7Value(k, value));
+  };
   const m = /^\s*\*?\s*([^:]{1,20}?)\s*:\s*(.+)$/.exec(lower(text));
   if (m) {
     const value = (m[2] as string).trim();
     if (!value || isPlaceholder(value)) return undefined;
-    return piiFieldOf(m[1] as string, use6);
+    const f = piiFieldOf(m[1] as string, use6, use7);
+    return r7Ok(m[1] as string, /:\s*(.+)$/.exec(text.normalize('NFKC').replace(/[：﹕]/g, ':'))?.[1] ?? value, f) ? f : undefined;
   }
   // 沒有冒號：「Acct 5241337」「保單號碼 L514098279」「收款人 王小明」
   const t = text.normalize('NFKC').trim();
@@ -169,11 +243,14 @@ function inlinePiiField(text: string, use6 = true): PiiField | undefined {
   if (!sp) return undefined;
   const head = sp[1] as string;
   const rest = (sp[2] as string).trim();
-  const field = piiFieldOf(head, use6);
+  const field = piiFieldOf(head, use6, use7);
   if (!field || isPlaceholder(rest)) return undefined;
   if (field === 'name') return looksLikeName(rest) ? field : undefined;
   if (field === 'address') return looksLikeAddress(rest) ? field : undefined;
+  if (!r7Ok(head, rest, field)) return undefined;
   if (/\d/.test(rest) && /[\d*]{3,}/.test(rest.replace(/[\s-]/g, ''))) return field;
+  // 第七輪 Ac：「Account wang_yt Admin」：Account 後面第一個 token 就是帳號形狀
+  if (field === 'account' && NO_LABEL_RULES.Ac && r7LabelKind(head) === 'acct' && piiFieldOf(head, use6, false) !== field) return field;
   return undefined;
 }
 
@@ -229,6 +306,8 @@ function buildInfo(b: TextBox): Info {
     v33Label: piiLabel === 'account' && NO_LABEL_RULES.I && findTerm(b.text, V33_PERSON_LABELS) !== undefined && piiFieldOf(b.text, false) !== 'account',
     kLabel: piiLabel === 'password' && NO_LABEL_RULES.K && piiFieldOf(b.text, false) !== 'password',
     inline6: inlinePii !== undefined && inlinePiiField(b.text, false) !== inlinePii,
+    label7: piiLabel !== undefined && piiFieldOf(b.text, true, false) !== piiLabel ? r7LabelKind(b.text) : undefined,
+    inline7: inlinePii !== undefined && inlinePiiField(b.text, true, false) !== inlinePii,
     inlinePii,
     formLabel,
     placeholder,
@@ -323,6 +402,7 @@ function wNonValue(text: string): boolean {
   if (/^\d{1,4}[\/.-]\d{1,2}[\/.-]\d{1,4}(?:\s+\d{1,2}:\d{2}(?::\d{2})?)?$|^\d{1,2}:\d{2}(?::\d{2})?(?:\s?[ap]m)?$/i.test(t)) return true;
   if (/^(?:\d{2,4}年)?\d{1,2}月\d{1,2}日$/.test(t)) return true; // 中文日期
   if (/^(?:統編|統一編號|公司統編)\s*[:：]?\s*\d{8}$/.test(t)) return true; // 公司統一編號（指引：不遮）
+  if (NO_LABEL_RULES.Wc && /^(?:tax\s?id|vat(?:\s?no\.?)?|ubn)\s*[:：#]?\s*\d{8}$/i.test(t)) return true; // 第七輪：英文的公司統一編號
   if (/^(?:nt\$|us\$|\$|twd|ntd|usd|€|¥)\s?\d[\d,]*(?:\.\d+)?$|^\d[\d,]*(?:\.\d+)?\s?(?:元|塊|twd|ntd|usd)$/i.test(t)) return true; // 金額
   if (/^\d[\d,]*(?:\.\d+)?\s?(?:k|m|mg|ml|g|kg|cm|mm|km|%|pcs|件|個|箱|天|小時|分鐘)$/i.test(t)) return true; // 數量、單位
   return false;
@@ -457,7 +537,7 @@ function detectNotifications(all: Info[], ctx: PageContext): Map<string, 'text' 
 function detectPiiForm(all: Info[]): boolean {
   const fields = new Set<PiiField>();
   for (const i of all) {
-    const f = (i.v33Label || i.kLabel ? undefined : i.piiLabel) ?? (i.inline6 ? undefined : i.inlinePii);
+    const f = (i.v33Label || i.kLabel || i.label7 ? undefined : i.piiLabel) ?? (i.inline6 || i.inline7 ? undefined : i.inlinePii);
     if (f && f !== 'password') fields.add(f);
   }
   const hasCue = all.some((i) => i.compact.length <= 24 && findTerm(i.box.text, FORM_CUES) !== undefined);
@@ -798,12 +878,14 @@ export function explain(rawBoxes: readonly TextBox[], rawCtx: PageContext): { de
     if (!i.piiLabel) continue;
     const field = i.piiLabel;
     // 第六輪 I：只有 V33 認得的標籤（Driver ID、Emp. ID 常是表頭格）只配含數字的值，不配旁邊的表頭格（Plan、Date、Plate）
-    const v = valueFor(all, i, (c) => plausibleValue(field, c) && (!i.v33Label || /\d/.test(c.box.text)) && (!i.kLabel || /^[\d*•●]{3,4}$/.test(c.box.text.normalize('NFKC').trim())));
+    const v = valueFor(all, i, (c) => plausibleValue(field, c) && (!i.v33Label || /\d/.test(c.box.text)) && (!i.kLabel || /^[\d*•●]{3,4}$/.test(c.box.text.normalize('NFKC').trim())) && (!i.label7 || r7Value(i.label7, c.box.text)));
     if (!v) continue;
     // 表頭列的「姓名」欄：只遮看起來像人名的格子（避免把股票名稱當人名）
     if (i.piiLabel === 'name' && headerRowsEarly.some((r) => r.cells.includes(i)) && !looksLikeName(v.box.text)) continue;
     // 標籤旁是一般金額或已判為不敏感的編號時，不因標籤而遮
     if (decided.get(v.box.id)?.reason === KEEP_REASONS.TOLL_FREE_NUMBER) continue;
+    // 第七輪 Y 的副作用修正（同 3b）：只有標點的格子（「—」）不是值
+    if (NO_LABEL_RULES.Y && !/[\p{L}\p{N}*•●○]/u.test(v.box.text)) continue;
     mask(v, PII_FIELD_CATEGORY[i.piiLabel], PII_FIELD_REASON[i.piiLabel], 0.85);
   }
 
@@ -820,6 +902,7 @@ export function explain(rawBoxes: readonly TextBox[], rawCtx: PageContext): { de
     let prev = o;
     const between: Info[] = [];
     let crossedHeader = false;
+    const crossedCells: Info[] = [];
     let maxGapRatio = 0;
     for (const c of colAbove.slice(0, 40)) {
       if (prev.r.y - (c.r.y + c.r.h) > 4 * Math.max(o.r.h, c.r.h)) break;
@@ -827,7 +910,7 @@ export function explain(rawBoxes: readonly TextBox[], rawCtx: PageContext): { de
       prev = c;
       if (!c.piiLabel) {
         if (isAnyLabel(c)) break; // 別的標籤：這一欄不屬於任何個資標籤
-        if (headerRowsEarly.some((r) => r.cells.includes(c))) crossedHeader = true;
+        if (headerRowsEarly.some((r) => r.cells.includes(c))) { crossedHeader = true; crossedCells.push(c); }
         between.push(c);
         continue;
       }
@@ -844,7 +927,11 @@ export function explain(rawBoxes: readonly TextBox[], rawCtx: PageContext): { de
       const rightOfC = all.filter((q) => q !== c && sameRow(q, c) && q.r.x >= c.r.x + c.r.w - 2).sort((p, q) => p.r.x - q.r.x)[0];
       const kvLabelC = rightOfC !== undefined && rightOfC.pattern !== undefined;
       const labelish = (b: Info) => isAnyLabel(b) || b.formLabel || baseLabelSemantic(b.box.text) !== undefined;
-      const wBase = NO_LABEL_RULES.W && NO_LABEL_RULES.H && W_FIELDS.includes(field) && !crossedHeader && maxGapRatio <= 2.5 && c.compact.length <= 14 && !kvLabelC && !between.some(labelish);
+      // 第七輪 Wc：欄裡已經因帳號樣式遮住的格子（wang,yt、CORP\\lee,k）也算像值的格子，不中斷欄位
+      const wcPattern = (b: Info) => NO_LABEL_RULES.Wc && W_FIELDS.includes(field) && b.pattern?.kind === field && decided.get(b.box.id)?.action === 'mask';
+      // 第七輪 Wc：被誤判成表頭列的資料列（同一欄的格子本身就是帳號，例如表格右邊還有數字欄時）不算穿過表頭
+      const crossedOk = !crossedHeader || (NO_LABEL_RULES.Wc && W_FIELDS.includes(field) && crossedCells.every((b) => colPlausible(field, b) || wcPattern(b) || decided.get(b.box.id)?.action === 'mask'));
+      const wBase = NO_LABEL_RULES.W && NO_LABEL_RULES.H && W_FIELDS.includes(field) && crossedOk && maxGapRatio <= 2.5 && c.compact.length <= 14 && !kvLabelC && !between.some(labelish);
       // 真的是一欄：欄頭以下（o 的上方，加上 o 下方連續、對齊的格子）至少 2 格本來就像值，而且像值的格子至少佔一半（表單的單一輸入欄不算）
       const wPeers = (): boolean => {
         const below: Info[] = [];
@@ -855,8 +942,12 @@ export function explain(rawBoxes: readonly TextBox[], rawCtx: PageContext): { de
           last = q;
         }
         const cells = [...between, ...below];
-        const n = cells.filter((b) => colPlausible(field, b)).length;
-        return n >= 2 && n >= 0.5 * (cells.length + 1);
+        const n = cells.filter((b) => colPlausible(field, b) || wcPattern(b)).length;
+        if (n >= 2 && n >= 0.5 * (cells.length + 1)) return true;
+        // 第七輪 Wc（缺口第 2 項）：帳號名稱欄（Username、使用者名稱、Account）整欄都被 OCR 讀錯（tsai jh、wang yt）：
+        // 欄裡至少 3 格（含 o），每一格都是 W 的 fail-closed 形狀或本來就像值，就算一欄
+        return NO_LABEL_RULES.Wc && field === 'account' && findTerm(c.box.text, ACCOUNT_NAME_HEADERS) !== undefined && compact(c.box.text).length <= 12 &&
+          cells.length >= 2 && [o, ...cells].every((b) => colPlausible(field, b) || wcPattern(b) || (wCellShape(b.box.text) && alignedW(b) && !labelish(b)));
       };
       let wMemo: boolean | undefined;
       const wOn = (): boolean => (wMemo ??= wBase && wPeers()); // 只在需要時才算（便宜的判準先過）
@@ -869,6 +960,10 @@ export function explain(rawBoxes: readonly TextBox[], rawCtx: PageContext): { de
       const v33Cell = (b: Info) => /\d/.test(b.box.text) && !/\s/.test(b.box.text.trim());
       if (c.v33Label && (!v33Cell(o) || between.some((b) => !v33Cell(b)))) break;
       if (c.kLabel && !/^[\d*•●]{3,4}$/.test(o.box.text.normalize('NFKC').trim())) break;
+      // 第七輪：只因第七輪的詞才是欄頭（接送碼、Account、考生編號）：欄裡每一格都要通過該類的值限制
+      const k7 = c.label7;
+      // 欄裡明確不是值的格子（「—」、N/A、狀態詞）跳過：不遮，也不中斷欄位
+      if (k7 && (!r7Value(k7, o.box.text) || between.some((b) => !r7Value(k7, b.box.text) && !wNonValue(b.box.text)))) break;
       // H 只用在值的形狀判準強的欄位；密碼、其他個資欄的值判準太寬（任何單一詞都算），不放寬
       const hField = NO_LABEL_RULES.H && ['account', 'id', 'phone', 'email', 'card', 'birthday'].includes(field);
       let usedH = !plausibleValue(field, o) || between.some((b) => !plausibleValue(field, b));
@@ -881,20 +976,25 @@ export function explain(rawBoxes: readonly TextBox[], rawCtx: PageContext): { de
       const isOtherHeader = (r: Info) => headerRowSize >= 3 && !r.pattern && (r.box.text.match(/\d/g) ?? []).length < 3 &&
         all.some((q) => q !== r && q !== firstCell && q.r.y >= r.r.y + r.r.h - 2 && xOverlap(q.r, r.r) > 0 && sameRow(q, firstCell));
       const kvRight = rightOf(all, c, 8 * fpc).filter((r) => !isAnyLabel(r) && Math.abs(r.r.h - c.r.h) <= 0.5 * c.r.h);
-      if (kvRight.some((r) => !(hField && isOtherHeader(r)))) break;
+      // 第七輪：第七輪的欄頭（接送碼…）值的限制夠嚴，右鄰是另一個欄頭時同樣不當成鍵值標籤
+      const hOrK7 = hField || k7 !== undefined;
+      if (kvRight.some((r) => !(hOrK7 && isOtherHeader(r)))) break;
       if (kvRight.length > 0) usedH = true;
-      if (usedH && !hField) break;
+      if (usedH && !hOrK7) break;
       // 只靠 H 才接上的帳號欄（放寬了值或欄頭判準，或欄頭是 H 才重新成為標籤的雙語表頭）：含空白的格子
       // （表尾的「3,659 results」、說明列「資料更新時間 2026/10/08 02:00」）要本身符合格式型樣式才遮。H 關閉時本來就接得上的欄不受影響。
       if ((usedH || (NO_LABEL_RULES.H && isLabelOnlyWithH(c.box.text))) && field === 'account' && !o.pattern && /\s/.test(o.box.text.trim()) && !wCell(o)) break;
       if (field === 'name' && !looksLikeName(o.box.text)) break;
       // 同質欄：中間每一格也都要像同一種值（避免穿過別的區塊接到遠處的標籤）；W 另外接受 fail-closed 的格子和明確不是值的格子
-      if (between.some((b) => isAnyLabel(b) || !(colPlausible(field, b) || wCell(b) || wSkip(b)) || (field === 'name' && !looksLikeName(b.box.text)))) break;
+      if (between.some((b) => isAnyLabel(b) || !(colPlausible(field, b) || wCell(b) || wSkip(b) || wcPattern(b) || (k7 !== undefined && wNonValue(b.box.text))) || (field === 'name' && !looksLikeName(b.box.text)))) break;
       // 欄標題下方第一格要對齊（左緣、右緣或中心差 < 2 個字寬）
       const first = between[between.length - 1] ?? o;
       const tol = 2 * Math.max(c.box.fontPx, first.box.fontPx);
       if (Math.min(Math.abs(c.r.x - first.r.x), Math.abs(c.r.x + c.r.w - first.r.x - first.r.w), Math.abs(c.cx - first.cx)) > tol) break;
       if (decided.get(o.box.id)?.reason === KEEP_REASONS.TOLL_FREE_NUMBER) break;
+      // 第七輪 Y 的副作用修正：只有標點的格子（「—」「-」「…」）不是值。第七輪的欄頭（接送碼）變成標籤以後，
+      // 左邊的欄（車牌）不再因為「右鄰不是標籤」而中斷，欄裡的「—」會被當成值；圓點、星號（隱藏的密碼）不受影響
+      if (NO_LABEL_RULES.Y && !/[\p{L}\p{N}*•●○]/u.test(o.box.text)) break;
       mask(o, PII_FIELD_CATEGORY[field], PII_FIELD_REASON[field], 0.8);
       break;
     }
@@ -972,11 +1072,26 @@ export function explain(rawBoxes: readonly TextBox[], rawCtx: PageContext): { de
       return sameRow || stacked;
     });
   };
-  if (NO_LABEL_RULES.Bn) {
+  // 第七輪 Sn：學號、考生編號的形狀（115A44578、4115E5983、B10901234、s7194987）同樣要旁邊有人名。第一個字之後的 O／o、l／I 換回數字（B1O901234）。
+  const SN_SHAPE = /^(?:\d{3,4}[A-Z]\d{4,5}|[A-Z]\d{8}|[a-z]\d{6,8})$/;
+  const snFix = (t: string) => t.slice(0, 1) + t.slice(1).replace(/[Oo]/g, '0').replace(/[lI|]/g, '1');
+  if (NO_LABEL_RULES.Bn || NO_LABEL_RULES.Sn) {
     for (const i of all) {
       if (decided.get(i.box.id)?.action === 'mask') continue;
-      if (!/^[A-Z]{1,3}\d{4,5}$/.test(i.box.text.trim())) continue;
+      const t = i.box.text.trim();
+      const bn = NO_LABEL_RULES.Bn && /^[A-Z]{1,3}\d{4,5}$/.test(t);
+      const sn = NO_LABEL_RULES.Sn && SN_SHAPE.test(snFix(t.normalize('NFKC')));
+      if (!bn && !sn) continue;
       if (nearPersonName(i, 25, 3)) mask(i, 'account', REASON_CODES.ACCOUNT_SHAPE_NEAR_NAME, 0.6);
+    }
+  }
+  // 第七輪 Sn：時間開頭的事件紀錄裡的學生帳號（「09:39:02  s1428750 switched tab」「12:24:58  交卷 s7685127 score pending」）
+  if (NO_LABEL_RULES.Sn) {
+    for (const i of all) {
+      if (decided.get(i.box.id)?.action === 'mask') continue;
+      const t = i.box.text.normalize('NFKC');
+      if (!/^\s*(?:\d{4}[-/]\d{2}[-/]\d{2}[\sT]+)?\d{1,2}:\d{2}(?::\d{2})?\s/.test(t)) continue;
+      if (t.split(/\s+/).some((w) => /^[a-z]\d{6,8}$/.test(snFix(w.replace(/[.,;:)\]」"”'。，]+$/, ''))))) mask(i, 'account', REASON_CODES.ACCOUNT_PATTERN, 0.65);
     }
   }
 
@@ -1027,7 +1142,8 @@ export function explain(rawBoxes: readonly TextBox[], rawCtx: PageContext): { de
   //     第一個不像帳號的方框就是欄頭。strong 欄頭接受任何帳號名稱（userToken loose）；weak 欄頭（對象、Target、Badge）
   //     只接受明確的帳號形狀（帶點／底線、網域帳號、字母接數字）或人員代號（1–3 個大寫字母、可帶連字號、接 4–6 碼）。
   if (NO_LABEL_RULES.G) {
-    const codeShape = (t: string) => /^[A-Z]{1,3}-?\d{4,6}$/.test(t);
+    // 第七輪 Sn：學號形狀（4114E9560、115A44578、s7594214）也算人員代號
+    const codeShape = (t: string) => /^[A-Z]{1,3}-?\d{4,6}$/.test(t) || (NO_LABEL_RULES.Sn && SN_SHAPE.test(snFix(t)));
     const cellOk = (t: string, strong: boolean) => userToken(t, strong) || (!strong && userToken(t, true) && /[._\\\d]/.test(t)) || codeShape(t);
     /** 明確的帳號形狀（不靠 loose）：帶點／底線、網域帳號、人員代號。 */
     const strictCell = (t: string) => userToken(t, false) || codeShape(t) || (userToken(t, true) && /[._\\\d]/.test(t));
@@ -1040,7 +1156,12 @@ export function explain(rawBoxes: readonly TextBox[], rawCtx: PageContext): { de
     for (const o of all) {
       if (decided.get(o.box.id)?.action === 'mask' || o.placeholder) continue;
       const t = o.box.text.normalize('NFKC').trim();
-      if (!cellOk(t, true)) continue;
+      const vbCell = (x: string) => NO_LABEL_RULES.Vb && /^[A-Z]{1,3}-?\d{3}$/.test(x);
+      if (!cellOk(t, true) && !vbCell(t)) continue;
+      // 第七輪 Sn：只因學號形狀才算帳號格的格子（snExtra）只在 o 本身也是學號形狀時才可以穿過；
+      // 其他格子（MA1102 這種課程代碼）的結果和第六輪相同
+      const snExtra = (x: string) => NO_LABEL_RULES.Sn && SN_SHAPE.test(snFix(x));
+      const oSn = snExtra(t);
       const colAbove = all.filter((c) => c !== o && c.r.y + c.r.h <= o.r.y + 2 && xOverlap(c.r, o.r) > Math.min(8, 0.3 * Math.min(c.r.w, o.r.w))).sort((p, q) => q.r.y - p.r.y);
       let prev = o;
       let strictPeers = 0;
@@ -1048,16 +1169,148 @@ export function explain(rawBoxes: readonly TextBox[], rawCtx: PageContext): { de
         if (prev.r.y - (c.r.y + c.r.h) > 4 * Math.max(o.r.h, c.r.h)) break;
         prev = c;
         const ct = c.box.text.normalize('NFKC').trim();
-        if (cellOk(ct, true) && !isAnyLabel(c)) { if (strictCell(ct)) strictPeers++; continue; } // 同一欄的其他帳號格
+        if ((cellOk(ct, true) || vbCell(ct)) && !isAnyLabel(c) && (oSn || !snExtra(ct))) { if (strictCell(ct)) strictPeers++; continue; } // 同一欄的其他帳號格（Vb：訪客證代號）
+        if (snExtra(ct) && !oSn) break;
         if (c.compact.length > 16 || !headerOnly(ct)) break;
         const strong = findTerm(ct, USER_COLUMN_HEADERS_STRONG) !== undefined;
         const weak = !strong && findTerm(ct, USER_COLUMN_HEADERS_WEAK) !== undefined;
+        // 第七輪 Vb：訪客證、識別證欄的 3 碼代號（V-005、VB-012）
+        if (NO_LABEL_RULES.Vb && findTerm(ct, BADGE_COLUMN_HEADERS) !== undefined && /^[A-Z]{1,3}-?\d{3}$/.test(t)) { mask(o, 'account', REASON_CODES.ACCOUNT_PATTERN, 0.65); break; }
         // 純小寫字母（pcwu）只在同一欄另有明確帳號格時才算（避免把換行的一般英文字當帳號）
         const looseOnly = !strictCell(t);
         if (strong && cellOk(t, true) && (!looseOnly || strictPeers >= 1)) mask(o, 'account', REASON_CODES.ACCOUNT_PATTERN, 0.7);
         else if (weak && cellOk(t, false)) mask(o, 'account', REASON_CODES.ACCOUNT_PATTERN, 0.7);
         break;
       }
+    }
+  }
+
+  // 3i) 第七輪 R（指引 v3.4 第 1 條）：社區住戶的棟樓戶別 → account。
+  //     (a) 同框「戶別 A棟12F-3 已繳」「戶號:B-12F-3」「戶別A棟12F-3已繳」「Unit 12F-3」；(b) 標籤旁的值，以及標籤當欄頭時同一欄的值
+  //     （往下走，遇到別的標籤或連續 3 格不像戶別就停）；(c) 明確的戶別形狀（strong），整框或框裡的一段。
+  //     Rn：弱形狀（15F-3、D16-5、A1105）在 (a)(b) 之外，只在同框有人名（「19F-1 蔡小姐」），或同一欄已經有 2 格以上遮住的戶別，
+  //     或整欄 3 格以上都是「樓層F-戶」（15F-2、11F-6）時才遮。
+  const unitMasked = new Set<string>();
+  const unitMask = (i: Info, conf: number, span?: TextSpan) => {
+    if (decided.get(i.box.id)?.action === 'mask') return;
+    mask(i, 'account', REASON_CODES.RESIDENCE_UNIT, conf, undefined, span);
+    unitMasked.add(i.box.id);
+  };
+  const HONORIFIC = /^[\u4e00-\u9fff]{1,3}(?:先生|小姐|太太|女士|媽媽|爸爸|伯伯|阿姨|奶奶|爺爺|叔叔|阿伯|阿嬤|阿公|同學|老師)$/;
+  /** 「戶別＋人名」或「人名＋戶別」同框（Rn），回傳戶別的形狀。 */
+  const unitWithName = (t: string): 'strong' | 'weak' | undefined => {
+    const m = /^(\S{2,14})\s+(\S.{0,10})$/.exec(t.normalize('NFKC').trim());
+    if (!m) return undefined;
+    const [a, b] = [m[1] as string, (m[2] as string).trim()];
+    const ua = unitShape(a), ub = unitShape(b);
+    if (ua && (HONORIFIC.test(b) || looksLikeName(b))) return ua;
+    if (ub && (HONORIFIC.test(a) || looksLikeName(a))) return ub;
+    return undefined;
+  };
+  if (NO_LABEL_RULES.R) {
+    const enExact = (t: string) => UNIT_LABELS_EN_EXACT.includes(compact(t));
+    // 標籤詞要佔框的大部分（框比詞最多多 2 個字，例如「戶別：」「住戶 *」）：「住戶管理系統」這種標題不是標籤
+    const unitLabel = (i: Info): boolean => {
+      if (i.placeholder || i.compact.length === 0 || i.compact.length > 10 || /\d/.test(i.compact)) return false;
+      if (enExact(i.box.text)) return true;
+      const term = findTerm(i.box.text, UNIT_LABELS);
+      return term !== undefined && i.compact.length - term.length <= 2;
+    };
+    // 標籤旁或欄裡的值：戶別形狀、開頭就是戶別的短框（「B-12F-3 管理費」「E-10F-1 許佳品」）；「戶號」另外接受水電的用戶號碼
+    const unitValue = (v: Info, label: Info): boolean => {
+      if (v.placeholder) return false;
+      const t = v.box.text.normalize('NFKC').trim();
+      if (unitShape(t) || (t.length <= 24 && UNIT_LEAD.test(t) && unitShape(t.split(/\s+/)[0] as string) !== undefined)) return true;
+      return label.compact.includes('戶號') && /^[\d\s-]{6,20}$/.test(t) && (t.match(/\d/g) ?? []).length >= 6;
+    };
+    for (const i of all) {
+      if (decided.get(i.box.id)?.action === 'mask' || i.placeholder || i.compact.length === 0) continue;
+      const t = i.box.text.normalize('NFKC');
+      // (a) 同框：標籤在開頭（中文標籤可以直接黏著值），或英文標籤整個 token
+      const zh = UNIT_LABELS.find((term) => t.trimStart().startsWith(term));
+      const head = /^\s*(\S+?)[:：]?\s+(.+)$/.exec(t);
+      const rest = zh !== undefined ? t.trimStart().slice(zh.length) : head && enExact(head[1] as string) ? (head[2] as string) : undefined;
+      if (rest !== undefined && UNIT_LEAD.test(rest)) {
+        const lead = (UNIT_LEAD.exec(rest)?.[0] ?? '').replace(/^\s*[:：]?\s*/, '');
+        if (unitShape(lead)) { unitMask(i, 0.85, inlineValueSpan(i.box.text)); continue; }
+      }
+      // 句中的「戶別」「住戶」標籤後面接戶別（「已核對 戶別 B-12F-3」）
+      const mid = UNIT_LABELS.map((term) => t.indexOf(term) >= 0 ? t.slice(t.indexOf(term) + term.length) : undefined).find((r) => r !== undefined && UNIT_LEAD.test(r));
+      if (mid !== undefined && unitShape((UNIT_LEAD.exec(mid)?.[0] ?? '').replace(/^\s*[:：]?\s*/, ''))) { unitMask(i, 0.8); continue; }
+      // (c) 明確的戶別形狀：整框或框裡的一段
+      const sm = UNIT_STRONG_IN.exec(t);
+      if (sm && unitShape(sm[0]) === 'strong') { unitMask(i, 0.75); continue; }
+    }
+    // (b) 標籤旁、標籤當欄頭的一欄
+    for (const h of all) {
+      if (!unitLabel(h)) continue;
+      const v = valueFor(all, h, (c) => unitValue(c, h));
+      if (v && unitValue(v, h)) unitMask(v, 0.8);
+      const col = all.filter((o) => o !== h && o.r.y >= h.r.y + h.r.h - 2 && xOverlap(o.r, h.r) > Math.min(8, 0.3 * Math.min(o.r.w, h.r.w))).sort((p, q) => p.r.y - q.r.y);
+      let prevBottom = h.r.y + h.r.h;
+      let misses = 0;
+      for (const o of col.slice(0, 80)) {
+        if (o.r.y - prevBottom > 4 * Math.max(o.r.h, h.r.h)) break;
+        prevBottom = Math.max(prevBottom, o.r.y + o.r.h);
+        if (unitValue(o, h)) { unitMask(o, 0.75); misses = 0; continue; }
+        if (isAnyLabel(o) || unitLabel(o)) break;
+        if (++misses >= 3) break;
+      }
+    }
+  }
+  if (NO_LABEL_RULES.Rn) {
+    // (d) 弱形狀＋人名同框
+    for (const i of all) {
+      if (decided.get(i.box.id)?.action === 'mask' || i.placeholder) continue;
+      if (unitWithName(i.box.text)) unitMask(i, 0.65);
+    }
+    const weakCell = (i: Info) => !i.placeholder && decided.get(i.box.id)?.action !== 'mask' && (unitShape(i.box.text) !== undefined || unitWithName(i.box.text) !== undefined);
+    /** 同一欄（水平重疊、上下相鄰 ≤ 4 行高）的格子，o 的上方和下方各最多 20 格。 */
+    const columnOf = (o: Info): Info[] => {
+      const out: Info[] = [];
+      for (const dir of [-1, 1]) {
+        const cand = all.filter((q) => q !== o && xOverlap(q.r, o.r) > Math.min(8, 0.3 * Math.min(q.r.w, o.r.w)) && (dir < 0 ? q.r.y + q.r.h <= o.r.y + 2 : q.r.y >= o.r.y + o.r.h - 2)).sort((p, q) => dir * (p.r.y - q.r.y));
+        let edge = o;
+        for (const q of cand.slice(0, 20)) {
+          const gap = dir < 0 ? edge.r.y - (q.r.y + q.r.h) : q.r.y - (edge.r.y + edge.r.h);
+          if (gap > 4 * Math.max(o.r.h, q.r.h)) break;
+          out.push(q);
+          edge = q;
+        }
+      }
+      return out;
+    };
+    // (e) 同一欄已經有 2 格以上遮住的戶別
+    for (const o of all) {
+      if (!weakCell(o)) continue;
+      if (columnOf(o).filter((q) => unitMasked.has(q.box.id)).length >= 2) unitMask(o, 0.6);
+    }
+    // (f) 整欄 3 格以上都是「樓層F-戶」（15F-2、11F-6）
+    const floorUnit = (t: string) => /^[0-9lIO]{1,2}F[-‐–][0-9lIO]{1,2}$/.test(t.normalize('NFKC').trim()) && unitShape(t) === 'weak';
+    for (const o of all) {
+      if (!weakCell(o) || !floorUnit(o.box.text)) continue;
+      if (columnOf(o).filter((q) => floorUnit(q.box.text) || unitMasked.has(q.box.id)).length >= 2) unitMask(o, 0.6);
+    }
+  }
+
+  // 3j) 第七輪 Um（第六輪已知缺口第 3 項）：帳號和其他字同框，而且不是金額框（「wang_yt 交換器」「備註 tsai.jh」「Account wang_yt Admin」）。
+  //     只認明確的帳號形狀（logUserAccount：帶點或底線的帳號、網域帳號、Q 的逗號形狀）；金額框由第 5 步的 O 處理。
+  if (NO_LABEL_RULES.Um && NO_LABEL_RULES.U) {
+    for (const i of all) {
+      if (decided.has(i.box.id) || i.placeholder || i.amount || i.compact.length > 60) continue;
+      const ws = i.box.text.normalize('NFKC').split(/\s+/).filter(Boolean);
+      // OCR 吃掉所有空白（「Accountwang_ytAdmin」）：拿掉開頭的帳號標籤、在「小寫→大寫開頭的字」交界切開
+      const umPieces = (t: string): string[] => {
+        const pre = t.replace(/^(?:account|username|userid|user|login|帳號|使用者)[:：]?(?=[a-z])/i, '');
+        // 只在拿掉了開頭的帳號標籤時才切大小寫交界（OCR 把 l 讀成 I 的「queue.fIush」不切）
+        return pre === t ? [] : [pre, ...pre.split(/(?<=[a-z0-9])(?=[A-Z][a-z])/)];
+      };
+      const extra = ws.flatMap(umPieces);
+      if (ws.length < 2 && extra.length === 0) continue;
+      const toks = NO_LABEL_RULES.J ? [...ws, ...ws.flatMap((t) => gluedPieces(t)), ...extra] : [...ws, ...extra];
+      // 只看 token 本身的帳號形狀（userToken 的嚴格版本：帶點或底線、網域帳號、Q 的逗號形狀）；不用 logUserAccount 的句首規則
+      //（「Labor inspection已於…」的「inspection已」會被當成「帳號＋已」）
+      if (toks.some((t) => userToken(t, false))) mask(i, 'account', REASON_CODES.ACCOUNT_PATTERN, 0.65);
     }
   }
 
@@ -1068,7 +1321,7 @@ export function explain(rawBoxes: readonly TextBox[], rawCtx: PageContext): { de
       if (!i.formLabel) continue;
       const v = valueFor(all, i);
       // 第六輪：只因 I、K 才成立的標籤，值的限制同第 3 步（避免把旁邊的表頭格當成輸入值）
-      if (v && ((i.v33Label && !/\d/.test(v.box.text)) || (i.kLabel && !/^[\d*•●]{3,4}$/.test(v.box.text.normalize('NFKC').trim())))) continue;
+      if (v && ((i.v33Label && !/\d/.test(v.box.text)) || (i.kLabel && !/^[\d*•●]{3,4}$/.test(v.box.text.normalize('NFKC').trim())) || (i.label7 && !r7Value(i.label7, v.box.text)))) continue;
       if (v && !v.placeholder && !(v.compact.length <= 8 && findTerm(v.box.text, FORM_CUES) !== undefined)) mask(v, 'input_field', REASON_CODES.FORM_PAGE_INPUT, 0.8);
     }
     for (const field of ctx.knownInputFields ?? []) {
