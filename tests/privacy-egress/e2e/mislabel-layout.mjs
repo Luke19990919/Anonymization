@@ -40,13 +40,16 @@ export function mislabelItems(measure, page = 0) {
       ['收件人 ', '陳大文', ' 地址: ', '台北市中正區重慶南路一段一二二號三樓之五', true],
       ['Name ', 'John Smith', ' Note: ', 'please call back after six in the evening on weekdays, thank you', false],
     ];
-    const SHORT = [['姓名 ', '王小明', ' 備註: ', '無', false], ['戶別 ', '5F-3', ' 備註: ', '已繳', false], ['收件人 ', '陳大文', ' 地址: ', '台北市中正區', true], ['Name ', 'John Smith', ' Note: ', 'none', false]];
+    const SHORT = [['姓名 ', '王小明', ' 備註: ', '無', false], ['戶別 ', '5F-3', ' 備註: ', '已繳', false], ['收件人 ', '陳大文', ' 地址: ', '台北市中正區', true], ['Name ', 'John Smith', ' Note: ', 'none', false],
+      ['Name ', 'Iris Okafor', ' Note: ', 'none', false]]; // 核心 12-16：英文名不在常見名單裡
     const row = ([a, v, b, c, cRed], x, y) => ({ x, y, segs: [[a, false], [v, true], [b, false], [c, cRed]] });
     const out = [];
     LONG.forEach((r, i) => out.push(row(r, 40, 60 + i * 44)));
     SHORT.forEach((r, i) => out.push(row(r, 1200, 60 + i * 44)));
     // 同一頁放幾列沒有第二個標籤的對照（應該照常遮值）
     [['姓名 ', '林美華'], ['戶別 ', '7F-2'], ['Name ', 'Mary Lee']].forEach(([a, v], i) => out.push({ x: 40, y: 280 + i * 44, segs: [[a, false], [v, true]] }));
+    // 標籤和值黏在一起（PM 12-16 22:3x）：直接畫成沒有空白，不靠 OCR 吃空白。v8e 端到端：OCR 讀成「姓名林美華」時完全沒有候選（Lg 規則前的已知外露）
+    [['姓名', '林美華'], ['收件人', '陳大文'], ['聯絡人', '王小明'], ['姓名', '周子豪']].forEach(([a, v], i) => out.push({ x: 640, y: 280 + i * 44, segs: [[a, false], [v, true]] }));
     return out;
   }
   if (page === 3) {
