@@ -74,6 +74,10 @@ stage_pairs = [
     ("stage-text-muted", "stage-bg", T, "觀看區次要文字"),
     ("mask-fill", "stage-bg", 1.5, "遮罩可與黑底區分（參考值）"),
     ("stage-warning", "stage-bg", U, "畫面更新延遲：外框／圖示／徽章邊框"),
+    ("overlay-uncertain", "overlay-halo", U, "檢查結果圖：不確定框 / 深色外框"),
+    ("overlay-leak", "overlay-halo", U, "檢查結果圖：漏遮標記 / 深色外框"),
+    ("overlay-target", "overlay-halo", U, "檢查結果圖：可點選文字 hover／focus / 深色外框"),
+    ("overlay-tag-text", "overlay-halo", T, "檢查結果圖：編號標籤文字"),
     ("stage-text-muted", "stage-badge-bg-worst", T, "延遲說明內文 / 徽章底疊在全白影格上（最差情況）"),
 ]
 
