@@ -16,10 +16,13 @@
  *   7 左緣的好友清單和歷史／下載側欄（選用，USAB_PAGES=7）：PM 2026-12-17——(4) 要加左緣的種子（排除導覽列、清單、好友清單），門檻是左側誤遮不能增加。
  *     左欄上半是遊戲平台的好友清單（暱稱＋線上／離線／遊戲中，有的帶時間；使用者 12-17：好友暱稱不用遮），下半是瀏覽器的歷史和下載側欄（網站名＋時間）。
  *     暱稱都是虛構、不像真名也不像帳號；不放圖示和頭像。任何遮罩都算誤遮。
+ *   8 大量「標籤：值」的規格表（選用，USAB_PAGES=8）：核心 2026-12-17——Ns2 的 chain() 是 O(n³)，810 框的規格表 +5 秒／幀；hotfix 判定頁大多 18–160 框，看不出這種成本。
+ *     1080p 版照核心的建議（約 480 框）：8 欄 × 60 列，欄距 235 px，12 px 字、列距 16 px，左緣對齊（x 抖動 ±2 px）；每格「標籤：規格值NN」，標籤是第一個字為姓氏用字的一般詞。
+ *     沒有個資：任何遮罩都算誤遮；同時看這頁的 incomplete／fail-closed 比例和分析時間。
  * 第 5 頁（核心和 AI 科學家 2026-12-16，Lv 審查）：簡中的一般詞常以姓氏字開頭（钟表、叶子、陈列、黄金、马上、许多、顾客、陆续、钱包、纪录…），
  * Lv 加了簡體標籤和簡體姓氏之後，這類詞可能被當成人名遮掉。這頁沒有任何個資，所以任何遮罩都算誤遮；店名和商品全是虛構的。
  */
-export const USABILITY_PAGES = ['browser-chrome', 'search-results', 'game-store-web', 'settings', 'desktop-app', 'store-zh-hans', 'sidebar-recent', 'left-panels'];
+export const USABILITY_PAGES = ['browser-chrome', 'search-results', 'game-store-web', 'settings', 'desktop-app', 'store-zh-hans', 'sidebar-recent', 'left-panels', 'spec-table'];
 
 export function usabilityDraw(g, W, H, pg) {
   let chars = 0;
@@ -280,6 +283,16 @@ const avatar = (x, y, s, seed) => {
     text('冬季活動開跑', 380, 40, 28, ink, 700); text('限時任務與新服裝，至 1 月 5 日止。', 380, 88, 16, dim);
     for (let i = 0; i < 3; i++) thumb(380 + i * 420, 140, 400, 220, 180 + i, false);
     [['活動任務', '每日登入領取獎勵，完成三項任務可兌換限定外觀。'], ['更新內容', '修正存檔問題，並改善大地圖效能。'], ['常見問題', '活動期間伺服器維護時間不變。']].forEach(([h, b], i) => { const y = 400 + i * 90; text(h, 380, y, 18, ink, 700); text(b, 380, y + 32, 15, dim); });
+    return chars;
+  }
+  if (pg === 8) {
+    // 規格表：8 欄 × 60 列＝480 框「標籤：規格值NN」（核心 12-17 的 Ns2 成本版型，1080p 版約 480 框）。標籤輪流用姓氏開頭的一般詞，沒有個資
+    const ink = '#1f2328', LAB = ['高度', '方向', '顏色', '溫度', '江南', '金色', '白色', '方案', '黃金', '林地', '陳列', '張貼', '周邊'];
+    pageBg('#ffffff');
+    for (let c = 0; c < 8; c++) for (let r = 0; r < 60; r++) {
+      const k = c * 60 + r, jx = ((k * 7) % 5) - 2;
+      text(`${LAB[k % LAB.length]}：規格值${10 + ((k * 37) % 90)}`, 40 + c * 235 + jx, 20 + r * 16, 12, ink);
+    }
     return chars;
   }
   // 第 4 頁：原生桌面程式（沒有瀏覽器框）：自訂標題列、左側欄、大張主視覺加疊字
