@@ -37,7 +37,7 @@
  *   分組計數（MIS_P5_GROUPS）：na（帳號標頭＋已知 App 合併標頭＋人名＋時間同框，已知 App 以純文字出現：PM 核准的例外）、naSplit（分開的標頭）、unknownApp（虛構 App，hotfix (4)）、keepInk（貼文內文，被遮算誤遮）、chatPreview（只計數）。
  * 第 6 頁（page = 6，PM 2026-12-17，hotfix Ls；選用：MIS_PAGES=6，預設輪播 0–4 不含）：OCR 把繁體姓氏讀成簡體（前端 dev：正式路徑 8 框漏遮）。
  *   繁體頁面裡直接用簡體姓氏字呈現（模擬 OCR 的輸出），放在句子或版型裡：「X：訊息」「X · 時間」「與X看診」「X已讀」「X先生您好」「負責人 X」「X 10:32」「已轉帳給X」。
- *   分組計數（MIS_P6_GROUPS）：simpName（Ls 的門檻，main 上預期漏）、simpCtl（單獨一框，main 就會遮，當對照）。名字都是虛構的。
+ *   分組計數（MIS_P6_GROUPS）：simpName（Ls 的門檻，main 上預期漏）、simpCtl（單獨一框，main 就會遮，當對照）、tradEmb（同樣的句子、姓氏是繁體：hotfix Lb）。名字都是虛構的。
  * strict-e2e.mjs 的 mislabel 情境每 5 秒換一頁（預設 0–4 五頁輪流）；預檢六頁都跑。
  */
 /** 第 5 頁的分組（PM 裁定 2026-12-17）：strict-e2e.mjs 依紅色片段的文字分組計數（各組的紅色文字不能重複）。
@@ -47,6 +47,7 @@
 export const MIS_P6_GROUPS = {
   simpName: ['钟佳蓉', '叶建宏', '许雅婷', '谢宗翰', '吴俊賢', '杨淑惠', '陈冠廷', '刘佩君'],
   simpCtl: ['黄怡君', '罗美玲'],
+  tradEmb: ['劉佩君', '許雅婷', '謝宗翰', '吳俊賢', '楊淑惠', '鍾佳蓉'], // 繁體對照（AI 科學家 12-17：「已轉帳給劉佩君」連繁體也漏 → hotfix Lb）：同樣的句子和版型，姓氏是繁體
 };
 export const MIS_P5_GROUPS = {
   na: ['wei.447', 'mike.77', 'chen.0912', '張家豪', '黃俊傑', 'Mary Lee', '吳淑芬',
@@ -81,6 +82,10 @@ export function mislabelItems(measure, page = 0) {
     // 對照：單獨一框的簡體姓氏人名（現在就會遮）
     out.push({ x: 1100, y: 130, segs: [['黄怡君', R]] }); out.push({ x: 1100, y: 186, segs: [['罗美玲', R]] });
     out.push({ x: 1100, y: 260, segs: [['如有疑問請洽客服專線，服務時間為平日上午九點至下午六點。', I]] });
+    // 繁體對照（tradEmb）：同樣的句子和版型、姓氏是繁體（AI 科學家 12-17：「已轉帳給劉佩君」在 main 上連繁體也漏，hotfix Lb）
+    [[['已轉帳給', I], ['劉佩君', R], ['，請確認是否收到', I]], [['預約：與', I], ['許雅婷', R], ['看診（下午 2:30）', I]], [['謝宗翰', R], ['已讀', I]],
+      [['吳俊賢', R], ['先生您好，您的包裹已送達管理室。', I]], [['負責人 ', I], ['楊淑惠', R]], [['鍾佳蓉', R], ['：明天見，記得帶資料', I]]]
+      .forEach((segs, i) => out.push({ x: 1100, y: 330 + i * 56, segs }));
     return out;
   }
   if (page === 5) {
