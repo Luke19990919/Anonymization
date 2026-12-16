@@ -360,6 +360,13 @@ html {
   gap: var(--space-3);
 }
 
+/* 提示的空位（#selfcheck-alert-slot、#select-alert-slot）沒有內容時不佔版面，
+ * 否則 flex 的 gap 會在空位兩側各算一次，按鈕和上方內容之間變成兩倍間距（v8.1 S2 截圖審查）。
+ * 這兩個空位本身不是 live region（提示自帶 role），隱藏不影響朗讀。 */
+[id$="-alert-slot"]:empty {
+  display: none;
+}
+
 @media (max-width: 40rem) {
   .topbar,
   .banner {
