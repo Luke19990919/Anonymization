@@ -883,7 +883,7 @@ function notifCard(all: Info[], seed: Info, isMeta: (i: Info) => boolean, colGap
     // 標頭列：與種子同一列、水平 320px 內的方框（App 名稱、時間、網域）
     const header = all.filter((o) => sameRow(seed, o) && Math.abs(o.cx - seed.cx) <= 320);
     // 表格中的時間欄（上下對齊還有其他時間）不是通知標頭；通知標頭最多 3 個方框
-    const timeColumn = all.some((o) => o !== seed && isMeta(o) && Math.abs(o.r.x - seed.r.x) < 10 && Math.abs(o.cy - seed.cy) < colGap * seed.r.h);
+    const timeColumn = all.some((o) => o !== seed && Math.abs(o.r.x - seed.r.x) < 10 && Math.abs(o.cy - seed.cy) < colGap * seed.r.h && isMeta(o));
     if (timeColumn || header.length > 3) return undefined;
     const x0 = Math.min(...header.map((o) => o.r.x));
     const headerBottom = Math.max(...header.map((o) => o.r.y + o.r.h));
@@ -923,12 +923,13 @@ function detectNotificationsNh(all: Info[], ctx: PageContext, out: Map<string, '
   // 右側、下方（和原本一樣），加上左上角（核心 12-17：四個角落；頂端 3% 是選單列）
   // 只用右側和下方（核心 12-17 審查、PM 裁定：左上角會把側欄網域下面的導覽列整排遮掉，移到 (4) 搭配排除條件）
   const corner = (i: Info): boolean => (i.r.x >= 0.55 * W && i.r.y >= 0.03 * H) || i.r.y >= 0.6 * H;
-  const metaNh = (i: Info): boolean => isNotifMeta(i) || isMergedHeaderNh(i);
+  const metaMemo = new Map<Info, boolean>();
+  const metaNh = (i: Info): boolean => { let v = metaMemo.get(i); if (v === undefined) { v = isNotifMeta(i) || isMergedHeaderNh(i); metaMemo.set(i, v); } return v; };
   for (const seed of all) {
     // 種子：合併標頭，或原本的 meta 標頭（卡片被 4 行內的另一張卡片標頭當成時間欄而沒成立的，在這裡用 2.5 行再試一次）。
     // 後者要同時有 App 名稱或網域和時間（「LINE · 2分鐘前」）：只有時間的框（動態、聊天清單的「剛剛」「44 分鐘前」）、
     // 只有網域形狀的框（表格裡的使用者名稱 chen.mx）不重試
-    if (out.has(seed.box.id) || extra.has(seed.box.id) || seed.compact.length > 24 || !(isMergedHeaderNh(seed) || (isNotifMeta(seed) && hasTimeNh(seed) && hasAppNh(seed))) || !corner(seed)) continue;
+    if (out.has(seed.box.id) || extra.has(seed.box.id) || seed.compact.length > 24 || !corner(seed) || !(isMergedHeaderNh(seed) || (isNotifMeta(seed) && hasTimeNh(seed) && hasAppNh(seed)))) continue;
     // 疊放的通知卡片（標頭間隔約 4 行）不算時間欄：只看 2.5 行內上下對齊的標頭
     const card = notifCard(all, seed, metaNh, 2.5);
     if (!card) continue;
