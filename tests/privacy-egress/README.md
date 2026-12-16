@@ -74,6 +74,12 @@ pnpm --filter privacy-egress e2e -- --base http://127.0.0.1:4190 --scenario misl
 **scroll／split／flood 也有探針層逐幀判定（PM 2026-12-16）**：harness 記下每個 tick 畫的紅色片段（`__qaRedLog`），每一幀取擷取時間**之前**畫的最近 3 個 tick 當候選。選 tick（PM／核心 2026-12-16）：每個畫出的字只和「字中心所在的框」配對，而且那個框的文字要含這個字，不含就跳過、不改配別的框；整幀框都沒有文字時改用幾何（字完整落在框內），這類幀列在 `allBlankFrames`。分數相近（差 ≤ max(1, 5%)）而且精度相差 < 2 px → 取漏最多（往嚴格判）。**防呆**：配對 ≥ 3 但沒有任何 tick 的精度 < 3 px（框和畫面對不上）→ `unalignedFrames` → invalid。`alignment` 報正常幀和 (b) 幀的對位分布。盲點：位移剛好是捲動步長整數倍時可能被當成較舊的 tick，要和 mislabel（靜態頁）、`releasedRedCheck` 一起看。仍有紅色片段沒完全落在遮罩內 → `probeMisses.misses > 0` → FAIL。沒有確認期豁免，換頁或捲動的第一幀也算。
 **號碼證據（PM 2026-12-16）**：詞會在相鄰 tick 重複，號碼不會。分數相近（上面的 tie）時，如果某個候選「框文字含其號碼數字」的紅段比其他候選多，就用號碼判定是哪個 tick（`ambiguousResolvedByNumber`）；沒有號碼可當證據（整幀無文字、rec 沒跑完、號碼相同）時維持原本取漏最多的保守做法。漏遮的幀會在 `missDetail` 列出選中的 tick、候選、是否由號碼判定、片段位置上的框文字，以及該幀的 frameOutcome／incomplete／mode（full／incremental）；完整的框與遮罩用 `QA_RAW` 保存。2026-12-16 flood 的兩次「漏遮」是舊版選 tick 規則（定案前的副本）把相鄰 tick 的號碼位置當成漏，用遮罩形狀對照確認畫面是下一個 tick；判定漏遮一律用 repo 這份 harness。
 
+**多塊遮罩（v8.1 contracts v0.10 聯集合併，PM 2026-12-16）**：
+- 所有覆蓋判定都是「逐點對所有遮罩取 any」，也就是聯集，同一個框被拆成好幾塊也不會被判成沒蓋住。
+- 探針層的取樣間隔是 2–3 px，可能跳過多塊之間 1–2 px 的接縫。所以 redLogMisses、mislabel 探針和 geometry 都會再用 `spot-core.mjs` 的 `pxUncovered` 做一次精確判定：內縮區域的每個像素中心都要在遮罩聯集內。只被精確判定抓到的另外計數（`seamOnlySegs`、`seamOnlyBoxes`），而且算進漏遮。
+- 反鋸齒的半覆蓋接縫（小數座標）不在這個判定範圍內，由 app 的整數矩形規則保證。
+- 框數一律用 `boxes`（det 框）。遮罩的 sourceBoxIds 在 v0.10 會重複出現，各理由的面積加總會大於總面積，總面積用聯集算。
+
 **前端診斷輸出（2026-12-16，預設關閉，只做診斷、不影響判定）**：
 - `META_DUMP=<scratch 目錄>`：每個情境寫 `${scenario}-meta-run${n}.jsonl`（每幀一列：capturedAt、mode、遮罩的 rect／reasons，以及逐框 src、w、h、ar、conf、pUb；不含文字、不含影格），以及 `${scenario}-perf-run${n}.json`（`__anonPerf` 每一筆，含探針欄位 rec、sfb、md、i81、om、ud、recBudgetMs，有的話）。
 - mislabel 在 `META_DUMP` 時另外輸出 `probeMissesVariants`：同一套 mislabel 判定，遮罩換成探針帶出的變體（`omv.s1`、`s12a`、`s12b`、`spanEst`），每個變體列前 5 個漏遮例子（頁、片段長度、位置、未遮取樣點、重疊的框、segRect、variantRects）。`spanEst` 要等 F1 進 repo、探針帶出 `omv.spanEst` 才有意義。
