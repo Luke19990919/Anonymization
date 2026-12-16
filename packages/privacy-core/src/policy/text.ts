@@ -845,6 +845,7 @@ export const NO_LABEL_RULES: {
   Lg: boolean;
   Lv: boolean;
   Nh: boolean;
+  Cp: boolean;
 } = {
   A: true, C: true, D: true,
   // 第四輪候選（§K）：P 句中保單代號、E 多一個空白的號碼、F 使用者代號、Bn 窄化版形狀 B（旁邊有人名才遮，在 classify.ts）
@@ -913,6 +914,9 @@ export const NO_LABEL_RULES: {
   // (2) 帳號或人名和時間同框（「chen.0912 · 下午 3:12」「王小明 · 2小時前」）、最後仍是 keep 的框整框遮；
   // (3) 合併標頭「App 或網域＋時間片語」（「LINE · 下午 3:12」「Mail · 5 min ago」）另外當種子，卡片裡仍是 keep 的框遮成通知內文
   Nh: true,
+  // v8e hotfix Cp（PM 12-17，只加遮，整框）：聊天預覽「人名：訊息」（「林志豪:報告我已經上傳到雲端了」「Kevin Wu: On my way」），
+  // 冒號前面是人名形狀、最後仍是 keep 的框整框遮；冒號前面是標籤詞、常用詞的不算
+  Cp: true,
 };
 /** 舊開關：只控制 C（連字號版本）。 */
 export function setNoLabelIdHyphen(v: boolean): void { NO_LABEL_RULES.C = v; }
