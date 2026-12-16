@@ -57,7 +57,7 @@ import {
 } from './lexicon.js';
 import * as LEXICON from './lexicon.js';
 import { KEEP_REASONS, REASON_CODES } from './reasons.js';
-import { urlSensitive, urlOneTimeOnly, vinRunValue, vinRunLoose, vinStandalone, memberIdValue, withNormCache, NO_LABEL_RULES, unitShape, UNIT_STRONG_IN, UNIT_LEAD, pickupCodeValue, userToken, logUserAccount, gluedPieces, shortDigitsValue, isLabelOnlyWithH, compact, containsEmbeddedName, containsSecret, detectPattern, detectPatternWide, looksLikeAddress, looksLikeName, findTerm, PLATE_RE, fuzzyFindTerm, isNumericLike, lower, parseAmount, type AmountParse, type PatternHit } from './text.js';
+import { urlSensitive, standaloneUsername, urlOneTimeOnly, vinRunValue, vinRunLoose, vinStandalone, memberIdValue, withNormCache, NO_LABEL_RULES, unitShape, UNIT_STRONG_IN, UNIT_LEAD, pickupCodeValue, userToken, logUserAccount, gluedPieces, shortDigitsValue, isLabelOnlyWithH, compact, containsEmbeddedName, containsSecret, detectPattern, detectPatternWide, looksLikeAddress, looksLikeName, findTerm, PLATE_RE, fuzzyFindTerm, isNumericLike, lower, parseAmount, type AmountParse, type PatternHit } from './text.js';
 
 export type AmountSemantic = 'balance' | 'other_amount' | 'unknown';
 
@@ -733,6 +733,88 @@ function isDomain(t: string): boolean {
   return /^(?!https?:)[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(t) && !/^\d+(\.\d+)+$/.test(t);
 }
 
+/** v8e hotfix Nh(3)：時鐘時間（「下午3:12」「10:32」「3:12pm」）。NOTIF_TIME_RE 是對 compact 後的字比，compact 會拿掉「:」，時鐘的分支比不到。 */
+const NOTIF_CLOCK_RE = /^(?:上午|下午|am|pm)?\d{1,2}:\d{2}(?:am|pm)?$/;
+/** v8e hotfix Nh(3)：把時間片語接成一個 token（「下午 3:12」「3:12 pm」「2 分鐘前」「5 min ago」）。 */
+function joinTimePhrases(l: string): string {
+  return l
+    .replace(/(上午|下午|\bam|\bpm)\s+(?=\d{1,2}:\d{2})/gi, '$1')
+    .replace(/(\d{1,2}:\d{2})\s+(am|pm)\b/gi, '$1$2')
+    .replace(/(\d{1,2})\s*(分鐘|分|小時|mins?|hrs?|[mh])\s*(前|ago)/gi, '$1$2$3');
+}
+function notifTokensNh(i: Info): string[] {
+  return joinTimePhrases(i.lower).split(/[\s·•・|｜,，、]+/).filter(Boolean);
+}
+/** 尾端的時間片語（「下午 3:12」「10:32」「2 分鐘前」「5m」「剛剛」「now」）。英文字的時間前面不能接英文字母（「know」不是 now）。 */
+const NH_TIME_AT_END: readonly RegExp[] = [
+  /(?:上午|下午|\bam|\bpm)\s?\d{1,2}:\d{2}$/i,
+  /(?<![\d:])\d{1,2}:\d{2}(?:\s?(?:am|pm))?$/i,
+  /(?<!\d)\d{1,2}\s?(?:分鐘|分|小時|mins?|hrs?|[mh])\s?(?:前|ago)?$/i,
+  /(?:現在|剛剛|昨天)$/,
+  /(?<![a-z])(?:just\s?now|now|yesterday)$/i,
+];
+/**
+ * v8e hotfix Nh：把框切成「名稱部分」和尾端的時間片語。真實 OCR 會把分隔的「·」讀成「.」、吃掉空白
+ *（QA 12-17 第 5 頁：「LINE.2分鐘前」「許志明10:32」「tsaijh5·5分鐘前」「wei.447· now」），所以從時間片語的位置切，
+ * 名稱部分再用空白和「·•・|｜,，、」切 token（不用「.」切：帳號 wei.447、網域 mail.google.com 裡有點）。
+ */
+function timeTailNh(i: Info): { head: string[]; time: string } | undefined {
+  const t = i.box.text.normalize('NFKC').trim();
+  for (const re of NH_TIME_AT_END) {
+    const m = re.exec(t);
+    if (!m) continue;
+    const head = t.slice(0, m.index).replace(/[\s·•・.|｜,，、:：-]+$/, '').trim();
+    return { head: head.split(/[\s·•・|｜,，、]+/).filter(Boolean), time: m[0] };
+  }
+  return undefined;
+}
+function isNotifTimeNh(t: string): boolean {
+  const l = t.toLowerCase();
+  return NOTIF_TIME_RE.test(compact(l)) || NOTIF_CLOCK_RE.test(l.replace(/[.,;)\]」]+$/, ''));
+}
+/** v8e hotfix Nh(1)(2)：token 是帳號（和單獨一框遮 ACCOUNT_PATTERN 的 standaloneUsername 同一個判斷；版本號 v1.2.3 不算）。 */
+function isAccountTokenNh(t: string): boolean {
+  const v = t.replace(/[.,;:)\]」"”'。，]+$/, '');
+  return standaloneUsername(v) && !/^v\d+(?:\.\d+)+$/.test(v);
+}
+function hasAccountToken(i: Info): boolean {
+  return NO_LABEL_RULES.Nh && (notifTokensNh(i).some(isAccountTokenNh) || (timeTailNh(i)?.head.some(isAccountTokenNh) ?? false));
+}
+/** v8e hotfix Nh(3)：合併標頭「App 名稱或網域＋時間片語」（原本的 isNotifMeta 不收的才算；isNotifMeta 本身不動）。 */
+/** v8e hotfix Nh(2)：2 字的姓氏開頭常用詞（v8.1 Nw 的常用詞表的 2 字部分，PM 12-17：「陳列 · 10:32」這類不當人名）。 */
+/** 核心 12-17 審查（PM 裁定）：姓氏開頭的 2 字自然詞、3 字常用詞（「楊柳 · 昨天」「馬克杯 2分鐘前」不是人名）。 */
+const NH_COMMON_EXTRA = new Set(['楊柳', '林立', '江河', '白雲', '白雪', '江山', '黃河', '高山', '林木', '石油', '金色', '白色', '藍天', '馬克杯', '馬拉松', '馬鈴薯', '高爾夫', '高跟鞋', '白開水', '白蘭地', '葉黃素', '金字塔', '周年慶', '方便麵', '程式碼', '黃金葛']);
+const NH_COMMON_2 = new Set(['陳列', '陳述', '陳設', '陳舊', '林業', '林地', '林蔭', '黃色', '黃昏', '黃油', '黃瓜', '黃豆', '張貼', '張開', '張力', '李子', '劉海', '楊梅', '楊桃', '許願', '許多', '許久', '謝謝', '謝絕', '謝意', '洪水', '賴床', '周邊', '周期', '周到', '周圍', '徐徐', '葉子', '葉片', '莊園', '莊嚴', '何處', '何必', '蕭條', '羅盤', '羅列', '羅馬', '高手', '高溫', '高度', '高速', '高價', '高端', '高效', '高中', '簡單', '簡介', '簡訊', '簡體', '簡報', '簡約', '簡易', '簡稱', '簡歷', '方法', '方便', '方向', '方面', '方塊', '方形', '方針', '宋體', '古典', '古代', '古城', '古董', '古早', '程度', '程序', '溫馨', '溫暖', '溫柔', '溫泉', '溫和', '温馨', '温暖', '温柔', '温泉', '温和', '顏色', '顏值', '紀律', '施行', '梁柱', '沈默', '沈重', '游泳', '游客', '胡椒', '胡說', '石頭', '石材', '田野', '白天', '白菜', '白酒', '白銀', '白板', '鍾愛', '鍾情', '孫子', '馬桶', '馬路', '馬達', '藍牙', '藍莓', '連接', '連續', '連線', '連鎖', '連假', '歐洲', '歐美', '湯圓', '湯品', '湯麵', '湯底']);
+/** v8e hotfix Nh(2)：標頭裡的人名 token。中文收 2 字（不在上面的常用詞表）、3 字、複姓開頭的 3–4 字；
+ *  4 字單姓樣式常是標題（王者榮耀），不收。英文照 looksLikeName。 */
+const NH_COMPOUND_SURNAME_RE = /^(?:歐陽|欧阳|司馬|司马|諸葛|诸葛|上官|東方|东方|皇甫|尉遲|尉迟|公孫|公孙|慕容|長孫|长孙|夏侯|范姜|張簡|张简|司徒|西門|西门|令狐|宇文|端木|南宮|南宫)/;
+function nameTokenNh(tok: string): boolean {
+  const t = tok.normalize('NFKC').trim();
+  if (!looksLikeName(t)) return false;
+  if (!/^[\u4e00-\u9fff○〇Ｏ*＊]+$/.test(t)) return true;
+  const n = [...t].length;
+  if (NH_COMMON_EXTRA.has(t)) return false;
+  return (n === 2 && !NH_COMMON_2.has(t)) || n === 3 || (NH_COMPOUND_SURNAME_RE.test(t) && n >= 3 && n <= 4);
+}
+const nhApp = (t: string): boolean => NOTIF_APP_NAMES.includes(compact(t)) || (!/^[\d.]+$/.test(t) && isDomain(t.toLowerCase()));
+function hasAppNh(i: Info): boolean {
+  return notifTokensNh(i).some(nhApp) || (timeTailNh(i)?.head.some(nhApp) ?? false);
+}
+function hasTimeNh(i: Info): boolean {
+  return notifTokensNh(i).some(isNotifTimeNh) || timeTailNh(i) !== undefined;
+}
+function isMergedHeaderNh(i: Info): boolean {
+  if (!NO_LABEL_RULES.Nh || i.compact.length > 24 || isNotifMeta(i)) return false;
+  // 純數字的點分 token（8471.50.00、1.2.3、192.168.0.1）不算網域（PM 12-17：第 0 頁 HS 稅則表）
+  const app = nhApp;
+  // 尾端是時間片語、前面的 token 都是 App 名稱或網域（「LINE.2分鐘前」「Slack·下午4:05」）
+  const tail = timeTailNh(i);
+  if (tail && tail.head.length > 0 && tail.head.every((t) => compact(t) === '' || app(t)) && tail.head.some(app)) return true;
+  const tokens = notifTokensNh(i);
+  if (tokens.length < 2) return false;
+  return tokens.every((t) => compact(t) === '' || isNotifTimeNh(t) || app(t)) && tokens.some(isNotifTimeNh) && tokens.some(app);
+}
+
 function isNotifMeta(i: Info): boolean {
   const tokens = i.lower.split(/[\s·•|,，、]+/).filter(Boolean);
   if (tokens.length === 0) return false;
@@ -773,11 +855,22 @@ function detectNotifications(all: Info[], ctx: PageContext): Map<string, 'text' 
   const seeds = all.filter(seedOk);
   for (const seed of seeds) {
     if (out.has(seed.box.id)) continue;
+    const card = notifCard(all, seed, isNotifMeta);
+    if (!card) continue;
+    const { header, body } = card;
+    for (const m of header) out.set(m.box.id, isNotifMeta(m) ? 'meta' : 'text');
+    for (const m of body) out.set(m.box.id, 'text');
+  }
+  return out;
+}
+
+/** 種子所在的通知卡片：標頭列（同一列、水平 320px 內）＋下方左緣對齊的內文（最多 4 行）。不像卡片時回傳 undefined。 */
+function notifCard(all: Info[], seed: Info, isMeta: (i: Info) => boolean, colGap = 4): { header: Info[]; body: Info[] } | undefined {
     // 標頭列：與種子同一列、水平 320px 內的方框（App 名稱、時間、網域）
     const header = all.filter((o) => sameRow(seed, o) && Math.abs(o.cx - seed.cx) <= 320);
     // 表格中的時間欄（上下對齊還有其他時間）不是通知標頭；通知標頭最多 3 個方框
-    const timeColumn = all.some((o) => o !== seed && isNotifMeta(o) && Math.abs(o.r.x - seed.r.x) < 10 && Math.abs(o.cy - seed.cy) < 4 * seed.r.h);
-    if (timeColumn || header.length > 3) continue;
+    const timeColumn = all.some((o) => o !== seed && isMeta(o) && Math.abs(o.r.x - seed.r.x) < 10 && Math.abs(o.cy - seed.cy) < colGap * seed.r.h);
+    if (timeColumn || header.length > 3) return undefined;
     const x0 = Math.min(...header.map((o) => o.r.x));
     const headerBottom = Math.max(...header.map((o) => o.r.y + o.r.h));
     // 內文：在標頭下方、與標頭左緣對齊（±14px）的連續行，最多 4 行，行距不超過一個行高
@@ -795,14 +888,40 @@ function detectNotifications(all: Info[], ctx: PageContext): Map<string, 'text' 
       bottomEdge = Math.max(...row.map((o) => o.r.y + o.r.h));
     }
     const bodyText = body.filter((m) => !isNotifMeta(m) || true);
-    if (bodyText.length === 0) continue;
+    if (bodyText.length === 0) return undefined;
     // 通知卡片很小：內文行數多於 4 或寬度過大的不是通知（避免吸入頁面表格）
     const width = Math.max(...[...header, ...body].map((o) => o.r.x + o.r.w)) - Math.min(...[...header, ...body].map((o) => o.r.x));
-    if (width > 560) continue;
-    for (const m of header) out.set(m.box.id, isNotifMeta(m) ? 'meta' : 'text');
-    for (const m of body) out.set(m.box.id, 'text');
+    if (width > 560) return undefined;
+    return { header, body };
+}
+
+/**
+ * v8e hotfix Nh(3)（PM 12-17，只加遮）：合併標頭「App 或網域＋時間片語」（「LINE · 下午 3:12」「Slack · 10:32」「Mail · 5 min ago」
+ * 「wei.447 · 2 分鐘前」）當種子，位置和卡片形狀的條件和原本一樣（右側或下方）。原本的通知偵測（isNotifMeta、種子、分群、timeColumn）
+ * 一字不動；這裡找到的卡片框（已經在原本通知裡的除外）只回傳 id，最後只對仍是 keep 的框加遮，所以不會讓任何框從遮變不遮、也不改已遮框的理由。
+ * 標頭本身是 App 或網域加時間時不遮（和原本的 NOTIF_META 一樣）；有帳號 token 的標頭照 Nh(1) 遮。
+ */
+function detectNotificationsNh(all: Info[], ctx: PageContext, out: Map<string, 'text' | 'meta'>): Set<string> {
+  const extra = new Set<string>();
+  if (!NO_LABEL_RULES.Nh) return extra;
+  const W = ctx.frameWidth;
+  const H = ctx.frameHeight;
+  // 右側、下方（和原本一樣），加上左上角（核心 12-17：四個角落；頂端 3% 是選單列）
+  // 只用右側和下方（核心 12-17 審查、PM 裁定：左上角會把側欄網域下面的導覽列整排遮掉，移到 (4) 搭配排除條件）
+  const corner = (i: Info): boolean => (i.r.x >= 0.55 * W && i.r.y >= 0.03 * H) || i.r.y >= 0.6 * H;
+  const metaNh = (i: Info): boolean => isNotifMeta(i) || isMergedHeaderNh(i);
+  for (const seed of all) {
+    // 種子：合併標頭，或原本的 meta 標頭（卡片被 4 行內的另一張卡片標頭當成時間欄而沒成立的，在這裡用 2.5 行再試一次）。
+    // 後者要同時有 App 名稱或網域和時間（「LINE · 2分鐘前」）：只有時間的框（動態、聊天清單的「剛剛」「44 分鐘前」）、
+    // 只有網域形狀的框（表格裡的使用者名稱 chen.mx）不重試
+    if (out.has(seed.box.id) || extra.has(seed.box.id) || seed.compact.length > 24 || !(isMergedHeaderNh(seed) || (isNotifMeta(seed) && hasTimeNh(seed) && hasAppNh(seed))) || !corner(seed)) continue;
+    // 疊放的通知卡片（標頭間隔約 4 行）不算時間欄：只看 2.5 行內上下對齊的標頭
+    const card = notifCard(all, seed, metaNh, 2.5);
+    if (!card) continue;
+    for (const m of card.header) if (!out.has(m.box.id) && (!metaNh(m) || hasAccountToken(m))) extra.add(m.box.id);
+    for (const m of card.body) if (!out.has(m.box.id)) extra.add(m.box.id);
   }
-  return out;
+  return extra;
 }
 
 // ---------------- 個資填寫頁 ----------------
@@ -1702,6 +1821,37 @@ function explainPage(rawBoxes: readonly TextBox[], rawCtx: PageContext): { decis
       if (isPlaceholder(i.box.text) || isExamplePlaceholder(i.box.text)) continue;
       const f = lgGluedValue(i.box.text);
       if (f) decided.set(i.box.id, { boxId: i.box.id, action: 'mask', category: PII_FIELD_CATEGORY[f], reason: PII_FIELD_REASON[f], confidence: 0.8 });
+    }
+  }
+  // v8e hotfix Nh（PM 12-17，只加遮）：以下只改仍是 keep 的框，整框遮、不給 span；已遮的框不動（和 Lg 一樣）
+  if (NO_LABEL_RULES.Nh) {
+    // (1) 通知標頭（原本的偵測判成 meta）裡有帳號 token（「wei.447 · now」「LINE · wei.447 · now」）→ 當通知內文遮。
+    //     放在最後而不是改角色指派：標頭被電話、網址等規則遮過的（「Phone303.555.0154」）不改 reason
+    for (const [id, role] of notif) {
+      const i = byId.get(id) as Info;
+      if (role !== 'meta' || decided.get(id)?.action !== 'keep' || !hasAccountToken(i)) continue;
+      const inRegion = ctx.notificationRegions?.some((r) => inside(i.r, r)) ?? false;
+      decided.set(id, { boxId: id, action: 'mask', category: 'notification_text', reason: inRegion ? REASON_CODES.NOTIF_REGION_TEXT : REASON_CODES.NOTIF_TEXT, confidence: 0.9 });
+    }
+    // (3) 合併標頭「App 或網域＋時間片語」的卡片
+    for (const id of detectNotificationsNh(all, ctx, notif)) {
+      if (decided.get(id)?.action !== 'keep') continue;
+      decided.set(id, { boxId: id, action: 'mask', category: 'notification_text', reason: REASON_CODES.NOTIF_TEXT, confidence: 0.9 });
+    }
+    // (2) 帳號或人名和時間同框（「chen.0912 · 下午 3:12」「王小明 · 2小時前」「歐陽小明 · 3 分鐘前」）
+    for (const i of all) {
+      if (decided.get(i.box.id)?.action !== 'keep') continue;
+      const toks = notifTokensNh(i);
+      const tail = timeTailNh(i);
+      // 名稱部分：尾端時間片語前面的 1–3 個 token（標頭的形狀）
+      const head = tail && tail.head.length >= 1 && tail.head.length <= 3 && compact(tail.head.join('')).length <= 20 ? tail.head : [];
+      // 帳號：和單獨一框遮的同一個判斷（要有「.」「_」，排除版本號）。OCR 吃掉帳號的點（tsai.jh5 → tsaijh5）的「小寫字母＋數字」不收：
+      // 通知以外的「iphone15 · now」「windows11 · 10:32」「room101 · 下午 3:12」是產品名、房號（核心 12-17 審查、PM 裁定）；
+      // 通知卡片裡的框在 (1)(3) 已經遮了，這種標頭本身不當種子（左上角的 tsaijh5 移到 (4)）
+      if ((toks.length >= 2 && toks.some(isNotifTimeNh) && toks.some(isAccountTokenNh)) || head.some(isAccountTokenNh))
+        decided.set(i.box.id, { boxId: i.box.id, action: 'mask', category: 'account', reason: REASON_CODES.ACCOUNT_PATTERN, confidence: 0.65 });
+      else if (head.some(nameTokenNh) || (head.length > 1 && /^[A-Za-z]/.test(head[0] as string) && looksLikeName(head.join(' '))))
+        decided.set(i.box.id, { boxId: i.box.id, action: 'mask', category: 'personal_info', reason: REASON_CODES.NAME_PATTERN, confidence: 0.6 });
     }
   }
   // 第八輪 boxRole（PM 2026-12-16，ADR-015 B）：保守地分出「標籤」與「欄頭」，其餘都是 content。

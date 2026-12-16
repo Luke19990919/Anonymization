@@ -188,6 +188,12 @@ const DATE_RE = /^(\d{2,4})[\/.-](\d{1,2})[\/.-](\d{1,2})$/;
  * 讓手機被誤判成帳號樣式。所以在字母／數字交界補空白後再比一次：命中手機、市話、身分證、卡號、email 時，
  * 以該類別為準（fail-closed：格式型的判定只會更嚴，不會變成不遮）。
  */
+/** ADR-014：獨立的使用者名稱（mei_lin21、admin.jason65、@amy_017、wei.447）：英文字開頭、含 . 或 _、以數字結尾，不像網域或檔名。
+ *  v8e hotfix Nh 用同一個判斷找通知標頭裡的帳號 token。 */
+export function standaloneUsername(t: string): boolean {
+  return /^@?[a-z][a-z0-9]*[._][a-z0-9._]*\d{1,4}$/i.test(t.trim()) && !/\.(com|net|org|tw|io|pdf|png|jpg|docx?|xlsx?|csv|txt|zip)\b/i.test(t);
+}
+
 export function detectPattern(raw: string): PatternHit | undefined {
   const first = detectPatternCore(raw);
   if (first && first.kind !== 'account') return first;
@@ -838,6 +844,7 @@ export const NO_LABEL_RULES: {
   Vn: boolean; Mb: boolean; Xg: boolean; Ug: boolean; Qi: boolean; Ka: boolean; Fp: boolean; Ul: boolean; Cd: boolean; Lf: boolean; Pn: boolean; Ur: boolean; Uo: boolean; Vs: boolean; Vh: boolean; Uf: boolean;
   Lg: boolean;
   Lv: boolean;
+  Nh: boolean;
 } = {
   A: true, C: true, D: true,
   // 第四輪候選（§K）：P 句中保單代號、E 多一個空白的號碼、F 使用者代號、Bn 窄化版形狀 B（旁邊有人名才遮，在 classify.ts）
@@ -902,6 +909,10 @@ export const NO_LABEL_RULES: {
   Lg: true,
   // v8e hotfix Lv（QA 12-16 22:4x，只加遮，整框）：仍是 keep 的框把簡體標籤詞、OCR 異體字（别、号、码…）換成繁體，換字後才出現標籤或值形狀時單獨再判一次，會遮就整框遮
   Lv: true,
+  // v8e hotfix Nh（PM 12-17，只加遮）：(1) 通知標頭裡的帳號 token（「wei.447 · now」）：原本判成 meta、最後仍是 keep 的標頭當內文遮；
+  // (2) 帳號或人名和時間同框（「chen.0912 · 下午 3:12」「王小明 · 2小時前」）、最後仍是 keep 的框整框遮；
+  // (3) 合併標頭「App 或網域＋時間片語」（「LINE · 下午 3:12」「Mail · 5 min ago」）另外當種子，卡片裡仍是 keep 的框遮成通知內文
+  Nh: true,
 };
 /** 舊開關：只控制 C（連字號版本）。 */
 export function setNoLabelIdHyphen(v: boolean): void { NO_LABEL_RULES.C = v; }
@@ -986,7 +997,7 @@ function detectPatternCore(raw: string): PatternHit | undefined {
   const acctName = /^\s*(\d{6,12})\s*[:：]\s*(.+)$/.exec(t);
   if (acctName && !/^(19|20)\d{2}(0[1-9]|1[0-2])\d{2}$/.test(acctName[1] as string) && /^[\p{L}][\p{L}\s.'·-]{1,30}$/u.test((acctName[2] as string).trim())) return { kind: 'account', reason: 'ACCOUNT_PATTERN' };
   // ADR-014：獨立的使用者名稱方框（mei_lin21、admin.jason65、@amy_017）：英文字開頭、含 . 或 _、以數字結尾，不像網域或檔名
-  if (/^@?[a-z][a-z0-9]*[._][a-z0-9._]*\d{1,4}$/i.test(t.trim()) && !/\.(com|net|org|tw|io|pdf|png|jpg|docx?|xlsx?|csv|txt|zip)\b/i.test(t)) return { kind: 'account', reason: 'ACCOUNT_PATTERN' };
+  if (standaloneUsername(t)) return { kind: 'account', reason: 'ACCOUNT_PATTERN' };
   // 手機條碼載具（/ABC+123，斜線開頭 8 碼）
   if (/(?<![\w/])\/[0-9A-Z.+-]{7}(?![\w])/.test(t)) return { kind: 'account', reason: 'ACCOUNT_PATTERN' };
   // OCR 截斷的 email：「amy_tsai2@example.o…」
