@@ -121,6 +121,8 @@ QA 驗收：
 ```
 
 - `.steps` 只在 S1–S5 顯示，共 4 步：「了解處理方式」「環境檢查」「選擇螢幕」「分享」。S4 和 S5 都屬於第 4 步。
+- 實作只放一份 `ol.steps`，位置在 `main` 底下、所有 `.screen` 之外（跟著畫面切換，其他時候 `hidden`），不是像上面的結構那樣放在每個 `.screen` 裡。CSS 用 `main > .steps` 給它和 `.screen` 相同的欄寬與左右留白；`.steps` 顯示時，後面的 `.screen` 縮小上方留白。兩種放法看起來相同（v8.1 修正：原本步驟列貼齊視窗左緣）。
+- 焦點捲進畫面時，下方保留 `--space-6`（`html { scroll-padding-bottom }`），最下方的按鈕不要貼齊視窗下緣。
 
 ### 2.3 管理者頁版面
 
@@ -191,6 +193,7 @@ QA 驗收：
 **行為**：
 - 進入 S2 就自動開始，不用再按一次。
 - 每項結果都要有文字（`.checklist__detail`），不能只靠勾勾或顏色表示。
+- 報讀器（v8.1）：狀態圖示是裝飾，CSS 給它空的替代文字（`content: "!" / ""`），不會被念成「驚嘆號」。`pass`、`fail` 時，在 `.checklist__label` 後面放 `span.visually-hidden.checklist__status`，文字用 `a11y.checkPass`／`a11y.checkFail`（「{label}：通過／未通過」），同時把可見的 `.checklist__label` 設成 `aria-hidden="true"`，避免重複朗讀。`pending`、`running` 時，清空 `.checklist__status`，並移除 label 的 `aria-hidden`。
 - 任一項失敗就停在該項，後面各項維持 `pending`。這時 `.screen__actions` 顯示 `sender.selfcheck.retry`，加上對應的失敗說明。
 - 全部通過後，自動把焦點移到「下一步」按鈕，但不自動跳頁，讓受測者自己確認。
 - 效能測試的門檻由核心工程師和 AI 科學家決定，UI 只顯示「通過／不足」和實測值。
@@ -210,7 +213,7 @@ QA 驗收：
 - **第 4 項（速度測試）的三種結果**（v8.1，PM 2026-12-16 核准）：速度不夠和遮蔽沒遮好是兩回事，文案必須分開。只有遮蔽確實完整時，才可以說「測試畫面都有完整遮住」。
   - **覆蓋失敗**（測試畫面上有合成個資沒被遮住，`!r.ok`）→ `sender.selfcheck.perf.fail.coverage`，加現行的「重新檢查」（`sender.selfcheck.retry`）。**不顯示「再測一次」**：覆蓋是安全條件，只要有一次失敗就直接結束，不重試。
   - **覆蓋通過、速度不夠**（電腦可能暫時比較忙）→ 進入「電腦較忙」：
-    - 第 4 項 `data-state="fail"`，`.checklist__detail` 用 `sender.selfcheck.perf.busy`（`{seconds}` 是這次量到的值）。
+    - 第 4 項 `data-state="fail"`，再加 `data-tone="warning"`；`.checklist__detail` 用 `sender.selfcheck.perf.busy`（`{seconds}` 是這次量到的值）。**語意上仍然是「沒有通過」**：`data-state` 維持 `fail`，所以量測判定不變；報讀器讀到「遮蔽速度測試：未通過」（`a11y.checkFail`）。`data-tone="warning"` 只改外觀：圖示由紅色改成琥珀色（`--color-warning` 對 `--color-warning-soft` 和 `--color-surface` 都 ≥ 3:1），說明文字改用一般文字色，不用紅字。因為這不是錯誤，紅色會讓受測者以為遮蔽出了問題。`setCheck` 每次都刪掉 `data-tone`，重測或改成其他狀態時就恢復。
     - checklist 下方加 `.alert[data-tone="info"][role="status"]`，放在 `#selfcheck-alert-slot`，版面同「沒有 WebGPU」：title `.perf.busy.title`、body `.perf.busy.body`、`<strong>` `.perf.busy.fix`、`<ol>` `.perf.busy.fix.1`–`.fix.3`、`.fine-print` `.perf.busy.remaining`（`{count}` 是剩下的次數）。用 info 不用 warning：這不是錯誤，是請受測者幫忙。
     - `.screen__actions` 只顯示「再測一次」（`sender.selfcheck.perf.busy.retry`），並把焦點移過去。**不同時顯示「重新檢查」**，避免兩顆意思相近的按鈕並排。用新按鈕，或沿用 `#btn-retry` 但換文字和行為，由前端決定。按鈕要加 `aria-describedby`，指向提示的標題和 `.remaining`（給這兩個元素 id）。原因：提示和內容是同時插入頁面的，有些螢幕報讀器不會朗讀這種新出現的 `role="status"`；焦點移到按鈕時，報讀器會連同說明一起讀出。回到「重新檢查」時，要移除這個 `aria-describedby`。
     - 按「再測一次」**只重跑第 4 項**：保留已載入的 worker，不呼叫 `dropWorker()`；第 1–3 項維持 `pass`，第 5 項維持 `pending`。重跑時，第 4 項回到 `running`，提示移除，按鈕隱藏，焦點移到第 4 項（`tabindex="-1"`）。
@@ -1283,8 +1286,8 @@ E0（§4A.4）。只顯示說明，不提供按鈕。
 | 按鈕 | `.btn`、`.btn--primary`、`.btn--secondary`、`.btn--stop`、`.btn--block`、`.btn--stack` | `disabled`、`aria-disabled`、`aria-busy` |
 | 提示 | `.alert`、`.alert__title`、`.alert__body` | `data-tone` |
 | 狀態膠囊 | `.status`、`.status--hero`、`.status__dot` | `data-tone`、`data-live="true"` |
-| 步驟 | `.steps`、`.steps__item` | `aria-current="step"`、`data-state="done"` |
-| 自檢 | `.checklist`、`.checklist__item`、`.checklist__label`、`.checklist__detail` | `data-state="pending|running|pass|fail"` |
+| 步驟 | `.steps`（實作放在 `main > .steps`，§2.2）、`.steps__item` | `hidden`、`aria-current="step"`、`data-state="done"` |
+| 自檢 | `.checklist`、`.checklist__item`、`.checklist__label`、`.checklist__detail`、`.checklist__status`（visually-hidden，S2） | `data-state="pending|running|pass|fail"`；`.checklist__item[data-state="fail"][data-tone="warning"]`（S2 第 4 項「電腦較忙」）；`.checklist__label[aria-hidden]` |
 | 承諾 | `.promise`、`.promise__item`、`.promise__icon`、`.promise__title`、`.promise__text` | `data-tone`（加在 icon 上） |
 | 表單 | `.field`、`.field__label`、`.input`、`.consent`、`.copyfield`、`.copyfield__input`、`.copyfield__btn` | |
 | HUD | `.hud`、`.hud__row`、`.hud__label`、`.hud__value`、`.meter` | `data-tone`、`style="--value:0–1"` |
