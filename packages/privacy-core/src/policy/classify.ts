@@ -55,8 +55,9 @@ import {
   MEMBER_BARE_EXACT,
   type PiiField,
 } from './lexicon.js';
+import * as LEXICON from './lexicon.js';
 import { KEEP_REASONS, REASON_CODES } from './reasons.js';
-import { urlSensitive, urlOneTimeOnly, vinRunValue, vinRunLoose, vinStandalone, memberIdValue, withNormCache, NO_LABEL_RULES, unitShape, UNIT_STRONG_IN, UNIT_LEAD, pickupCodeValue, userToken, logUserAccount, gluedPieces, shortDigitsValue, isLabelOnlyWithH, compact, containsEmbeddedName, containsSecret, detectPattern, detectPatternWide, looksLikeAddress, looksLikeName, findTerm, PLATE_RE, fuzzyFindTerm, isNumericLike, lower, parseAmount, type AmountParse, type PatternHit } from './text.js';
+import { urlSensitive, standaloneUsername, urlOneTimeOnly, vinRunValue, vinRunLoose, vinStandalone, memberIdValue, withNormCache, NO_LABEL_RULES, unitShape, UNIT_STRONG_IN, UNIT_LEAD, pickupCodeValue, userToken, logUserAccount, gluedPieces, shortDigitsValue, isLabelOnlyWithH, compact, containsEmbeddedName, containsSecret, detectPattern, detectPatternWide, looksLikeAddress, looksLikeName, findTerm, PLATE_RE, fuzzyFindTerm, isNumericLike, lower, parseAmount, type AmountParse, type PatternHit } from './text.js';
 
 export type AmountSemantic = 'balance' | 'other_amount' | 'unknown';
 
@@ -365,6 +366,165 @@ function buildInfo(b: TextBox): Info {
   };
 }
 
+// ---------------- Lg：開頭的人名標籤和人名黏在一起（PM 12-16 22:4x，v8e hotfix 第二項；只加遮，整框） ----------------
+// QA mislabel 第 4 頁：畫「姓名 林美華」，OCR 吃掉空白讀成「姓名林美華」，沒有任何候選、每一幀外露。英文也一樣
+//（「Name Iris Okafor Note: none」「NameMaryLee」）。所有規則判完以後仍是 keep 的框，開頭是人名標籤、後面緊接人名形狀的字 → 整框遮。
+/** 人名標籤：PII_LABELS 的人名欄位詞，加上 OCR 混淆的寫法和常見的人名角色標籤（只用在 Lg）。 */
+const LG_CJK_LABELS: readonly string[] = [...new Set([
+  ...(PII_LABELS.find(([f]) => f === 'name')?.[1] ?? []).filter((t) => /^[一-鿿]+$/.test(t) && t !== '姓氏' && t !== '轉帳給'),
+  '姓 名', '性名', '收貨人', '申請人', '負責人', '承辦人', '經辦人', '填表人', '監護人', '法定代理人', '緊急聯絡人', '聯絡窗口',
+  '真實姓名', '會員姓名', '客戶姓名', '旅客姓名', '乘客姓名', '住客姓名', '病患姓名', '學生姓名', '家長姓名',
+  '收件人姓名', '寄件人姓名', '聯絡人姓名', '申請人姓名', '負責人姓名', '收貨人姓名',
+])].sort((a, b) => b.length - a.length);
+const LG_LATIN_LABEL_RE = /^(?:full\s*name|name\s*on\s*card|card\s*holder(?:\s*name)?|account\s*holder(?:\s*name)?|account\s*name|billing\s*name|shipping\s*name|recipient(?:\s*name)?|sender(?:\s*name)?|contact(?:\s*name)?|customer\s*name|guest\s*name|passenger\s*name|patient\s*name|applicant(?:\s*name)?|receiver(?:\s*name)?|attendee|payee|attn\.?|first\s*name|last\s*name|surname|given\s*names?|name)/i;
+/** 英文人名形狀裡不能出現的介面詞（「Name Format Invalid」「Contact Support Team」「Recipient Address Line」）。 */
+const LG_UI_WORDS = new Set(('required optional invalid format field fields details detail info information settings setting change changes request ' +
+  'us support team list search sort display name names email mail phone mobile address line number no type status date time card holder note notes ' +
+  'first last middle given family full your my our the and or of for to by new edit update add remove delete save cancel submit confirm verify here ' +
+  'below above must should cannot not is are was be please enter select choose click tap input missing error too long short length only characters ' +
+  'letters match matches does do exist exists already taken available unavailable saved updated changed mismatch empty blank will can may appear ' +
+  'appears shown show hide as on in at from with without this that these those all any none unknown default example sample placeholder label value ' +
+  'title header column row order filter group view page tab menu button link profile account user username customer contact recipient sender ' +
+  'member guest owner admin manager agent staff service services policy center centre desk office department company inc ltd co corp llc ' +
+  'information list details summary history record records form id code').split(' '));
+const LG_HONORIFIC = /^(?:先生|小姐|女士|太太|同學|老師|醫師|經理|主任)/;
+// 效能（核心審查 12-16 22:5x：768 框 +9～17 ms）：正規式、詞表都在模組載入時準備好；開頭的字不可能是標籤時直接跳過
+const LG_CJK_LABEL_RES: readonly RegExp[] = LG_CJK_LABELS.map((L) => new RegExp(`^${[...L.replace(/\s+/g, '')].join('\\s?')}[:：]?`));
+const LG_CJK_FIRST: ReadonlySet<string> = new Set(LG_CJK_LABELS.map((L) => L[0] as string));
+const LG_LABEL_KEYS: readonly string[] = [...new Set(PII_LABELS.flatMap(([, ts]) => ts.map((t) => compact(t))).filter((k) => k.length >= 2))];
+/** 中文窗的開頭是已知的標籤詞或一般欄頭詞（「姓名電話」「收件人地址台北市」「姓名欄位」）。 */
+function lgLabelWord(w: string): boolean {
+  const k = compact(w);
+  if (ROLE_HEADER_VOCAB.has(k)) return true;
+  for (const tk of LG_LABEL_KEYS) if (k.startsWith(tk)) return true;
+  return false;
+}
+/** Lg 的地址、生日：PM 12-16 22:4x 第 2 項「其他以標籤判斷的類別」掃描時找到的黏字缺口（「地址台北市信義區松仁路」「DOB1990-03-28」）。 */
+const LG_ADDR_LABELS: readonly string[] = (PII_LABELS.find(([f]) => f === 'address')?.[1] ?? []).filter((t) => /^[\u4e00-\u9fff]+$/.test(t)).sort((a, b) => b.length - a.length);
+const LG_DOB_RE = /^(?:date\s*of\s*birth|birth\s*date|birthday|dob)[:：]?(?=\d)/i;
+const LG_DATE_RE = /^\d{1,4}[/.\-]\d{1,2}[/.\-]\d{1,4}(?!\d)/;
+const LG_ADDR_FIRST: ReadonlySet<string> = new Set(LG_ADDR_LABELS.map((L) => L[0] as string));
+function lgGluedValue(text: string): PiiField | undefined {
+  if (lgGluedName(text)) return 'name';
+  const t = text.normalize('NFKC').replace(/^[\s*＊]+/, '');
+  if (!LG_ADDR_FIRST.has(t[0] ?? '') && !/^[bdBD]/.test(t)) return undefined;
+  for (const L of LG_ADDR_LABELS) if (t.startsWith(L)) {
+    const rest = t.slice(L.length).replace(/^[:：]/, '');
+    if (/^[\u4e00-\u9fff]/.test(rest) && looksLikeAddress(rest)) return 'address';
+    break;
+  }
+  const m = LG_DOB_RE.exec(t);
+  if (m && LG_DATE_RE.test(t.slice(m[0].length))) return 'birthday';
+  return undefined;
+}
+function lgGluedName(text: string): boolean {
+  const t = text.normalize('NFKC').replace(/^[\s*＊]+/, '');
+  const c0 = t[0] ?? '';
+  if (!LG_CJK_FIRST.has(c0) && !/[A-Za-z]/.test(c0)) return false;
+  // 中文的人名標籤（容許標籤字中間有 OCR 多切的空白「姓 名」），後面可以接冒號，但不能接空白（有空白的照原本的規則）
+  if (LG_CJK_FIRST.has(c0)) for (const re of LG_CJK_LABEL_RES) {
+    const m = re.exec(t);
+    if (!m) continue;
+    const rest = t.slice(m[0].length);
+    const run = /^[一-鿿○〇]{2,8}/.exec(rest)?.[0];
+    if (run) {
+      for (let k = Math.min(4, run.length); k >= 2; k--) {
+        const cand = run.slice(0, k), tail = run.slice(k);
+        if (lgLabelWord(cand) || !looksLikeName(cand)) continue;
+        // 2 個字的窗要接框尾、稱謂或下一個標籤詞（「姓名王明」「姓名王明電話」；「姓名長度不足」不算）
+        if (k === 2 && tail !== '' && !LG_HONORIFIC.test(tail) && !lgLabelWord(tail)) continue;
+        return true;
+      }
+    }
+    if (lgLatinName(rest)) return true;
+    break;
+  }
+  const m = LG_LATIN_LABEL_RE.exec(t);
+  if (m) {
+    const rest = t.slice(m[0].length);
+    // 標籤後面是冒號、空白，或直接黏著大寫字母（NameMaryLee）；接小寫的是同一個字（Names、Namespace）
+    const sep = /^\s*[:：]?\s*/.exec(rest)?.[0] ?? '';
+    if (sep === '' && !/^[A-Z]/.test(rest)) return false;
+    return lgLatinName(rest.slice(sep.length));
+  }
+  return false;
+}
+/** 英文人名形狀：2–3 個首字大寫的字（空白、連字號，或 CamelCase 黏在一起），沒有介面詞。不靠名單（Okafor 不在名單裡也算）。 */
+function lgLatinName(v: string): boolean {
+  const m = /^([A-Z][a-z]+)((?:(?:[ -]|(?=[A-Z]))[A-Z][a-z]+){1,2})(?![A-Za-z])/.exec(v) ?? /^([A-Z][a-z]+)((?:(?:[ -]|(?=[A-Z]))[A-Z][a-z]+){1,2})/.exec(v);
+  if (!m) return false;
+  const words = m[0].split(/[ -]|(?=[A-Z])/).filter(Boolean);
+  for (let w = Math.min(3, words.length); w >= 2; w--) {
+    const ws = words.slice(0, w);
+    if (ws.every((x) => !LG_UI_WORDS.has(x.toLowerCase()))) return true;
+  }
+  return false;
+}
+
+// ---------------- Lv：標籤的簡體詞、OCR 異體字（QA 12-16 22:4x mislabel 第 4 頁：「戶别9F-1」沒有候選；只加遮，整框） ----------------
+// 核心審查 12-16 22:5x：簡體的「詞」和繁體不同（联系人／聯絡人、手机号／手機號碼），不能只靠逐字換，所以先換詞、再換字。
+/** 簡體（含大陸用語）的標籤詞 → 規則詞表裡的繁體詞。長的放前面。 */
+const LV_WORDS: ReadonlyArray<readonly [string, string]> = ([
+  ['联系人', '聯絡人'], ['联系电话', '聯絡電話'], ['联系方式', '聯絡方式'], ['联系地址', '聯絡地址'], ['手机号码', '手機號碼'], ['手机号', '手機號碼'], ['手机', '手機'],
+  ['身份证号码', '身分證號碼'], ['身份证号', '身分證號碼'], ['身份证', '身分證'], ['电子邮箱', '電子郵件'], ['邮箱地址', '電子郵件'], ['邮箱', '電子郵件'],
+  ['用户名', '使用者名稱'], ['用户账号', '使用者帳號'], ['账户', '帳戶'], ['银行卡号', '銀行卡號'], ['银行账号', '銀行帳號'], ['收货人', '收貨人'], ['收货地址', '收貨地址'],
+  ['详细地址', '詳細地址'], ['护照号码', '護照號碼'], ['出生日期', '出生日期'], ['验证码', '驗證碼'], ['密码', '密碼'], ['车牌号', '車牌號碼'], ['工号', '員工編號'],
+  ['学号', '學號'], ['门牌号', '門牌號碼'], ['房号', '房號'],
+] as const).slice().sort((a, b) => b[0].length - a[0].length);
+/** OCR 異體字、簡體字 → 繁體字。 */
+const LV_PAIRS = '别別号號码碼话話证證户戶帐帳账帳机機邮郵联聯络絡护護车車学學员員门門层層区區县縣乡鄉镇鎮楼樓电電编編关關龄齡岁歲签簽亲親属屬监監负負责責请請収收発發単單缴繳费費额額统統资資项項数數总總' +
+  // 簡體的常見姓氏（「收件人陈大文」：人名本身也是簡體時，looksLikeName 要繁體的姓）
+  '陈陳吴吳黄黃张張刘劉杨楊赵趙郑鄭谢謝许許邓鄧冯馮韩韓叶葉罗羅苏蘇卢盧蒋蔣贾賈钟鍾骆駱龙龍顾顧孙孫马馬韦韋庄莊严嚴欧歐';
+const LV_FOLD: ReadonlyMap<string, string> = new Map([...LV_PAIRS].flatMap((ch, i, a) => (i % 2 === 0 ? [[ch, a[i + 1] as string] as [string, string]] : [])));
+const LV_RE = new RegExp(`[${[...LV_FOLD.keys()].join('')}]`, 'g');
+const LV_WORD_RE = new RegExp(LV_WORDS.map(([w]) => w).join('|'), 'g');
+const LV_WORD_MAP: ReadonlyMap<string, string> = new Map(LV_WORDS);
+function lvFold(text: string): string {
+  LV_RE.lastIndex = 0;
+  if (!LV_RE.test(text)) return text;
+  LV_WORD_RE.lastIndex = 0; LV_RE.lastIndex = 0;
+  return text.replace(LV_WORD_RE, (w) => LV_WORD_MAP.get(w) ?? w).replace(LV_RE, (ch) => LV_FOLD.get(ch) ?? ch);
+}
+/**
+ * 換字後才出現就要再判的標籤詞：只取 lexicon.ts 裡「後面接個資值」的標籤表（核心審查 12-16 23:2x：不收金額、頁面線索、App 名稱這類詞），
+ * 而且詞裡要有換字目標字（戶別、電話、號碼…）。
+ */
+const LV_TERM_LISTS: ReadonlyArray<readonly string[]> = [
+  LEXICON.PII_LABELS.flatMap(([, t]) => t), LEXICON.UNIT_LABELS, LEXICON.ACCOUNT_NAME_HEADERS, LEXICON.USER_COLUMN_HEADERS_STRONG, LEXICON.PERSON_ISSUED_LABELS,
+  LEXICON.SCHOOL_ID_LABELS, LEXICON.STAFF_ID_LABELS, LEXICON.V33_PERSON_LABELS, LEXICON.VIN_LABELS, LEXICON.BADGE_COLUMN_HEADERS,
+  LEXICON.CARD_BACK_CODE_LABELS, LEXICON.CARD_TAIL_LABELS, LEXICON.PAYMENT_CODE_LABELS, LEXICON.PICKUP_CODE_LABELS, LEXICON.EXT_LABELS,
+  LEXICON.BILL_CODE_LABELS, LEXICON.BALANCE_LABELS, LEXICON.AVAILABLE_CREDIT_LABELS, LEXICON.STRONG_OTHER_AMOUNT_LABELS,
+];
+const LV_TERM_RE: RegExp = (() => {
+  const targets = new Set<string>([...LV_FOLD.values(), ...LV_WORDS.flatMap(([, t]) => [...t])]);
+  const terms = new Set<string>();
+  for (const list of LV_TERM_LISTS) for (const v of list) if (/^[\u4e00-\u9fff]{2,}$/.test(v) && [...v].some((ch) => targets.has(ch))) terms.add(v);
+  return new RegExp([...terms].sort((a, b) => b.length - a.length).join('|'));
+})();
+/** 簡體姓氏、地址用字（換到這些字時才需要看人名、地址的形狀）。 */
+const LV_SURNAME_SRC = new Set([...'陈吴黄张刘杨赵郑谢许邓冯韩叶罗苏卢蒋贾钟骆龙顾孙马韦庄严欧']);
+const LV_ADDR_SRC = new Set([...'区县乡镇号楼层门']);
+/**
+ * 便宜的篩選（核心審查 12-16 22:5x：簡中頁每個框都呼叫 explain 會 +105 ms）。號碼形狀和換字無關，原文已經判過。
+ * 回傳 'explain'（換字後才出現規則詞表裡的詞，而且框裡不只是那個詞：單獨的標籤框本來就不會遮）、'name'（換到簡體姓氏後才像人名，直接判，不呼叫 explain）、或 undefined。
+ */
+function lvTrigger(orig: string, folded: string): 'explain' | PiiField | undefined {
+  const m = LV_TERM_RE.exec(folded);
+  if (m && !LV_TERM_RE.test(orig) && compact(folded).length > compact(m[0]).length + 1) {
+    // 詞後面要有像值的部分（數字、@、人名或地址形狀）；只有說明文字的句子（「请确认手机号码是否正确」）單獨判也不會遮
+    const rest = (folded.slice(0, m.index) + ' ' + folded.slice(m.index + m[0].length)).trim();
+    if (/\d|@/.test(rest) || looksLikeName(rest) || containsEmbeddedName(rest) || looksLikeAddress(rest)) return 'explain';
+  }
+  const changed = (set: ReadonlySet<string>): boolean => { for (const ch of orig) if (set.has(ch)) return true; return false; };
+  if (changed(LV_SURNAME_SRC)) {
+    const g = lgGluedValue(folded);
+    if (g) return g;
+    if (!looksLikeName(orig) && looksLikeName(folded)) return 'name';
+  }
+  if (changed(LV_ADDR_SRC) && !looksLikeAddress(orig) && looksLikeAddress(folded)) return 'explain';
+  return undefined;
+}
+
 // ---------------- 幾何 ----------------
 function sameRow(a: Info, b: Info): boolean {
   return Math.abs(a.cy - b.cy) <= 0.5 * Math.max(a.r.h, b.r.h);
@@ -573,6 +733,102 @@ function isDomain(t: string): boolean {
   return /^(?!https?:)[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(t) && !/^\d+(\.\d+)+$/.test(t);
 }
 
+/** v8e hotfix Nh(3)：時鐘時間（「下午3:12」「10:32」「3:12pm」）。NOTIF_TIME_RE 是對 compact 後的字比，compact 會拿掉「:」，時鐘的分支比不到。 */
+const NOTIF_CLOCK_RE = /^(?:上午|下午|am|pm)?\d{1,2}:\d{2}(?:am|pm)?$/;
+/** v8e hotfix Nh(3)：把時間片語接成一個 token（「下午 3:12」「3:12 pm」「2 分鐘前」「5 min ago」）。 */
+function joinTimePhrases(l: string): string {
+  return l
+    .replace(/(上午|下午|\bam|\bpm)\s+(?=\d{1,2}:\d{2})/gi, '$1')
+    .replace(/(\d{1,2}:\d{2})\s+(am|pm)\b/gi, '$1$2')
+    .replace(/(\d{1,2})\s*(分鐘|分|小時|mins?|hrs?|[mh])\s*(前|ago)/gi, '$1$2$3');
+}
+function notifTokensNh(i: Info): string[] {
+  return joinTimePhrases(i.lower).split(/[\s·•・|｜,，、]+/).filter(Boolean);
+}
+/** 尾端的時間片語（「下午 3:12」「10:32」「2 分鐘前」「5m」「剛剛」「now」）。英文字的時間前面不能接英文字母（「know」不是 now）。 */
+const NH_TIME_AT_END: readonly RegExp[] = [
+  /(?:上午|下午|\bam|\bpm)\s?\d{1,2}:\d{2}$/i,
+  /(?<![\d:])\d{1,2}:\d{2}(?:\s?(?:am|pm))?$/i,
+  /(?<!\d)\d{1,2}\s?(?:分鐘|分|小時|mins?|hrs?|[mh])\s?(?:前|ago)?$/i,
+  /(?:現在|剛剛|昨天)$/,
+  /(?<![a-z])(?:just\s?now|now|yesterday)$/i,
+];
+/**
+ * v8e hotfix Nh：把框切成「名稱部分」和尾端的時間片語。真實 OCR 會把分隔的「·」讀成「.」、吃掉空白
+ *（QA 12-17 第 5 頁：「LINE.2分鐘前」「許志明10:32」「tsaijh5·5分鐘前」「wei.447· now」），所以從時間片語的位置切，
+ * 名稱部分再用空白和「·•・|｜,，、」切 token（不用「.」切：帳號 wei.447、網域 mail.google.com 裡有點）。
+ */
+function timeTailNh(i: Info): { head: string[]; time: string } | undefined {
+  const t = i.box.text.normalize('NFKC').trim();
+  for (const re of NH_TIME_AT_END) {
+    const m = re.exec(t);
+    if (!m) continue;
+    const head = t.slice(0, m.index).replace(/[\s·•・.|｜,，、:：-]+$/, '').trim();
+    return { head: head.split(/[\s·•・|｜,，、]+/).filter(Boolean), time: m[0] };
+  }
+  return undefined;
+}
+function isNotifTimeNh(t: string): boolean {
+  const l = t.toLowerCase();
+  return NOTIF_TIME_RE.test(compact(l)) || NOTIF_CLOCK_RE.test(l.replace(/[.,;)\]」]+$/, ''));
+}
+/** v8e hotfix Nh(1)(2)：token 是帳號（和單獨一框遮 ACCOUNT_PATTERN 的 standaloneUsername 同一個判斷；版本號 v1.2.3 不算）。 */
+function isAccountTokenNh(t: string): boolean {
+  const v = t.replace(/[.,;:)\]」"”'。，]+$/, '');
+  return standaloneUsername(v) && !/^v\d+(?:\.\d+)+$/.test(v);
+}
+function hasAccountToken(i: Info): boolean {
+  return NO_LABEL_RULES.Nh && (notifTokensNh(i).some(isAccountTokenNh) || (timeTailNh(i)?.head.some(isAccountTokenNh) ?? false));
+}
+/** v8e hotfix Nh(3)：合併標頭「App 名稱或網域＋時間片語」（原本的 isNotifMeta 不收的才算；isNotifMeta 本身不動）。 */
+/** v8e hotfix Nh(2)：2 字的姓氏開頭常用詞（v8.1 Nw 的常用詞表的 2 字部分，PM 12-17：「陳列 · 10:32」這類不當人名）。 */
+/** 核心 12-17 審查（PM 裁定）：姓氏開頭的 2 字自然詞、3 字常用詞（「楊柳 · 昨天」「馬克杯 2分鐘前」不是人名）。 */
+const NH_COMMON_EXTRA = new Set(['楊柳', '林立', '江河', '白雲', '白雪', '江山', '黃河', '高山', '林木', '石油', '金色', '白色', '藍天', '馬克杯', '馬拉松', '馬鈴薯', '高爾夫', '高跟鞋', '白開水', '白蘭地', '葉黃素', '金字塔', '周年慶', '方便麵', '程式碼', '黃金葛']);
+const NH_COMMON_2 = new Set(['陳列', '陳述', '陳設', '陳舊', '林業', '林地', '林蔭', '黃色', '黃昏', '黃油', '黃瓜', '黃豆', '張貼', '張開', '張力', '李子', '劉海', '楊梅', '楊桃', '許願', '許多', '許久', '謝謝', '謝絕', '謝意', '洪水', '賴床', '周邊', '周期', '周到', '周圍', '徐徐', '葉子', '葉片', '莊園', '莊嚴', '何處', '何必', '蕭條', '羅盤', '羅列', '羅馬', '高手', '高溫', '高度', '高速', '高價', '高端', '高效', '高中', '簡單', '簡介', '簡訊', '簡體', '簡報', '簡約', '簡易', '簡稱', '簡歷', '方法', '方便', '方向', '方面', '方塊', '方形', '方針', '宋體', '古典', '古代', '古城', '古董', '古早', '程度', '程序', '溫馨', '溫暖', '溫柔', '溫泉', '溫和', '温馨', '温暖', '温柔', '温泉', '温和', '顏色', '顏值', '紀律', '施行', '梁柱', '沈默', '沈重', '游泳', '游客', '胡椒', '胡說', '石頭', '石材', '田野', '白天', '白菜', '白酒', '白銀', '白板', '鍾愛', '鍾情', '孫子', '馬桶', '馬路', '馬達', '藍牙', '藍莓', '連接', '連續', '連線', '連鎖', '連假', '歐洲', '歐美', '湯圓', '湯品', '湯麵', '湯底']);
+/** v8e hotfix Nh(2)：標頭裡的人名 token。中文收 2 字（不在上面的常用詞表）、3 字、複姓開頭的 3–4 字；
+ *  4 字單姓樣式常是標題（王者榮耀），不收。英文照 looksLikeName。 */
+const NH_COMPOUND_SURNAME_RE = /^(?:歐陽|欧阳|司馬|司马|諸葛|诸葛|上官|東方|东方|皇甫|尉遲|尉迟|公孫|公孙|慕容|長孫|长孙|夏侯|范姜|張簡|张简|司徒|西門|西门|令狐|宇文|端木|南宮|南宫)/;
+function nameTokenNh(tok: string): boolean {
+  const t = tok.normalize('NFKC').trim();
+  if (!looksLikeName(t)) return false;
+  if (!/^[\u4e00-\u9fff○〇Ｏ*＊]+$/.test(t)) return true;
+  const n = [...t].length;
+  if (NH_COMMON_EXTRA.has(t)) return false;
+  return (n === 2 && !NH_COMMON_2.has(t)) || n === 3 || (NH_COMPOUND_SURNAME_RE.test(t) && n >= 3 && n <= 4);
+}
+const nhApp = (t: string): boolean => NOTIF_APP_NAMES.includes(compact(t)) || (!/^[\d.]+$/.test(t) && isDomain(t.toLowerCase()));
+function hasAppNh(i: Info): boolean {
+  return notifTokensNh(i).some(nhApp) || (timeTailNh(i)?.head.some(nhApp) ?? false);
+}
+/** v8e hotfix Cp：姓氏開頭、常放在冒號前面的一般詞（核心 12-17 審查：「游戏：已下载」「周報：已寄出」「江南：小雨」），繁簡都列。 */
+const CP_COMMON = new Set(['遊戲', '游戏', '游戲', '周報', '周报', '週報', '周刊', '週刊', '周會', '週會', '周会', '江南', '葉面', '叶面', '康復', '康复', '林場', '林场', '吳郭魚', '吴郭鱼']);
+/** v8e hotfix Cp：聊天預覽「人名：訊息」的人名部分（第一個冒號前面，不含數字，冒號後面要有訊息）。
+ *  人名形狀和 Nh 相同（nameTokenNh：中文 2 字不在常用詞表、3 字、複姓開頭的 3–4 字；4 字單姓「温馨提示」不收；英文照 looksLikeName）；
+ *  標籤詞（說明、注意、備註、狀態、時間、姓名、電話…：個資欄位標籤或一般表單標籤）、Nh 的常用詞（陳列、方向、黃金、周末、楊柳、馬克杯…）、
+ *  上面的 CP_COMMON、星期（周一…周日）不算。 */
+const CP_PREVIEW_RE = /^\s*([^:：\d]{2,24}?)\s*[:：]\s*(\S.*)$/;
+export function chatPreviewNameCp(raw: string): boolean {
+  const m = CP_PREVIEW_RE.exec(raw.normalize('NFKC'));
+  if (!m) return false;
+  const head = (m[1] as string).trim();
+  if (piiFieldOf(head) !== undefined || findTerm(head, GENERIC_FORM_LABELS) !== undefined || NH_COMMON_2.has(head) || NH_COMMON_EXTRA.has(head) || CP_COMMON.has(head) || /^[周週][一二三四五六日末]$/.test(head)) return false;
+  return nameTokenNh(head);
+}
+function hasTimeNh(i: Info): boolean {
+  return notifTokensNh(i).some(isNotifTimeNh) || timeTailNh(i) !== undefined;
+}
+function isMergedHeaderNh(i: Info): boolean {
+  if (!NO_LABEL_RULES.Nh || i.compact.length > 24 || isNotifMeta(i)) return false;
+  // 純數字的點分 token（8471.50.00、1.2.3、192.168.0.1）不算網域（PM 12-17：第 0 頁 HS 稅則表）
+  const app = nhApp;
+  // 尾端是時間片語、前面的 token 都是 App 名稱或網域（「LINE.2分鐘前」「Slack·下午4:05」）
+  const tail = timeTailNh(i);
+  if (tail && tail.head.length > 0 && tail.head.every((t) => compact(t) === '' || app(t)) && tail.head.some(app)) return true;
+  const tokens = notifTokensNh(i);
+  if (tokens.length < 2) return false;
+  return tokens.every((t) => compact(t) === '' || isNotifTimeNh(t) || app(t)) && tokens.some(isNotifTimeNh) && tokens.some(app);
+}
+
 function isNotifMeta(i: Info): boolean {
   const tokens = i.lower.split(/[\s·•|,，、]+/).filter(Boolean);
   if (tokens.length === 0) return false;
@@ -613,11 +869,22 @@ function detectNotifications(all: Info[], ctx: PageContext): Map<string, 'text' 
   const seeds = all.filter(seedOk);
   for (const seed of seeds) {
     if (out.has(seed.box.id)) continue;
+    const card = notifCard(all, seed, isNotifMeta);
+    if (!card) continue;
+    const { header, body } = card;
+    for (const m of header) out.set(m.box.id, isNotifMeta(m) ? 'meta' : 'text');
+    for (const m of body) out.set(m.box.id, 'text');
+  }
+  return out;
+}
+
+/** 種子所在的通知卡片：標頭列（同一列、水平 320px 內）＋下方左緣對齊的內文（最多 4 行）。不像卡片時回傳 undefined。 */
+function notifCard(all: Info[], seed: Info, isMeta: (i: Info) => boolean, colGap = 4): { header: Info[]; body: Info[] } | undefined {
     // 標頭列：與種子同一列、水平 320px 內的方框（App 名稱、時間、網域）
     const header = all.filter((o) => sameRow(seed, o) && Math.abs(o.cx - seed.cx) <= 320);
     // 表格中的時間欄（上下對齊還有其他時間）不是通知標頭；通知標頭最多 3 個方框
-    const timeColumn = all.some((o) => o !== seed && isNotifMeta(o) && Math.abs(o.r.x - seed.r.x) < 10 && Math.abs(o.cy - seed.cy) < 4 * seed.r.h);
-    if (timeColumn || header.length > 3) continue;
+    const timeColumn = all.some((o) => o !== seed && isMeta(o) && Math.abs(o.r.x - seed.r.x) < 10 && Math.abs(o.cy - seed.cy) < colGap * seed.r.h);
+    if (timeColumn || header.length > 3) return undefined;
     const x0 = Math.min(...header.map((o) => o.r.x));
     const headerBottom = Math.max(...header.map((o) => o.r.y + o.r.h));
     // 內文：在標頭下方、與標頭左緣對齊（±14px）的連續行，最多 4 行，行距不超過一個行高
@@ -635,14 +902,40 @@ function detectNotifications(all: Info[], ctx: PageContext): Map<string, 'text' 
       bottomEdge = Math.max(...row.map((o) => o.r.y + o.r.h));
     }
     const bodyText = body.filter((m) => !isNotifMeta(m) || true);
-    if (bodyText.length === 0) continue;
+    if (bodyText.length === 0) return undefined;
     // 通知卡片很小：內文行數多於 4 或寬度過大的不是通知（避免吸入頁面表格）
     const width = Math.max(...[...header, ...body].map((o) => o.r.x + o.r.w)) - Math.min(...[...header, ...body].map((o) => o.r.x));
-    if (width > 560) continue;
-    for (const m of header) out.set(m.box.id, isNotifMeta(m) ? 'meta' : 'text');
-    for (const m of body) out.set(m.box.id, 'text');
+    if (width > 560) return undefined;
+    return { header, body };
+}
+
+/**
+ * v8e hotfix Nh(3)（PM 12-17，只加遮）：合併標頭「App 或網域＋時間片語」（「LINE · 下午 3:12」「Slack · 10:32」「Mail · 5 min ago」
+ * 「wei.447 · 2 分鐘前」）當種子，位置和卡片形狀的條件和原本一樣（右側或下方）。原本的通知偵測（isNotifMeta、種子、分群、timeColumn）
+ * 一字不動；這裡找到的卡片框（已經在原本通知裡的除外）只回傳 id，最後只對仍是 keep 的框加遮，所以不會讓任何框從遮變不遮、也不改已遮框的理由。
+ * 標頭本身是 App 或網域加時間時不遮（和原本的 NOTIF_META 一樣）；有帳號 token 的標頭照 Nh(1) 遮。
+ */
+function detectNotificationsNh(all: Info[], ctx: PageContext, out: Map<string, 'text' | 'meta'>): Set<string> {
+  const extra = new Set<string>();
+  if (!NO_LABEL_RULES.Nh) return extra;
+  const W = ctx.frameWidth;
+  const H = ctx.frameHeight;
+  // 右側、下方（和原本一樣），加上左上角（核心 12-17：四個角落；頂端 3% 是選單列）
+  // 只用右側和下方（核心 12-17 審查、PM 裁定：左上角會把側欄網域下面的導覽列整排遮掉，移到 (4) 搭配排除條件）
+  const corner = (i: Info): boolean => (i.r.x >= 0.55 * W && i.r.y >= 0.03 * H) || i.r.y >= 0.6 * H;
+  const metaNh = (i: Info): boolean => isNotifMeta(i) || isMergedHeaderNh(i);
+  for (const seed of all) {
+    // 種子：合併標頭，或原本的 meta 標頭（卡片被 4 行內的另一張卡片標頭當成時間欄而沒成立的，在這裡用 2.5 行再試一次）。
+    // 後者要同時有 App 名稱或網域和時間（「LINE · 2分鐘前」）：只有時間的框（動態、聊天清單的「剛剛」「44 分鐘前」）、
+    // 只有網域形狀的框（表格裡的使用者名稱 chen.mx）不重試
+    if (out.has(seed.box.id) || extra.has(seed.box.id) || seed.compact.length > 24 || !(isMergedHeaderNh(seed) || (isNotifMeta(seed) && hasTimeNh(seed) && hasAppNh(seed))) || !corner(seed)) continue;
+    // 疊放的通知卡片（標頭間隔約 4 行）不算時間欄：只看 2.5 行內上下對齊的標頭
+    const card = notifCard(all, seed, metaNh, 2.5);
+    if (!card) continue;
+    for (const m of card.header) if (!out.has(m.box.id) && (!metaNh(m) || hasAccountToken(m))) extra.add(m.box.id);
+    for (const m of card.body) if (!out.has(m.box.id)) extra.add(m.box.id);
   }
-  return out;
+  return extra;
 }
 
 // ---------------- 個資填寫頁 ----------------
@@ -1507,6 +1800,81 @@ function explainPage(rawBoxes: readonly TextBox[], rawCtx: PageContext): { decis
     }
   }
 
+  // v8e hotfix Lv（QA 12-16 22:4x，只加遮）：仍是 keep、而且有簡體詞或異體字的框，換成繁體後，換字才出現的標籤或值形狀成立時，再判一次；
+  // 會遮就整框遮（reason、category 照換字後的判定，不給 span）。已遮的框不動
+  if (NO_LABEL_RULES.Lv) {
+    // 需要再判的框一起送進一次 explain（核心審查 12-16 22:5x 的效能：逐框呼叫每次 0.2～0.5 ms），座標照舊。
+    // 已知限制：單獨的標籤框不送（lvTrigger），所以標籤和值分在兩個框（「户别」＋「9F-1」）不在範圍內
+    const batch: TextBox[] = [];
+    const orig = new Map<string, string>();
+    for (const i of all) {
+      if (decided.get(i.box.id)?.action !== 'keep') continue;
+      const folded = lvFold(i.box.text);
+      if (folded === i.box.text) continue;
+      const trig = lvTrigger(i.box.text, folded);
+      if (!trig) continue;
+      if (trig !== 'explain') {
+        // 換到簡體姓氏後才成立的人名（「陈大文」「收件人陈大文」）：直接遮，和繁體時的 NAME_PATTERN／LABEL_ADJ_NAME 相同
+        decided.set(i.box.id, { boxId: i.box.id, action: 'mask', category: PII_FIELD_CATEGORY[trig], reason: trig === 'name' && !lgGluedValue(folded) ? REASON_CODES.NAME_PATTERN : PII_FIELD_REASON[trig], confidence: 0.7 });
+        continue;
+      }
+      orig.set(`${i.box.id}#lv`, i.box.id);
+      batch.push({ ...i.box, id: `${i.box.id}#lv`, text: folded });
+    }
+    if (batch.length) for (const alt of explain(batch, ctx).decisions) {
+      if (alt.action !== 'mask' || !alt.category) continue;
+      const id = orig.get(alt.boxId);
+      if (id !== undefined && decided.get(id)?.action === 'keep') decided.set(id, { boxId: id, action: 'mask', category: alt.category, reason: alt.reason, confidence: Math.min(0.8, alt.confidence ?? 0.8) });
+    }
+  }
+  // v8.1／v8e hotfix Lg（PM 12-16 22:4x，只加遮）：所有規則判完以後仍是 keep 的框，開頭是人名標籤、後面緊接人名形狀的字（OCR 吃掉空白的
+  //「姓名林美華」、英文的「Name Iris Okafor Note: none」「NameMaryLee」），或地址、生日標籤黏著值（「地址台北市信義區松仁路」「DOB1990-03-28」）→ 整框遮，不給 span；已遮的框不動（不改 reason、category、span）
+  if (NO_LABEL_RULES.Lg) {
+    for (const i of all) {
+      if (decided.get(i.box.id)?.action !== 'keep') continue;
+      if (isPlaceholder(i.box.text) || isExamplePlaceholder(i.box.text)) continue;
+      const f = lgGluedValue(i.box.text);
+      if (f) decided.set(i.box.id, { boxId: i.box.id, action: 'mask', category: PII_FIELD_CATEGORY[f], reason: PII_FIELD_REASON[f], confidence: 0.8 });
+    }
+  }
+  // v8e hotfix Nh（PM 12-17，只加遮）：以下只改仍是 keep 的框，整框遮、不給 span；已遮的框不動（和 Lg 一樣）
+  if (NO_LABEL_RULES.Nh) {
+    // (1) 通知標頭（原本的偵測判成 meta）裡有帳號 token（「wei.447 · now」「LINE · wei.447 · now」）→ 當通知內文遮。
+    //     放在最後而不是改角色指派：標頭被電話、網址等規則遮過的（「Phone303.555.0154」）不改 reason
+    for (const [id, role] of notif) {
+      const i = byId.get(id) as Info;
+      if (role !== 'meta' || decided.get(id)?.action !== 'keep' || !hasAccountToken(i)) continue;
+      const inRegion = ctx.notificationRegions?.some((r) => inside(i.r, r)) ?? false;
+      decided.set(id, { boxId: id, action: 'mask', category: 'notification_text', reason: inRegion ? REASON_CODES.NOTIF_REGION_TEXT : REASON_CODES.NOTIF_TEXT, confidence: 0.9 });
+    }
+    // (3) 合併標頭「App 或網域＋時間片語」的卡片
+    for (const id of detectNotificationsNh(all, ctx, notif)) {
+      if (decided.get(id)?.action !== 'keep') continue;
+      decided.set(id, { boxId: id, action: 'mask', category: 'notification_text', reason: REASON_CODES.NOTIF_TEXT, confidence: 0.9 });
+    }
+    // (2) 帳號或人名和時間同框（「chen.0912 · 下午 3:12」「王小明 · 2小時前」「歐陽小明 · 3 分鐘前」）
+    for (const i of all) {
+      if (decided.get(i.box.id)?.action !== 'keep') continue;
+      const toks = notifTokensNh(i);
+      const tail = timeTailNh(i);
+      // 名稱部分：尾端時間片語前面的 1–3 個 token（標頭的形狀）
+      const head = tail && tail.head.length >= 1 && tail.head.length <= 3 && compact(tail.head.join('')).length <= 20 ? tail.head : [];
+      // 帳號：和單獨一框遮的同一個判斷（要有「.」「_」，排除版本號）。OCR 吃掉帳號的點（tsai.jh5 → tsaijh5）的「小寫字母＋數字」不收：
+      // 通知以外的「iphone15 · now」「windows11 · 10:32」「room101 · 下午 3:12」是產品名、房號（核心 12-17 審查、PM 裁定）；
+      // 通知卡片裡的框在 (1)(3) 已經遮了，這種標頭本身不當種子（左上角的 tsaijh5 移到 (4)）
+      if ((toks.length >= 2 && toks.some(isNotifTimeNh) && toks.some(isAccountTokenNh)) || head.some(isAccountTokenNh))
+        decided.set(i.box.id, { boxId: i.box.id, action: 'mask', category: 'account', reason: REASON_CODES.ACCOUNT_PATTERN, confidence: 0.65 });
+      else if (head.some(nameTokenNh) || (head.length > 1 && /^[A-Za-z]/.test(head[0] as string) && looksLikeName(head.join(' '))))
+        decided.set(i.box.id, { boxId: i.box.id, action: 'mask', category: 'personal_info', reason: REASON_CODES.NAME_PATTERN, confidence: 0.6 });
+    }
+  }
+  // v8e hotfix Cp（PM 12-17，只加遮）：聊天預覽「人名：訊息」，只改仍是 keep 的框，整框遮、不給 span
+  if (NO_LABEL_RULES.Cp) {
+    for (const i of all) {
+      if (decided.get(i.box.id)?.action !== 'keep' || !chatPreviewNameCp(i.box.text)) continue;
+      decided.set(i.box.id, { boxId: i.box.id, action: 'mask', category: 'personal_info', reason: REASON_CODES.NAME_PATTERN, confidence: 0.6 });
+    }
+  }
   // 第八輪 boxRole（PM 2026-12-16，ADR-015 B）：保守地分出「標籤」與「欄頭」，其餘都是 content。
   const headerCells = new Set(headerRowsEarly.flatMap((r) => r.cells));
   const valueLike = (i: Info): boolean => {
