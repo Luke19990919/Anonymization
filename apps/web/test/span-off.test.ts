@@ -24,9 +24,10 @@ function lumaOf(segs: readonly DetBox[]): Uint8Array {
   return l;
 }
 
-/** 兩段框：第一段到第一個冒號（含），第二段是冒號後面的內容；和 splitLongBox 一樣只在背景欄切開。 */
+/** 兩段框：第一段到第一個冒號（半形或全形，含），第二段是冒號後面的內容；和 splitLongBox 一樣只在背景欄切開。 */
 function twoSegmentBox(text: string): { box: TextBox; segs: DetBox[] } {
-  const cut = text.indexOf(':') + 1;
+  const cut = text.search(/[:：]/) + 1;
+  if (cut <= 0) throw new Error(`no colon: ${text}`);
   const head = text.slice(0, cut);
   const tail = text.slice(cut).trimStart();
   const seg1: DetBox = { x0: 100, y0: 80, x1: 100 + head.length * 16 + 8, y1: 104 };
@@ -56,7 +57,14 @@ function rectCoveredByMasks(region: Rect, masks: readonly { readonly rect: Rect 
 const required = (r: Rect): Rect => clampRect(coverageBounds(r, 1).required, FRAME) ?? r;
 const rectOf = (d: DetBox): Rect => ({ x: d.x0, y: d.y0, w: d.x1 - d.x0, h: d.y1 - d.y0 });
 
-const TWO_LABEL = ['姓名 王小明 備註: 無', '戶別 5F-3 備註: 已繳', '地址 台北市信義區松仁路100號 備註: 管理室'];
+const TWO_LABEL = [
+  '姓名 王小明 備註: 無',
+  '戶別 5F-3 備註: 已繳',
+  '地址 台北市信義區松仁路100號 備註: 管理室',
+  // QA 外露 1 的原句形狀（12-16，v8e 重現）：標籤和人名黏在一起、全形冒號
+  '收件人陳大文地址： 台北市信義區松仁路100號',
+  '收件人陳大文地址：台北市信義區松仁路100號',
+];
 
 describe('stripSpans（送進 planMasks 前的安全保證）', () => {
   it('每個候選都沒有 span，其他欄位不變，也不改動輸入', () => {
@@ -93,8 +101,17 @@ describe('stripSpans（送進 planMasks 前的安全保證）', () => {
     // 探針：止血期間 spanOutcome 只會是 SPAN_OFF
     expect(w).not.toMatch(/=\s*spanOutcomes\(/);
     expect(w).not.toMatch(/import \{[^}]*\bspanOutcomes\b[^}]*\} from '\.\/mask-probe'/);
-    // 只有一處拿到未拿掉 span 的清單：量測建置的 spanBoxIds
-    expect(w.match(/lineCandsRaw|neighborCandsRaw/g)).toHaveLength(6);
+    // 未拿掉 span 的清單（…Raw）只能出現在宣告、stripSpans(…Raw) 和量測建置的 spanBoxIds(…) 裡（註解不算）
+    const code = w.split('\n').filter((l) => !l.trimStart().startsWith('//'));
+    const rawLines = code.filter((l) => /\b(?:lineCandsRaw|neighborCandsRaw)\b/.test(l));
+    expect(rawLines.length).toBeGreaterThan(0);
+    for (const l of rawLines) {
+      const rest = l
+        .replace(/const (?:lineCandsRaw = lineCandidates|neighborCandsRaw = unreadableNeighborCandidates)\(/, '')
+        .replace(/stripSpans\((?:lineCandsRaw|neighborCandsRaw)\)/g, '')
+        .replace(/spanBoxIds\(\[[^\]]*\]\)/, '');
+      expect(rest, l.trim()).not.toMatch(/\b(?:lineCandsRaw|neighborCandsRaw)\b/);
+    }
   });
 });
 
