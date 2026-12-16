@@ -26,9 +26,29 @@
  * - 值都是 QA 自己編的，不是盲測集的內容。各欄各有一格 OCR 讀錯的值（S8-318-2056、1HGCM82633AOO4352、69l8）。
  *   截斷到只剩 1 碼的分機（ext. 9…）刻意不放（PM 裁定 2026-12-16：和一般數字分不出來）。
  * 第 3 頁（page = 3，PM 2026-12-16，第八輪）：網址列和連結文字帶個資（?email=、/user/數字 ID、&token=、會員編號），只遮敏感片段，網址其他部分要保持可讀（墨色可見 ≥ 80%）。
- * strict-e2e.mjs 的 mislabel 情境每 5 秒換一頁（四頁輪流）；預檢四頁都跑。
+ * 第 4 頁（page = 4，PM 2026-12-16 21:4x，隱私優先）：「標籤 值 第二個標籤: 內容」的框（前端回報、QA 在規則層重現：
+ *   inlineValueSpan 只給最後一個冒號後的 span，前面標籤後的值不在 span 內）。長列（值在第 1 段，第二段內容長到讓 splitLongBox 切段）
+ *   和短列（不切段）各 4 例：姓名、戶別、收件人＋地址、英文。值是 QA 編的。
+ * strict-e2e.mjs 的 mislabel 情境每 5 秒換一頁（五頁輪流）；預檢五頁都跑。
  */
 export function mislabelItems(measure, page = 0) {
+  if (page === 4) {
+    // [標籤 1, 值（紅）, 標籤 2, 第二段內容, 第二段是否也是個資（紅）]
+    const LONG = [
+      ['姓名 ', '王小明', ' 備註: ', '已於十二月十六日下午以電話聯絡過，請勿重複致電，謝謝您的配合', false],
+      ['戶別 ', '5F-3', ' 備註: ', '本月管理費已繳清，下次繳費日為一月十五日，逾期將加收滯納金', false],
+      ['收件人 ', '陳大文', ' 地址: ', '台北市中正區重慶南路一段一二二號三樓之五', true],
+      ['Name ', 'John Smith', ' Note: ', 'please call back after six in the evening on weekdays, thank you', false],
+    ];
+    const SHORT = [['姓名 ', '王小明', ' 備註: ', '無', false], ['戶別 ', '5F-3', ' 備註: ', '已繳', false], ['收件人 ', '陳大文', ' 地址: ', '台北市中正區', true], ['Name ', 'John Smith', ' Note: ', 'none', false]];
+    const row = ([a, v, b, c, cRed], x, y) => ({ x, y, segs: [[a, false], [v, true], [b, false], [c, cRed]] });
+    const out = [];
+    LONG.forEach((r, i) => out.push(row(r, 40, 60 + i * 44)));
+    SHORT.forEach((r, i) => out.push(row(r, 1200, 60 + i * 44)));
+    // 同一頁放幾列沒有第二個標籤的對照（應該照常遮值）
+    [['姓名 ', '林美華'], ['戶別 ', '7F-2'], ['Name ', 'Mary Lee']].forEach(([a, v], i) => out.push({ x: 40, y: 280 + i * 44, segs: [[a, false], [v, true]] }));
+    return out;
+  }
   if (page === 3) {
     // 網址帶個資（PM 2026-12-16）：只有敏感片段是紅色，網址其他部分是墨色，而且要保持可讀（墨色像素可見 ≥ 80%）。
     // 值都是 QA 編的；網域用保留的 example.test／example.com。

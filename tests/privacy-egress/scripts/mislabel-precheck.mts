@@ -40,7 +40,7 @@ const VARIANTS: Record<string, (s: string) => string> = {
 };
 
 let missTotal = 0;
-for (const page of [0, 1, 2, 3]) for (const h of DET_H) {
+for (const page of [0, 1, 2, 3, 4]) for (const h of DET_H) {
   const boxes = pageBoxes(page, h);
   const redCount = boxes.filter((b) => b.red).length;
   for (const [name, f] of Object.entries(VARIANTS)) {

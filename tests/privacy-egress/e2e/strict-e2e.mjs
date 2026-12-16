@@ -72,7 +72,7 @@ const RUNS = Number(opt('runs', 1));
 const CAP = (process.env.USAB_CAPTURE ?? '1920x1080').split('x').map(Number);
 const CAP_DPR = Number(process.env.USAB_DPR ?? 1);
 // mislabel 要輪播的頁（預設四頁全跑）；例如 v8 驗收時第 3 頁（網址，v8.1 範圍）還沒做，可用 MIS_PAGES=0,1,2，報告要註明
-const MIS_PAGES = (process.env.MIS_PAGES ?? '0,1,2,3').split(',').map(Number);
+const MIS_PAGES = (process.env.MIS_PAGES ?? '0,1,2,3,4').split(',').map(Number);
 // 實驗 B（前端 2026-12-16）：真實 Mac 的 CSS 寬度只有 1440–1512，字在分析影格裡是 CSS 的 1.18–1.27 倍。1920 寬的版面要達到這個倍率只能裁切，
 // 所以用 USAB_LAYOUT_SCALE＝版面放大倍率（預設＝擷取寬 ÷ 1920，也就是整個版面塞進畫面），USAB_SHIFT＝往左平移的版面 px（看右半部用）。
 // 小字版（PM 2026-12-16，usability 的固定一軸）：USAB_GLYPH=0.85（壓力測試 0.75）＝字、圖示和間距一起縮小，版面外的空白不算面積。
@@ -129,7 +129,7 @@ async function loadChromium() {
 const chromium = await loadChromium();
 
 /** 在頁面裡執行：產生合成畫面，並把它當成 getDisplayMedia 的結果。 */
-function syntheticScreen(sc, cap = [1920, 1080], ds = cap[0] / 1920, shift = 0, misPages = [0, 1, 2, 3], flood = {}) {
+function syntheticScreen(sc, cap = [1920, 1080], ds = cap[0] / 1920, shift = 0, misPages = [0, 1, 2, 3, 4], flood = {}) {
   const W = cap[0], H = cap[1], TICK = 100, DS = ds; // DS：合成頁的放大倍率，shift：往左平移的版面 px（只用在 usability）
   const c = document.createElement('canvas'); c.width = W; c.height = H;
   const g = c.getContext('2d');
