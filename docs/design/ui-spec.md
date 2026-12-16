@@ -212,7 +212,7 @@ QA 驗收：
   - **覆蓋通過、速度不夠**（電腦可能暫時比較忙）→ 進入「電腦較忙」：
     - 第 4 項 `data-state="fail"`，`.checklist__detail` 用 `sender.selfcheck.perf.busy`（`{seconds}` 是這次量到的值）。
     - checklist 下方加 `.alert[data-tone="info"][role="status"]`，放在 `#selfcheck-alert-slot`，版面同「沒有 WebGPU」：title `.perf.busy.title`、body `.perf.busy.body`、`<strong>` `.perf.busy.fix`、`<ol>` `.perf.busy.fix.1`–`.fix.3`、`.fine-print` `.perf.busy.remaining`（`{count}` 是剩下的次數）。用 info 不用 warning：這不是錯誤，是請受測者幫忙。
-    - `.screen__actions` 只顯示「再測一次」（`sender.selfcheck.perf.busy.retry`），並把焦點移過去。**不同時顯示「重新檢查」**，避免兩顆意思相近的按鈕並排。用新按鈕，或沿用 `#btn-retry` 但換文字和行為，由前端決定。
+    - `.screen__actions` 只顯示「再測一次」（`sender.selfcheck.perf.busy.retry`），並把焦點移過去。**不同時顯示「重新檢查」**，避免兩顆意思相近的按鈕並排。用新按鈕，或沿用 `#btn-retry` 但換文字和行為，由前端決定。按鈕要加 `aria-describedby`，指向提示的標題和 `.remaining`（給這兩個元素 id）。原因：提示和內容是同時插入頁面的，有些螢幕報讀器不會朗讀這種新出現的 `role="status"`；焦點移到按鈕時，報讀器會連同說明一起讀出。回到「重新檢查」時，要移除這個 `aria-describedby`。
     - 按「再測一次」**只重跑第 4 項**：保留已載入的 worker，不呼叫 `dropWorker()`；第 1–3 項維持 `pass`，第 5 項維持 `pending`。重跑時，第 4 項回到 `running`，提示移除，按鈕隱藏，焦點移到第 4 項（`tabindex="-1"`）。
     - **最多重試 2 次**，所以速度測試最多跑 3 次。一次速度測試指的是一整輪的速度判定：採用序列檢定的話，就是整輪序列檢定。
   - **第 3 次還是速度不夠** → 最終失敗，照現行流程：第 4 項 `fail`，文案 `sender.selfcheck.perf.fail.slow`，`.screen__actions` 顯示「重新檢查」（重跑全部檢查）。**按「重新檢查」時，重試次數歸零**，因為受測者可能剛關掉其他程式或重新啟動瀏覽器。
