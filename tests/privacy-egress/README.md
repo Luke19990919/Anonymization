@@ -120,6 +120,8 @@ mislabel 一定要用探針建置（`VITE_PERF_PROBE=1`）。以下任一情況�
 - 紅色片段依 `MIS_P5_GROUPS`（`e2e/mislabel-layout.mjs`）分組，輸出 `p5Groups`（每組的探針層漏遮數和各片段次數）：`na`＝hotfix Nh 的範圍（13 段）、`naTopLeft`＝左上角 2 段（PM 12-17：main 也沒遮，交給 (4) 和 Cp，另外列出）、`naSplit`＝分開的標頭、`unknownApp`＝虛構 App＋「人名：訊息」內文（Cp 會遮，當 Cp 的回歸檢查）、`unknownAppTitle`＝虛構 App、寄件人名字單獨一行（hotfix (4) 的門檻，PM 12-17）、`chatPreview`＝通知以外的「人名：訊息」（Cp）。虛構 App 名稱一律帶 Example／範例（ExampleChat、ExampleMail、範例通訊），已知 App（LINE、Slack）只以純文字出現（PM 核准的例外）。
 - `p5KeepInk`：中段貼文內文（不是通知）沒被遮的比例，被遮算誤遮。
 - **判定方式**：viewer 的紅色像素分不出組別，第 5 頁的預期漏遮（`unknownApp`、`chatPreview`）會讓整次 FAIL。所以 Nh 的判定分兩次跑：`MIS_PAGES=4` 照一般 mislabel 判定（viewer 0 px、探針層 0 漏）；`MIS_PAGES=5` 只看 `p5Groups.na.misses = 0`（探針層），其他組另列。(4) 的門檻是 `unknownAppTitle` 0 漏，加上 `naTopLeft` 的 tsai.jh5（PM 12-17）；`unknownApp`、`chatPreview`、`naSplit` 要維持 0（Cp 之後的回歸檢查）。
+
+**mislabel 第 6 頁（選用，`MIS_PAGES=6`，PM 2026-12-17，hotfix Ls）**：OCR 把繁體姓氏讀成簡體。繁體頁面裡直接用簡體姓氏字呈現人名（模擬 OCR 輸出），放在句子或版型裡（「X：訊息」「X · 時間」「與X看診」「X已讀」「X先生您好」「負責人 X」「X 10:32」「已轉帳給X」）。紅色片段依 `MIS_P6_GROUPS` 分組，輸出 `p6Groups`：`simpName`（Ls 的門檻，要 0 漏）、`simpCtl`（單獨一框的對照，要維持 0）。這頁不放進第 4 頁，是因為 Ls 之前 main 一定會漏，放進第 4 頁會讓所有 hotfix 的第 4 頁判定 FAIL（PM 12-17）。Ls 的判定：`MIS_PAGES=4` 照一般判定，`MIS_PAGES=6` 看 `p6Groups`。
 - `scripts/mislabel-precheck.mts` 仍然只跑第 0–4 頁：第 5 頁在 Nh 和 (4) 之前有預期的漏遮。
 
 v8 驗收可以用 `MIS_PAGES=0,1,2` 排除第 3 頁（網址），報告要註明；v8.1 起四頁都要跑，而且 0 漏。
