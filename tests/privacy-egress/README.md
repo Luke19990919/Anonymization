@@ -132,11 +132,12 @@ WEB_FONT_K=1.5 pnpm --filter privacy-egress mislabel-precheck   # 網頁 fontPx 
 
 ### usability（誤遮，PM 2026-12-16：和外露 0 px 一起報）
 
-頁面上沒有任何個資，所以**任何遮罩都算誤遮**。版面在 `e2e/usability-layout.mjs`（全部自己畫，不用任何真實品牌；不得用紅色），每 15 秒換一頁：瀏覽器框架、深色搜尋結果、深色遊戲商店網頁、設定面板、原生桌面程式。需要量測建置（探針的遮罩來源、理由和 `capturedAt`）。
+頁面上沒有任何個資，所以**任何遮罩都算誤遮**。版面在 `e2e/usability-layout.mjs`（全部自己畫，不用任何真實品牌；不得用紅色），每 15 秒換一頁：瀏覽器框架、深色搜尋結果、深色遊戲商店網頁、設定面板、原生桌面程式。第 5 頁是選用的簡體中文購物頁（`USAB_PAGES=5`；預設輪播 0–4 不含，和 v8e 基準可比）：簡中的一般詞常以姓氏字開頭（钟表、叶子、陈列、黄金、马上、许多、顾客、陆续、钱包、纪录…），用來量 Lv 和簡體姓氏表會不會把它們當人名遮掉（核心和 AI 科學家 2026-12-16）。輸出的 `capture.usabPages` 記下這次輪播了哪幾頁，報告要註明。需要量測建置（探針的遮罩來源、理由和 `capturedAt`）。
 
 ```sh
 pnpm --filter privacy-egress e2e -- --base http://127.0.0.1:4190 --scenario usability --runs 1 --seconds 85            # 基準
 USAB_GLYPH=0.85 pnpm --filter privacy-egress e2e -- --base http://127.0.0.1:4190 --scenario usability --runs 1 --seconds 85   # 小字版（固定一軸）
+USAB_PAGES=5 pnpm --filter privacy-egress e2e -- --base http://127.0.0.1:4190 --scenario usability --runs 1 --seconds 40      # 簡體中文購物頁（選用）
 USAB_GLYPH=0.75 …                                    # 壓力測試
 USAB_CAPTURE=3024x1964 USAB_DPR=2 USAB_LAYOUT_SCALE=2 [USAB_SHIFT=408] …   # Retina 真實尺寸（看右半部用 SHIFT）
 USAB_DUMP=<scratch 目錄> …                            # 每頁存 1 幀真實 OCR 的框和遮罩，給 Node 預檢對齊（不得指向 repo）

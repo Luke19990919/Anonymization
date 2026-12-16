@@ -73,6 +73,8 @@ const CAP = (process.env.USAB_CAPTURE ?? '1920x1080').split('x').map(Number);
 const CAP_DPR = Number(process.env.USAB_DPR ?? 1);
 // mislabel 要輪播的頁（預設四頁全跑）；例如 v8 驗收時第 3 頁（網址，v8.1 範圍）還沒做，可用 MIS_PAGES=0,1,2，報告要註明
 const MIS_PAGES = (process.env.MIS_PAGES ?? '0,1,2,3,4').split(',').map(Number);
+// usability 要輪播的頁（預設 0–4，和 v8e 基準相同）；第 5 頁（簡體中文購物頁）是選用：USAB_PAGES=5 或 0,1,2,3,4,5，報告要註明
+const USAB_PAGES = (process.env.USAB_PAGES ?? '0,1,2,3,4').split(',').map(Number);
 // 實驗 B（前端 2026-12-16）：真實 Mac 的 CSS 寬度只有 1440–1512，字在分析影格裡是 CSS 的 1.18–1.27 倍。1920 寬的版面要達到這個倍率只能裁切，
 // 所以用 USAB_LAYOUT_SCALE＝版面放大倍率（預設＝擷取寬 ÷ 1920，也就是整個版面塞進畫面），USAB_SHIFT＝往左平移的版面 px（看右半部用）。
 // 小字版（PM 2026-12-16，usability 的固定一軸）：USAB_GLYPH=0.85（壓力測試 0.75）＝字、圖示和間距一起縮小，版面外的空白不算面積。
@@ -129,7 +131,7 @@ async function loadChromium() {
 const chromium = await loadChromium();
 
 /** 在頁面裡執行：產生合成畫面，並把它當成 getDisplayMedia 的結果。 */
-function syntheticScreen(sc, cap = [1920, 1080], ds = cap[0] / 1920, shift = 0, misPages = [0, 1, 2, 3, 4], flood = {}) {
+function syntheticScreen(sc, cap = [1920, 1080], ds = cap[0] / 1920, shift = 0, misPages = [0, 1, 2, 3, 4], flood = {}, usabPages = [0, 1, 2, 3, 4]) {
   const W = cap[0], H = cap[1], TICK = 100, DS = ds; // DS：合成頁的放大倍率，shift：往左平移的版面 px（只用在 usability）
   const c = document.createElement('canvas'); c.width = W; c.height = H;
   const g = c.getContext('2d');
@@ -264,7 +266,7 @@ function syntheticScreen(sc, cap = [1920, 1080], ds = cap[0] / 1920, shift = 0, 
     else if (sc === 'mislabel') n = mislabelPage(misPages[Math.floor(tick / 50) % misPages.length]); // 每 5 秒換頁（第 0 頁＝第六輪，第 1 頁＝第七輪，第 2、3 頁＝第八輪）
     else if (sc === 'usability') {
       // 沒有個資的頁面（PM 2026-12-16）：每 15 秒換一頁，換頁時間記在 __qaSwitch，用來把探針幀分到各頁
-      const pg = Math.floor(tick / 150) % 5;
+      const pg = usabPages[Math.floor(tick / 150) % usabPages.length];
       if (pg !== globalThis.__qaState) { globalThis.__qaState = pg; globalThis.__qaSwitch.push([pg, Date.now()]); }
       // eslint-disable-next-line no-undef
       g.fillStyle = '#202124'; g.fillRect(0, 0, W, H); g.save(); g.scale(DS, DS); g.translate(-shift, 0);
@@ -707,7 +709,7 @@ async function runOnce(scenario, runNo) {
     const ctx = await browser.newContext({ viewport: { width: css[0], height: css[1] }, screen: { width: css[0], height: css[1] }, deviceScaleFactor: CAP_DPR });
     watch(ctx, '');
     // mislabel 的版面以原始碼字串一起注入（和 Node 預檢用的是同一份）
-    await ctx.addInitScript({ content: `const __qaMislabelItems = ${mislabelItems.toString()};\nconst __qaUsabilityDraw = ${usabilityDraw.toString()};\n(${syntheticScreen.toString()})(${JSON.stringify(scenario)}, ${JSON.stringify(CAP)}, ${LAYOUT_DS}, ${LAYOUT_SHIFT}, ${JSON.stringify(MIS_PAGES)}, ${JSON.stringify(FLOOD)});` });
+    await ctx.addInitScript({ content: `const __qaMislabelItems = ${mislabelItems.toString()};\nconst __qaUsabilityDraw = ${usabilityDraw.toString()};\n(${syntheticScreen.toString()})(${JSON.stringify(scenario)}, ${JSON.stringify(CAP)}, ${LAYOUT_DS}, ${LAYOUT_SHIFT}, ${JSON.stringify(MIS_PAGES)}, ${JSON.stringify(FLOOD)}, ${JSON.stringify(USAB_PAGES)});` });
     const p = await ctx.newPage();
     // sender 頁的換頁或崩潰要記下來（2026-12-16：mislabel 120 秒時 sender 頁中途 navigation，原因待查）
     const t0 = Date.now(), senderEvents = [];
@@ -1037,7 +1039,7 @@ async function runOnce(scenario, runNo) {
     if (full.length) { const am = full.map((s) => s.analysisMs ?? 0).sort((a, b) => a - b); out.recBudget = { frames: full.length, framesWithBudgetMask: full.filter((s) => (s.budgetMasked ?? 0) > 0).length, budgetMaskedBoxes: full.reduce((n, s) => n + (s.budgetMasked ?? 0), 0), analysisMsP50: pct(am, 0.5), analysisMsP95: pct(am, 0.95), analysisMsMax: Math.round(am.at(-1)),
       probeMsDeducted: hasProbeMs, ...(hasProbeMs ? (() => { const an = full.map((s) => (s.analysisMs ?? 0) - (s.probeMs ?? 0)).sort((a, b) => a - b), pm = full.map((s) => s.probeMs ?? 0).sort((a, b) => a - b);
         return { netAnalysisMsP50: pct(an, 0.5), netAnalysisMsP95: pct(an, 0.95), netAnalysisMsMax: Math.round(an.at(-1)), probeMsP50: pct(pm, 0.5), probeMsP95: pct(pm, 0.95) }; })() : {}) }; }
-    out.capture = { size: CAP, dpr: CAP_DPR, misPages: MIS_PAGES, glyph: USAB_GLYPH, layoutScale: LAYOUT_DS, layoutShift: LAYOUT_SHIFT };
+    out.capture = { size: CAP, dpr: CAP_DPR, misPages: MIS_PAGES, usabPages: USAB_PAGES, glyph: USAB_GLYPH, layoutScale: LAYOUT_DS, layoutShift: LAYOUT_SHIFT };
     if (leak) {
       const lat = [];
       for (const [s, tv] of leak.trans.slice(1)) {
