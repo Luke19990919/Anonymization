@@ -800,6 +800,20 @@ const nhApp = (t: string): boolean => NOTIF_APP_NAMES.includes(compact(t)) || (!
 function hasAppNh(i: Info): boolean {
   return notifTokensNh(i).some(nhApp) || (timeTailNh(i)?.head.some(nhApp) ?? false);
 }
+/** v8e hotfix Cp：姓氏開頭、常放在冒號前面的一般詞（核心 12-17 審查：「游戏：已下载」「周報：已寄出」「江南：小雨」），繁簡都列。 */
+const CP_COMMON = new Set(['遊戲', '游戏', '游戲', '周報', '周报', '週報', '周刊', '週刊', '周會', '週會', '周会', '江南', '葉面', '叶面', '康復', '康复', '林場', '林场', '吳郭魚', '吴郭鱼']);
+/** v8e hotfix Cp：聊天預覽「人名：訊息」的人名部分（第一個冒號前面，不含數字，冒號後面要有訊息）。
+ *  人名形狀和 Nh 相同（nameTokenNh：中文 2 字不在常用詞表、3 字、複姓開頭的 3–4 字；4 字單姓「温馨提示」不收；英文照 looksLikeName）；
+ *  標籤詞（說明、注意、備註、狀態、時間、姓名、電話…：個資欄位標籤或一般表單標籤）、Nh 的常用詞（陳列、方向、黃金、周末、楊柳、馬克杯…）、
+ *  上面的 CP_COMMON、星期（周一…周日）不算。 */
+const CP_PREVIEW_RE = /^\s*([^:：\d]{2,24}?)\s*[:：]\s*(\S.*)$/;
+export function chatPreviewNameCp(raw: string): boolean {
+  const m = CP_PREVIEW_RE.exec(raw.normalize('NFKC'));
+  if (!m) return false;
+  const head = (m[1] as string).trim();
+  if (piiFieldOf(head) !== undefined || findTerm(head, GENERIC_FORM_LABELS) !== undefined || NH_COMMON_2.has(head) || NH_COMMON_EXTRA.has(head) || CP_COMMON.has(head) || /^[周週][一二三四五六日末]$/.test(head)) return false;
+  return nameTokenNh(head);
+}
 function hasTimeNh(i: Info): boolean {
   return notifTokensNh(i).some(isNotifTimeNh) || timeTailNh(i) !== undefined;
 }
@@ -1852,6 +1866,13 @@ function explainPage(rawBoxes: readonly TextBox[], rawCtx: PageContext): { decis
         decided.set(i.box.id, { boxId: i.box.id, action: 'mask', category: 'account', reason: REASON_CODES.ACCOUNT_PATTERN, confidence: 0.65 });
       else if (head.some(nameTokenNh) || (head.length > 1 && /^[A-Za-z]/.test(head[0] as string) && looksLikeName(head.join(' '))))
         decided.set(i.box.id, { boxId: i.box.id, action: 'mask', category: 'personal_info', reason: REASON_CODES.NAME_PATTERN, confidence: 0.6 });
+    }
+  }
+  // v8e hotfix Cp（PM 12-17，只加遮）：聊天預覽「人名：訊息」，只改仍是 keep 的框，整框遮、不給 span
+  if (NO_LABEL_RULES.Cp) {
+    for (const i of all) {
+      if (decided.get(i.box.id)?.action !== 'keep' || !chatPreviewNameCp(i.box.text)) continue;
+      decided.set(i.box.id, { boxId: i.box.id, action: 'mask', category: 'personal_info', reason: REASON_CODES.NAME_PATTERN, confidence: 0.6 });
     }
   }
   // 第八輪 boxRole（PM 2026-12-16，ADR-015 B）：保守地分出「標籤」與「欄頭」，其餘都是 content。
