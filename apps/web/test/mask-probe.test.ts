@@ -130,3 +130,26 @@ describe('spanOutcomes（PM 12-16：退回整框的原因）', () => {
     expect(out.get('s')).toEqual(['SPAN']);
   });
 });
+
+describe('NOTEXT 子模式（PM 12-17：真實畫面量測只送幾何）', () => {
+  it('只在量測建置成立；探針沒有文字、信心、逐段欄、理由和特徵；遮罩來源只有 notif／other；例外不印內容', async () => {
+    const { readFileSync } = await import('node:fs');
+    const w = readFileSync(new URL('../src/sender/analysis.worker.ts', import.meta.url), 'utf8');
+    expect(w).toContain("const NOTEXT = import.meta.env.VITE_PERF_PROBE === '1' && import.meta.env.VITE_PERF_NOTEXT === '1';");
+    // probeBoxRow：第 5 欄 ''、第 7 欄 -1、第 8 欄 null（核心 12-17：改 probeBoxRow 時不要漏掉這個分支）
+    expect(w).toContain("NOTEXT ? [b.rect.x, b.rect.y, b.rect.w, b.rect.h, '', b.fontPx, -1, null] :");
+    expect(w).toContain("if (import.meta.env.VITE_PERF_PROBE === '1' && !NOTEXT) probeSegs.set(");
+    expect(w).toContain("if (import.meta.env.VITE_PERF_PROBE === '1' && !NOTEXT && isUnreadable(tb))");
+    expect(w).toContain('if (!NOTEXT) probeInfo = maskProbe(');
+    expect(w).toContain('if (NOTEXT) origins = notifOrigins(masks, cands);');
+    expect(w).toContain('NOTEXT ? [] : (probeInfo?.[i]?.reasons ?? []), NOTEXT ? [] : (probeInfo?.[i]?.boxes ?? [])');
+    // console：例外一律經過 probeErr；其他參數只有固定標籤或代碼
+    const errs = w.match(/console\.(?:error|warn|log|info|debug)\([^\n]*/g) ?? [];
+    expect(errs.length).toBe(5);
+    for (const l of errs) expect(l).toMatch(/probeErr\(|e\.code\);$/);
+    expect(w).toContain("NOTEXT ? '' : detail");
+    const p = readFileSync(new URL('../src/sender/pipeline.ts', import.meta.url), 'utf8');
+    expect(p).toContain("__anonProbeMode = import.meta.env.VITE_PERF_NOTEXT === '1' ? 'PERF_NOTEXT' : 'full';");
+    expect(readFileSync(new URL('../scripts/check-dist-probe.mjs', import.meta.url), 'utf8')).toContain("'PERF_NOTEXT'");
+  });
+});

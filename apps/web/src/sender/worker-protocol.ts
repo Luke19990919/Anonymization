@@ -13,7 +13,8 @@ import type { ProbeBoxInfo } from './mask-probe';
 
 /** 量測建置：遮罩的來源種類（rule：explain 規則；line：行片段候選；unreadable：讀不出字或預算遮蔽；model：語意模型；failclosed：模型沒有結果） */
 /** unk：理由對應到 <unk> 的逐框 fail-closed（PM 12-16） */
-export type MaskOrigin = 'rule' | 'line' | 'unreadable' | 'model' | 'failclosed' | 'unk';
+/** 'notif'／'other' 只出現在 NOTEXT 量測建置（PM 12-17：真實通知的評分只分卡片和其他） */
+export type MaskOrigin = 'rule' | 'line' | 'unreadable' | 'model' | 'failclosed' | 'unk' | 'notif' | 'other';
 /**
  * 量測建置：probeBoxes 第 8 欄的每段一列（☆ 信心漂移調查，PM 12-17）：
  * [bw, nb, 批次序號, cacheHit 0/1, 信心, 快取鍵, 第一次辨識的幀序號, 逐分桶掃描（REC_BUCKETS 順序，-1 = 比自己窄）| null]；沒辨識到的段落為 null。
@@ -98,6 +99,8 @@ export type FromWorker =
       probeMasks?: (number | MaskOrigin[] | string[] | ProbeBoxInfo[])[][];
       /** 只在量測建置存在：文字框與辨識結果 [x, y, w, h, text, fontPx, confidence, 每段]（合成畫面除錯、Node 預檢對齊；第 8 欄見 ProbeSegRow） */
       probeBoxes?: ProbeBoxRow[];
+      /** 只在量測建置存在：'full' 或 'PERF_NOTEXT'（NOTEXT 子模式：probeBoxes 沒有文字和信心、probeMasks 沒有理由和特徵；harness 要硬停任何影像寫入） */
+      probeMode?: 'full' | 'PERF_NOTEXT';
       /** 只在量測建置存在：rec 的用量（recMs 實際耗時、segs 段數、skipped 預算內沒送的段數、leftMs 結束時剩餘預算；Infinity 預算為 -1） */
       probeRec?: { recMs: number; segs: number; skipped: number; leftMs: number };
       /** 只在量測建置存在：這一幀的探針耗時（ms，已含在 analysisMs 裡） */

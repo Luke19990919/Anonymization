@@ -221,14 +221,14 @@ async function recognize(
     // 讀不出字、預算內沒辨識到、或找不到可切的背景欄（split = null）的框也保留：之後以 unknown_sensitive 整框遮蔽（unreadable.ts）
     const tb = mergeSegments(nextId(), p.b, p.split, part);
     boxes.push(tb);
-    if (import.meta.env.VITE_PERF_PROBE === '1') probeSegs.set(tb.id, part.map(probeSegRow));
+    if (import.meta.env.VITE_PERF_PROBE === '1' && !NOTEXT) probeSegs.set(tb.id, part.map(probeSegRow));
     // 幾何放行 G2b：各段 CTC 軟證據取最大（有段沒跑的框屬於 notRecognized，G0 先擋）
     if (part.length && part.every((r) => r && r.nonBlankP !== undefined)) nonBlankP.set(tb.id, Math.max(...part.map((r) => r!.nonBlankP!)));
     // rec 沒有真的跑過（找不到切點、預算內沒送）：這些框是整幀 fail-closed (b2) 的錨點（incomplete-failclosed.ts）
     if (!p.split || budget) notRecognized.add(tb.id);
     if (budget) anyBudget = true;
     // 量測建置：讀不出來的原因（usability 診斷，PM 12-16）
-    if (import.meta.env.VITE_PERF_PROBE === '1' && isUnreadable(tb))
+    if (import.meta.env.VITE_PERF_PROBE === '1' && !NOTEXT && isUnreadable(tb))
       boxWhy.set(tb.id, !p.split ? 'REC_NO_SPLIT' : budget ? 'REC_BUDGET' : tb.text.trim() === '' ? 'REC_EMPTY' : 'REC_LOW_CONF');
     k += n;
   }
@@ -254,8 +254,27 @@ function watchInflight(): void {
   p.then(done, done);
 }
 
-/** 量測建置：probeBoxes 的一列 [x, y, w, h, text, fontPx（classify 實際用的值）, rec confidence]（QA／AI 科學家 12-16：Node 預檢對齊） */
-const probeBoxRow = (b: TextBox): ProbeBoxRow => [b.rect.x, b.rect.y, b.rect.w, b.rect.h, b.text, b.fontPx, b.confidence, probeSegs.get(b.id) ?? null];
+/**
+ * 量測建置的 NOTEXT 子模式（PM 12-17，真實畫面量測用）：VITE_PERF_PROBE=1 加 VITE_PERF_NOTEXT=1。只送幾何（框和遮罩的座標、來源 notif／other、延遲），
+ * 不送 OCR 文字、rec 信心、快取鍵、理由代碼、逐框特徵（長度、字元類別；maskProbe 不呼叫），例外也不印內容。正式建置裡這整段不存在（check-dist-probe 以 PERF_NOTEXT 擋）。
+ */
+const NOTEXT = import.meta.env.VITE_PERF_PROBE === '1' && import.meta.env.VITE_PERF_NOTEXT === '1';
+/** 量測模式標記：harness 依此判斷是否 NOTEXT（NOTEXT 時任何影像寫入都要硬停，QA 12-17）。 */
+const PROBE_MODE = NOTEXT ? 'PERF_NOTEXT' : 'full';
+/**
+ * NOTEXT 的遮罩來源只分兩類（PM 12-17）：notif = 通知卡片（未來的 notif-card# 合成框）或通知文字規則（category notification_text）蓋到；other = 其他。
+ * 真實通知的評分只需要「卡片有沒有被蓋到」和「卡片外有沒有遮」，不留 rule／unreadable／model 這些細分。
+ */
+const notifOrigins = (masks: readonly MaskRect[], cands: readonly Candidate[]): MaskOrigin[][] => {
+  const notif = new Set(cands.filter((c) => c.category === 'notification_text' || c.boxId.startsWith('notif-card')).map((c) => c.boxId));
+  return masks.map((m) => [m.sourceBoxIds.some((id) => notif.has(id)) ? 'notif' : 'other']);
+};
+/** 量測建置：例外的內容（NOTEXT 時不印，因為訊息裡可能有框的文字或 id） */
+const probeErr = (e: unknown): unknown => (NOTEXT ? '(notext)' : e);
+
+/** 量測建置：probeBoxes 的一列 [x, y, w, h, text, fontPx（classify 實際用的值）, rec confidence]（QA／AI 科學家 12-16：Node 預檢對齊）；NOTEXT 時文字為 ''、信心 -1、沒有逐段欄 */
+const probeBoxRow = (b: TextBox): ProbeBoxRow =>
+  NOTEXT ? [b.rect.x, b.rect.y, b.rect.w, b.rect.h, '', b.fontPx, -1, null] : [b.rect.x, b.rect.y, b.rect.w, b.rect.h, b.text, b.fontPx, b.confidence, probeSegs.get(b.id) ?? null];
 /**
  * 量測建置：probeBoxes 第 8 欄，每段一列 [bw, nb, 批次序號, cacheHit(0/1), 信心, 快取鍵, 第一次辨識的幀序號, 逐分桶掃描 | null]；
  * 沒有辨識到的段落為 null（☆ 信心漂移調查，PM 12-17）。批次欄位是「算出這個信心的那一次」，命中快取時是當初那一幀的值。
@@ -335,7 +354,7 @@ async function analyze(
   } catch (e) {
     cache = null; // 下一幀整頁重跑
     recCache.clear();
-    if (import.meta.env.VITE_PERF_PROBE === '1') console.error('[analysis] recognize failed', e);
+    if (import.meta.env.VITE_PERF_PROBE === '1') console.error('[analysis] recognize failed', probeErr(e));
     throw new Reject('ANALYSIS_FAILED');
   } finally {
     rctx.fillRect(0, 0, w, h); // 用完即覆蓋原始像素（快取的像素副本只用於下一幀比對）
@@ -426,7 +445,8 @@ async function analyze(
       const tp = performance.now();
       origins = maskOrigins(masks, { rule: ruleCands, extra, semantic: semanticCands, unkIds: new Set(unkMaskedIds) });
       const spanOutcome = spanOffOutcome(spanOff);
-      probeInfo = maskProbe(masks, boxes, { rule: ruleCands, line: lineCands, unreadable, neighbor: neighborCands, semantic: semanticCands, unkIds: new Set(unkMaskedIds), spanOutcome, nonBlankP }, boxWhy);
+      if (!NOTEXT) probeInfo = maskProbe(masks, boxes, { rule: ruleCands, line: lineCands, unreadable, neighbor: neighborCands, semantic: semanticCands, unkIds: new Set(unkMaskedIds), spanOutcome, nonBlankP }, boxWhy);
+      if (NOTEXT) origins = notifOrigins(masks, cands);
       probeMs = performance.now() - tp;
     }
   } catch (e) {
@@ -434,7 +454,7 @@ async function analyze(
     // 候選無法定位：不能放行，也不能靠重試解決 → fatal（依架構 §5 終止）
     if (e instanceof Reject) throw e; // 語意模型升級為工作階段失敗（ADR-015 T_escalate）
     if (e instanceof MaskPlanningError && e.code === 'UNLOCATABLE_CANDIDATE') throw new Reject('UNLOCATABLE', true);
-    if (import.meta.env.VITE_PERF_PROBE === '1') console.error('[analysis] classify/plan failed', e);
+    if (import.meta.env.VITE_PERF_PROBE === '1') console.error('[analysis] classify/plan failed', probeErr(e));
     throw new Reject('ANALYSIS_FAILED', false, e instanceof MaskPlanningError ? `plan:${e.code}` : undefined);
   }
 
@@ -520,12 +540,12 @@ async function onFrame(m: Extract<ToWorker, { type: 'frame' }>): Promise<void> {
         ...(r.escalateFailMs !== undefined ? { escalateFailMs: r.escalateFailMs } : {}),
         ...(r.unkBoxes !== undefined ? { unkBoxes: r.unkBoxes, unkMasked: r.unkMasked } : {}),
         ...(r.medianBoxH !== undefined ? { medianBoxH: r.medianBoxH } : {}),
-        ...(import.meta.env.VITE_PERF_PROBE === '1' ? { probeBoxes: lastBoxes.map(probeBoxRow) } : {}),
+        ...(import.meta.env.VITE_PERF_PROBE === '1' ? { probeBoxes: lastBoxes.map(probeBoxRow), probeMode: PROBE_MODE } : {}),
         ...(import.meta.env.VITE_PERF_PROBE === '1' && probeRec ? { probeRec } : {}),
         ...(import.meta.env.VITE_PERF_PROBE === '1' && probeMs !== undefined ? { probeMs: Math.round(probeMs * 10) / 10 } : {}),
         // 第 6 欄：理由代碼；第 7 欄：逐框特徵（不含文字）。前 5 欄不變，QA 既有的讀法照常可用
         ...(import.meta.env.VITE_PERF_PROBE === '1'
-          ? { probeMasks: r.masks.map((k, i) => [k.rect.x, k.rect.y, k.rect.w, k.rect.h, r.origins?.[i] ?? [], probeInfo?.[i]?.reasons ?? [], probeInfo?.[i]?.boxes ?? []]) }
+          ? { probeMasks: r.masks.map((k, i) => [k.rect.x, k.rect.y, k.rect.w, k.rect.h, r.origins?.[i] ?? [], NOTEXT ? [] : (probeInfo?.[i]?.reasons ?? []), NOTEXT ? [] : (probeInfo?.[i]?.boxes ?? [])]) }
           : {}),
       },
       [r.bitmap],
@@ -626,7 +646,7 @@ async function initSemantic(): Promise<void> {
   } catch (e) {
     const diag = e instanceof SemanticSessionError ? e.diag : 'SEMANTIC_LOAD_FAILED';
     const detail = e instanceof SemanticSessionError ? e.detail : 'warmup';
-    if (import.meta.env.VITE_PERF_PROBE === '1') console.error('[analysis] semantic init failed', diag, detail, e);
+    if (import.meta.env.VITE_PERF_PROBE === '1') console.error('[analysis] semantic init failed', diag, NOTEXT ? '' : detail, probeErr(e));
     semantic = null;
     // 量測建置的 mismatch-failclosed：模擬「ADR-015 改成工作階段失敗也只做 fail-closed」
     const failClosedMode = CONFIG.semanticSessionFailure === 'failclosed' || MODEL_FAULT === 'mismatch-failclosed';
@@ -648,7 +668,7 @@ self.onmessage = async (e: MessageEvent<ToWorker>) => {
       // ADR-013 §2：沒有 WebGPU → no_webgpu（S2 擋下，不可重試）；建立 session 或暖機失敗 → gpu_init_failed（可重試）
       // 診斷代碼只分類錯誤種類（init-diag.ts），不含畫面內容；原始訊息只在量測建置印出
       const failed = (code: 'no_webgpu' | 'gpu_init_failed', e: unknown) => {
-        if (import.meta.env.VITE_PERF_PROBE === '1') console.error('[analysis] init failed', e instanceof InitError ? e.cause : e);
+        if (import.meta.env.VITE_PERF_PROBE === '1') console.error('[analysis] init failed', probeErr(e instanceof InitError ? e.cause : e));
         post({ type: 'init-error', code, diag: classifyInitError(e) });
       };
       if (!(self.navigator as Navigator & { gpu?: unknown }).gpu) {
