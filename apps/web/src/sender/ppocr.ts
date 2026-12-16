@@ -350,57 +350,73 @@ export function recBatchCostMs(nb: number, bw: number): number {
 }
 
 /**
- * 辨識各框。deadline（worker 的 performance.now() 時間）：開始每一批之前，若估計會超過 deadline 就停止，
- * 剩下的框回傳 null（呼叫端整框遮蔽，ADR-005 補充 B）。已開始的 GPU 呼叫無法中斷。
+ * 辨識各框。deadline（worker 的 performance.now() 時間）：開始每一批之前，若估計會超過 deadline 就不送這一批；
+ * 大批（16）放不下時改切成 4 段的小批，逐一檢查（v8.1）。沒送出的框回傳 null（呼叫端整框遮蔽，ADR-005 補充 B）。已開始的 GPU 呼叫無法中斷。
  */
+/** 量測建置的 A/B 開關（VITE_PERF_PROBE=1 且 VITE_PERF_REC_SPLIT=off 才不切批，給 flood 量基準用）；正式建置一律切批。 */
+const SPLIT_ON_SKIP = !(import.meta.env.VITE_PERF_PROBE === '1' && import.meta.env.VITE_PERF_REC_SPLIT === 'off');
+
 export async function runRec(ocr: PpOcr, src: OffscreenCanvas, boxes: readonly DetBox[], deadline = Infinity): Promise<(RecResult | null)[]> {
   const out: (RecResult | null)[] = new Array(boxes.length).fill(null);
   const items = boxes.map((b, i) => ({ i, b, w: recWidth(b) }));
   const crop = new OffscreenCanvas(8, REC_H);
   const g = crop.getContext('2d', { willReadFrequently: true });
   if (!g) throw new Error('no_2d_context');
+  type Item = (typeof items)[number];
+  const runBatch = async (batch: readonly Item[], bw: number) => {
+    let t = now();
+    const nb = batchSizeFor(batch.length);
+    const x = new Float32Array(nb * 3 * REC_H * bw); // 空位與補白都是 0
+    const sample = 3 * REC_H * bw;
+    const plane = REC_H * bw;
+    batch.forEach((it, bi) => {
+      crop.width = it.w;
+      g.drawImage(src, it.b.x0, it.b.y0, it.b.x1 - it.b.x0, it.b.y1 - it.b.y0, 0, 0, it.w, REC_H);
+      const d = g.getImageData(0, 0, it.w, REC_H).data;
+      for (let y = 0; y < REC_H; y++) {
+        for (let xx = 0; xx < it.w; xx++) {
+          const p = (y * it.w + xx) * 4;
+          const o = bi * sample + y * bw + xx;
+          x[o] = d[p + 2]! / 127.5 - 1; // B
+          x[o + plane] = d[p + 1]! / 127.5 - 1; // G
+          x[o + 2 * plane] = d[p]! / 127.5 - 1; // R
+        }
+      }
+    });
+    timing.recPre += now() - t;
+    t = now();
+    const r = await ocr.rec.run({ [ocr.rec.inputNames[0]!]: new ort.Tensor('float32', x, [nb, 3, REC_H, bw]) });
+    timing.recModel += now() - t;
+    const T = r.idx!.dims[1]!;
+    const idx = (await r.idx!.getData()) as BigInt64Array;
+    const mx = (await r.max!.getData()) as Float32Array;
+    r.idx!.dispose();
+    r.max!.dispose();
+    timing.recRun += now() - t;
+    t = now();
+    batch.forEach((it, bi) => {
+      out[it.i] = ctcDecodeArgmax(idx, mx, bi * T, T, Math.ceil(it.w / 8), ocr.chars);
+    });
+    timing.recDecode += now() - t;
+    timing.recBatches += 1;
+  };
+  const small = REC_BATCH_SIZES[0];
   for (const { bw, nb: planned, batch: list } of planRecBatches(items)) {
-    if (now() + recBatchCostMs(planned, bw) > deadline) {
+    if (now() + recBatchCostMs(planned, bw) <= deadline) {
+      await runBatch(list, bw);
+      continue;
+    }
+    if (planned <= small || !SPLIT_ON_SKIP) {
       timing.recSkipped += list.length;
       continue; // 較窄的批次也許還放得下
     }
-    {
-      let t = now();
-      const batch = list;
-      const nb = batchSizeFor(batch.length);
-      const x = new Float32Array(nb * 3 * REC_H * bw); // 空位與補白都是 0
-      const sample = 3 * REC_H * bw;
-      const plane = REC_H * bw;
-      batch.forEach((it, bi) => {
-        crop.width = it.w;
-        g.drawImage(src, it.b.x0, it.b.y0, it.b.x1 - it.b.x0, it.b.y1 - it.b.y0, 0, 0, it.w, REC_H);
-        const d = g.getImageData(0, 0, it.w, REC_H).data;
-        for (let y = 0; y < REC_H; y++) {
-          for (let xx = 0; xx < it.w; xx++) {
-            const p = (y * it.w + xx) * 4;
-            const o = bi * sample + y * bw + xx;
-            x[o] = d[p + 2]! / 127.5 - 1; // B
-            x[o + plane] = d[p + 1]! / 127.5 - 1; // G
-            x[o + 2 * plane] = d[p]! / 127.5 - 1; // R
-          }
-        }
-      });
-      timing.recPre += now() - t;
-      t = now();
-      const r = await ocr.rec.run({ [ocr.rec.inputNames[0]!]: new ort.Tensor('float32', x, [nb, 3, REC_H, bw]) });
-      timing.recModel += now() - t;
-      const T = r.idx!.dims[1]!;
-      const idx = (await r.idx!.getData()) as BigInt64Array;
-      const mx = (await r.max!.getData()) as Float32Array;
-      r.idx!.dispose();
-      r.max!.dispose();
-      timing.recRun += now() - t;
-      t = now();
-      batch.forEach((it, bi) => {
-        out[it.i] = ctcDecodeArgmax(idx, mx, bi * T, T, Math.ceil(it.w / 8), ocr.chars);
-      });
-      timing.recDecode += now() - t;
-      timing.recBatches += 1;
+    // v8.1（PM 12-16）：大批放不下時，切成最小批次（4 段）塞進剩下的時間；每一小批照樣先檢查預算，放不下的照舊回傳 null（整框遮）。
+    // 小批的寬度取該小批最寬者的分桶（≤ 原批寬），形狀仍在 S2 暖機過的 REC_BUCKETS × REC_BATCH_SIZES 之內。
+    for (let k = 0; k < list.length; k += small) {
+      const part = list.slice(k, k + small);
+      const pbw = bucketFor(Math.max(...part.map((it) => it.w)));
+      if (now() + recBatchCostMs(batchSizeFor(part.length), pbw) > deadline) timing.recSkipped += part.length;
+      else await runBatch(part, pbw);
     }
   }
   return out;

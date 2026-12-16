@@ -12,6 +12,7 @@ import { checkSignalingHealth, connectSignaling, fetchIceServers, type Signaling
 import { $, el, formatElapsed, setStep, showScreen, type Tone } from '../shared/ui';
 import { captureScreen, type CaptureResult } from './capture';
 import { SanitizedPipeline, runSelftest, startAnalysisWorker, startSemantic, type FatalReason, type PipelineStats } from './pipeline';
+import { perfUi, sequentialSelftest, type SelftestOutcome } from './selftest-gate';
 import { SenderTransport } from './transport';
 import { isChromium, watchDisplay } from '../shared/zoom';
 
@@ -42,6 +43,10 @@ let viewerHintTimer: number | undefined;
 let releaseStatus: ReleaseStatus | null = null;
 /** 分享中監看頁面縮放、dpr、螢幕尺寸（ADR-004 補充 A） */
 let stopDisplayWatch: (() => void) | null = null;
+/** S2 第 4 項「再測一次速度」已經用了幾次（v8.1 P2，上限 CONFIG.selftestBusyRetries）；重新檢查（goSelfcheck）歸零 */
+let perfRetriesUsed = 0;
+/** 量測建置：這是第幾次完整自檢（P3，讓 QA 分開計數「重新檢查」和「再測一次速度」） */
+let selfcheckNo = 0;
 
 // ───────────── 初始化 ─────────────
 applyCopy();
@@ -53,7 +58,8 @@ consent.addEventListener('change', () => {
   $<HTMLButtonElement>('#btn-start').disabled = !consent.checked;
 });
 $('#btn-start').addEventListener('click', () => void goSelfcheck());
-$('#btn-retry').addEventListener('click', () => void goSelfcheck());
+// #btn-retry 兩用（ui-spec S2 第 4 項：「重新檢查」和「再測一次速度」不會同時出現）
+$('#btn-retry').addEventListener('click', () => void ($('#btn-retry').dataset.retry === 'perf' ? retryPerf() : goSelfcheck()));
 $('#btn-next').addEventListener('click', goSelect);
 $('#btn-copy').addEventListener('click', () => void copyLink());
 $('#btn-pick').addEventListener('click', () => void pickScreen());
@@ -89,6 +95,28 @@ function setCheck(id: string, state: CheckState, detail = ''): void {
   $('.checklist__detail', li).textContent = detail;
 }
 
+/**
+ * #btn-retry 的兩種用途：full ＝「重新檢查」（重跑全部檢查，次要按鈕）；
+ * perf ＝「再測一次速度」（只重跑第 4 項，主要按鈕；ui-spec S2「第 4 項的三種結果」）。
+ */
+function setRetryMode(mode: 'full' | 'perf'): void {
+  const b = $<HTMLButtonElement>('#btn-retry');
+  b.dataset.retry = mode;
+  b.classList.toggle('btn--primary', mode === 'perf');
+  b.classList.toggle('btn--secondary', mode === 'full');
+  setCopy(b, mode === 'perf' ? 'sender.selfcheck.perf.busy.retry' : 'sender.selfcheck.retry', undefined, 'inline');
+}
+
+/** S2 的檢查失敗：結束 worker，該項 fail，顯示「重新檢查」。 */
+function selfcheckFail(id: string, key: string): void {
+  dropWorker();
+  setCheck(id, 'fail', t(key));
+  setRetryMode('full');
+  const retry = $<HTMLButtonElement>('#btn-retry');
+  retry.hidden = false;
+  retry.focus();
+}
+
 function missingApis(): boolean {
   return (
     !navigator.mediaDevices?.getDisplayMedia ||
@@ -109,6 +137,9 @@ async function goSelfcheck(): Promise<void> {
   const retry = $<HTMLButtonElement>('#btn-retry');
   next.hidden = true;
   retry.hidden = true;
+  setRetryMode('full');
+  perfRetriesUsed = 0; // 重新檢查：受測者可能剛關掉其他程式或重新啟動瀏覽器（ui-spec S2）
+  selfcheckNo++;
   // 語意模型那一列只在旗標開啟時出現（ADR-013 補充 E；ui-spec S2 第 3b 項）
   $('[data-check="semantic"]').hidden = !SEMANTIC_MODEL_BUILD;
   for (const id of ['browser', 'compute', 'model', ...(SEMANTIC_MODEL_BUILD ? ['semantic'] : []), 'perf', 'network']) {
@@ -116,12 +147,7 @@ async function goSelfcheck(): Promise<void> {
   }
   // 重試：先結束上一次自檢留下的 worker，不要讓兩個 worker 同時存在
   dropWorker();
-  const fail = (id: string, key: string): void => {
-    dropWorker();
-    setCheck(id, 'fail', t(key));
-    retry.hidden = false;
-    retry.focus();
-  };
+  const fail = selfcheckFail;
 
   $('#selfcheck-alert-slot').replaceChildren();
   for (const id of ['compute', 'model', 'semantic']) {
@@ -164,21 +190,93 @@ async function goSelfcheck(): Promise<void> {
 
   if (SEMANTIC_MODEL_BUILD && !(await checkSemantic(fail))) return;
 
-  setCheck('perf', 'running', t('sender.selfcheck.perf.running'));
-  // ADR-005 §5：1080p 約 400 字的合成畫面，p95 < 1000 ms 才能開始分享
-  const r = await runSelftest(worker, 1);
-  if (import.meta.env.VITE_PERF_PROBE === '1') (globalThis as { __anonSelftest?: unknown }).__anonSelftest = r;
-  // 量測建置（VITE_PERF_PROBE=1 且 VITE_PERF_SKIP_GATE=1）才可略過速度門檻，以量測分享中的延遲；正式建置不可能略過
-  const skipGate = import.meta.env.VITE_PERF_PROBE === '1' && import.meta.env.VITE_PERF_SKIP_GATE === '1';
-  if (!r.ok || (!(r.ms < CONFIG.selftestP95MaxMs) && !skipGate)) return fail('perf', 'sender.selfcheck.perf.fail');
-  setCheck('perf', 'pass', t('sender.selfcheck.perf.pass', { seconds: (r.ms / 1000).toFixed(1) }));
+  if (await checkPerf()) await checkNetwork();
+}
 
+/**
+ * S2 第 4 項（ADR-005 §5：1080p 約 400 字的合成畫面，p95 < 1000 ms；v8.1 序列檢定，selftest-gate.ts）。回傳 true ＝ 通過。
+ * ui-spec S2「第 4 項的三種結果」：覆蓋失敗 → .perf.fail.coverage（不重試）；速度不夠 → 電腦較忙＋「再測一次速度」
+ * （最多 CONFIG.selftestBusyRetries 次）→ .perf.fail.slow；其他例外 → 通用的 .perf.fail。
+ */
+async function checkPerf(): Promise<boolean> {
+  const w0 = worker;
+  if (!w0) {
+    selfcheckFail('perf', 'sender.selfcheck.perf.fail');
+    return false;
+  }
+  setCheck('perf', 'running', t('sender.selfcheck.perf.running'));
+  let outcome: SelftestOutcome | null = null;
+  try {
+    outcome = await sequentialSelftest((runs) => runSelftest(w0, 1, runs));
+  } catch {
+    outcome = null;
+  }
+  if (worker !== w0) return false; // 自檢途中重新開始或離開：舊的結果不再改畫面
+  if (!outcome) {
+    selfcheckFail('perf', 'sender.selfcheck.perf.fail');
+    return false;
+  }
+  const { verdict, result: r } = outcome;
+  if (import.meta.env.VITE_PERF_PROBE === '1') {
+    const g = globalThis as { __anonSelftest?: unknown; __anonSelftestAttempts?: unknown[] };
+    g.__anonSelftest = r;
+    (g.__anonSelftestAttempts ??= []).push({ selfcheck: selfcheckNo, attempt: perfRetriesUsed + 1, verdict, runs: r.runsMs?.length ?? 0, ms: r.ms });
+  }
+  // 量測建置（VITE_PERF_PROBE=1 且 VITE_PERF_SKIP_GATE=1）才可略過速度門檻，以量測分享中的延遲；正式建置不可能略過。覆蓋失敗永遠不略過。
+  const skipGate = import.meta.env.VITE_PERF_PROBE === '1' && import.meta.env.VITE_PERF_SKIP_GATE === '1';
+  const ui = perfUi(skipGate && verdict === 'slow' ? 'pass' : verdict, perfRetriesUsed);
+  const seconds = (r.ms / 1000).toFixed(1);
+  if (ui.state === 'pass') {
+    setCheck('perf', 'pass', t(ui.detailKey, { seconds }));
+    return true;
+  }
+  if (ui.action === 'perf-retry') showPerfBusy(ui.remaining, seconds);
+  else selfcheckFail('perf', ui.detailKey);
+  return false;
+}
+
+/** 電腦較忙（覆蓋通過、速度不夠）：第 4 項 fail＋info 提示（role="status"，版面同「沒有 WebGPU」）＋「再測一次速度」。 */
+function showPerfBusy(remaining: number, seconds: string): void {
+  setCheck('perf', 'fail', t('sender.selfcheck.perf.busy', { seconds }));
+  const base = 'sender.selfcheck.perf.busy';
+  const box = el('div', { class: 'alert', 'data-tone': 'info', role: 'status' });
+  const title = el('p', { class: 'alert__title' });
+  setCopy(title, `${base}.title`);
+  const body = el('div', { class: 'alert__body stack' });
+  const fix = el('p');
+  fix.append(el('strong', {}, t(`${base}.fix`)));
+  const ol = el('ol');
+  ol.append(el('li', {}, t(`${base}.fix.1`)), el('li', {}, t(`${base}.fix.2`)), el('li', {}, t(`${base}.fix.3`)));
+  body.append(el('p', {}, t(`${base}.body`)), fix, ol, el('p', { class: 'fine-print' }, t(`${base}.remaining`, { count: remaining })));
+  box.append(title, body);
+  $('#selfcheck-alert-slot').replaceChildren(box);
+  setRetryMode('perf');
+  const retry = $<HTMLButtonElement>('#btn-retry');
+  retry.hidden = false;
+  retry.focus();
+}
+
+/** 「再測一次速度」：保留已載入的 worker（不 dropWorker），第 1–3 項維持 pass、第 5 項維持 pending，只重跑第 4 項。 */
+async function retryPerf(): Promise<void> {
+  if (!worker || perfRetriesUsed >= CONFIG.selftestBusyRetries) return goSelfcheck();
+  perfRetriesUsed++;
+  const retry = $<HTMLButtonElement>('#btn-retry');
+  retry.hidden = true;
+  setRetryMode('full');
+  $('#selfcheck-alert-slot').replaceChildren();
+  setCheck('perf', 'running', t('sender.selfcheck.perf.running'));
+  $('[data-check="perf"]').focus(); // index.html 的第 4 項有 tabindex="-1"：讓螢幕報讀器知道正在重測
+  if (await checkPerf()) await checkNetwork();
+}
+
+/** S2 第 5 項：信令健康檢查與 TURN 憑證；通過才顯示「下一步」。 */
+async function checkNetwork(): Promise<void> {
   setCheck('network', 'running', t('sender.selfcheck.network.running'));
   roomId = newRoomId();
   const [healthy, ice] = await Promise.all([checkSignalingHealth(), fetchIceServers(roomId)]);
-  if (!healthy || !ice.ok) return fail('network', 'sender.selfcheck.network.fail');
+  if (!healthy || !ice.ok) return selfcheckFail('network', 'sender.selfcheck.network.fail');
   setCheck('network', 'pass', t('sender.selfcheck.network.pass'));
-
+  const next = $<HTMLButtonElement>('#btn-next');
   next.hidden = false;
   next.focus();
 }

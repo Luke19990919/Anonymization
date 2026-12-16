@@ -347,6 +347,7 @@ export class SanitizedPipeline {
         return;
       }
       if (result.type === 'rejected') {
+        if (result.detail) countLocal(result.detail);
         frame = reject(frame, result.reason);
         this.onRejected(frame, result.fatal);
         continue;

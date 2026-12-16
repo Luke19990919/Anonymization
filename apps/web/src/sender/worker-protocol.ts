@@ -1,4 +1,11 @@
-import type { RejectReason } from '@anon/privacy-core';
+import type { MaskPlanningError, RejectReason } from '@anon/privacy-core';
+import type { MaskPaintViolation } from './sanitize';
+
+/**
+ * 被拒絕的幀是哪一層壞了（核心 v0.10 (c) 審查 12-16：MaskPlanningError 和 MaskPaintError 都有 NON_INTEGER_MASK，要分開記）。
+ * 只有代碼，沒有文字或座標；主執行緒只拿來本機計數（local-telemetry.ts）。不改變幀的處理（照舊不放行）。
+ */
+export type RejectDetail = `plan:${MaskPlanningError['code']}` | `paint:${MaskPaintViolation}` | 'verify:PIXEL';
 import type { InitDiag } from './init-diag';
 import type { ModelCode, ModelOutcomeKind, ModelPath } from './semantic/plan';
 import type { SemanticDiag } from './semantic/model';
@@ -88,7 +95,7 @@ export type FromWorker =
       probeRec?: { recMs: number; segs: number; skipped: number; leftMs: number };
       /** 只在量測建置存在：讀不出字的框被幾何放行的哪一條擋下（RELEASED = 放行），每條的框數 */
     }
-  | { type: 'rejected'; frameId: string; reason: RejectReason; fatal: boolean }
+  | { type: 'rejected'; frameId: string; reason: RejectReason; fatal: boolean; detail?: RejectDetail }
   | {
       type: 'selftest-result';
       ok: boolean;

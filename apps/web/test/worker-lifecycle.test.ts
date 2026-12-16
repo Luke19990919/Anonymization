@@ -47,9 +47,27 @@ describe('main：所有結束路徑', () => {
     expect(fn(m, 'function dropWorker(): void {')).toMatch(/worker\?\.terminate\(\);\s*worker = null;/);
   });
   it('S2：重試前、任何一項失敗、版本不一致擋下時都結束 worker', () => {
-    const g = m.slice(m.indexOf('const fail = (id: string, key: string): void => {') - 200, m.indexOf('const fail = (id: string, key: string): void => {') + 120);
-    expect(g).toMatch(/dropWorker\(\);\s*const fail = \(id: string, key: string\): void => \{\s*dropWorker\(\);/);
+    // 重新檢查（goSelfcheck）先結束上一次的 worker；所有失敗都走 selfcheckFail，第一件事就是 dropWorker
+    expect(fn(m, 'async function goSelfcheck(): Promise<void> {')).toMatch(/dropWorker\(\);\s*const fail = selfcheckFail;/);
+    expect(fn(m, 'function selfcheckFail(id: string, key: string): void {')).toMatch(/^\s*dropWorker\(\);/);
     expect(m).toMatch(/SEMANTIC_VERSION_MISMATCH'\) \{\s*dropWorker\(\);\s*blockSemanticMismatch\(\);/);
+    // 第 4 項的每一個失敗出口都經過 selfcheckFail，只有「電腦較忙」例外（showPerfBusy）
+    const perf = fn(m, 'async function checkPerf(): Promise<boolean> {');
+    expect(perf.match(/selfcheckFail\(/g)?.length).toBe(3);
+    expect(perf).toMatch(/if \(ui\.action === 'perf-retry'\) showPerfBusy\(ui\.remaining, seconds\);\s*else selfcheckFail\('perf', ui\.detailKey\);/);
+  });
+  it('S2「電腦較忙」：再測一次速度保留 worker，只重跑第 4 項；用完次數就回到重新檢查（v8.1 P2，ui-spec S2）', () => {
+    expect(fn(m, 'function showPerfBusy(remaining: number, seconds: string): void {')).not.toMatch(/dropWorker|terminate/);
+    const retry = fn(m, 'async function retryPerf(): Promise<void> {');
+    expect(retry).not.toMatch(/dropWorker|terminate|startAnalysisWorker/);
+    expect(retry).toMatch(/if \(!worker \|\| perfRetriesUsed >= CONFIG\.selftestBusyRetries\) return goSelfcheck\(\);/);
+    expect(retry).toMatch(/if \(await checkPerf\(\)\) await checkNetwork\(\);/);
+    // 重新檢查時次數歸零；按鈕兩用，所以「重新檢查」和「再測一次速度」不會同時出現
+    expect(fn(m, 'async function goSelfcheck(): Promise<void> {')).toMatch(/perfRetriesUsed = 0;/);
+    expect(m).toMatch(/\$\('#btn-retry'\)\.addEventListener\('click', \(\) => void \(\$\('#btn-retry'\)\.dataset\.retry === 'perf' \? retryPerf\(\) : goSelfcheck\(\)\)\);/);
+    expect(m).not.toMatch(/btn-perf-retry/);
+    // 自檢途中被重新開始：舊結果不再改畫面
+    expect(fn(m, 'async function checkPerf(): Promise<boolean> {')).toMatch(/if \(worker !== w0\) return false;/);
   });
   it('fatal 走 onFatal → endSession（privacy）', () => {
     expect(m).toMatch(/onFatal: \(reason\) => endSession\(\{ kind: 'privacy', reason \}\)/);

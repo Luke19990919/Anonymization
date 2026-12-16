@@ -34,9 +34,9 @@ import { isUnreadable, unreadableCandidates } from './unreadable';
 import { maskProbe, spanOutcomes, type ProbeMaskInfo } from './mask-probe';
 import { conservativeCandidates } from './incomplete-failclosed';
 import { REC_SHORT_W, recWidth } from './ppocr';
-import { analysisContext, paintMasks, verifyMasks } from './sanitize';
+import { MaskPaintError, analysisContext, paintMasks, verifyMasks } from './sanitize';
 import { SELFTEST_TARGETS, drawGridScreen, drawSelftestScreen } from './selftest-screen';
-import type { FromWorker, MaskOrigin, ToWorker } from './worker-protocol';
+import type { FromWorker, MaskOrigin, RejectDetail, ToWorker } from './worker-protocol';
 import { candidatesFromDecisions, maskOrigins } from './semantic/candidates';
 import { KEEP_HEADER, outcomeKind, planSemantic, type ModelCode, type ModelOutcomeKind, type ModelPath, type SemanticOutcome } from './semantic/plan';
 import { SemanticHealth, type HealthEvent } from './semantic/health';
@@ -104,6 +104,12 @@ function post(m: FromWorker, transfer: Transferable[] = []): void {
   self.postMessage(m, transfer);
 }
 
+/** 來源的像素尺寸必須等於分析影格（ImageBitmap、OffscreenCanvas 有 width／height；其他型別一律不接受）。 */
+function sourceMatches(source: CanvasImageSource, w: number, h: number): boolean {
+  const s = source as { width?: unknown; height?: unknown };
+  return typeof s.width === 'number' && typeof s.height === 'number' && s.width === w && s.height === h;
+}
+
 function sized(c: OffscreenCanvas | null, w: number, h: number): OffscreenCanvas {
   return c && c.width === w && c.height === h ? c : new OffscreenCanvas(w, h);
 }
@@ -118,6 +124,7 @@ class Reject extends Error {
   constructor(
     readonly reason: RejectReason,
     readonly fatal = false,
+    readonly detail?: RejectDetail,
   ) {
     super(reason);
   }
@@ -257,6 +264,8 @@ async function analyze(
 ): Promise<Analysis> {
   if (!ocr) throw new Reject('PIPELINE_FAULT', true);
   if (!(w > 0 && h > 0)) throw new Reject('SOURCE_ERROR', true);
+  // contracts v0.10：來源、rawCanvas、outCanvas 都必須和分析影格同尺寸；drawImage(source, 0, 0) 不縮放，尺寸不同會裁切或留白
+  if (!sourceMatches(source, w, h)) throw new Reject('SOURCE_ERROR', true);
   rawCanvas = sized(rawCanvas, w, h);
   outCanvas = sized(outCanvas, w, h);
   if (import.meta.env.VITE_PERF_PROBE === '1') probeRec = undefined;
@@ -392,16 +401,32 @@ async function analyze(
     if (e instanceof Reject) throw e; // 語意模型升級為工作階段失敗（ADR-015 T_escalate）
     if (e instanceof MaskPlanningError && e.code === 'UNLOCATABLE_CANDIDATE') throw new Reject('UNLOCATABLE', true);
     if (import.meta.env.VITE_PERF_PROBE === '1') console.error('[analysis] classify/plan failed', e);
-    throw new Reject('ANALYSIS_FAILED');
+    throw new Reject('ANALYSIS_FAILED', false, e instanceof MaskPlanningError ? `plan:${e.code}` : undefined);
   }
 
   const octx = ctx2d(outCanvas);
   octx.drawImage(source, 0, 0);
-  paintMasks(octx, masks, CONFIG.maskColor);
-  if (!verifyMasks(octx, masks, CONFIG.maskColor)) {
+  const frame = { width: w, height: h };
+  let paintFault: RejectDetail | null = null;
+  try {
+    paintMasks(octx, masks, CONFIG.maskColor, frame);
+  } catch (e) {
+    // contracts v0.10 的前提不成立（非整數遮罩、尺寸不符、非單位變換）：和驗證失敗同樣處理，整幀不放行
+    if (!(e instanceof MaskPaintError)) throw e;
+    if (import.meta.env.VITE_PERF_PROBE === '1') console.error('[analysis] paintMasks precondition', e.code);
+    paintFault = `paint:${e.code}`;
+  }
+  if (paintFault || !verifyMasks(octx, masks, CONFIG.maskColor, frame)) {
+    // 整幀填滿：outCanvas 的 context 跨幀沿用，不依賴它剛好在預設狀態（核心審查 12-16）
+    octx.setTransform(1, 0, 0, 1, 0, 0);
+    octx.globalAlpha = 1;
+    octx.globalCompositeOperation = 'source-over';
+    octx.filter = 'none';
+    octx.shadowColor = 'rgba(0, 0, 0, 0)';
+    octx.fillStyle = `rgb(${CONFIG.maskColor[0]}, ${CONFIG.maskColor[1]}, ${CONFIG.maskColor[2]})`;
     octx.fillRect(0, 0, w, h);
     cache = null;
-    throw new Reject('INCOMPLETE');
+    throw new Reject('INCOMPLETE', false, paintFault ?? 'verify:PIXEL');
   }
   if (useCache) cache = { key, pixels, boxes, complete: budgetMasked === 0, notRecognized, incomplete, nonBlankP };
   framesAnalyzed++;
@@ -472,7 +497,7 @@ async function onFrame(m: Extract<ToWorker, { type: 'frame' }>): Promise<void> {
     );
   } catch (e) {
     const rj = e instanceof Reject ? e : new Reject('PIPELINE_FAULT', true);
-    post({ type: 'rejected', frameId: m.frameId, reason: rj.reason, fatal: rj.fatal });
+    post({ type: 'rejected', frameId: m.frameId, reason: rj.reason, fatal: rj.fatal, ...(rj.detail ? { detail: rj.detail } : {}) });
   } finally {
     bitmap.close();
   }
