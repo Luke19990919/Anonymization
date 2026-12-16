@@ -258,15 +258,18 @@ export const MERGE_PIECE_CAP = 4;
 /** 矩形聯集拆成互不重疊的帶狀矩形（contracts v0.10 第 1 點）。輸入是整數矩形時，輸出也是。 */
 export function unionPieces(rects: readonly Rect[]): Rect[] {
   const ys = [...new Set(rects.flatMap((r) => [r.y, r.y + r.h]))].sort((a, b) => a - b);
+  // 掃描線：依 y 排序，每個帶只看跨過它的矩形（輸出和逐帶 filter 全部矩形完全相同）
+  const byY = rects.slice().sort((a, b) => a.y - b.y);
+  let nextIn = 0;
+  let active: Rect[] = [];
   const out: Rect[] = [];
   let open = new Map<string, Rect>();
   for (let i = 0; i + 1 < ys.length; i++) {
     const y0 = ys[i]!;
     const y1 = ys[i + 1]!;
-    const iv = rects
-      .filter((r) => r.y < y1 && r.y + r.h > y0)
-      .map((r): [number, number] => [r.x, r.x + r.w])
-      .sort((p, q) => p[0] - q[0]);
+    while (nextIn < byY.length && byY[nextIn]!.y < y1) active.push(byY[nextIn++]!);
+    active = active.filter((r) => r.y + r.h > y0);
+    const iv = active.map((r): [number, number] => [r.x, r.x + r.w]).sort((p, q) => p[0] - q[0]);
     const runs: Array<[number, number]> = [];
     for (const [x0, x1] of iv) {
       const last = runs[runs.length - 1];
@@ -297,8 +300,15 @@ function overlapGroups<T extends { rect: Rect }>(items: readonly T[]): T[][] {
     while (parent[i] !== i) i = parent[i] = parent[parent[i]!]!;
     return i;
   };
-  for (let i = 0; i < items.length; i++)
-    for (let j = i + 1; j < items.length; j++) if (overlaps(items[i]!.rect, items[j]!.rect)) parent[find(j)] = find(i);
+  // 依 x 排序的掃描：只和 x 範圍還沒結束的項目比（連通關係和兩兩比對相同；群的內容與順序只取決於連通關係）
+  const order = items.map((_, i) => i).sort((a, b) => items[a]!.rect.x - items[b]!.rect.x);
+  let active: number[] = [];
+  for (const j of order) {
+    const r = items[j]!.rect;
+    active = active.filter((i) => items[i]!.rect.x + items[i]!.rect.w > r.x);
+    for (const i of active) if (overlaps(items[i]!.rect, r)) parent[find(j)] = find(i);
+    active.push(j);
+  }
   const groups = new Map<number, T[]>();
   items.forEach((d, i) => {
     const g = find(i);
@@ -309,11 +319,12 @@ function overlapGroups<T extends { rect: Rect }>(items: readonly T[]): T[][] {
   return [...groups.values()];
 }
 
-const groupDraft = (g: readonly Draft[], rect: Rect): Draft => ({
-  rect,
+/** 群的 ids／cats 只建一次，同一群的各塊共用（Draft 的 Set 建好之後只讀）。 */
+const groupSets = (g: readonly Draft[]): Pick<Draft, 'ids' | 'cats'> => ({
   ids: new Set(g.flatMap((d) => [...d.ids])),
   cats: new Set(g.flatMap((d) => [...d.cats])),
 });
+const groupDraft = (g: readonly Draft[], rect: Rect): Draft => ({ rect, ...groupSets(g) });
 
 /** 見檔頭第 5 點。 */
 function mergeDrafts(input: Draft[]): Draft[] {
@@ -336,7 +347,8 @@ function mergeDrafts(input: Draft[]): Draft[] {
       out.push(g[0]!);
       continue;
     }
-    for (const r of unionPieces(g.map((d) => d.rect))) out.push(groupDraft(g, r));
+    const sets = groupSets(g);
+    for (const r of unionPieces(g.map((d) => d.rect))) out.push({ rect: r, ...sets });
   }
   return out;
 }
@@ -413,9 +425,16 @@ export function planMasks(
     if (![x, y, w, h].every(Number.isInteger)) throw new MaskPlanningError('NON_INTEGER_MASK', `non-integer mask ${JSON.stringify(d.rect)}`);
   }
 
+  // 同一群的各塊共用同一個 Set：排序只做一次，每塊各拿一份複本（輸出的陣列互不共用）
+  const sortedIds = new Map<Set<string>, string[]>();
+  const sortedCats = new Map<Set<Category>, Category[]>();
   const masks: MaskRect[] = merged.map((d) => {
-    const sourceBoxIds = [...d.ids].sort();
-    const categories = [...d.cats].sort((a, b) => catOrder(a) - catOrder(b));
+    let ids = sortedIds.get(d.ids);
+    if (!ids) sortedIds.set(d.ids, (ids = [...d.ids].sort()));
+    let cs = sortedCats.get(d.cats);
+    if (!cs) sortedCats.set(d.cats, (cs = [...d.cats].sort((a, b) => catOrder(a) - catOrder(b))));
+    const sourceBoxIds = ids.slice();
+    const categories = cs.slice();
     return {
       rect: d.rect,
       category: categories[0]!,
