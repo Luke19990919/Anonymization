@@ -1,0 +1,1163 @@
+{
+  "spec": "contracts v0.10 draft (scratch): union merge with cap 4 and regroup-after-fallback, integer rects, seams",
+  "notes": "core 12-16 draft; not in repo yet. Paint expect.masks on an OffscreenCanvas of frame size; every pixel of every draft (expandRect of each box, clamped) must be the opaque mask colour. negativeHole: after painting, restore that pixel; per-pixel verifyMasks must return false (the sampling version returns true).",
+  "cases": [
+    {
+      "name": "union_l_shape_no_bbox",
+      "note": "L 形兩框：只遮聯集，不遮右下角（舊版外接矩形合併面積 27336 px → 新版 7536 px）",
+      "dpiScale": 1,
+      "frame": {
+        "width": 640,
+        "height": 360
+      },
+      "boxes": [
+        {
+          "id": "a",
+          "rect": {
+            "x": 100,
+            "y": 100,
+            "w": 200,
+            "h": 20
+          }
+        },
+        {
+          "id": "b",
+          "rect": {
+            "x": 100,
+            "y": 110,
+            "w": 20,
+            "h": 120
+          }
+        }
+      ],
+      "candidates": [
+        {
+          "boxId": "a",
+          "category": "unknown_sensitive"
+        },
+        {
+          "boxId": "b",
+          "category": "unknown_sensitive"
+        }
+      ],
+      "expect": {
+        "masks": [
+          {
+            "rect": {
+              "x": 98,
+              "y": 98,
+              "w": 204,
+              "h": 24
+            },
+            "sourceBoxIds": [
+              "a",
+              "b"
+            ],
+            "categories": [
+              "unknown_sensitive"
+            ]
+          },
+          {
+            "rect": {
+              "x": 98,
+              "y": 122,
+              "w": 24,
+              "h": 110
+            },
+            "sourceBoxIds": [
+              "a",
+              "b"
+            ],
+            "categories": [
+              "unknown_sensitive"
+            ]
+          }
+        ]
+      },
+      "seams": [
+        {
+          "upperOrLeft": 0,
+          "lowerOrRight": 1,
+          "axis": "row",
+          "at": 122,
+          "from": 98,
+          "to": 122
+        }
+      ],
+      "negativeHole": {
+        "x": 99,
+        "y": 122,
+        "w": 1,
+        "h": 1
+      }
+    },
+    {
+      "name": "union_cap_fallback_grid",
+      "note": "格子形：塊數超過 4 × 項目數，整群退回外接矩形（舊版外接矩形合併面積 17956 px → 新版 17956 px）",
+      "dpiScale": 1,
+      "frame": {
+        "width": 640,
+        "height": 360
+      },
+      "boxes": [
+        {
+          "id": "v0",
+          "rect": {
+            "x": 40,
+            "y": 40,
+            "w": 3,
+            "h": 130
+          }
+        },
+        {
+          "id": "v1",
+          "rect": {
+            "x": 54,
+            "y": 40,
+            "w": 3,
+            "h": 130
+          }
+        },
+        {
+          "id": "v2",
+          "rect": {
+            "x": 68,
+            "y": 40,
+            "w": 3,
+            "h": 130
+          }
+        },
+        {
+          "id": "v3",
+          "rect": {
+            "x": 82,
+            "y": 40,
+            "w": 3,
+            "h": 130
+          }
+        },
+        {
+          "id": "v4",
+          "rect": {
+            "x": 96,
+            "y": 40,
+            "w": 3,
+            "h": 130
+          }
+        },
+        {
+          "id": "v5",
+          "rect": {
+            "x": 110,
+            "y": 40,
+            "w": 3,
+            "h": 130
+          }
+        },
+        {
+          "id": "v6",
+          "rect": {
+            "x": 124,
+            "y": 40,
+            "w": 3,
+            "h": 130
+          }
+        },
+        {
+          "id": "v7",
+          "rect": {
+            "x": 138,
+            "y": 40,
+            "w": 3,
+            "h": 130
+          }
+        },
+        {
+          "id": "v8",
+          "rect": {
+            "x": 152,
+            "y": 40,
+            "w": 3,
+            "h": 130
+          }
+        },
+        {
+          "id": "v9",
+          "rect": {
+            "x": 166,
+            "y": 40,
+            "w": 3,
+            "h": 130
+          }
+        },
+        {
+          "id": "h0",
+          "rect": {
+            "x": 40,
+            "y": 45,
+            "w": 130,
+            "h": 2
+          }
+        },
+        {
+          "id": "h1",
+          "rect": {
+            "x": 40,
+            "y": 57,
+            "w": 130,
+            "h": 2
+          }
+        },
+        {
+          "id": "h2",
+          "rect": {
+            "x": 40,
+            "y": 69,
+            "w": 130,
+            "h": 2
+          }
+        },
+        {
+          "id": "h3",
+          "rect": {
+            "x": 40,
+            "y": 81,
+            "w": 130,
+            "h": 2
+          }
+        },
+        {
+          "id": "h4",
+          "rect": {
+            "x": 40,
+            "y": 93,
+            "w": 130,
+            "h": 2
+          }
+        },
+        {
+          "id": "h5",
+          "rect": {
+            "x": 40,
+            "y": 105,
+            "w": 130,
+            "h": 2
+          }
+        },
+        {
+          "id": "h6",
+          "rect": {
+            "x": 40,
+            "y": 117,
+            "w": 130,
+            "h": 2
+          }
+        },
+        {
+          "id": "h7",
+          "rect": {
+            "x": 40,
+            "y": 129,
+            "w": 130,
+            "h": 2
+          }
+        },
+        {
+          "id": "h8",
+          "rect": {
+            "x": 40,
+            "y": 141,
+            "w": 130,
+            "h": 2
+          }
+        },
+        {
+          "id": "h9",
+          "rect": {
+            "x": 40,
+            "y": 153,
+            "w": 130,
+            "h": 2
+          }
+        }
+      ],
+      "candidates": [
+        {
+          "boxId": "v0",
+          "category": "unknown_sensitive"
+        },
+        {
+          "boxId": "v1",
+          "category": "unknown_sensitive"
+        },
+        {
+          "boxId": "v2",
+          "category": "unknown_sensitive"
+        },
+        {
+          "boxId": "v3",
+          "category": "unknown_sensitive"
+        },
+        {
+          "boxId": "v4",
+          "category": "unknown_sensitive"
+        },
+        {
+          "boxId": "v5",
+          "category": "unknown_sensitive"
+        },
+        {
+          "boxId": "v6",
+          "category": "unknown_sensitive"
+        },
+        {
+          "boxId": "v7",
+          "category": "unknown_sensitive"
+        },
+        {
+          "boxId": "v8",
+          "category": "unknown_sensitive"
+        },
+        {
+          "boxId": "v9",
+          "category": "unknown_sensitive"
+        },
+        {
+          "boxId": "h0",
+          "category": "unknown_sensitive"
+        },
+        {
+          "boxId": "h1",
+          "category": "unknown_sensitive"
+        },
+        {
+          "boxId": "h2",
+          "category": "unknown_sensitive"
+        },
+        {
+          "boxId": "h3",
+          "category": "unknown_sensitive"
+        },
+        {
+          "boxId": "h4",
+          "category": "unknown_sensitive"
+        },
+        {
+          "boxId": "h5",
+          "category": "unknown_sensitive"
+        },
+        {
+          "boxId": "h6",
+          "category": "unknown_sensitive"
+        },
+        {
+          "boxId": "h7",
+          "category": "unknown_sensitive"
+        },
+        {
+          "boxId": "h8",
+          "category": "unknown_sensitive"
+        },
+        {
+          "boxId": "h9",
+          "category": "unknown_sensitive"
+        }
+      ],
+      "expect": {
+        "masks": [
+          {
+            "rect": {
+              "x": 38,
+              "y": 38,
+              "w": 134,
+              "h": 134
+            },
+            "sourceBoxIds": [
+              "h0",
+              "h1",
+              "h2",
+              "h3",
+              "h4",
+              "h5",
+              "h6",
+              "h7",
+              "h8",
+              "h9",
+              "v0",
+              "v1",
+              "v2",
+              "v3",
+              "v4",
+              "v5",
+              "v6",
+              "v7",
+              "v8",
+              "v9"
+            ],
+            "categories": [
+              "unknown_sensitive"
+            ]
+          }
+        ]
+      },
+      "seams": [],
+      "negativeHole": null
+    },
+    {
+      "name": "union_fallback_regroup",
+      "note": "格子退回後的外接矩形蓋到 lone（lone 和任何 draft 都不重疊）：lone 併進同一群，輸出互不重疊（舊版外接矩形合併面積 17956 px → 新版 17956 px）",
+      "dpiScale": 1,
+      "frame": {
+        "width": 640,
+        "height": 360
+      },
+      "boxes": [
+        {
+          "id": "v0",
+          "rect": {
+            "x": 40,
+            "y": 40,
+            "w": 3,
+            "h": 130
+          }
+        },
+        {
+          "id": "v1",
+          "rect": {
+            "x": 54,
+            "y": 40,
+            "w": 3,
+            "h": 130
+          }
+        },
+        {
+          "id": "v2",
+          "rect": {
+            "x": 68,
+            "y": 40,
+            "w": 3,
+            "h": 130
+          }
+        },
+        {
+          "id": "v3",
+          "rect": {
+            "x": 82,
+            "y": 40,
+            "w": 3,
+            "h": 130
+          }
+        },
+        {
+          "id": "v4",
+          "rect": {
+            "x": 96,
+            "y": 40,
+            "w": 3,
+            "h": 130
+          }
+        },
+        {
+          "id": "v5",
+          "rect": {
+            "x": 110,
+            "y": 40,
+            "w": 3,
+            "h": 130
+          }
+        },
+        {
+          "id": "v6",
+          "rect": {
+            "x": 124,
+            "y": 40,
+            "w": 3,
+            "h": 130
+          }
+        },
+        {
+          "id": "v7",
+          "rect": {
+            "x": 138,
+            "y": 40,
+            "w": 3,
+            "h": 130
+          }
+        },
+        {
+          "id": "v8",
+          "rect": {
+            "x": 152,
+            "y": 40,
+            "w": 3,
+            "h": 130
+          }
+        },
+        {
+          "id": "v9",
+          "rect": {
+            "x": 166,
+            "y": 40,
+            "w": 3,
+            "h": 130
+          }
+        },
+        {
+          "id": "h0",
+          "rect": {
+            "x": 40,
+            "y": 45,
+            "w": 130,
+            "h": 2
+          }
+        },
+        {
+          "id": "h1",
+          "rect": {
+            "x": 40,
+            "y": 57,
+            "w": 130,
+            "h": 2
+          }
+        },
+        {
+          "id": "h2",
+          "rect": {
+            "x": 40,
+            "y": 69,
+            "w": 130,
+            "h": 2
+          }
+        },
+        {
+          "id": "h3",
+          "rect": {
+            "x": 40,
+            "y": 81,
+            "w": 130,
+            "h": 2
+          }
+        },
+        {
+          "id": "h4",
+          "rect": {
+            "x": 40,
+            "y": 93,
+            "w": 130,
+            "h": 2
+          }
+        },
+        {
+          "id": "h5",
+          "rect": {
+            "x": 40,
+            "y": 105,
+            "w": 130,
+            "h": 2
+          }
+        },
+        {
+          "id": "h6",
+          "rect": {
+            "x": 40,
+            "y": 117,
+            "w": 130,
+            "h": 2
+          }
+        },
+        {
+          "id": "h7",
+          "rect": {
+            "x": 40,
+            "y": 129,
+            "w": 130,
+            "h": 2
+          }
+        },
+        {
+          "id": "h8",
+          "rect": {
+            "x": 40,
+            "y": 141,
+            "w": 130,
+            "h": 2
+          }
+        },
+        {
+          "id": "h9",
+          "rect": {
+            "x": 40,
+            "y": 153,
+            "w": 130,
+            "h": 2
+          }
+        },
+        {
+          "id": "lone",
+          "rect": {
+            "x": 103,
+            "y": 99,
+            "w": 2,
+            "h": 2
+          }
+        }
+      ],
+      "candidates": [
+        {
+          "boxId": "v0",
+          "category": "unknown_sensitive"
+        },
+        {
+          "boxId": "v1",
+          "category": "unknown_sensitive"
+        },
+        {
+          "boxId": "v2",
+          "category": "unknown_sensitive"
+        },
+        {
+          "boxId": "v3",
+          "category": "unknown_sensitive"
+        },
+        {
+          "boxId": "v4",
+          "category": "unknown_sensitive"
+        },
+        {
+          "boxId": "v5",
+          "category": "unknown_sensitive"
+        },
+        {
+          "boxId": "v6",
+          "category": "unknown_sensitive"
+        },
+        {
+          "boxId": "v7",
+          "category": "unknown_sensitive"
+        },
+        {
+          "boxId": "v8",
+          "category": "unknown_sensitive"
+        },
+        {
+          "boxId": "v9",
+          "category": "unknown_sensitive"
+        },
+        {
+          "boxId": "h0",
+          "category": "unknown_sensitive"
+        },
+        {
+          "boxId": "h1",
+          "category": "unknown_sensitive"
+        },
+        {
+          "boxId": "h2",
+          "category": "unknown_sensitive"
+        },
+        {
+          "boxId": "h3",
+          "category": "unknown_sensitive"
+        },
+        {
+          "boxId": "h4",
+          "category": "unknown_sensitive"
+        },
+        {
+          "boxId": "h5",
+          "category": "unknown_sensitive"
+        },
+        {
+          "boxId": "h6",
+          "category": "unknown_sensitive"
+        },
+        {
+          "boxId": "h7",
+          "category": "unknown_sensitive"
+        },
+        {
+          "boxId": "h8",
+          "category": "unknown_sensitive"
+        },
+        {
+          "boxId": "h9",
+          "category": "unknown_sensitive"
+        },
+        {
+          "boxId": "lone",
+          "category": "unknown_sensitive"
+        }
+      ],
+      "expect": {
+        "masks": [
+          {
+            "rect": {
+              "x": 38,
+              "y": 38,
+              "w": 134,
+              "h": 134
+            },
+            "sourceBoxIds": [
+              "h0",
+              "h1",
+              "h2",
+              "h3",
+              "h4",
+              "h5",
+              "h6",
+              "h7",
+              "h8",
+              "h9",
+              "lone",
+              "v0",
+              "v1",
+              "v2",
+              "v3",
+              "v4",
+              "v5",
+              "v6",
+              "v7",
+              "v8",
+              "v9"
+            ],
+            "categories": [
+              "unknown_sensitive"
+            ]
+          }
+        ]
+      },
+      "seams": [],
+      "negativeHole": null
+    },
+    {
+      "name": "union_l_shape_fractional",
+      "note": "小數座標 L 形，dpiScale 1.25：輸出全是整數、只遮聯集（舊版外接矩形合併面積 27675 px → 新版 7765 px）",
+      "dpiScale": 1.25,
+      "frame": {
+        "width": 640,
+        "height": 360
+      },
+      "boxes": [
+        {
+          "id": "a",
+          "rect": {
+            "x": 100.37,
+            "y": 100.62,
+            "w": 200.11,
+            "h": 19.73
+          }
+        },
+        {
+          "id": "b",
+          "rect": {
+            "x": 100.81,
+            "y": 110.29,
+            "w": 20.44,
+            "h": 120.58
+          }
+        }
+      ],
+      "candidates": [
+        {
+          "boxId": "a",
+          "category": "unknown_sensitive"
+        },
+        {
+          "boxId": "b",
+          "category": "unknown_sensitive"
+        }
+      ],
+      "expect": {
+        "masks": [
+          {
+            "rect": {
+              "x": 98,
+              "y": 98,
+              "w": 205,
+              "h": 25
+            },
+            "sourceBoxIds": [
+              "a",
+              "b"
+            ],
+            "categories": [
+              "unknown_sensitive"
+            ]
+          },
+          {
+            "rect": {
+              "x": 99,
+              "y": 123,
+              "w": 24,
+              "h": 110
+            },
+            "sourceBoxIds": [
+              "a",
+              "b"
+            ],
+            "categories": [
+              "unknown_sensitive"
+            ]
+          }
+        ]
+      },
+      "seams": [
+        {
+          "upperOrLeft": 0,
+          "lowerOrRight": 1,
+          "axis": "row",
+          "at": 123,
+          "from": 99,
+          "to": 123
+        }
+      ],
+      "negativeHole": {
+        "x": 100,
+        "y": 123,
+        "w": 1,
+        "h": 1
+      }
+    },
+    {
+      "name": "union_comb_fractional",
+      "note": "小數座標三齒梳子，dpiScale 1.125：塊數在上限內，輸出聯集的帶狀分解（舊版外接矩形合併面積 17360 px → 新版 6664 px）",
+      "dpiScale": 1.125,
+      "frame": {
+        "width": 640,
+        "height": 360
+      },
+      "boxes": [
+        {
+          "id": "spine",
+          "rect": {
+            "x": 300.4,
+            "y": 50.7,
+            "w": 150.2,
+            "h": 12.3
+          }
+        },
+        {
+          "id": "t0",
+          "rect": {
+            "x": 305.6,
+            "y": 55.1,
+            "w": 14.9,
+            "h": 60.45
+          }
+        },
+        {
+          "id": "t1",
+          "rect": {
+            "x": 360.90000000000003,
+            "y": 55.1,
+            "w": 14.9,
+            "h": 82.15
+          }
+        },
+        {
+          "id": "t2",
+          "rect": {
+            "x": 416.20000000000005,
+            "y": 55.1,
+            "w": 14.9,
+            "h": 103.85
+          }
+        }
+      ],
+      "candidates": [
+        {
+          "boxId": "spine",
+          "category": "unknown_sensitive"
+        },
+        {
+          "boxId": "t0",
+          "category": "unknown_sensitive"
+        },
+        {
+          "boxId": "t1",
+          "category": "unknown_sensitive"
+        },
+        {
+          "boxId": "t2",
+          "category": "unknown_sensitive"
+        }
+      ],
+      "expect": {
+        "masks": [
+          {
+            "rect": {
+              "x": 298,
+              "y": 49,
+              "w": 155,
+              "h": 16
+            },
+            "sourceBoxIds": [
+              "spine",
+              "t0",
+              "t1",
+              "t2"
+            ],
+            "categories": [
+              "unknown_sensitive"
+            ]
+          },
+          {
+            "rect": {
+              "x": 304,
+              "y": 65,
+              "w": 18,
+              "h": 53
+            },
+            "sourceBoxIds": [
+              "spine",
+              "t0",
+              "t1",
+              "t2"
+            ],
+            "categories": [
+              "unknown_sensitive"
+            ]
+          },
+          {
+            "rect": {
+              "x": 359,
+              "y": 65,
+              "w": 19,
+              "h": 74
+            },
+            "sourceBoxIds": [
+              "spine",
+              "t0",
+              "t1",
+              "t2"
+            ],
+            "categories": [
+              "unknown_sensitive"
+            ]
+          },
+          {
+            "rect": {
+              "x": 414,
+              "y": 65,
+              "w": 19,
+              "h": 96
+            },
+            "sourceBoxIds": [
+              "spine",
+              "t0",
+              "t1",
+              "t2"
+            ],
+            "categories": [
+              "unknown_sensitive"
+            ]
+          }
+        ]
+      },
+      "seams": [
+        {
+          "upperOrLeft": 0,
+          "lowerOrRight": 1,
+          "axis": "row",
+          "at": 65,
+          "from": 304,
+          "to": 322
+        },
+        {
+          "upperOrLeft": 0,
+          "lowerOrRight": 2,
+          "axis": "row",
+          "at": 65,
+          "from": 359,
+          "to": 378
+        },
+        {
+          "upperOrLeft": 0,
+          "lowerOrRight": 3,
+          "axis": "row",
+          "at": 65,
+          "from": 414,
+          "to": 433
+        }
+      ],
+      "negativeHole": {
+        "x": 305,
+        "y": 65,
+        "w": 1,
+        "h": 1
+      }
+    },
+    {
+      "name": "union_stacked_seam_fractional",
+      "note": "寬度不同的兩框上下重疊，dpiScale 2.025：3 塊，接縫兩側像素都要被覆蓋（舊版外接矩形合併面積 4704 px → 新版 3753 px）",
+      "dpiScale": 2.025,
+      "frame": {
+        "width": 640,
+        "height": 360
+      },
+      "boxes": [
+        {
+          "id": "a",
+          "rect": {
+            "x": 100.3,
+            "y": 260.6,
+            "w": 80.2,
+            "h": 14.7
+          }
+        },
+        {
+          "id": "b",
+          "rect": {
+            "x": 120.9,
+            "y": 272.2,
+            "w": 120.4,
+            "h": 14.1
+          }
+        }
+      ],
+      "candidates": [
+        {
+          "boxId": "a",
+          "category": "unknown_sensitive"
+        },
+        {
+          "boxId": "b",
+          "category": "unknown_sensitive"
+        }
+      ],
+      "expect": {
+        "masks": [
+          {
+            "rect": {
+              "x": 97,
+              "y": 257,
+              "w": 87,
+              "h": 12
+            },
+            "sourceBoxIds": [
+              "a",
+              "b"
+            ],
+            "categories": [
+              "unknown_sensitive"
+            ]
+          },
+          {
+            "rect": {
+              "x": 97,
+              "y": 269,
+              "w": 147,
+              "h": 9
+            },
+            "sourceBoxIds": [
+              "a",
+              "b"
+            ],
+            "categories": [
+              "unknown_sensitive"
+            ]
+          },
+          {
+            "rect": {
+              "x": 118,
+              "y": 278,
+              "w": 126,
+              "h": 11
+            },
+            "sourceBoxIds": [
+              "a",
+              "b"
+            ],
+            "categories": [
+              "unknown_sensitive"
+            ]
+          }
+        ]
+      },
+      "seams": [
+        {
+          "upperOrLeft": 0,
+          "lowerOrRight": 1,
+          "axis": "row",
+          "at": 269,
+          "from": 97,
+          "to": 184
+        },
+        {
+          "upperOrLeft": 1,
+          "lowerOrRight": 2,
+          "axis": "row",
+          "at": 278,
+          "from": 118,
+          "to": 244
+        }
+      ],
+      "negativeHole": {
+        "x": 98,
+        "y": 269,
+        "w": 1,
+        "h": 1
+      }
+    },
+    {
+      "name": "union_identical_x_single_piece",
+      "note": "x 範圍相同的兩框：上下相鄰、區間相同的帶合成一塊（舊版外接矩形合併面積 1536 px → 新版 1536 px）",
+      "dpiScale": 1,
+      "frame": {
+        "width": 640,
+        "height": 360
+      },
+      "boxes": [
+        {
+          "id": "a",
+          "rect": {
+            "x": 400,
+            "y": 200,
+            "w": 60,
+            "h": 12
+          }
+        },
+        {
+          "id": "b",
+          "rect": {
+            "x": 400,
+            "y": 208,
+            "w": 60,
+            "h": 12
+          }
+        }
+      ],
+      "candidates": [
+        {
+          "boxId": "a",
+          "category": "unknown_sensitive"
+        },
+        {
+          "boxId": "b",
+          "category": "unknown_sensitive"
+        }
+      ],
+      "expect": {
+        "masks": [
+          {
+            "rect": {
+              "x": 398,
+              "y": 198,
+              "w": 64,
+              "h": 24
+            },
+            "sourceBoxIds": [
+              "a",
+              "b"
+            ],
+            "categories": [
+              "unknown_sensitive"
+            ]
+          }
+        ]
+      },
+      "seams": [],
+      "negativeHole": null
+    }
+  ]
+}

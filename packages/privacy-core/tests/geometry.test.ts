@@ -116,9 +116,17 @@ describe('planMasks — 完整覆蓋（coverage）', () => {
         const region = resolveInkSourceRegion(box, { rect: box.rect, status: box.inkStatus }, c.span, undefined, frame).rect;
         const need = clip(coverageBounds(region, dpiScale).required, frame);
         if (!need) continue;
-        const holder = masks.find((m) => contains(m.rect, need));
-        expect(holder, `seed ${seed} box ${c.boxId}`).toBeDefined();
-        expect(holder!.sourceBoxIds).toContain(c.boxId);
+        // contracts v0.10：一個來源區域可能被拆在同一群的幾塊裡。遮罩互不重疊，所以
+        // 「need ∩ 各遮罩」的面積加總 = need 的面積 ⇔ 完整覆蓋；碰到 need 的每一塊都要列出這個框
+        let covered = 0;
+        for (const m of masks) {
+          const w = Math.min(m.rect.x + m.rect.w, need.x + need.w) - Math.max(m.rect.x, need.x);
+          const h = Math.min(m.rect.y + m.rect.h, need.y + need.h) - Math.max(m.rect.y, need.y);
+          if (w <= 0 || h <= 0) continue;
+          covered += w * h;
+          expect(m.sourceBoxIds, `seed ${seed} box ${c.boxId}`).toContain(c.boxId);
+        }
+        expect(Math.abs(covered - need.w * need.h), `seed ${seed} box ${c.boxId}`).toBeLessThan(1e-6);
       }
     }
   });
@@ -179,10 +187,11 @@ describe('planMasks — 尺寸上限（precision upper bound）', () => {
       const rc = randomCase(seed);
       const regions = regionsOf(rc);
       for (const m of planMasks(rc.boxes, rc.cands, rc.dpiScale, rc.frame)) {
-        // 組成者：外擴後完整落在此遮罩內的區域（其他區域不可能與它正面積重疊，否則早已合併）
-        const parts = regions.filter((g) => g.placed && contains(m.rect, g.placed));
+        // 組成者（contracts v0.10）：這一塊所屬的群 = 它列出的框；其他群的區域不可能和它正面積重疊
+        const ids = new Set(m.sourceBoxIds);
+        const parts = regions.filter((g) => g.placed && ids.has(g.boxId));
         expect(parts.length, `seed ${seed}`).toBeGreaterThan(0);
-        for (const g of regions) if (g.placed && !contains(m.rect, g.placed)) expect(overlaps(m.rect, g.placed)).toBe(false);
+        for (const g of regions) if (g.placed && !ids.has(g.boxId)) expect(overlaps(m.rect, g.placed)).toBe(false);
         const limits = parts.map((g) => coverageBounds(g.region.rect, rc.dpiScale).limit);
         const x0 = Math.min(...limits.map((l) => l.x));
         const y0 = Math.min(...limits.map((l) => l.y));
@@ -204,7 +213,9 @@ describe('planMasks — 尺寸上限（precision upper bound）', () => {
       const regions = regionsOf(rc);
       const pad = pxPerPt(rc.dpiScale);
       for (const m of planMasks(rc.boxes, rc.cands, rc.dpiScale, rc.frame)) {
-        const parts = regions.filter((g) => g.placed && contains(m.rect, g.placed));
+        // 用所屬的群（列出的框）判斷：只有一個來源區域的群，輸出就是那個區域本身（v0.10 的帶狀塊不會誤判）
+        const ids = new Set(m.sourceBoxIds);
+        const parts = regions.filter((g) => g.placed && ids.has(g.boxId));
         const distinct = new Set(parts.map((g) => JSON.stringify(g.region.rect)));
         if (distinct.size !== 1) continue;
         const b = parts[0]!.region.rect;

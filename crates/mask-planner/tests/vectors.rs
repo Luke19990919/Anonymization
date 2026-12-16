@@ -251,12 +251,21 @@ fn coverage_and_upper_bound_properties_with_spans() {
             })
             .collect();
 
-        // 完整覆蓋：每個來源區域（外擴 1pt、夾邊）都被某個遮罩完整覆蓋
+        // 完整覆蓋（contracts v0.10：一個來源區域可能被拆在同一群的幾塊裡）：遮罩互不重疊，所以
+        // 「需要的區域 ∩ 各遮罩」的面積加總 = 需要的面積 ⇔ 完整覆蓋；碰到它的每一塊都要列出這個框
         for (id, g, _) in &regions {
             let need = coverage_bounds(&g.rect, c.dpi).expect("ok").required;
             let Some(need) = clamp_rect(&need, c.frame) else { continue };
-            let holder = masks.iter().find(|m| contains(&m.rect, &need)).expect("holder");
-            assert!(holder.source_box_ids.contains(id));
+            let mut covered = 0.0;
+            for m in &masks {
+                let w = m.rect.right().min(need.right()) - m.rect.x.max(need.x);
+                let h = m.rect.bottom().min(need.bottom()) - m.rect.y.max(need.y);
+                if w > 0.0 && h > 0.0 {
+                    covered += w * h;
+                    assert!(m.source_box_ids.contains(id), "piece touching {id} must list it");
+                }
+            }
+            assert!((covered - need.w * need.h).abs() < 1e-6, "region of {id} fully covered");
         }
         for (i, m) in masks.iter().enumerate() {
             for v in [m.rect.x, m.rect.y, m.rect.w, m.rect.h] {
@@ -266,8 +275,9 @@ fn coverage_and_upper_bound_properties_with_spans() {
             for o in &masks[i + 1..] {
                 assert!(!overlaps(&m.rect, &o.rect));
             }
-            // 尺寸上限：不超過組成它的來源區域上限的外接矩形
-            let parts: Vec<_> = regions.iter().filter(|(_, _, p)| p.is_some_and(|p| contains(&m.rect, &p))).collect();
+            // 尺寸上限：不超過它所屬那一群（= 它列出的框）的來源區域上限的外接矩形
+            let parts: Vec<_> =
+                regions.iter().filter(|(id, _, p)| p.is_some() && m.source_box_ids.contains(id)).collect();
             assert!(!parts.is_empty());
             let limits: Vec<Rect> =
                 parts.iter().map(|(_, g, _)| coverage_bounds(&g.rect, c.dpi).expect("ok").limit).collect();

@@ -6,8 +6,10 @@
 //! 3. 擴張上限 L 預設 max(1, ceil(h))（1 倍行高）；停止縫隙 G 預設 max(1, ceil(ceil(h)/4))（暫定）。
 //! 4. 局部背景：視窗（整數框外擴 L、夾在影格內）中框外像素的灰階眾數，同票取較小值；框外沒有像素時用框內。
 //! 5. 墨水：|luma − bg| > threshold（預設 [`INK_THRESHOLD_DEFAULT`]，暫定）。
-//! 6. 四邊依「左、右、上、下」反覆檢查外側最近 G 條線，找到墨水就推到那一條；推過視窗 → `InkUnresolved`，
-//!    rect = 視窗（OCR 框加上上限）。結果是包含整數框、四邊外側各有連續 G 條背景的最小矩形。
+//! 6. 四邊依「左、右、上、下」反覆檢查外側最近 G 條線，找到墨水就推到那一條。某一邊要推過視窗時，
+//!    把那一邊**釘在視窗的邊界**、不再檢查，其他邊照常推到一輪沒有變化（contracts v0.10、ADR-010 補充 B）。
+//!    有任何一邊被釘住 → `InkUnresolved`，rect 是收斂後的矩形（⊆ 視窗）；沒有 → `Ok`，rect 是包含整數框、
+//!    四邊外側各有連續 G 條背景的最小矩形。兩種情況的結果都與檢查順序無關。
 
 use std::fmt;
 
@@ -220,45 +222,62 @@ pub fn refine_to_ink(rect: &Rect, luma: &[u8], frame: FrameSize, opts: InkOption
     let width = i64::from(frame.width);
     let height = i64::from(frame.height);
     let ink = Ink { luma, width, bg: estimate_background(luma, width, b, win), threshold };
-    let unresolved = InkResult { rect: win.to_rect(), status: InkStatus::InkUnresolved };
-
+    // ADR-010 補充 B：推過視窗的那一邊釘在視窗邊界、不再檢查；其他邊照常收斂
+    let (mut pin_l, mut pin_r, mut pin_t, mut pin_b) = (false, false, false, false);
     let mut changed = true;
     while changed {
         changed = false;
-        let k = nearest_ink(|x| ink.col(x, b.y0, b.y1), b.x0 - 1, -1, g, width);
-        if k > 0 {
-            if b.x0 - k < win.x0 {
-                return Ok(unresolved);
+        if !pin_l {
+            let k = nearest_ink(|x| ink.col(x, b.y0, b.y1), b.x0 - 1, -1, g, width);
+            if k > 0 {
+                if b.x0 - k < win.x0 {
+                    b.x0 = win.x0;
+                    pin_l = true;
+                } else {
+                    b.x0 -= k;
+                }
+                changed = true;
             }
-            b.x0 -= k;
-            changed = true;
         }
-        let k = nearest_ink(|x| ink.col(x, b.y0, b.y1), b.x1, 1, g, width);
-        if k > 0 {
-            if b.x1 + k > win.x1 {
-                return Ok(unresolved);
+        if !pin_r {
+            let k = nearest_ink(|x| ink.col(x, b.y0, b.y1), b.x1, 1, g, width);
+            if k > 0 {
+                if b.x1 + k > win.x1 {
+                    b.x1 = win.x1;
+                    pin_r = true;
+                } else {
+                    b.x1 += k;
+                }
+                changed = true;
             }
-            b.x1 += k;
-            changed = true;
         }
-        let k = nearest_ink(|y| ink.row(y, b.x0, b.x1), b.y0 - 1, -1, g, height);
-        if k > 0 {
-            if b.y0 - k < win.y0 {
-                return Ok(unresolved);
+        if !pin_t {
+            let k = nearest_ink(|y| ink.row(y, b.x0, b.x1), b.y0 - 1, -1, g, height);
+            if k > 0 {
+                if b.y0 - k < win.y0 {
+                    b.y0 = win.y0;
+                    pin_t = true;
+                } else {
+                    b.y0 -= k;
+                }
+                changed = true;
             }
-            b.y0 -= k;
-            changed = true;
         }
-        let k = nearest_ink(|y| ink.row(y, b.x0, b.x1), b.y1, 1, g, height);
-        if k > 0 {
-            if b.y1 + k > win.y1 {
-                return Ok(unresolved);
+        if !pin_b {
+            let k = nearest_ink(|y| ink.row(y, b.x0, b.x1), b.y1, 1, g, height);
+            if k > 0 {
+                if b.y1 + k > win.y1 {
+                    b.y1 = win.y1;
+                    pin_b = true;
+                } else {
+                    b.y1 += k;
+                }
+                changed = true;
             }
-            b.y1 += k;
-            changed = true;
         }
     }
-    Ok(InkResult { rect: b.to_rect(), status: InkStatus::Ok })
+    let status = if pin_l || pin_r || pin_t || pin_b { InkStatus::InkUnresolved } else { InkStatus::Ok };
+    Ok(InkResult { rect: b.to_rect(), status })
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

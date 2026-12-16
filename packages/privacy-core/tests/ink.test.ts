@@ -18,7 +18,7 @@ import {
   type TextBox,
   type TextSpan,
 } from '../src/index.js';
-import { loadVector } from './helpers.js';
+import { HEAVY, loadVector } from './helpers.js';
 import { type Scene, randomRefineCase, randomSpanPlanCase, renderScene } from './inkScenes.js';
 
 type V = {
@@ -43,8 +43,6 @@ type V = {
 };
 
 const V = loadVector<V>('geometry/ink-refine.json');
-/** 重型隨機性質測試的超時：數千個場景逐像素檢查，機器忙碌時 5 秒預設值不夠。 */
-const HEAVY = { timeout: 60_000 };
 
 const toBox = (b: V['plan'][number]['boxes'][number]): TextBox => ({ confidence: 1, fontPx: b.rect.h, ...b });
 const toCand = (c: V['plan'][number]['candidates'][number]): Candidate => ({ ...c, reason: 'TEST', confidence: 1 });
@@ -206,7 +204,13 @@ describe('refineToInk — 性質（1000 組隨機場景）', () => {
    * 獨立 oracle（集合寫法，與實作的逐邊推進不同）：從整數框出發，反覆把「十字鄰域」——
    * 左右各 G 欄 × 目前列範圍、上下各 G 列 × 目前欄範圍——內的墨水像素併入外接框，直到不變。
    */
-  function closure(isInk: (x: number, y: number) => boolean, frame: FrameSize, rect: Rect, G: number) {
+  function closure(
+    isInk: (x: number, y: number) => boolean,
+    frame: FrameSize,
+    rect: Rect,
+    G: number,
+    win?: { x0: number; y0: number; x1: number; y1: number },
+  ) {
     const b = outward(rect);
     let x0 = Math.max(0, b.x0), y0 = Math.max(0, b.y0), x1 = Math.min(frame.width, b.x1), y1 = Math.min(frame.height, b.y1);
     for (;;) {
@@ -217,13 +221,16 @@ describe('refineToInk — 性質（1000 組隨機場景）', () => {
       for (let x = x0; x < x1; x++)
         for (let y = Math.max(0, y0 - G); y < Math.min(frame.height, y1 + G); y++)
           if (isInk(x, y)) (ny0 = Math.min(ny0, y), ny1 = Math.max(ny1, y + 1));
+      // contracts v0.10（ADR-010 補充 B）：每輪夾在視窗 W 內 → 最小的「封閉」矩形（每邊外側 G 條無墨水，或在 W 的邊界）
+      if (win) (nx0 = Math.max(nx0, win.x0), ny0 = Math.max(ny0, win.y0), nx1 = Math.min(nx1, win.x1), ny1 = Math.min(ny1, win.y1));
       if (nx0 === x0 && ny0 === y0 && nx1 === x1 && ny1 === y1) return { x0, y0, x1, y1 };
       (x0 = nx0), (y0 = ny0), (x1 = nx1), (y1 = ny1);
     }
   }
 
-  it('與獨立 oracle 一致：OK ⇔ 閉包在「OCR 框 + 上限」內且結果等於閉包；否則 INK_UNRESOLVED、rect = OCR 框 + 上限', HEAVY, () => {
+  it('與獨立 oracle 一致：OK ⇔ 閉包在「OCR 框 + 上限」內；rect = 夾在 W 內的閉包（v0.10 逐邊釘住，OK 時就是閉包本身）', HEAVY, () => {
     let unresolved = 0;
+    let smaller = 0;
     for (let seed = 1; seed <= N; seed++) {
       const k = randomRefineCase(seed);
       const luma = renderScene(k.scene, k.frame);
@@ -236,22 +243,17 @@ describe('refineToInk — 性質（1000 組隨機場景）', () => {
       const c0 = closure(isInk, k.frame, k.rect, G);
       const within = c0.x0 >= ib.x0 - L && c0.y0 >= ib.y0 - L && c0.x1 <= ib.x1 + L && c0.y1 <= ib.y1 + L;
       expect(res.status, `seed ${seed}`).toBe(within ? 'OK' : 'INK_UNRESOLVED');
-      if (res.status === 'OK')
-        expect(res.rect, `seed ${seed}`).toEqual({ x: c0.x0, y: c0.y0, w: c0.x1 - c0.x0, h: c0.y1 - c0.y0 });
-      else {
+      const c = (v: number, hi: number) => Math.min(hi, Math.max(0, v));
+      const win = { x0: c(ib.x0 - L, k.frame.width), y0: c(ib.y0 - L, k.frame.height), x1: c(ib.x1 + L, k.frame.width), y1: c(ib.y1 + L, k.frame.height) };
+      const cw = closure(isInk, k.frame, k.rect, G, win);
+      expect(res.rect, `seed ${seed}`).toEqual({ x: cw.x0, y: cw.y0, w: cw.x1 - cw.x0, h: cw.y1 - cw.y0 });
+      if (res.status === 'INK_UNRESOLVED') {
         unresolved++;
-        const c = (v: number, hi: number) => Math.min(hi, Math.max(0, v));
-        const x0 = c(ib.x0 - L, k.frame.width);
-        const y0 = c(ib.y0 - L, k.frame.height);
-        expect(res.rect).toEqual({
-          x: x0,
-          y: y0,
-          w: c(ib.x1 + L, k.frame.width) - x0,
-          h: c(ib.y1 + L, k.frame.height) - y0,
-        });
+        if (res.rect.w * res.rect.h < (win.x1 - win.x0) * (win.y1 - win.y0)) smaller++;
       }
     }
     expect(unresolved).toBeGreaterThan(20);
+    expect(smaller, '逐邊釘住要真的比整個 W 小（有被測到）').toBeGreaterThan(10);
   });
 
   it('乾淨場景（目標詞與其他墨水至少隔 G+1）：涵蓋目標詞所有墨水；遮罩超出「墨水 ∪ OCR 框」每側 < 2pt', HEAVY, () => {

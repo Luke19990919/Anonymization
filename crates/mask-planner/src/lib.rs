@@ -4,7 +4,9 @@
 //! 2. 保守取整：x0 = floor(x − pad)、y0 = floor(y − pad)、x1 = ceil(x + w + pad)、y1 = ceil(y + h + pad)；
 //!    與整數相差 ≤ [`SNAP_EPSILON`] 的值先吸附到該整數。每側實際外擴 e 滿足 pad ≤ e < pad + 1px。
 //! 3. dpiScale ∈ [0.75, 8]，因此 pad ≥ 1px，e < 2pt（不會變成每側 2pt）。
-//! 4. 夾在影格內，空遮罩丟棄；正面積重疊者反覆合併為外接矩形；依 (y, x, sourceBoxId) 排序。
+//! 4. 夾在影格內，空遮罩丟棄；依 (y, x, sourceBoxId) 排序。合併（contracts v0.10）：draft 依正面積重疊分群，
+//!    每群輸出聯集的帶狀分解（[`union_pieces`]）；塊數 > [`MERGE_PIECE_CAP`] × 群內項目數的群換成外接矩形後
+//!    **重新分群**，直到沒有群退回。輸出互不重疊，而且都是整數矩形（不是整數 → `NonIntegerMask`，不取整放行）。
 //! 5. span（contracts v0.5）：見 [`resolve_source_region`]。拿不到完整字元幾何時退回整個框（不丟錯）。
 //! 6. 墨水校正（contracts v0.8）：見 [`ink`] 與 [`plan_masks_with_ink`]。span 只遮值必須有灰階影像、
 //!    校正 OK，且切點在已驗證的背景縫隙上；否則遮整個（校正後的）框。沒有灰階影像時 span 一律遮整框。
@@ -39,6 +41,8 @@ pub enum MaskPlanningError {
     },
     /// 灰階影像或門檻不合法（contracts v0.8）。
     InvalidInk,
+    /// 合併後的遮罩不是整數矩形（contracts v0.10；理論上不會發生，發生就不能放行）。
+    NonIntegerMask,
     DuplicateBoxId {
         box_id: String,
     },
@@ -56,6 +60,7 @@ impl MaskPlanningError {
             Self::InvalidFrame => "INVALID_FRAME",
             Self::InvalidRect { .. } => "INVALID_RECT",
             Self::InvalidInk => "INVALID_INK",
+            Self::NonIntegerMask => "NON_INTEGER_MASK",
             Self::DuplicateBoxId { .. } => "DUPLICATE_BOX_ID",
             Self::UnlocatableCandidate { .. } => "UNLOCATABLE_CANDIDATE",
         }
@@ -297,27 +302,128 @@ fn push_unique<T: PartialEq>(v: &mut Vec<T>, x: T) {
     }
 }
 
-/// 與 TS 相同的合併順序：找到第一對 (i, j) 重疊就把 j 併入 i，重新開始，直到沒有重疊。
-fn merge_drafts(mut out: Vec<Draft>) -> Vec<Draft> {
-    'again: loop {
-        for i in 0..out.len() {
-            for j in (i + 1)..out.len() {
-                if overlaps(&out[i].rect, &out[j].rect) {
-                    let b = out.remove(j);
-                    let a = &mut out[i];
-                    a.rect = union_rect(&a.rect, &b.rect);
-                    for id in b.ids {
-                        push_unique(&mut a.ids, id);
-                    }
-                    for c in b.cats {
-                        push_unique(&mut a.cats, c);
-                    }
-                    continue 'again;
-                }
+/// 合併上限：某群拆出的塊數 > 這個倍數 × 群內項目數時，那一群退回外接矩形（contracts v0.10，暫定）。
+pub const MERGE_PIECE_CAP: usize = 4;
+
+/// 矩形聯集拆成互不重疊的帶狀矩形（與 TS `unionPieces` 相同）：依 y 邊界切帶，帶內 x 區間取聯集
+/// （碰邊接起來），上下相鄰、區間相同的帶合成一塊。輸入是整數矩形時，輸出也是。
+pub fn union_pieces(rects: &[Rect]) -> Vec<Rect> {
+    let mut ys: Vec<f64> = rects.iter().flat_map(|r| [r.y, r.bottom()]).collect();
+    ys.sort_by(|a, b| num_cmp(*a, *b));
+    ys.dedup();
+    let mut out: Vec<Rect> = Vec::new();
+    let mut open: Vec<Rect> = Vec::new();
+    for band in ys.windows(2) {
+        let (y0, y1) = (band[0], band[1]);
+        let mut iv: Vec<(f64, f64)> =
+            rects.iter().filter(|r| r.y < y1 && r.bottom() > y0).map(|r| (r.x, r.right())).collect();
+        iv.sort_by(|a, b| num_cmp(a.0, b.0));
+        let mut runs: Vec<(f64, f64)> = Vec::new();
+        for (x0, x1) in iv {
+            match runs.last_mut() {
+                Some(last) if x0 <= last.1 => last.1 = last.1.max(x1),
+                _ => runs.push((x0, x1)),
             }
         }
-        return out;
+        let mut next: Vec<Rect> = Vec::with_capacity(runs.len());
+        for (x0, x1) in runs {
+            #[allow(clippy::float_cmp)] // 整數座標，相等比較是精確的
+            let cont = open.iter().position(|p| p.x == x0 && p.right() == x1 && p.bottom() == y0);
+            if let Some(i) = cont {
+                let mut p = open.swap_remove(i);
+                p.h = y1 - p.y;
+                next.push(p);
+            } else {
+                next.push(Rect::new(x0, y0, x1 - x0, y1 - y0));
+            }
+        }
+        out.append(&mut open);
+        open = next;
     }
+    out.append(&mut open);
+    out
+}
+
+fn find_root(parent: &mut [usize], mut i: usize) -> usize {
+    while parent[i] != i {
+        parent[i] = parent[parent[i]];
+        i = parent[i];
+    }
+    i
+}
+
+/// 依正面積重疊的連通關係分群（union-find；群的順序 = 各群第一個項目的順序，與 TS 相同）。
+fn overlap_groups(items: Vec<Draft>) -> Vec<Vec<Draft>> {
+    let n = items.len();
+    let mut parent: Vec<usize> = (0..n).collect();
+    for i in 0..n {
+        for j in (i + 1)..n {
+            if overlaps(&items[i].rect, &items[j].rect) {
+                let (ri, rj) = (find_root(&mut parent, i), find_root(&mut parent, j));
+                parent[rj] = ri;
+            }
+        }
+    }
+    let mut index: HashMap<usize, usize> = HashMap::new();
+    let mut groups: Vec<Vec<Draft>> = Vec::new();
+    for (i, d) in items.into_iter().enumerate() {
+        let root = find_root(&mut parent, i);
+        let gi = *index.entry(root).or_insert_with(|| {
+            groups.push(Vec::new());
+            groups.len() - 1
+        });
+        groups[gi].push(d);
+    }
+    groups
+}
+
+fn group_draft(g: &[Draft], rect: Rect) -> Draft {
+    let mut d = Draft { rect, ids: Vec::new(), cats: Vec::new() };
+    for x in g {
+        for id in &x.ids {
+            push_unique(&mut d.ids, id.clone());
+        }
+        for c in &x.cats {
+            push_unique(&mut d.cats, *c);
+        }
+    }
+    d
+}
+
+/// 見模組說明第 4 點（與 TS `mergeDrafts` 相同）。
+fn merge_drafts(input: Vec<Draft>) -> Vec<Draft> {
+    let mut items = input;
+    loop {
+        let mut changed = false;
+        let mut next: Vec<Draft> = Vec::with_capacity(items.len());
+        for g in overlap_groups(items) {
+            let rects: Vec<Rect> = g.iter().map(|d| d.rect).collect();
+            let bbox = rects.iter().copied().reduce(|a, r| union_rect(&a, &r));
+            match bbox {
+                Some(bb) if g.len() > 1 && union_pieces(&rects).len() > MERGE_PIECE_CAP * g.len() => {
+                    next.push(group_draft(&g, bb));
+                    changed = true;
+                }
+                _ => next.extend(g),
+            }
+        }
+        items = next;
+        if !changed {
+            break;
+        }
+    }
+    let mut out: Vec<Draft> = Vec::new();
+    for g in overlap_groups(items) {
+        if g.len() == 1 {
+            out.extend(g);
+            continue;
+        }
+        let rects: Vec<Rect> = g.iter().map(|d| d.rect).collect();
+        for r in union_pieces(&rects) {
+            out.push(group_draft(&g, r));
+        }
+    }
+    out
 }
 
 /// 依候選產生遮罩。所有候選一律遮蔽；找不到對應文字框時回傳 `UnlocatableCandidate`。
@@ -402,7 +508,12 @@ pub fn plan_masks_with_ink(
         }
     }
 
-    let mut masks: Vec<MaskRect> = merge_drafts(drafts)
+    let merged = merge_drafts(drafts);
+    #[allow(clippy::float_cmp)]
+    if merged.iter().any(|d| [d.rect.x, d.rect.y, d.rect.w, d.rect.h].iter().any(|v| v.fract() != 0.0)) {
+        return Err(MaskPlanningError::NonIntegerMask);
+    }
+    let mut masks: Vec<MaskRect> = merged
         .into_iter()
         .map(|mut d| {
             d.ids.sort_by(|a, b| js_str_cmp(a, b));

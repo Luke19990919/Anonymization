@@ -17,9 +17,14 @@ import { SNAP_EPSILON } from './constants.js';
  * 5. 墨水：|luma − bg| > threshold。背景：差異 ≤ threshold。threshold 預設 INK_THRESHOLD_DEFAULT（暫定）。
  * 6. 擴張：重複「左、右、上、下」四邊檢查，直到一輪都沒有變化：
  *    看該邊外側最近的 G 列（或 G 行，超出影格的部分視為背景），在目前另一軸範圍內找最近的墨水；
- *    找到在第 k 條，該邊就往外推 k px。要推過 W 的邊界（某邊外擴超過 L）→ INK_UNRESOLVED。
- *    結果是「包含整數框、四邊外側各有連續 G 條背景（或影格邊界）」的最小矩形（唯一，與檢查順序無關）。
- * 7. 只往外擴，不往內縮。OK 時 rect 是整數矩形；INK_UNRESOLVED 時 rect = W（OCR 框加上上限，保守遮蔽）。
+ *    找到在第 k 條，該邊就往外推 k px。
+ *    **逐邊釘住**（contracts v0.10、ADR-010 補充 B）：某一邊要推過 W 的邊界（外擴超過 L）時，
+ *    把那一邊釘在 W 的邊界，之後不再檢查它；其他邊照常推，直到一輪都沒有變化。
+ *    沒有任何一邊被釘住時，結果是「包含整數框、四邊外側各有連續 G 條背景（或影格邊界）」的最小矩形
+ *    （唯一，與檢查順序無關），status OK。
+ * 7. 只往外擴，不往內縮，結果一定 ⊆ W。有任何一邊被釘住 → status INK_UNRESOLVED，rect 是收斂後的整數矩形：
+ *    被釘住的邊外擴 L（和 v0.8 的 W 相同），沒被釘住的邊外側有連續 G 條背景（範圍是另一軸的整個 rect，
+ *    包含被釘住的那段）。v0.8 在這種情況回傳整個 W（四邊都外擴 L）。
  */
 
 /** 背景門檻預設值（灰階差，0–255）。**暫定**，由 AI 科學家以像素外露指標校準（ADR-010 §5）。 */
@@ -177,41 +182,61 @@ export function refineToInk(rect: Rect, luma: Uint8Array, frame: FrameSize, opts
 
   const bg = estimateBackground(luma, frame.width, b, win);
   const isInk = inkTester(luma, frame.width, bg, threshold);
-  const unresolved: InkResult = { rect: toRect(win), status: 'INK_UNRESOLVED' };
 
   const W = frame.width;
   const H = frame.height;
   const col = (x: number): boolean => colHasInk(isInk, x, b.y0, b.y1);
   const row = (y: number): boolean => rowHasInk(isInk, y, b.x0, b.x1);
+  // ADR-010 補充 B：推過 W 的那一邊釘在 W 的邊界、不再檢查；其他邊照常收斂
+  let pinL = false;
+  let pinR = false;
+  let pinT = false;
+  let pinB = false;
   let changed = true;
   while (changed) {
     changed = false;
-    let k = nearestInk(col, b.x0 - 1, -1, G, W);
-    if (k) {
-      if (b.x0 - k < win.x0) return unresolved;
-      b.x0 -= k;
-      changed = true;
+    if (!pinL) {
+      const k = nearestInk(col, b.x0 - 1, -1, G, W);
+      if (k) {
+        if (b.x0 - k < win.x0) {
+          b.x0 = win.x0;
+          pinL = true;
+        } else b.x0 -= k;
+        changed = true;
+      }
     }
-    k = nearestInk(col, b.x1, 1, G, W);
-    if (k) {
-      if (b.x1 + k > win.x1) return unresolved;
-      b.x1 += k;
-      changed = true;
+    if (!pinR) {
+      const k = nearestInk(col, b.x1, 1, G, W);
+      if (k) {
+        if (b.x1 + k > win.x1) {
+          b.x1 = win.x1;
+          pinR = true;
+        } else b.x1 += k;
+        changed = true;
+      }
     }
-    k = nearestInk(row, b.y0 - 1, -1, G, H);
-    if (k) {
-      if (b.y0 - k < win.y0) return unresolved;
-      b.y0 -= k;
-      changed = true;
+    if (!pinT) {
+      const k = nearestInk(row, b.y0 - 1, -1, G, H);
+      if (k) {
+        if (b.y0 - k < win.y0) {
+          b.y0 = win.y0;
+          pinT = true;
+        } else b.y0 -= k;
+        changed = true;
+      }
     }
-    k = nearestInk(row, b.y1, 1, G, H);
-    if (k) {
-      if (b.y1 + k > win.y1) return unresolved;
-      b.y1 += k;
-      changed = true;
+    if (!pinB) {
+      const k = nearestInk(row, b.y1, 1, G, H);
+      if (k) {
+        if (b.y1 + k > win.y1) {
+          b.y1 = win.y1;
+          pinB = true;
+        } else b.y1 += k;
+        changed = true;
+      }
     }
   }
-  return { rect: toRect(b), status: 'OK' };
+  return { rect: toRect(b), status: pinL || pinR || pinT || pinB ? 'INK_UNRESOLVED' : 'OK' };
 }
 
 export type SpanCutSide = 'start' | 'end';

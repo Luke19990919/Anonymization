@@ -6,6 +6,12 @@ export function loadVector<T = any>(rel: string): T {
   return JSON.parse(readFileSync(fileURLToPath(url), 'utf8')) as T;
 }
 
+/**
+ * 重型測試的超時：數千個隨機場景逐像素檢查、或大量隨機文字的等價比對。這些是正確性測試，不是計時測試；
+ * 機器忙碌或 CI runner 比開發機慢數倍時，5 秒預設值不夠。
+ */
+export const HEAVY = { timeout: 60_000 };
+
 /** 決定性 PRNG（mulberry32），讓隨機測試可重現。 */
 export function rng(seed: number): () => number {
   let a = seed >>> 0;

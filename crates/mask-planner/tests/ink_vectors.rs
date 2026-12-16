@@ -197,7 +197,7 @@ fn check_plan(file: &VFile) -> usize {
 fn hand_vectors() {
     let file = load("geometry/ink-refine.json");
     let frame = file.frame.expect("frame");
-    assert_eq!(check_refine(&file), 21);
+    assert_eq!(check_refine(&file), 23);
     for c in &file.span_cut {
         let side = if c.side == "start" { SpanCutSide::Start } else { SpanCutSide::End };
         let got = resolve_span_cut(&c.bx, &render(&c.scene, frame), frame, c.approx_x, side, SpanCutOptions::default())
@@ -223,8 +223,9 @@ fn random_vectors_match_typescript() {
     assert!(unresolved > 30 && unresolved < 270, "both outcomes exercised: {unresolved}");
 }
 
-/// 獨立 oracle（與 TS 測試相同的集合寫法）：在 TS 產生的 300 個場景上，Rust 的結果必須等於十字鄰域閉包，
-/// 或在閉包超出「OCR 框 + 上限」時回報 InkUnresolved。
+/// 獨立 oracle（集合寫法、四邊同時擴、每輪夾在視窗 W 內；與 refine_to_ink 的逐邊、最近墨水順序完全不同）：
+/// 結果必須等於最小的「封閉」矩形（每一邊外側 G 條沒有墨水，或那一邊在 W 的邊界；contracts v0.10、
+/// ADR-010 補充 B），status 是 InkUnresolved ⇔ 有某一邊在 W 的邊界、外側 G 條內（影格內）仍有墨水。
 #[test]
 fn refine_matches_independent_closure_oracle() {
     let file = load("geometry/ink-refine-random.json");
@@ -259,6 +260,7 @@ fn refine_matches_independent_closure_oracle() {
         let bg = u8::try_from(bg).expect("bg");
         let ink = |x: i64, y: i64| luma[usize::try_from(y * w + x).expect("i")].abs_diff(bg) > t;
         let (mut x0, mut y0, mut x1, mut y1) = (ob[0].max(0), ob[1].max(0), ob[2].min(w), ob[3].min(h));
+        let win = ((ob[0] - l).max(0), (ob[1] - l).max(0), (ob[2] + l).min(w), (ob[3] + l).min(h));
         loop {
             let (mut nx0, mut ny0, mut nx1, mut ny1) = (x0, y0, x1, y1);
             for y in y0..y1 {
@@ -277,21 +279,25 @@ fn refine_matches_independent_closure_oracle() {
                     }
                 }
             }
+            (nx0, ny0, nx1, ny1) = (nx0.max(win.0), ny0.max(win.1), nx1.min(win.2), ny1.min(win.3));
             if (nx0, ny0, nx1, ny1) == (x0, y0, x1, y1) {
                 break;
             }
             (x0, y0, x1, y1) = (nx0, ny0, nx1, ny1);
         }
-        let within = x0 >= ob[0] - l && y0 >= ob[1] - l && x1 <= ob[2] + l && y1 <= ob[3] + l;
+        let any_ink = |xs: i64, xe: i64, ys: i64, ye: i64| {
+            (ys.max(0)..ye.min(h)).any(|y| (xs.max(0)..xe.min(w)).any(|x| ink(x, y)))
+        };
+        let unresolved = (x0 == win.0 && any_ink(x0 - g, x0, y0, y1))
+            || (x1 == win.2 && any_ink(x1, x1 + g, y0, y1))
+            || (y0 == win.1 && any_ink(x0, x1, y0 - g, y0))
+            || (y1 == win.3 && any_ink(x0, x1, y1, y1 + g));
         let got = refine_to_ink(&c.rect, &luma, f, c.opts.into()).expect("valid");
-        if within {
-            assert_eq!(got.status, InkStatus::Ok, "{}", c.name);
-            #[allow(clippy::cast_precision_loss)]
-            let want = Rect::new(x0 as f64, y0 as f64, (x1 - x0) as f64, (y1 - y0) as f64);
-            assert_eq!(got.rect, want, "{}", c.name);
-        } else {
-            assert_eq!(got.status, InkStatus::InkUnresolved, "{}", c.name);
-        }
+        let want_status = if unresolved { InkStatus::InkUnresolved } else { InkStatus::Ok };
+        assert_eq!(got.status, want_status, "{}", c.name);
+        #[allow(clippy::cast_precision_loss)]
+        let want = Rect::new(x0 as f64, y0 as f64, (x1 - x0) as f64, (y1 - y0) as f64);
+        assert_eq!(got.rect, want, "{}", c.name);
     }
 }
 

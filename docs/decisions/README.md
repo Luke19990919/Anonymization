@@ -13,7 +13,7 @@
 | [007](ADR-007-desktop-process-isolation.md) | 桌面版程序隔離 | 2026-12-14 | PM | 桌面版 |
 | [008](ADR-008-dependency-and-license-policy.md) | 相依套件與授權政策 | 2026-12-14 | PM | Rust 相依、CI |
 | [009](ADR-009-evaluation-data-governance.md) | 評測資料治理（holdout 狀態） | 2026-12-14 | PM | datasets、評測 |
-| [010](ADR-010-ink-snapping-and-pixel-leak-metric.md) | 遮罩依墨水邊界校正；像素層級外露驗收；watchdog 15 s | 2026-12-14 | PM | privacy-core、apps/web、評測 |
+| [010](ADR-010-ink-snapping-and-pixel-leak-metric.md) | 遮罩依墨水邊界校正；像素層級外露驗收；watchdog 15 s；補充 B：INK_UNRESOLVED 逐邊外擴 | 2026-12-14（補充 B 12-16） | PM | privacy-core、apps/web、評測 |
 | [011](ADR-011-web-scroll-and-scene-change.md) | 網頁版捲動與場景切換（先不縮小範圍、捲動位移沿用、延遲提示） | 2026-12-14 | PM | apps/web、privacy-core |
 | [012](ADR-012-staging-site-behind-access.md) | 只限授權者登入的 Cloudflare 測試站（Access＋TURN） | 2026-12-14 | **使用者** | 部署 |
 | [013](ADR-013-web-ocr-engine-and-semantic-model.md) | 網頁版改用 PP-OCRv5 WebGPU；語意模型暫不整合；外露判定 | 2026-12-14 | PM | apps/web、評測 |
