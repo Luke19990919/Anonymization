@@ -111,5 +111,7 @@ export type FromWorker =
       /** 各次自檢的語意模型路徑或代碼（旗標關閉時為 ['off']） */
       modelPaths?: string[];
       probeTiming?: Record<string, number>;
+      /** 只在量測建置存在：逐次的時間分解（det／rec／classify／model 等計數器在這一次的增量，ms 或次數） */
+      probePerRun?: Record<string, number>[];
       probeBoxes?: (number | string)[][];
     };

@@ -528,11 +528,18 @@ async function selftest(dpiScale: number, runs: number): Promise<void> {
     for (const k of Object.keys(classifyTiming) as (keyof typeof classifyTiming)[]) classifyTiming[k] = 0;
     let boxCount = 0;
     const paths = new Set<string>();
+    // 量測建置：逐次的時間分解（v8.1，PM 12-16：第一次自檢判 slow 的原因要分得出 det／rec／classify／model）
+    const perRun: Record<string, number>[] = [];
     for (let i = 0; i < runs; i++) {
+      const before = import.meta.env.VITE_PERF_PROBE === '1' ? { ...timing, ...classifyTiming } : null;
       const t0 = performance.now();
       inSelftest = true;
       const r = await analyze(c, W, H, dpiScale, false).finally(() => (inSelftest = false));
       times.push(performance.now() - t0);
+      if (before) {
+        const after: Record<string, number> = { ...timing, ...classifyTiming };
+        perRun.push(Object.fromEntries(Object.entries(after).map(([k, v]) => [k, Math.round(v - (before as Record<string, number>)[k]!)])));
+      }
       unreadableTotal += r.unreadable;
       boxCount = r.boxCount;
       paths.add(r.modelCode ?? r.modelPath);
@@ -554,6 +561,7 @@ async function selftest(dpiScale: number, runs: number): Promise<void> {
       ...(import.meta.env.VITE_PERF_PROBE === '1'
         ? {
             probeTiming: Object.fromEntries(Object.entries({ ...timing, ...classifyTiming }).map(([k, v]) => [k, Math.round(v / runs)])),
+            probePerRun: perRun,
             probeBoxes: lastBoxes.map(probeBoxRow),
           }
         : {}),

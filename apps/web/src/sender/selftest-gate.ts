@@ -52,6 +52,10 @@ export async function sequentialSelftest(run: (runs: number) => Promise<Selftest
       code: extra.ok ? first.code : extra.code,
       runsMs,
       ms: p95(runsMs) ?? Number.POSITIVE_INFINITY,
+      // 量測建置：兩批的逐次分解接起來（正式建置沒有這個欄位）
+      ...(import.meta.env.VITE_PERF_PROBE === '1' && (first.probePerRun || extra.probePerRun)
+        ? { probePerRun: [...(first.probePerRun ?? []), ...(extra.probePerRun ?? [])] }
+        : {}),
     };
     if (!extra.ok) return { verdict: failed(extra), result };
     if (!extra.runsMs) return { verdict: 'error', result };

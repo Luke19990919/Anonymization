@@ -244,7 +244,8 @@ async function checkPerf(): Promise<boolean> {
   if (import.meta.env.VITE_PERF_PROBE === '1') {
     const g = globalThis as { __anonSelftest?: unknown; __anonSelftestAttempts?: unknown[] };
     g.__anonSelftest = r;
-    (g.__anonSelftestAttempts ??= []).push({ selfcheck: selfcheckNo, attempt: perfRetriesUsed + 1, verdict, runs: r.runsMs?.length ?? 0, ms: r.ms });
+    // 每一次速度判定都留下逐次時間和分解（__anonSelftest 只留最後一次；QA 12-16：第一次判 slow 要分得出原因）
+    (g.__anonSelftestAttempts ??= []).push({ selfcheck: selfcheckNo, attempt: perfRetriesUsed + 1, verdict, runs: r.runsMs?.length ?? 0, ms: r.ms, runsMs: r.runsMs ?? [], perRun: r.probePerRun ?? [] });
   }
   // 量測建置（VITE_PERF_PROBE=1 且 VITE_PERF_SKIP_GATE=1）才可略過速度門檻，以量測分享中的延遲；正式建置不可能略過。覆蓋失敗永遠不略過。
   const skipGate = import.meta.env.VITE_PERF_PROBE === '1' && import.meta.env.VITE_PERF_SKIP_GATE === '1';
