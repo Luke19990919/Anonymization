@@ -117,9 +117,9 @@ viewer 只取樣部分顯示影格，換頁後第一幀這類短暫的缺口可�
 mislabel 一定要用探針建置（`VITE_PERF_PROBE=1`）。以下任一情況，該次判為不合格（`probeMisses.invalid`）：沒有探針、確認幀少於 20、**換頁後超過 200 ms 仍確認不了的幀**（OCR 差的幀最容易漏，不能靠「確認不了」躲掉；PM 2026-12-16）。報告要列出 `unconfirmedFrames` 和 `unconfirmedSinceSwitchMs`（每一幀距離換頁幾 ms）。
 
 **mislabel 第 5 頁（通知標頭和人名＋時間，PM 2026-12-17；選用，`MIS_PAGES=5`，預設輪播 0–4 不含）**：四個角落各一疊通知卡片（帳號＋時間的標頭、App＋時間合併成一框的標頭、App 和時間分開的標頭、網域和 App 名稱對照），中段放聊天清單和動態的「中文人名＋時間」同框、單獨人名和英文對照、聊天預覽「人名：訊息」，以及 3 則社群貼文。已知 App 名稱（LINE、Slack）只以純文字出現：PM 核准的例外，只限這一頁；其他名稱和網域都是虛構的。
-- 紅色片段依 `MIS_P5_GROUPS`（`e2e/mislabel-layout.mjs`）分組，輸出 `p5Groups`（每組的探針層漏遮數和各片段次數）：`na`＝hotfix Nh 的範圍（13 段）、`naTopLeft`＝左上角 2 段（PM 12-17：main 也沒遮，交給 (4) 和 Cp，另外列出）、`naSplit`＝分開的標頭、`unknownApp`＝虛構 App（hotfix (4)）、`chatPreview`＝通知以外的「人名：訊息」（只計數）。
+- 紅色片段依 `MIS_P5_GROUPS`（`e2e/mislabel-layout.mjs`）分組，輸出 `p5Groups`（每組的探針層漏遮數和各片段次數）：`na`＝hotfix Nh 的範圍（13 段）、`naTopLeft`＝左上角 2 段（PM 12-17：main 也沒遮，交給 (4) 和 Cp，另外列出）、`naSplit`＝分開的標頭、`unknownApp`＝虛構 App＋「人名：訊息」內文（Cp 會遮，當 Cp 的回歸檢查）、`unknownAppTitle`＝虛構 App、寄件人名字單獨一行（hotfix (4) 的門檻，PM 12-17）、`chatPreview`＝通知以外的「人名：訊息」（Cp）。虛構 App 名稱一律帶 Example／範例（ExampleChat、ExampleMail、範例通訊），已知 App（LINE、Slack）只以純文字出現（PM 核准的例外）。
 - `p5KeepInk`：中段貼文內文（不是通知）沒被遮的比例，被遮算誤遮。
-- **判定方式**：viewer 的紅色像素分不出組別，第 5 頁的預期漏遮（`unknownApp`、`chatPreview`）會讓整次 FAIL。所以 Nh 的判定分兩次跑：`MIS_PAGES=4` 照一般 mislabel 判定（viewer 0 px、探針層 0 漏）；`MIS_PAGES=5` 只看 `p5Groups.na.misses = 0`（探針層），其他組另列。(4) 送審時再看 `unknownApp`。
+- **判定方式**：viewer 的紅色像素分不出組別，第 5 頁的預期漏遮（`unknownApp`、`chatPreview`）會讓整次 FAIL。所以 Nh 的判定分兩次跑：`MIS_PAGES=4` 照一般 mislabel 判定（viewer 0 px、探針層 0 漏）；`MIS_PAGES=5` 只看 `p5Groups.na.misses = 0`（探針層），其他組另列。(4) 的門檻是 `unknownAppTitle` 0 漏，加上 `naTopLeft` 的 tsai.jh5（PM 12-17）；`unknownApp`、`chatPreview`、`naSplit` 要維持 0（Cp 之後的回歸檢查）。
 - `scripts/mislabel-precheck.mts` 仍然只跑第 0–4 頁：第 5 頁在 Nh 和 (4) 之前有預期的漏遮。
 
 v8 驗收可以用 `MIS_PAGES=0,1,2` 排除第 3 頁（網址），報告要註明；v8.1 起四頁都要跑，而且 0 漏。

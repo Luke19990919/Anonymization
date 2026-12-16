@@ -39,7 +39,7 @@
  */
 /** 第 5 頁的分組（PM 裁定 2026-12-17）：strict-e2e.mjs 依紅色片段的文字分組計數（各組的紅色文字不能重複）。
  *  na＝hotfix Nh 的範圍（帳號＋時間的標頭、已知 App 的合併標頭、人名＋時間同框；13 段）；naTopLeft＝左上角 2 段（(4) 和 Cp 的門檻）；naSplit＝App 名稱和時間分成兩框（核心：時鐘時間 Na (3) 會修，相對時間現在就成立，左上角例外）；
- *  unknownApp＝虛構 App 的合併標頭（下一個 hotfix (4)）。keepInk＝中段的貼文（不是通知），被遮算誤遮。 */
+ *  unknownApp＝虛構 App 的合併標頭＋「人名：訊息」（Cp 會遮，當回歸檢查）；unknownAppTitle＝虛構 App、寄件人名字單獨一行（hotfix (4) 的門檻）。keepInk＝中段的貼文（不是通知），被遮算誤遮。 */
 export const MIS_P5_GROUPS = {
   na: ['wei.447', 'mike.77', 'chen.0912', '張家豪', '黃俊傑', 'Mary Lee', '吳淑芬',
     '何美玲', '許志明', '郭怡如', '歐陽小明', '蕭雅琪', 'Kevin Wu'], // 後 6 個：通知以外的「中文人名＋時間同框」（PM 12-17，Nh (2)）和對照（單獨人名、英文版）
@@ -47,7 +47,8 @@ export const MIS_P5_GROUPS = {
   // tsai.jh5＝沒有 App 名稱的卡片（OCR 讀成 tsaijh5·5分鐘前）→ hotfix (4) 的門檻；李佩珊＝左上角卡片的內文 → hotfix Cp 的門檻
   naTopLeft: ['tsai.jh5', '李佩珊'],
   naSplit: ['趙志偉', '周子豪', '蔡宜真', '鄭雅雯'],
-  unknownApp: ['陳大文', '林美華', 'Iris Okafor', '王小明'],
+  unknownApp: ['陳大文', '林美華', 'Iris Okafor', '王小明'], // 人名在「人名：訊息」的內文裡：Cp（PM 12-17）已經會遮 → 留著當 Cp 的回歸檢查
+  unknownAppTitle: ['志強', 'Nina Castell'], // 寄件人名字單獨一行（沒有冒號）：hotfix (4) 的門檻（PM 12-17：unknownAppTitle 0 漏＋tsai.jh5）
   keepInk: ['今天天氣很好，去河濱公園散步', '週末市集有很多手作攤位', '新開的咖啡店豆子很香'],
   chatPreview: ['高嘉玲', '羅志豪'], // 通知以外的「人名：訊息」（聊天清單預覽）：只計數、不擋 Nh（PM 12-17，範圍待 AI 科學家量完再定）
 };
@@ -57,19 +58,28 @@ export function mislabelItems(measure, page = 0) {
     // 卡片種類：A＝帳號標頭（帳號紅色，內文墨色無個資）；M＝合併標頭（App＋時間同一框，內文「人名：訊息」人名紅色）；
     //           S＝分開的標頭（App 和時間兩框，間隔 48 px）；D＝網域或 App 名稱標頭的對照（全墨色）。
     // 已知 App 名稱（LINE、Slack）只以純文字出現、不畫 logo、不仿造版型：PM 2026-12-17 核准的例外，只限這一頁
-    //（理由：現行偵測只認已知 App 清單，「現在會成立」的對照只能用清單上的名稱）。其他 App 名稱和網域都是虛構的。
+    //（理由：現行偵測只認已知 App 清單，「現在會成立」的對照只能用清單上的名稱）。其他 App 名稱（ExampleChat、ExampleMail、範例通訊）和網域都是明顯虛構的
+    //（PM 12-17：原本的虛構名稱可能撞到真的產品，改成帶 Example／範例的名字）。
     const R = true, I = false;
     const CORNERS = {
-      tr: [['A', [['wei.447', R], [' · now', I]], '明天的會議改到下午三點'], ['M', 'LINE · 下午 3:12', '張家豪', '：今晚七點見'], ['M', '飛鴿 · 2 分鐘前', '陳大文', '：明天早上再確認一次'],
+      tr: [['A', [['wei.447', R], [' · now', I]], '明天的會議改到下午三點'], ['M', 'LINE · 下午 3:12', '張家豪', '：今晚七點見'], ['M', '範例通訊 · 2 分鐘前', '陳大文', '：明天早上再確認一次'],
         ['S', 'Slack', '10:32', '趙志偉', '：報告我放在共用資料夾了'], ['D', 'mail.example.com · now', '您有 2 封新郵件']],
-      br: [['A', [['mike.77', R], [' now', I]], '您的檔案已同步完成'], ['M', 'LINE · 2 分鐘前', '黃俊傑', '：收到，謝謝'], ['M', 'Chatly · 10:32', '林美華', '：資料我放在共用資料夾了'],
-        ['S', 'Mailo', '10:32', '周子豪', '：下午的會改到三點'], ['D', 'git.example.org · 2m', '建置已通過']],
-      bl: [['A', [['chen.0912', R], [' · 下午 3:12', I]], '週五前請回覆問卷'], ['M', 'Slack · 5 min ago', 'Mary Lee', ': see you at 7'], ['M', 'Mailo · 5 min ago', 'Iris Okafor', ': call me back'],
-        ['S', '飛鴿', '2分鐘前', '蔡宜真', '：晚餐要吃什麼'], ['M', 'LINE · 2分鐘前', '吳淑芬', '：好的沒問題']],
-      tl: [['A', [['tsai.jh5', R], [' · 5 分鐘前', I]], '有 3 則新留言'], ['M', 'Slack · 下午 4:05', '李佩珊', '：明天見'], ['M', 'Chatly · 剛剛', '王小明', '：到了打給我'],
-        ['S', 'Chatly', '剛剛', '鄭雅雯', '：已經出門了'], ['D', '飛鴿訊息 · 現在', '本月帳單已產生']],
+      br: [['A', [['mike.77', R], [' now', I]], '您的檔案已同步完成'], ['M', 'LINE · 2 分鐘前', '黃俊傑', '：收到，謝謝'], ['M', 'ExampleChat · 10:32', '林美華', '：資料我放在共用資料夾了'],
+        ['S', 'ExampleMail', '10:32', '周子豪', '：下午的會改到三點'], ['D', 'git.example.org · 2m', '建置已通過']],
+      bl: [['A', [['chen.0912', R], [' · 下午 3:12', I]], '週五前請回覆問卷'], ['M', 'Slack · 5 min ago', 'Mary Lee', ': see you at 7'], ['M', 'ExampleMail · 5 min ago', 'Iris Okafor', ': call me back'],
+        ['S', '範例通訊', '2分鐘前', '蔡宜真', '：晚餐要吃什麼'], ['M', 'LINE · 2分鐘前', '吳淑芬', '：好的沒問題']],
+      tl: [['A', [['tsai.jh5', R], [' · 5 分鐘前', I]], '有 3 則新留言'], ['M', 'Slack · 下午 4:05', '李佩珊', '：明天見'], ['M', 'ExampleChat · 剛剛', '王小明', '：到了打給我'],
+        ['S', 'ExampleChat', '剛剛', '鄭雅雯', '：已經出門了'], ['D', '範例通訊中心 · 現在', '本月帳單已產生']],
     };
+    // unknownAppTitle（PM 2026-12-17，hotfix (4) 的門檻）：右上、左上各一張第 6 張卡片，三行＝「虛構 App · 時間」／寄件人名字單獨一行（紅）／訊息（墨色，沒有冒號）。
+    // Cp 遮的是「人名：訊息」，這種寄件人單獨一行的版型 Cp 遮不到，只有 (4)（不在清單上的 App 通知）能遮。y＝490–550，不碰下方的卡片（590 起）。
+    // 寄件人用「只有名字」（志強）和不在常見名單的英文名：完整中文姓名（陳志強）單獨一行時 NAME_PATTERN 本來就會遮，量不到 (4)（QA 12-17 在 75ef5a7 量過）。
+    const TITLE6 = { tr: ['範例通訊 · 剛剛', '志強', '明天早上九點開會'], tl: ['ExampleChat · 10:32', 'Nina Castell', 'quarterly report attached'] };
     const out = [];
+    for (const [corner, [h, n, msg]] of Object.entries(TITLE6)) {
+      const x = corner[1] === 'r' ? 1480 : 40;
+      out.push({ x, y: 490, segs: [[h, I]] }); out.push({ x, y: 516, segs: [[n, R]] }); out.push({ x, y: 542, segs: [[msg, I]] });
+    }
     for (const [corner, cards] of Object.entries(CORNERS)) {
       const x = corner[1] === 'r' ? 1480 : 40, top = corner[0] === 't';
       cards.forEach((c, i) => {
