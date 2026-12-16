@@ -90,15 +90,16 @@ describe('第八輪效能：lower、compact、hasTerm、findTerm 和第七輪相
     }
     return hits;
   };
+  // 這兩個是正確性的等價測試，不是計時測試；CI runner 比開發機慢數倍，預設 5 s 不夠
   it('隨機文字 × 所有詞彙表（快取範圍外）', () => {
     expect(randomPass()).toBeGreaterThan(1000); // 確認測試真的有命中
-  });
+  }, 60_000);
   it('隨機文字 × 所有詞彙表（withNormCache 裡跑兩遍，第二遍全部走快取）', () => {
     withNormCache(() => {
       const a = randomPass();
       expect(randomPass()).toBe(a);
     });
-  });
+  }, 60_000);
   it('快取範圍：withNormCache 裡面結果照舊（含重複輸入）；離開後（含例外、巢狀）不留任何快取', () => {
     expect(__normCacheActive()).toBe(false);
     withNormCache(() => {
