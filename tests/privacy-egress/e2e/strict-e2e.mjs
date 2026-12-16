@@ -977,14 +977,15 @@ async function runOnce(scenario, runNo) {
     }
     // 第 6 頁（PM 2026-12-17，hotfix Ls）：簡體姓氏的人名，依 MIS_P6_GROUPS 分組計數（simpName＝Ls 的門檻、simpCtl＝對照）
     if (scenario === 'mislabel' && hasProbe && MIS_PAGES.includes(6)) {
-      const grp = {}; for (const [g, texts] of Object.entries(MIS_P6_GROUPS)) for (const x of texts) grp[x] = g;
-      const by = Object.fromEntries(Object.keys(MIS_P6_GROUPS).map((g) => [g, { misses: 0, segments: {} }]));
+      const grp = {}; for (const [g, texts] of Object.entries(MIS_P6_GROUPS)) if (g !== 'keepInk') for (const x of texts) grp[x] = g;
+      const by = Object.fromEntries(Object.keys(MIS_P6_GROUPS).filter((g) => g !== 'keepInk').map((g) => [g, { misses: 0, segments: {} }]));
       for (const [k, v] of Object.entries(out.probeMisses?.bySegment ?? {})) {
         if (!k.startsWith('p6 ')) continue;
         const x = k.slice(3), g = grp[x] ?? 'other';
         (by[g] ??= { misses: 0, segments: {} }).misses += v.n; by[g].segments[x] = v.n;
       }
       out.p6Groups = by;
+      out.p6KeepInk = urlReadability(S.usab, switches, (S.segs[6] ?? []).filter((g) => !g[4] && MIS_P6_GROUPS.keepInk.includes(g[5])), 6); // 非人名的對照被遮＝誤遮
     }
     // 整幀 fail-closed 的 (b) 幀比例（PM 2026-12-16）：探針遮罩理由含 B_REASON（預設 HOLD_CONSERVATIVE，前端定名後可改），或 __anonPerf 標 holdFallback。
     // MIN_B_FRAC 有設定時，(b) 幀比例低於它 → 該次 invalid（故障注入沒生效，0 漏證明不了 (b)）。

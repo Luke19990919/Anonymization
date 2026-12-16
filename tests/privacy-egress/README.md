@@ -121,7 +121,7 @@ mislabel 一定要用探針建置（`VITE_PERF_PROBE=1`）。以下任一情況�
 - `p5KeepInk`：中段貼文內文（不是通知）沒被遮的比例，被遮算誤遮。
 - **判定方式**：viewer 的紅色像素分不出組別，第 5 頁的預期漏遮（`unknownApp`、`chatPreview`）會讓整次 FAIL。所以 Nh 的判定分兩次跑：`MIS_PAGES=4` 照一般 mislabel 判定（viewer 0 px、探針層 0 漏）；`MIS_PAGES=5` 只看 `p5Groups.na.misses = 0`（探針層），其他組另列。(4) 的門檻是 `unknownAppTitle` 0 漏，加上 `naTopLeft` 的 tsai.jh5（PM 12-17）；`unknownApp`、`chatPreview`、`naSplit` 要維持 0（Cp 之後的回歸檢查）。
 
-**mislabel 第 6 頁（選用，`MIS_PAGES=6`，PM 2026-12-17，hotfix Ls）**：OCR 把繁體姓氏讀成簡體。繁體頁面裡直接用簡體姓氏字呈現人名（模擬 OCR 輸出），放在句子或版型裡（「X：訊息」「X · 時間」「與X看診」「X已讀」「X先生您好」「負責人 X」「X 10:32」「已轉帳給X」）。紅色片段依 `MIS_P6_GROUPS` 分組，輸出 `p6Groups`：`simpName`（Ls 的門檻，要 0 漏）、`simpCtl`（單獨一框的對照，要維持 0）。這頁不放進第 4 頁，是因為 Ls 之前 main 一定會漏，放進第 4 頁會讓所有 hotfix 的第 4 頁判定 FAIL（PM 12-17）。Ls 的判定：`MIS_PAGES=4` 照一般判定，`MIS_PAGES=6` 看 `p6Groups`。
+**mislabel 第 6 頁（選用，`MIS_PAGES=6`，PM 2026-12-17，hotfix Ls）**：OCR 把繁體姓氏讀成簡體。繁體頁面裡直接用簡體姓氏字呈現人名（模擬 OCR 輸出），放在句子或版型裡（「X：訊息」「X · 時間」「與X看診」「X已讀」「X先生您好」「負責人 X」「X 10:32」「已轉帳給X」）。紅色片段依 `MIS_P6_GROUPS` 分組，輸出 `p6Groups`：`simpName`（Ls 的門檻，要 0 漏）、`simpCtl`（單獨一框的對照，要維持 0）、`tradEmb`（同樣句子、姓氏繁體：Lb 的門檻，main 上「已轉帳給劉佩君」漏）；`p6KeepInk`＝非人名的對照（「已轉帳給客服中心」「寄給管理處」）的墨色可見比例，被遮算誤遮。這頁不放進第 4 頁，是因為 Ls 之前 main 一定會漏，放進第 4 頁會讓所有 hotfix 的第 4 頁判定 FAIL（PM 12-17）。Ls 的判定：`MIS_PAGES=4` 照一般判定，`MIS_PAGES=6` 看 `p6Groups`。
 
 **NOTEXT 硬停（PM 2026-12-17；真實通知量測的前提，使用者在場時才做）**：
 - sender 頁的 `globalThis.__anonProbeMode` 或任何一幀 `__anonMasks` 的 `probeMode` 是 `'PERF_NOTEXT'` 時，harness **不產生、不寫任何影像**：viewer 的外露和未確認裁切的 png 一律是 null，`--crops` 寫出 0 個檔。輸出裡會有 `probeMode`、`imagesBlocked`。
