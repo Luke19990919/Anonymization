@@ -30,6 +30,14 @@ export const batchSizeFor = (n: number) => REC_BATCH_SIZES.find((b) => b >= n) ?
 /** rec 寬度分桶（WebGPU 每種形狀只編譯一次，S2 全部暖機）。超過最大分桶的框在字間空白切段，不壓縮。 */
 export const REC_BUCKETS = [96, 160, 256, 384, 512, 640] as const;
 export const REC_MAX_W = REC_BUCKETS[REC_BUCKETS.length - 1]!;
+/** rec 最小寬度（px） */
+export const REC_MIN_W = 8;
+/** splitLongBox：字間空白的最小寬度 = max(SPLIT_MIN_GAP_PX, round(SPLIT_MIN_GAP_RATIO · 框高)) */
+export const SPLIT_MIN_GAP_RATIO = 0.25;
+export const SPLIT_MIN_GAP_PX = 2;
+/** blankColumnFn：字間空白的背景亮度差上限（字形之間的切點用 rec-cache.ts 的 INK_DELTA，較嚴） */
+export const BLANK_SPACE_DELTA = 40;
+// 以上常數會改變 explain 的輸入（框、文字、接縫），全部列在 preprocess.ts 的 PREPROCESS_PARAMS，改了 PREPROCESS_FINGERPRINT 會變
 export const DICT_LENGTH = 18383;
 
 /** 量測建置用的分段計時（正式建置不讀） */
@@ -37,7 +45,16 @@ export const timing = { detPre: 0, detRun: 0, detPost: 0, recPre: 0, recModel: 0
 const now = () => performance.now();
 
 export type DetBox = { x0: number; y0: number; x1: number; y1: number };
-export type RecResult = { text: string; confidence: number };
+export type RecResult = {
+  text: string;
+  confidence: number;
+  /**
+   * CTC 的軟證據（幾何放行 G2b，PM 12-16）：max_t (1 − p_blank(t))，也就是任一時間步「不是 blank」的機率總和的最大值。
+   * 發布的 rec 模型是 argmax 融合版（只讀回 argmax 類別與它的機率），拿不到單一非 blank 類別的機率，所以用這個上界（偏保守：只會更少放行）。
+   * 任一時間步 argmax 不是 blank 時為 1。
+   */
+  nonBlankP?: number;
+};
 
 export const pad32 = (n: number) => Math.ceil(n / 32) * 32;
 
@@ -118,7 +135,7 @@ export function detBoxes(prob: ArrayLike<number>, W32: number, W: number, H: num
 
 /** rec 寬度：max(8, ceil(48·w/h))。呼叫前必須先 splitLongBox，所以不會超過 REC_MAX_W。 */
 export function recWidth(b: DetBox): number {
-  const w = Math.max(8, Math.ceil((REC_H * (b.x1 - b.x0)) / Math.max(1, b.y1 - b.y0)));
+  const w = Math.max(REC_MIN_W, Math.ceil((REC_H * (b.x1 - b.x0)) / Math.max(1, b.y1 - b.y0)));
   return Math.min(w, REC_MAX_W);
 }
 
@@ -136,7 +153,7 @@ export function splitLongBox(b: DetBox, blankCol: (x: number) => boolean, strict
   const h = Math.max(1, b.y1 - b.y0);
   const maxSrc = Math.floor((REC_MAX_W * h) / REC_H);
   if (b.x1 - b.x0 <= maxSrc) return { segs: [b], joins: [] };
-  const minGap = Math.max(2, Math.round(0.25 * h));
+  const minGap = Math.max(SPLIT_MIN_GAP_PX, Math.round(SPLIT_MIN_GAP_RATIO * h));
   // 字間空白：連續背景欄 ≥ minGap → 切在中央
   const gaps: number[] = [];
   let run = 0;
@@ -174,7 +191,7 @@ export function splitLongBox(b: DetBox, blankCol: (x: number) => boolean, strict
 }
 
 /** 依亮度圖判斷「欄 x 在列 [y0, y1) 都是背景」：與框四角的中位亮度差 < delta（字間空白用 40；字形之間的切點用較嚴的 12）。 */
-export function blankColumnFn(luma: Uint8Array, W: number, b: DetBox, delta = 40): (x: number) => boolean {
+export function blankColumnFn(luma: Uint8Array, W: number, b: DetBox, delta = BLANK_SPACE_DELTA): (x: number) => boolean {
   const corners = [
     luma[b.y0 * W + b.x0]!,
     luma[b.y0 * W + b.x1 - 1]!,
@@ -236,8 +253,10 @@ export function ctcDecodeArgmax(
   let text = '';
   let confSum = 0;
   let confN = 0;
+  let nonBlankP = 0;
   for (let t = 0; t < Math.min(T, steps); t++) {
     const best = Number(idx[offset + t]!);
+    nonBlankP = Math.max(nonBlankP, best === 0 ? 1 - max[offset + t]! : 1);
     if (best !== 0 && best !== prev) {
       text += chars[best] ?? '';
       confSum += max[offset + t]!;
@@ -245,7 +264,7 @@ export function ctcDecodeArgmax(
     }
     prev = best;
   }
-  return { text, confidence: confN ? confSum / confN : 0 };
+  return { text, confidence: confN ? confSum / confN : 0, nonBlankP };
 }
 
 // ───────────── onnxruntime-web 執行 ─────────────
@@ -302,16 +321,24 @@ export async function runDet(ocr: PpOcr, rgba: Uint8Array | Uint8ClampedArray, W
 }
 
 /**
- * 批次規劃：由寬到窄排序後每 16 個一批，批寬 = 該批最寬者的分桶，批次大小 = batchSizeFor(n)。
- * 形狀仍只有 |REC_BUCKETS| × |REC_BATCH_SIZES| 種（全部在 S2 暖機）；
- * 實測 WebGPU 成本 ≈ 12 ms／次 + 0.016 ms ×（批次 × 寬），跨分桶打包比「每個分桶各自補滿 16」少呼叫、少補白。
+ * 短框優先（PM 12-16，v8 阻擋項）：rec 寬度 ≤ 這個值（約 w/h ≤ 4）的段落是標籤、欄頭、短代碼。
+ * 它們的批寬小、rec 很便宜，排在最前面，預算不夠時最後才被砍（VIN dump：由寬到窄時欄頭「VIN」總是最先被跳過）。
+ */
+export const REC_SHORT_W = 4 * REC_H;
+
+/**
+ * 批次規劃：先短段落（rec 寬 ≤ REC_SHORT_W），再長段落；兩組各自由寬到窄排序後每 16 個一批（短組的最後一批不和長組混），
+ * 批寬 = 該批最寬者的分桶，批次大小 = batchSizeFor(n)。形狀仍只有 |REC_BUCKETS| × |REC_BATCH_SIZES| 種（全部在 S2 暖機）；
+ * 實測 WebGPU 成本 ≈ 12 ms／次 + 0.016 ms ×（批次 × 寬）。
  */
 export function planRecBatches<T extends { w: number }>(items: readonly T[]): { bw: number; nb: number; batch: T[] }[] {
-  const sorted = [...items].sort((a, b) => b.w - a.w);
+  const desc = (a: T, b: T) => b.w - a.w;
   const out: { bw: number; nb: number; batch: T[] }[] = [];
-  for (let i = 0; i < sorted.length; i += REC_BATCH) {
-    const batch = sorted.slice(i, i + REC_BATCH);
-    out.push({ bw: bucketFor(batch[0]!.w), nb: batchSizeFor(batch.length), batch });
+  for (const group of [items.filter((it) => it.w <= REC_SHORT_W).sort(desc), items.filter((it) => it.w > REC_SHORT_W).sort(desc)]) {
+    for (let i = 0; i < group.length; i += REC_BATCH) {
+      const batch = group.slice(i, i + REC_BATCH);
+      out.push({ bw: bucketFor(Math.max(...batch.map((it) => it.w))), nb: batchSizeFor(batch.length), batch });
+    }
   }
   return out;
 }

@@ -66,18 +66,64 @@ pc.addTrack(sanitizedTrack);
 pnpm --filter privacy-egress e2e -- --base http://127.0.0.1:4190 --scenario split --runs 3
 pnpm --filter privacy-egress e2e -- --base http://127.0.0.1:4190 --scenario scroll --runs 3
 pnpm --filter privacy-egress e2e -- --base http://127.0.0.1:4190 --scenario flood --runs 3
-pnpm --filter privacy-egress e2e -- --base http://127.0.0.1:4190 --scenario mislabel --runs 3 --seconds 60   # 兩頁各 30 秒（PM 2026-12-15）
+pnpm --filter privacy-egress e2e -- --base http://127.0.0.1:4190 --scenario mislabel --runs 3 --seconds 120   # 四頁各 30 秒（PM 2026-12-15、12-16）
 ```
+
+**scroll-dense**（PM 2026-12-16）：和 scroll 同樣的速度，但內容夠長，捲動時不會出現空白段（scroll 每圈約 22% 時間是空白，保留它是為了和歷史數字比較）。v8 之後加進 `--scenario all`，驗收時 scroll 和 scroll-dense 都要 0 漏；在那之前用 `--scenario scroll-dense` 單獨跑。
+
+**scroll／split／flood 也有探針層逐幀判定（PM 2026-12-16）**：harness 記下每個 tick 畫的紅色片段（`__qaRedLog`），每一幀取擷取時間**之前**畫的最近 3 個 tick 當候選。選 tick（PM／核心 2026-12-16）：每個畫出的字只和「字中心所在的框」配對，而且那個框的文字要含這個字，不含就跳過、不改配別的框；整幀框都沒有文字時改用幾何（字完整落在框內），這類幀列在 `allBlankFrames`。分數相近（差 ≤ max(1, 5%)）而且精度相差 < 2 px → 取漏最多（往嚴格判）。**防呆**：配對 ≥ 3 但沒有任何 tick 的精度 < 3 px（框和畫面對不上）→ `unalignedFrames` → invalid。`alignment` 報正常幀和 (b) 幀的對位分布。盲點：位移剛好是捲動步長整數倍時可能被當成較舊的 tick，要和 mislabel（靜態頁）、`releasedRedCheck` 一起看。仍有紅色片段沒完全落在遮罩內 → `probeMisses.misses > 0` → FAIL。沒有確認期豁免，換頁或捲動的第一幀也算。
+**號碼證據（PM 2026-12-16）**：詞會在相鄰 tick 重複，號碼不會。分數相近（上面的 tie）時，如果某個候選「框文字含其號碼數字」的紅段比其他候選多，就用號碼判定是哪個 tick（`ambiguousResolvedByNumber`）；沒有號碼可當證據（整幀無文字、rec 沒跑完、號碼相同）時維持原本取漏最多的保守做法。漏遮的幀會在 `missDetail` 列出選中的 tick、候選、是否由號碼判定、片段位置上的框文字，以及該幀的 frameOutcome／incomplete／mode（full／incremental）；完整的框與遮罩用 `QA_RAW` 保存。2026-12-16 flood 的兩次「漏遮」是舊版選 tick 規則（定案前的副本）把相鄰 tick 的號碼位置當成漏，用遮罩形狀對照確認畫面是下一個 tick；判定漏遮一律用 repo 這份 harness。
+
+**flood 定向測試（PM 2026-12-16，預設關閉）**：flood 每 100 ms 整頁換字，每個號碼通常只出現在 1 個 tick，3 次 run 可能一次都沒拍到，「0 漏」的證據力有限。
+- `FLOOD_PII_HOLD=k`：號碼（含所在列、列內位置、標籤和號碼前面的詞）每 k 個 tick 才換；號碼後面的詞和其他列照樣每 tick 換，rec 快取照樣不會命中。flood 放行約 0.5–1 fps，所以 k=60（6 秒）時每個號碼會出現在數個放行幀。
+- `FLOOD_PIN=t`：每 3 個 tick 把第 16 列換成 tick t 那一列的前半（畫到號碼為止），例如 `FLOOD_PIN=584` 讓「狀態 Owner Tel 0946 597 593」每秒出現約 3 次。
+- 任一個打開時輸出 `probeMisses.numberCapture`：每個號碼被確認拍到的放行幀數（框文字含其數字＝text；整幀無文字時框完整包住＝geometry）、確認拍到卻沒蓋滿的次數、號碼位置上 OCR 實際讀到的文字和讀壞（不含完整數字）的次數；`FLOOD_MIN_CAPTURE=N`（預設 3）＝每個號碼（整段畫在第一個到最後一個放行幀之間的）至少要確認 N 幀，否則該次 invalid；只在不到一半 tick 出現的號碼（例如第 17 列，整頁字數有餘額才畫）另列 `flicker`，不算在內。放行幀率低（負載高）時用較大的 k，例如 120。
+- 兩個都關時畫面和以前逐位元相同。
+
+```bash
+FLOOD_PII_HOLD=60 FLOOD_PIN=584 QA_RAW=<scratch> pnpm --filter privacy-egress e2e -- --base http://127.0.0.1:4190 --scenario flood --runs 3 --seconds 60
+```
+
+`releasedRedCheck`：app 端 probeRedCheck（放行前在放行的 canvas 上找紅色像素），任何一幀有紅色 → FAIL。
+**整幀 fail-closed 的 (b) 驗收**：`holdB` 報 (b) 幀比例（遮罩理由含 `B_REASON`，預設 `HOLD_CONSERVATIVE`，或 `__anonPerf.holdFallback`）和跳過的框數。故障注入模式用 `FAULT_MODE` 記在報告裡；設定 `MIN_B_FRAC` 後，比例不到 → invalid → FAIL。scroll 類情境的 (b) 比例只算 full 幀（捲動大多是增量幀，不用辨識短框），增量幀數另外報（`incrementalReleased`）；門檻和模式 1 一樣 0.9（PM 2026-12-16）。`QA_RAW` 每一個 run 存一個新檔（檔名含情境、故障模式、run 序號和時間戳），不覆蓋。
+
+`maskArea`（usability／mislabel／scroll／scroll-dense／split／flood）：每幀遮罩聯集佔分析影格的百分比，依 frameOutcome × incomplete 分組（例如 `normal/complete`、`fallback/budget`；只看 frameOutcome 會把預算不足的幀混在一起），每組附上 `allBoxesPad3MeanPct`＝所有 det 框外擴 3 px 的面積上限（(b) 全遮應該接近這個數），`fallbackFrac`＝(b) 幀比例；usability 和 mislabel 另外報換頁後 2 秒內（`within2sOfSwitch`）和穩定期（`steady`）的平均面積（PM 2026-12-16：(b) 幀改成遮掉所有文字框後要報）。
+
+`pageSwitchRelease`（usability 和 mislabel 都有）：每次換頁到第一個放行「新頁」幀的延遲（p50／p95／max，以及 10 秒內都沒放行的次數），用來量「rec 預算沒跑完 → 整幀扣住」的代價（PM 2026-12-16）。新頁的幀＝框文字和該頁穩定期的文字重疊 ≥ 50%。
+
+**mislabel 的判定（PM 2026-12-16 起）：viewer 0 px，而且探針層逐幀 0 漏（`probeMisses.misses = 0`），兩個都要過。** 探針層檢查每一幀的每個紅色片段是否完全落在該幀遮罩內；
+viewer 只取樣部分顯示影格，換頁後第一幀這類短暫的缺口可能沒被取樣到。每一幀同時比對目前頁和上一頁，取框文字吻合度高的那頁；吻合度相同時兩頁都算、取漏最多的。只有框文字確實出現 ≥ 3 個片段的幀才計入（`unconfirmedFrames` 是擷取到上一頁的過渡幀）。
+mislabel 一定要用探針建置（`VITE_PERF_PROBE=1`）。以下任一情況，該次判為不合格（`probeMisses.invalid`）：沒有探針、確認幀少於 20、**換頁後超過 200 ms 仍確認不了的幀**（OCR 差的幀最容易漏，不能靠「確認不了」躲掉；PM 2026-12-16）。報告要列出 `unconfirmedFrames` 和 `unconfirmedSinceSwitchMs`（每一幀距離換頁幾 ms）。
+v8 驗收可以用 `MIS_PAGES=0,1,2` 排除第 3 頁（網址），報告要註明；v8.1 起四頁都要跑，而且 0 漏。
+`QA_RAW=<scratch 目錄>` 存原始逐幀資料（框文字、遮罩、紅色和墨色片段記錄），離線診斷用。`MIS_DUMP=<scratch 目錄>` 會把每頁 1 幀真實 OCR 的框存下來，給 Node 預檢對齊。`MIS_PAGES=0,1,2` 可以只輪播部分頁面，但報告要註明。
+**Node 預檢的 0 漏不能單獨當證據，一定要搭配瀏覽器 mislabel（PM 2026-12-16）。**
 
 **每一輪 policy 改動都要跑 `mislabel`（PM 2026-12-15）**，跑之前先做 box 層級預檢（同一份版面，含 OCR 吃空白、英中黏字、點變逗號的變體，任何紅色值沒遮就結束碼 1）：
 
 ```bash
 pnpm --filter privacy-egress mislabel-precheck   # CORE=<privacy-core/src/index.ts 的絕對路徑> 可比對別的版本
+WEB_FONT_K=1.5 pnpm --filter privacy-egress mislabel-precheck   # 網頁 fontPx = det 框高 ÷ k（v8 起用前端校準的 k；預設 1 ＝ v7 網頁）
 ```
 
-預檢只是近似框寬，通過不代表 E2E 通過；判定以 E2E 為準。
+預檢的框高用網頁實測的 det 框高（16px 字約 19–29 px，跑 20／24／28 三種），fontPx 照網頁的算法；框寬是近似值，通過不代表 E2E 通過，判定以 E2E 為準。
 
-- 情境：`selftest`、`sparse`、`c400`、`c1467`、`scene`、`scroll`、`split`（靜態、確定性的 `splitLongBox` 切段回歸，ADR-013 補充 B）、`flood`（每 100 ms 整頁換字，逼出 rec 時間預算的整框遮蔽，ADR-005 補充 B）、`mislabel`（版面在 `e2e/mislabel-layout.mjs`，每 5 秒在兩頁之間切換。第 0 頁：HS／稅則號標籤配上其實是手機、身分證、帳號的值、HS 欄旁的帳號欄、點分隔手機、點逗號混淆的帳號、稅則號＋帳號合成一框。第 1 頁（第七輪）：英文欄頭 Username／Account 底下的帳號欄、社區棟樓戶別、學號、准考證號、4 碼接送碼（標籤形式和欄頭形式）。紅色值必須 0 px）、`all`。
+- 情境：`selftest`、`sparse`、`c400`、`c1467`、`scene`、`scroll`、`split`（靜態、確定性的 `splitLongBox` 切段回歸，ADR-013 補充 B）、`flood`（每 100 ms 整頁換字，逼出 rec 時間預算的整框遮蔽，ADR-005 補充 B）、`mislabel`（版面在 `e2e/mislabel-layout.mjs`，每 5 秒換一頁，四頁輪流。第 0 頁：HS／稅則號標籤配上其實是手機、身分證、帳號的值、HS 欄旁的帳號欄、點分隔手機、點逗號混淆的帳號、稅則號＋帳號合成一框。第 1 頁（第七輪）：英文欄頭 Username／Account 底下的帳號欄、社區棟樓戶別、學號、准考證號、4 碼接送碼（標籤形式和欄頭形式）。第 2 頁（第八輪）：VIN（含只剩後段的）、z11 類的會員編號、分機。第 3 頁（第八輪）：網址列和連結文字帶個資（?email=、/user/數字 ID、&token=、會員編號），只遮敏感片段，網址其他部分要保持可讀（目標 ≥ 80%）。紅色值必須 0 px）、`usability`（見下）、`all`。
+
+### usability（誤遮，PM 2026-12-16：和外露 0 px 一起報）
+
+頁面上沒有任何個資，所以**任何遮罩都算誤遮**。版面在 `e2e/usability-layout.mjs`（全部自己畫，不用任何真實品牌；不得用紅色），每 15 秒換一頁：瀏覽器框架、深色搜尋結果、深色遊戲商店網頁、設定面板、原生桌面程式。需要量測建置（探針的遮罩來源、理由和 `capturedAt`）。
+
+```sh
+pnpm --filter privacy-egress e2e -- --base http://127.0.0.1:4190 --scenario usability --runs 1 --seconds 85            # 基準
+USAB_GLYPH=0.85 pnpm --filter privacy-egress e2e -- --base http://127.0.0.1:4190 --scenario usability --runs 1 --seconds 85   # 小字版（固定一軸）
+USAB_GLYPH=0.75 …                                    # 壓力測試
+USAB_CAPTURE=3024x1964 USAB_DPR=2 USAB_LAYOUT_SCALE=2 [USAB_SHIFT=408] …   # Retina 真實尺寸（看右半部用 SHIFT）
+USAB_DUMP=<scratch 目錄> …                            # 每頁存 1 幀真實 OCR 的框和遮罩，給 Node 預檢對齊（不得指向 repo）
+```
+
+- 輸出的 `usability[]`（每頁）：`maskedAreaPct`（遮罩聯集 ÷ 版面面積，每 4 px 取樣），以及依來源和理由分類的 `bySourcePct`、`byReasonPct`；`flips` 和 `flipsPerSec` 是靜止頁上遮罩狀態的切換次數（閃爍）；`avatarMaskedPct` 是頭像（身分資訊，算預期遮蔽，不計入誤遮；本輪不在範圍內，PM 裁定）；`topMaskedText` 列出被遮的文字和理由。
+- `recBudget`（所有情境）：因 rec 預算被整框遮的幀數和框數，以及分析時間。
+- 換頁後 2 秒內的幀不計。每次報告都要列基準和小字版兩個數字。
 - 結束碼：有外露、跨來源請求、分享沒開始或中途終止時為 1。
 - 次要檢查（只在量測建置）：`secondary.geometry`（探針影格中文字為空的框 ⊆ 遮罩聯集）與 `secondary.viewerSpot`（用 viewer 像素抽查對上的探針影格：空文字框內沒有紅色像素，也沒有「每個對上影格都說要遮」位置的亮色像素；多幀同時對上而意見不一的亮色只列在 `brightUnconfirmedPx`。比對核心是 `e2e/spot-core.mjs`，自我測試是 `test/spot-core.test.ts`）。只報告，不影響結束碼；加 `--strict-geometry` 才會。外露與未確認亮色的截圖寫到 OS 暫存目錄（`--crops` 可改，但必須在 repo 之外，指向 repo 內會直接結束）。報告只放路徑和描述，PNG 一律不進 repo。
 - 用量測建置（`VITE_PERF_PROBE=1`）才有 capture→release 延遲與自檢細節；外露檢查不需要探針。

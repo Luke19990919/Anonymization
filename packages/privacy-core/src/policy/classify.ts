@@ -51,10 +51,12 @@ import {
   ACCOUNT_NAME_HEADERS,
   PAYMENT_CODE_LABELS,
   BILL_CODE_LABELS,
+  VIN_LABELS,
+  MEMBER_BARE_EXACT,
   type PiiField,
 } from './lexicon.js';
 import { KEEP_REASONS, REASON_CODES } from './reasons.js';
-import { NO_LABEL_RULES, unitShape, UNIT_STRONG_IN, UNIT_LEAD, pickupCodeValue, userToken, logUserAccount, gluedPieces, shortDigitsValue, isLabelOnlyWithH, compact, containsEmbeddedName, containsSecret, detectPattern, detectPatternWide, looksLikeAddress, looksLikeName, findTerm, PLATE_RE, fuzzyFindTerm, isNumericLike, lower, parseAmount, type AmountParse, type PatternHit } from './text.js';
+import { urlSensitive, urlOneTimeOnly, vinRunValue, vinRunLoose, vinStandalone, memberIdValue, withNormCache, NO_LABEL_RULES, unitShape, UNIT_STRONG_IN, UNIT_LEAD, pickupCodeValue, userToken, logUserAccount, gluedPieces, shortDigitsValue, isLabelOnlyWithH, compact, containsEmbeddedName, containsSecret, detectPattern, detectPatternWide, looksLikeAddress, looksLikeName, findTerm, PLATE_RE, fuzzyFindTerm, isNumericLike, lower, parseAmount, type AmountParse, type PatternHit } from './text.js';
 
 export type AmountSemantic = 'balance' | 'other_amount' | 'unknown';
 
@@ -69,7 +71,15 @@ export type Decision = {
   amount?: AmountSemantic;
   /** contracts v0.5：只遮方框中這段文字（UTF-16 [start, end)）；沒有就遮整個框。 */
   span?: TextSpan;
+  /**
+   * 第八輪（PM 2026-12-16，ADR-015 B）：這個框在版面上的角色。模型那一幀失敗而逐幀 fail-closed 時，前端只留 label 和 header，其餘全遮。
+   * 判準刻意保守：有任何數字、像人名、像帳號、同框帶值、或規則判成要遮的框，一律是 content。理由代碼不受影響（模型輸入不變）。
+   */
+  boxRole: BoxRole;
 };
+export type BoxRole = 'label' | 'header' | 'content';
+/** explain() 內部累積的判定（boxRole 最後才補上）。 */
+type RawDecision = Omit<Decision, 'boxRole'>;
 
 export type PageAnalysis = { isPiiForm: boolean; notificationBoxIds: string[] };
 
@@ -135,13 +145,37 @@ const PATTERN_CATEGORY: Record<PatternHit['kind'], Category> = {
 };
 
 // ---------------- 標籤判斷 ----------------
+/** 第八輪 boxRole：整框等於這些詞（compact 後）才可能是 label（ADR-015 B，fail-closed 時只留 label、header）。 */
+const ROLE_LABEL_VOCAB: ReadonlySet<string> = new Set([...PII_LABELS.flatMap(([, ts]) => ts), ...GENERIC_FORM_LABELS].map((t) => compact(t)));
+/** 第八輪 boxRole：也常當選項值出現的標籤詞（tune 集 z2、z4 量到），沒有冒號、星號標記時不算 label。 */
+const ROLE_AMBIGUOUS_WORDS: ReadonlySet<string> = new Set(
+  ['配偶', '電話', '手機', '市話', '行動電話', 'phone', 'mobile', 'tel', 'email', 'e-mail', '電子郵件', '信箱', '護照', 'passport', '身分證', '身份證', '居留證', 'nationalid', 'education', '常客',
+    // 通知的標題（z3：「簡訊驗證碼」「Verification code」「學號」）
+    '簡訊驗證碼', '驗證碼', 'verificationcode', 'otp', '學號'].map((t) => compact(t)),
+);
+/** 第八輪 boxRole（PM 裁定 2026-12-16，寫進 ADR-015）：帳號與憑證類的詞即使在表頭列也不算 header（另外，piiLabel 是 account、password 的也不算）。 */
+const ROLE_CREDENTIAL_WORDS: ReadonlySet<string> = new Set(
+  ['帳號', '帳戶', '登入帳號', '使用者帳號', '帳號名稱', '使用者名稱', '用戶名', '用戶名稱', '登入名稱', '登入', '密碼', '驗證碼', '簡訊驗證碼',
+    'account', 'accountid', 'userid', 'user id', 'username', 'user name', 'login', 'loginid', 'login id', 'password', 'passcode', 'pin', 'otp', 'verificationcode'].map((t) => compact(t)),
+);
+/** 第八輪 boxRole：表頭列裡、整框等於這些一般欄頭詞（不是個資欄位）也算 header。 */
+const ROLE_HEADER_VOCAB: ReadonlySet<string> = new Set([
+  ...ROLE_LABEL_VOCAB,
+  ...['日期', '時間', '日期時間', '時段', '狀態', '類型', '類別', '分類', '項目', '說明', '內容', '備註', '操作', '動作', '金額', '數量', '單價', '小計', '合計', '總計',
+    '編號', '序號', '標題', '主旨', '訊息', '地點', '部門', '角色', '等級', '優先', '來源', '結果', '建立時間', '更新時間',
+    'no', 'no.', '#', 'date', 'time', 'datetime', 'status', 'type', 'category', 'item', 'description', 'details', 'note', 'notes', 'action', 'actions',
+    'amount', 'qty', 'quantity', 'price', 'total', 'subtotal', 'id', 'ref', 'reference', 'location', 'department', 'role', 'level', 'priority', 'source',
+    'result', 'created', 'updated', 'title', 'subject', 'message'].map((t) => compact(t)),
+]);
+
 const MAX_LABEL_LEN = 28;
 /** 標籤字高上限（邏輯 px）。OCR 方框高約為字級的 0.95×（tesseract）到 1.45×（PP-OCR），28 涵蓋到約 19px 的標籤字。 */
 const MAX_LABEL_FONT = 28;
 
 /** 第七輪新增的標籤類別（只在第六輪的標籤都沒命中時才看）。 */
-type R7Kind = 'pickup' | 'school' | 'acct' | 'pay' | 'bill' | 'carduid';
-const R7_FIELD: Record<R7Kind, PiiField> = { pickup: 'password', school: 'account', acct: 'account', pay: 'password', bill: 'account', carduid: 'account' };
+// 第八輪的 vin（Vn）、member（Mb）也走同一套機制：值有額外限制、不算填寫頁的個資欄位、use7 = false 時不看。
+type R7Kind = 'pickup' | 'school' | 'acct' | 'pay' | 'bill' | 'carduid' | 'vin' | 'member';
+const R7_FIELD: Record<R7Kind, PiiField> = { pickup: 'password', school: 'account', acct: 'account', pay: 'password', bill: 'account', carduid: 'account', vin: 'account', member: 'account' };
 function r7LabelKind(text: string): R7Kind | undefined {
   // 標籤詞要佔框的大部分（框比詞最多多 6 個字）：「…您的包裹已放置於管理室，取件碼」這種句子不是標籤
   const short = (terms: readonly string[]) => { const t = findTerm(text, terms); return t !== undefined && compact(text).length - compact(t).length <= 6; };
@@ -152,7 +186,20 @@ function r7LabelKind(text: string): R7Kind | undefined {
   if (NO_LABEL_RULES.Cu && CARD_UID_HEADER_EXACT.includes(compact(text))) return 'carduid';
   // Ac：整框就是 Account／Login（Account balance、My account 不算）
   if (NO_LABEL_RULES.Ac && ACCOUNT_HEADER_EXACT.includes(compact(text))) return 'acct';
+  // 第八輪 Vn：VIN、車身／車架號碼、引擎號碼（v3.5 第 1 條）；Mb：整框就是「會員／Member」
+  if (NO_LABEL_RULES.Vn && (short(VIN_LABELS) || (NO_LABEL_RULES.Vh && /^v[il1]?n(?:no|#|number)?$/.test(compact(text))))) return 'vin'; // Vh：OCR 讀錯的欄頭（VlN、V1N、V|N）
+  if (NO_LABEL_RULES.Mb && MEMBER_BARE_EXACT.includes(compact(text))) return 'member';
   return undefined;
+}
+/**
+ * 第八輪 Vn：VIN 欄、標籤旁的值。可以是完整 17 碼（含 OCR 讀錯的 O、I、Q）、水平捲動後只剩的後段（…793512047、KF317562），
+ * 或引擎號碼；開頭可以有「No.」「#」或刪節號，值後面可以接別的字（VIN JTDKB20U793512047 召回）。
+ */
+function vinValue(text: string): boolean {
+  const t = text.normalize('NFKC').trim().replace(/^(?:no\.?|#|[:：])\s*/i, '').replace(/^(?:…|\.{2,3}|⋯)\s*/, '');
+  const run = /^[A-Z0-9][A-Z0-9-]*/.exec(t)?.[0] ?? '';
+  if (vinRunValue(run) && /^(?:$|[\s　-鿿＀-￯(（])/.test(t.slice(run.length))) return true;
+  return NO_LABEL_RULES.Vh && vinRunLoose(text); // Vh：小寫、值中間多切的空白、截斷的前段
 }
 /**
  * 第七輪 Ac：Account／Login 欄頭或標籤旁的值要像帳號：只有帳號用的英數字和分隔符號（不含冒號、中文、空白），有英文字母，
@@ -184,6 +231,10 @@ function r7Value(kind: R7Kind, text: string): boolean {
     case 'carduid':
       // 冒號分隔的十六進位（3D:D0:6B:06）、8–20 碼英數（0498529AA8031E、4F08480E）、或 1–3 字母＋4 碼以上的卡號（V-5350）
       return /^[0-9A-F]{2}(?::[0-9A-F]{2}){3,9}$/i.test(t) || (/^[0-9A-F]{8,20}$/i.test(t) && /\d/.test(t)) || /^[A-Z]{1,3}-?\d{4,10}$/.test(t) || /^\d{6,20}$/.test(t);
+    case 'vin':
+      return vinValue(t);
+    case 'member':
+      return memberIdValue(t);
   }
 }
 
@@ -350,13 +401,74 @@ function above(all: Info[], a: Info, maxGap: number): Info[] {
     .sort((p, q) => q.r.y - p.r.y);
 }
 
+// ---------------- 第八輪效能：欄位索引 ----------------
+// 「同一欄、在上方／下方」的方框。原本每一格都做一次 all.filter(...).sort(...)，表格頁變成 O(n²)（第七輪 Wc 讓 W 的
+// wPeers 每一格都多做一次，表格頁 +45%）。這裡改成每頁依框頂 y 排好一次，需要時才往下掃。結果和原本的寫法逐一相同：
+//   - Array.prototype.sort 是 stable：y 相同時照 all 原本的順序。篩選排好的序列，和「先篩選再 stable sort」的順序相同。
+//   - 篩選條件和原本一字不差（xOverlap、Math.min 都對稱）。
+//   - 上方：c.r.y + c.r.h <= o.r.y + 2 在框高 ≥ 0 時隱含 c.r.y <= o.r.y + 2，所以從第一個 y <= o.r.y + 2 的位置開始掃；
+//     下方：條件本身就是 q.r.y >= o.r.y + o.r.h - 2，從第一個符合的位置開始掃。
+//   - 有框高為負或座標不是有限數時不建索引，退回原本的寫法。
+//   - generator 最多產生 limit 個，和原本的 .slice(0, limit) 相同；呼叫端 break 的語意不變。
+interface ColIndex { asc: Info[]; desc: Info[] }
+const colIndexCache = new WeakMap<readonly Info[], ColIndex | null>();
+function colIndex(all: readonly Info[]): ColIndex | null {
+  let ix = colIndexCache.get(all);
+  if (ix === undefined) {
+    const ok = all.every((i) => Number.isFinite(i.r.x) && Number.isFinite(i.r.y) && Number.isFinite(i.r.w) && Number.isFinite(i.r.h) && i.r.h >= 0);
+    ix = ok ? { asc: [...all].sort((p, q) => p.r.y - q.r.y), desc: [...all].sort((p, q) => q.r.y - p.r.y) } : null;
+    colIndexCache.set(all, ix);
+  }
+  return ix;
+}
+function colPeer(c: Info, o: Info): boolean {
+  return xOverlap(c.r, o.r) > Math.min(8, 0.3 * Math.min(c.r.w, o.r.w));
+}
+/** 同一欄、在 o 上方的方框，由近到遠（框頂 y 由大到小），最多 limit 個。 */
+function* colAboveOf(all: readonly Info[], o: Info, limit: number): Generator<Info> {
+  const ix = colIndex(all);
+  if (!ix) {
+    yield* all.filter((c) => c !== o && c.r.y + c.r.h <= o.r.y + 2 && colPeer(c, o)).sort((p, q) => q.r.y - p.r.y).slice(0, limit);
+    return;
+  }
+  const d = ix.desc;
+  const lim = o.r.y + 2;
+  let lo = 0;
+  let hi = d.length;
+  while (lo < hi) { const m = (lo + hi) >> 1; if ((d[m] as Info).r.y <= lim) hi = m; else lo = m + 1; }
+  let n = 0;
+  for (let k = lo; k < d.length && n < limit; k++) {
+    const c = d[k] as Info;
+    if (c !== o && c.r.y + c.r.h <= lim && colPeer(c, o)) { n++; yield c; }
+  }
+}
+/** 同一欄、在 o 下方的方框，由近到遠（框頂 y 由小到大），最多 limit 個。 */
+function* colBelowOf(all: readonly Info[], o: Info, limit: number): Generator<Info> {
+  const ix = colIndex(all);
+  if (!ix) {
+    yield* all.filter((q) => q !== o && q.r.y >= o.r.y + o.r.h - 2 && colPeer(q, o)).sort((p, q) => p.r.y - q.r.y).slice(0, limit);
+    return;
+  }
+  const a = ix.asc;
+  const lim = o.r.y + o.r.h - 2;
+  let lo = 0;
+  let hi = a.length;
+  while (lo < hi) { const m = (lo + hi) >> 1; if ((a[m] as Info).r.y >= lim) hi = m; else lo = m + 1; }
+  let n = 0;
+  for (let k = lo; k < a.length && n < limit; k++) {
+    const q = a[k] as Info;
+    if (q !== o && colPeer(q, o)) { n++; yield q; }
+  }
+}
+
 function isAnyLabel(i: Info): boolean {
   return i.formLabel || i.piiLabel !== undefined;
 }
 
 /** 找標籤對應的值：先右側同列，再下方。 */
 function valueFor(all: Info[], label: Info, accept?: (v: Info) => boolean): Info | undefined {
-  const fp = Math.max(label.box.fontPx, label.r.h / 1.2);
+  // 第八輪 Fp（PM 2026-12-16）：距離用字級（網頁 v8 送 det 框高 ÷ k），不再用框高推字級；fontPx 缺（0）時才退回框高 ÷ 1.2
+  const fp = NO_LABEL_RULES.Fp ? label.box.fontPx || label.r.h / 1.2 : Math.max(label.box.fontPx, label.r.h / 1.2);
   const first = rightOf(all, label, Math.max(28 * fp, 480))[0];
   const d = below(all, label, 2.6 * label.r.h + 10)[0];
   const rightGap = first ? first.r.x - (label.r.x + label.r.w) : Infinity;
@@ -626,9 +738,8 @@ function hsLabelled(all: Info[], i: Info, headerRows: HeaderRow[]): boolean {
   if (left && isHs(left)) return true;
   const hc = headerCellFor(headerRows, i);
   if (hc) return isHs(hc);
-  const colAbove = all.filter((c) => c !== i && c.r.y + c.r.h <= i.r.y + 2 && xOverlap(c.r, i.r) > Math.min(8, 0.3 * Math.min(c.r.w, i.r.w))).sort((p, q) => q.r.y - p.r.y);
   let prev = i;
-  for (const c of colAbove.slice(0, 40)) {
+  for (const c of colAboveOf(all, i, 40)) {
     if (prev.r.y - (c.r.y + c.r.h) > 4 * Math.max(i.r.h, c.r.h)) return false;
     prev = c;
     if (hsCodeValue(c.box.text)) continue;
@@ -800,20 +911,25 @@ function normalizeGeometry(boxes: readonly TextBox[], ctx: PageContext): { boxes
 }
 
 export function explain(rawBoxes: readonly TextBox[], rawCtx: PageContext): { decisions: Decision[]; page: PageAnalysis } {
+  // 第八輪：lower()／compact() 的快取只活在這一次呼叫裡（見 text.ts）
+  return withNormCache(() => explainPage(rawBoxes, rawCtx));
+}
+
+function explainPage(rawBoxes: readonly TextBox[], rawCtx: PageContext): { decisions: Decision[]; page: PageAnalysis } {
   const { boxes, ctx } = normalizeGeometry(rawBoxes, rawCtx);
   const all = boxes.map(buildInfo);
   const byId = new Map(all.map((i) => [i.box.id, i]));
-  const decided = new Map<string, Decision>();
+  const decided = new Map<string, RawDecision>();
   const mask = (i: Info, category: Category, reason: string, confidence: number, amount?: AmountSemantic, span?: TextSpan): void => {
     if (decided.get(i.box.id)?.action === 'mask') return; // 先到先贏（優先序由呼叫順序決定）
-    const d: Decision = { boxId: i.box.id, action: 'mask', category, reason, confidence };
+    const d: RawDecision = { boxId: i.box.id, action: 'mask', category, reason, confidence };
     if (amount) d.amount = amount;
     if (span) d.span = span;
     decided.set(i.box.id, d);
   };
   const keep = (i: Info, reason: string, confidence: number, amount?: AmountSemantic): void => {
     if (decided.has(i.box.id)) return;
-    const d: Decision = { boxId: i.box.id, action: 'keep', reason, confidence };
+    const d: RawDecision = { boxId: i.box.id, action: 'keep', reason, confidence };
     if (amount) d.amount = amount;
     decided.set(i.box.id, d);
   };
@@ -827,6 +943,20 @@ export function explain(rawBoxes: readonly TextBox[], rawCtx: PageContext): { de
     const i = byId.get(id) as Info;
     if (role === 'text') mask(i, 'notification_text', ctx.notificationRegions?.some((r) => inside(i.r, r)) ? REASON_CODES.NOTIF_REGION_TEXT : REASON_CODES.NOTIF_TEXT, 0.9);
     else keep(i, KEEP_REASONS.NOTIF_META, 0.8);
+  }
+
+  // 1b) 第八輪 Ur（PM 2026-12-16）：網址列的敏感片段（?email=…、/user/12345678、&token=…）只遮那一段（span）。
+  //     只會「加遮」：沒有敏感片段的網址不在這裡判，照後面原本的規則走；span 不合法就遮整框。
+  if (NO_LABEL_RULES.Ur) {
+    for (const i of all) {
+      if (decided.has(i.box.id)) continue;
+      const u = urlSensitive(i.box.text);
+      if (!u) continue;
+      // 範圍是在原文上算的（不經過 NFKC），所以不必像 inlineValueSpan 那樣要求 NFKC 不改變長度（截斷的「…」會變成 3 個字元）
+      const span = !u.whole && u.start >= 0 && u.end <= i.box.text.length && u.start < u.end ? { start: u.start, end: u.end } : undefined;
+      if (u.reason) mask(i, PII_FIELD_CATEGORY[u.field], u.reason, 0.9, undefined, span);
+      else mask(i, PII_FIELD_CATEGORY[u.field], PII_FIELD_REASON[u.field], 0.85, undefined, span);
+    }
   }
 
   // 2) 個資樣式
@@ -851,6 +981,13 @@ export function explain(rawBoxes: readonly TextBox[], rawCtx: PageContext): { de
     // 樣式只命中「帳號」、值是帶點的稅則號形狀（8471.30.00.00-1）、而且同框、左邊或欄頭的標籤明說是 HS／稅則號。
     if (NO_LABEL_RULES.T && p.kind === 'account' && hsCodeValue(i.box.text) && hsLabelled(all, i, headerRowsEarly)) {
       keep(i, KEEP_REASONS.HS_CODE_LABEL, 0.6);
+      continue;
+    }
+    // 第八輪 Uo（PM 2026-12-16）：網址的帳號樣式只來自訂單、商品這類一次性物件的編號（指引 v3.5 第 4 條：text）。
+    // 只放過「帳號」樣式；電話、證號、卡號、email 照遮。keep 的理由用 NO_RULE：NON_SENSITIVE_NUMBER_LABEL 在訓練資料裡沒有，
+    // 執行期會變成 <unk> 而被逐框 fail-closed 遮掉。後面的規則仍可以改遮這一框。
+    if (NO_LABEL_RULES.Uo && p.kind === 'account' && urlOneTimeOnly(i.box.text)) {
+      keep(i, KEEP_REASONS.NO_RULE, 0.55);
       continue;
     }
     const freeText = i.compact.length > 30;
@@ -898,13 +1035,12 @@ export function explain(rawBoxes: readonly TextBox[], rawCtx: PageContext): { de
   const W_FIELDS: readonly PiiField[] = ['account', 'id', 'phone', 'email', 'card'];
   for (const o of all) {
     if (decided.get(o.box.id)?.action === 'mask' || o.placeholder || isAnyLabel(o) || o.compact.length === 0 || o.compact.length > 40) continue;
-    const colAbove = all.filter((c) => c !== o && c.r.y + c.r.h <= o.r.y + 2 && xOverlap(c.r, o.r) > Math.min(8, 0.3 * Math.min(c.r.w, o.r.w))).sort((p, q) => q.r.y - p.r.y);
     let prev = o;
     const between: Info[] = [];
     let crossedHeader = false;
     const crossedCells: Info[] = [];
     let maxGapRatio = 0;
-    for (const c of colAbove.slice(0, 40)) {
+    for (const c of colAboveOf(all, o, 40)) {
       if (prev.r.y - (c.r.y + c.r.h) > 4 * Math.max(o.r.h, c.r.h)) break;
       maxGapRatio = Math.max(maxGapRatio, (prev.r.y - (c.r.y + c.r.h)) / Math.max(o.r.h, c.r.h));
       prev = c;
@@ -936,7 +1072,7 @@ export function explain(rawBoxes: readonly TextBox[], rawCtx: PageContext): { de
       const wPeers = (): boolean => {
         const below: Info[] = [];
         let last = o;
-        for (const q of all.filter((q) => q !== o && q.r.y >= o.r.y + o.r.h - 2 && xOverlap(q.r, o.r) > Math.min(8, 0.3 * Math.min(q.r.w, o.r.w))).sort((p, q) => p.r.y - q.r.y).slice(0, 40)) {
+        for (const q of colBelowOf(all, o, 40)) {
           if (q.r.y - (last.r.y + last.r.h) > 2.5 * Math.max(o.r.h, q.r.h) || labelish(q) || !alignedW(q)) break;
           below.push(q);
           last = q;
@@ -963,12 +1099,14 @@ export function explain(rawBoxes: readonly TextBox[], rawCtx: PageContext): { de
       // 第七輪：只因第七輪的詞才是欄頭（接送碼、Account、考生編號）：欄裡每一格都要通過該類的值限制
       const k7 = c.label7;
       // 欄裡明確不是值的格子（「—」、N/A、狀態詞）跳過：不遮，也不中斷欄位
-      if (k7 && (!r7Value(k7, o.box.text) || between.some((b) => !r7Value(k7, b.box.text) && !wNonValue(b.box.text)))) break;
+      // 第八輪 Ka：中間已經被遮成同一類的格子（user=lin_amy 因日誌線索遮成帳號）不中斷欄位；o 本身仍要通過值限制
+      const kaMasked = (b: Info) => NO_LABEL_RULES.Ka && decided.get(b.box.id)?.action === 'mask' && decided.get(b.box.id)?.category === PII_FIELD_CATEGORY[field];
+      if (k7 && (!r7Value(k7, o.box.text) || between.some((b) => !r7Value(k7, b.box.text) && !wNonValue(b.box.text) && !kaMasked(b)))) break;
       // H 只用在值的形狀判準強的欄位；密碼、其他個資欄的值判準太寬（任何單一詞都算），不放寬
       const hField = NO_LABEL_RULES.H && ['account', 'id', 'phone', 'email', 'card', 'birthday'].includes(field);
       let usedH = !plausibleValue(field, o) || between.some((b) => !plausibleValue(field, b));
       // 鍵值式標籤（同列右邊緊接著就有值，例如「Passcode｜797298」）不是欄標題
-      const fpc = Math.max(c.box.fontPx, c.r.h / 1.2);
+      const fpc = NO_LABEL_RULES.Fp ? c.box.fontPx || c.r.h / 1.2 : Math.max(c.box.fontPx, c.r.h / 1.2); // 第八輪 Fp（同 valueFor）
       // 第五輪 H：右邊緊鄰的格子如果自己底下也有一欄、而且和這一欄的第一格同列，它是另一個欄頭（「帳號｜狀態｜最後登入」），不是值。
       // 鍵值清單（「Policy no.｜GM-981239」下一列「Policyholder｜王小明」）不算：欄頭列要有 3 格以上，而且右鄰本身不像值（沒有格式型樣式、數字少於 3 個）
       const firstCell = between[between.length - 1] ?? o;
@@ -1109,12 +1247,9 @@ export function explain(rawBoxes: readonly TextBox[], rawCtx: PageContext): { de
       if (h.compact.length === 0 || h.compact.length > 24 || /\d{2,}/.test(h.compact) || h.placeholder || !findTerm(h.box.text, rule.labels)) continue;
       const v = valueFor(all, h, ok);
       if (v && ok(v)) mask(v, rule.cat, rule.reason, 0.8);
-      const col = all
-        .filter((o) => o !== h && o.r.y >= h.r.y + h.r.h - 2 && xOverlap(o.r, h.r) > Math.min(8, 0.3 * Math.min(o.r.w, h.r.w)))
-        .sort((p, q) => p.r.y - q.r.y);
       let prevBottom = h.r.y + h.r.h;
       let misses = 0;
-      for (const o of col.slice(0, 80)) {
+      for (const o of colBelowOf(all, h, 80)) {
         if (o.r.y - prevBottom > 4 * Math.max(o.r.h, h.r.h)) break;
         prevBottom = Math.max(prevBottom, o.r.y + o.r.h);
         if (ok(o)) {
@@ -1162,10 +1297,9 @@ export function explain(rawBoxes: readonly TextBox[], rawCtx: PageContext): { de
       // 其他格子（MA1102 這種課程代碼）的結果和第六輪相同
       const snExtra = (x: string) => NO_LABEL_RULES.Sn && SN_SHAPE.test(snFix(x));
       const oSn = snExtra(t);
-      const colAbove = all.filter((c) => c !== o && c.r.y + c.r.h <= o.r.y + 2 && xOverlap(c.r, o.r) > Math.min(8, 0.3 * Math.min(c.r.w, o.r.w))).sort((p, q) => q.r.y - p.r.y);
       let prev = o;
       let strictPeers = 0;
-      for (const c of colAbove.slice(0, 40)) {
+      for (const c of colAboveOf(all, o, 40)) {
         if (prev.r.y - (c.r.y + c.r.h) > 4 * Math.max(o.r.h, c.r.h)) break;
         prev = c;
         const ct = c.box.text.normalize('NFKC').trim();
@@ -1246,10 +1380,9 @@ export function explain(rawBoxes: readonly TextBox[], rawCtx: PageContext): { de
       if (!unitLabel(h)) continue;
       const v = valueFor(all, h, (c) => unitValue(c, h));
       if (v && unitValue(v, h)) unitMask(v, 0.8);
-      const col = all.filter((o) => o !== h && o.r.y >= h.r.y + h.r.h - 2 && xOverlap(o.r, h.r) > Math.min(8, 0.3 * Math.min(o.r.w, h.r.w))).sort((p, q) => p.r.y - q.r.y);
       let prevBottom = h.r.y + h.r.h;
       let misses = 0;
-      for (const o of col.slice(0, 80)) {
+      for (const o of colBelowOf(all, h, 80)) {
         if (o.r.y - prevBottom > 4 * Math.max(o.r.h, h.r.h)) break;
         prevBottom = Math.max(prevBottom, o.r.y + o.r.h);
         if (unitValue(o, h)) { unitMask(o, 0.75); misses = 0; continue; }
@@ -1269,9 +1402,8 @@ export function explain(rawBoxes: readonly TextBox[], rawCtx: PageContext): { de
     const columnOf = (o: Info): Info[] => {
       const out: Info[] = [];
       for (const dir of [-1, 1]) {
-        const cand = all.filter((q) => q !== o && xOverlap(q.r, o.r) > Math.min(8, 0.3 * Math.min(q.r.w, o.r.w)) && (dir < 0 ? q.r.y + q.r.h <= o.r.y + 2 : q.r.y >= o.r.y + o.r.h - 2)).sort((p, q) => dir * (p.r.y - q.r.y));
         let edge = o;
-        for (const q of cand.slice(0, 20)) {
+        for (const q of dir < 0 ? colAboveOf(all, o, 20) : colBelowOf(all, o, 20)) {
           const gap = dir < 0 ? edge.r.y - (q.r.y + q.r.h) : q.r.y - (edge.r.y + edge.r.h);
           if (gap > 4 * Math.max(o.r.h, q.r.h)) break;
           out.push(q);
@@ -1365,8 +1497,66 @@ export function explain(rawBoxes: readonly TextBox[], rawCtx: PageContext): { de
   }
 
   for (const i of all) keep(i, KEEP_REASONS.NO_RULE, 0.5);
+  // 第八輪 Vs（v8 修正，PM 2026-12-16：結構上只加遮）：所有規則都判完以後，判成 keep 的框如果整框是 VIN 的值，才改成 mask。
+  // 不經過 detectPattern（i.pattern 不變），所以不影響任何規則、標籤、欄頭、表格、通知與 boxRole 的推導，也不會把任何 mask 變成 keep。
+  if (NO_LABEL_RULES.Vs) {
+    for (const i of all) {
+      if (decided.get(i.box.id)?.action === 'keep' && vinStandalone(i.box.text)) {
+        decided.set(i.box.id, { boxId: i.box.id, action: 'mask', category: 'account', reason: REASON_CODES.ACCOUNT_SHAPE, confidence: 0.6 });
+      }
+    }
+  }
 
-  const decisions = all.map((i) => decided.get(i.box.id) as Decision);
+  // 第八輪 boxRole（PM 2026-12-16，ADR-015 B）：保守地分出「標籤」與「欄頭」，其餘都是 content。
+  const headerCells = new Set(headerRowsEarly.flatMap((r) => r.cells));
+  const valueLike = (i: Info): boolean => {
+    const t = i.box.text.normalize('NFKC');
+    const bare = t.replace(/[\s:：*＊]+$/, '').replace(/^[\s*＊]+/, '');
+    return /\d/.test(t) || /@/.test(t) || i.pattern !== undefined || i.amount !== undefined || i.inlinePii !== undefined || i.placeholder ||
+      i.compact.length === 0 || i.compact.length > 16 || looksLikeName(bare) || containsEmbeddedName(t) || containsSecret(t) || logUserAccount(t) ||
+      /[A-Za-z][._\\,][A-Za-z]/.test(t) || /^[a-z]{3,12}$/.test(bare);
+  };
+  // 只認「整框就是一個已知的標籤詞」（去掉頭尾的冒號、星號）；含有標籤詞的句子或值（「電話聯繫」「賴詩家 生日」「性別女」「Missed call · mobile」）
+  // 都是 content。欄頭也一樣：表頭偵測會把名單列當成欄頭（tune 集 z1、z2 量到），所以欄頭的字也要是已知的詞。
+  // 和標籤詞同字的值（「ID type: ｜ Passport」「與申請人關係 ／ 配偶」「分類： ｜ 常客」）：同一列左邊（16 個框高內）有標籤、
+  // 或正上方（2.5 個框高內）有標籤 → 這一框是值。寧可把真的標籤當成 content（fail-closed 時多遮），不要把值當成標籤。
+  const labelish = (i: Info): boolean => i.formLabel || i.piiLabel !== undefined;
+  const valueOfLabel = (i: Info): boolean => {
+    const h = i.r.h;
+    for (const j of all) {
+      if (j === i || !labelish(j)) continue;
+      const sameRow = Math.abs(j.cy - i.cy) < 0.5 * Math.max(h, j.r.h) && j.r.x + j.r.w <= i.r.x + 2 && i.r.x - (j.r.x + j.r.w) < 16 * h;
+      if (sameRow && !(headerCells.has(i) && headerCells.has(j))) return true;
+      const ov = Math.min(i.r.x + i.r.w, j.r.x + j.r.w) - Math.max(i.r.x, j.r.x);
+      if (j.r.y + j.r.h <= i.r.y + 2 && i.r.y - (j.r.y + j.r.h) < 2.5 * h && ov > 0) return true;
+    }
+    return false;
+  };
+  // 欄頭：表頭列裡至少還有另一格也是已知的欄頭詞（試算表的資料列、公式列「H3｜fx｜電話」不算表頭）
+  const headerOk = (i: Info): boolean => {
+    const row = headerRowsEarly.find((r) => r.cells.includes(i));
+    return row !== undefined && row.cells.some((c) => c !== i && ROLE_HEADER_VOCAB.has(roleKey(c)));
+  };
+  const roleKey = (i: Info): string => i.compact.replace(/[:*＊]+$/, '').replace(/^[*＊]+/, '');
+  const roleOf = (i: Info, d: RawDecision): BoxRole => {
+    if (d.action === 'mask' || valueLike(i)) return 'content';
+    if (notif.has(i.box.id)) return 'content'; // 通知裡的字（標題「簡訊驗證碼」「Verification code」）都是通知內容
+    if (/(?:…|\.{3})\s*$/.test(i.box.text)) return 'content'; // 截斷的字（「MRN…」）看不出全文
+    const key = roleKey(i);
+    // 也常是選項值或通知標題的標籤詞（聯絡方式「電話」、關係「配偶」、證件類型「Passport」、學歷「Education」、客戶分類「常客」）：要有冒號或星號標記才算
+    if (ROLE_AMBIGUOUS_WORDS.has(key) && !/[:：]\s*$|^\s*[*＊]|[*＊]\s*$/.test(i.box.text)) return 'content';
+    if (headerCells.has(i)) {
+      // PM 裁定（2026-12-16，ADR-015）：帳號與憑證類的欄頭不保留（fail-closed 時多遮幾格欄頭，換 0 外露）
+      if (i.piiLabel === 'account' || i.piiLabel === 'password' || ROLE_CREDENTIAL_WORDS.has(key)) return 'content';
+      return ROLE_HEADER_VOCAB.has(key) && headerOk(i) ? 'header' : 'content';
+    }
+    if (!ROLE_LABEL_VOCAB.has(key) || valueOfLabel(i)) return 'content';
+    return 'label';
+  };
+  const decisions: Decision[] = all.map((i) => {
+    const d = decided.get(i.box.id) as RawDecision;
+    return { ...d, boxRole: roleOf(i, d) };
+  });
   return { decisions, page: { isPiiForm, notificationBoxIds: [...notif.keys()] } };
 }
 
@@ -1383,3 +1573,6 @@ export function classify(boxes: readonly TextBox[], ctx: PageContext): Candidate
   }
   return out;
 }
+
+/** 第八輪：只給差分測試用（tests/perf-equivalence.test.ts），不屬於公開 API（policy/index.ts 沒有轉出）。 */
+export const __perfInternals = { colAboveOf, colBelowOf };

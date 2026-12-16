@@ -93,6 +93,13 @@ export const STAFF_ID_LABELS = ['staff#', 'staffno', 'staffnumber', 'staffcode',
 export const CARD_UID_HEADER_EXACT = ['card', 'cardid', 'carduid', 'uid', 'nfcuid', 'rfid', 'tag', 'tagid', '卡片', '感應卡', '門禁卡', '磁卡', '卡片uid'];
 /** 第七輪 Wc：帳號名稱欄（整欄都被 OCR 讀錯時仍可 fail-closed 的欄頭）。 */
 export const ACCOUNT_NAME_HEADERS = ['使用者名稱', '用戶名稱', '帳號名稱', '使用者帳號', '登入帳號', '登入名稱', '會員帳號', '帳號', 'username', 'userid', 'loginid', 'loginname', 'accountname', 'account', 'login', 'logon'];
+/**
+ * 第八輪 Vn（指引 v3.5 第 1 條）：車輛識別碼（VIN）、車身／車架號碼、引擎號碼 → account。值要像 VIN 或它的後段（classify.ts vinValue）。
+ * 英文的 vin 用詞邊界比對（Vinyl、Davin 不算）；標籤詞要佔框的大部分（同第七輪的 short）。
+ */
+export const VIN_LABELS = ['車輛識別碼', '車輛識別號碼', '車身號碼', '車架號碼', '車身號', '車架號', '車身碼', '引擎號碼', '引擎號', '底盤號碼', 'vin', 'vinno', 'vin#', 'vinnumber', 'vehicleidentificationnumber', 'engineno', 'enginenumber', 'engine#', 'chassisno', 'chassisnumber', 'frameno', 'framenumber'];
+/** 第八輪 Mb：只寫「會員」「Member」的標籤或欄頭（z11 類的會員編號）。整框就是這個詞才算（會員中心、加入會員、會員價都不算）；值要像會員編號。 */
+export const MEMBER_BARE_EXACT = ['會員', '主會員', 'member', 'hostmember', 'mainmember'];
 
 /** 第七輪 Pc（指引 v3.4 第 6 條）：行動支付、QR 付款碼 → password；帳單條碼的銷帳／繳款編號 → account。值要含數字。 */
 export const PAYMENT_CODE_LABELS = ['行動支付條碼', '支付條碼', '付款條碼', '付款碼', '支付碼', '付款qr碼', 'qr付款碼', 'paymentcode', 'paycode', 'paymentbarcode', 'payqr'];

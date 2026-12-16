@@ -50,6 +50,8 @@ ap.add_argument('--per-source-train', type=int, default=0, help='每個訓練檔
 ap.add_argument('--label-smoothing', type=float, default=0.0, help='第五輪副實驗：目標改成 y(1-ε)+ε/2（0＝不用；權重仍依原始 y）')
 ap.add_argument('--rule-dropout', type=float, default=0.0, help='第六輪附帶實驗（§M，PM 核准，不進主線）：訓練時每個規則判遮的框以機率 p 藏起旗標（rule=0、理由改成 NO_RULE，'
                 '同第五輪藏旗標探針的做法），逼模型從文字學。用獨立的亂數產生器（seed、step、小批序號），p=0 時和原本逐位元組相同')
+ap.add_argument('--unk-reason', type=float, default=0.0, help='第八輪（PM 2026-12-16）：訓練時每個框以機率 p 把理由代碼換成 <unk>（id 1；規則旗標不變），'
+                '讓 <unk> 的 embedding 有學到東西（執行期遇到沒訓練過的理由就送 <unk>）。用獨立的亂數產生器，p=0 時和原本逐位元組相同')
 a = ap.parse_args()
 os.makedirs(a.out, exist_ok=True)
 CKPT = os.path.join(a.out, 'ckpt.pt')
@@ -256,6 +258,12 @@ def main():
         t0 = time.time()
         for p in a.train: train += encode_pages(read_pages([p], a.per_source_train), reason_vocab, grow=(ck is None))
         print(f'train pages {len(train)} boxes {sum(len(p["ids"]) for p in train)} sources {collections.Counter(p["source"] for p in train)} encode {time.time()-t0:.0f}s', flush=True)
+        # 第八輪：訓練資料裡每個理由代碼出現的框數（§O 要列；manifest 的 untrainedReasons ＝ 必要代碼中這裡是 0 的）
+        inv = {v: k for k, v in reason_vocab.items()}
+        rc = collections.Counter()
+        for p in train: rc.update(inv.get(int(r), '<unk>') for r in p['rid'])
+        json.dump({'reason_counts': dict(sorted(rc.items(), key=lambda kv: -kv[1])), 'reason_vocab': reason_vocab, 'unk_reason': a.unk_reason},
+                  open(os.path.join(a.out, 'reason_counts.json'), 'w'), ensure_ascii=False, indent=1)
 
     model = PageModel(tok.vocab_size, cfg['dim'], cfg['layers'], cfg['heads'], max(64, len(reason_vocab) + 8), cfg['maxlen'],
                       emb_init=None if ck else build_emb_init(cfg['dim'])).to(DEV)
@@ -288,6 +296,10 @@ def main():
                         g = torch.Generator().manual_seed(a.seed * 1_000_003 + step * 131 + ci)
                         hit = (c['rule'] == 1) & (torch.rand(c['rule'].shape, generator=g) < a.rule_dropout)
                         c = dict(c, rule=torch.where(hit, torch.zeros_like(c['rule']), c['rule']), rid=torch.where(hit, torch.full_like(c['rid'], reason_vocab.get('NO_RULE', 1)), c['rid']))
+                    if a.unk_reason > 0:
+                        gu = torch.Generator().manual_seed(a.seed * 2_000_003 + step * 137 + ci)
+                        hu = c['bmask'] & (torch.rand(c['rid'].shape, generator=gu) < a.unk_reason)
+                        c = dict(c, rid=torch.where(hu, torch.ones_like(c['rid']), c['rid']))
                     t = {k: v.to(DEV) for k, v in c.items()}
                     lg = model(t['ids'], t['tmask'], t['geo'], t['cxy'], t['fr'], t['rule'], t['rid'], t['bmask'], not a.no_rule)
                     w = torch.where(t['y'] > 0, a.pos_weight, 1.0) * t['lmask'].float()

@@ -1,0 +1,197 @@
+/** rec 沒跑完的幀的整幀 fail-closed（v8 阻擋項，設計 v3）：(b) 保守遮蔽的範圍、(a) 扣住的判定。 */
+import { describe, expect, it } from 'vitest';
+import { coverageBounds, planMasks, type Candidate, type TextBox } from '@anon/privacy-core';
+import { b2Relation, conservativeCandidates, HOLD_CONSERVATIVE, isB2Neighbor, shouldHold } from '../src/sender/incomplete-failclosed';
+
+let n = 0;
+const rd = (text: string, x: number, y: number, w: number, h = 24): TextBox => ({ id: `r${++n}`, text, rect: { x, y, w, h }, confidence: 0.97, fontPx: h / 1.5 });
+const sk = (x: number, y: number, w: number, h = 24): TextBox => ({ id: `s${++n}`, text: '', rect: { x, y, w, h }, confidence: 0, fontPx: h / 1.5 });
+// (b2) 幾何（UN／段落 S2 用）：skipped 框 → 有關係的可讀框
+const masked = (boxes: TextBox[], skipped: TextBox[]) => new Set(boxes.filter((r) => !skipped.includes(r) && skipped.some((b) => isB2Neighbor(b, r))).map((r) => r.id));
+const FRAME = { width: 1920, height: 1080 };
+const covered = (masks: readonly { rect: { x: number; y: number; w: number; h: number } }[], b: TextBox) => {
+  const req = coverageBounds(b.rect, 1).required;
+  return masks.some((m) => m.rect.x <= req.x && m.rect.y <= req.y && m.rect.x + m.rect.w >= req.x + req.w && m.rect.y + m.rect.h >= req.y + req.h);
+};
+
+describe('(b)：rec 沒跑完的幀遮掉所有 det 文字框（PM 12-16 裁定，取代 (b1)／(b2)）', () => {
+  // 一頁混合：可讀的值與標籤、讀不出的框、沒跑 rec 的框
+  const page = () => {
+    const s1 = sk(100, 100, 40);
+    const u1: TextBox = { id: `u${++n}`, text: '', rect: { x: 700, y: 400, w: 30, h: 24 }, confidence: 0, fontPx: 16 };
+    const readable = ['設定', 'Kevin Lin', '王小明', '已完成', 'TWD 4,560', '說明文字很長的一行'].map((t, i) => rd(t, 300 + (i % 3) * 400, 200 + Math.floor(i / 3) * 300, 80 + t.length * 6));
+    return { boxes: [s1, u1, ...readable], s1, u1, readable };
+  };
+  it('每一個 det 框（可讀、讀不出、沒跑的）都有一個整框候選，不帶 span', () => {
+    const { boxes, s1 } = page();
+    const c = conservativeCandidates(boxes, new Set([s1.id]));
+    expect(c.map((x) => x.boxId).sort()).toEqual(boxes.map((b) => b.id).sort());
+    for (const x of c) expect(x).toEqual({ boxId: x.boxId, category: 'unknown_sensitive', reason: HOLD_CONSERVATIVE, confidence: 1 });
+  });
+  it('planMasks 之後：遮罩覆蓋每一個 det 框的 coverageBounds（框數相同、每框整框）', () => {
+    const { boxes, s1 } = page();
+    const cands = conservativeCandidates(boxes, new Set([s1.id]));
+    const masks = planMasks(boxes, cands, 1, FRAME);
+    for (const b of boxes) expect(covered(masks, b), b.text || b.id).toBe(true);
+    expect(new Set(cands.map((c) => c.boxId)).size).toBe(boxes.length);
+  });
+  it('原本只有 span 候選的框，在 (b) 幀變成整框', () => {
+    const v = rd('電話 0912345678', 300, 300, 200);
+    v.chars = [
+      { start: 0, end: 2, rect: { x: 300, y: 300, w: 40, h: 24 } },
+      { start: 3, end: 13, rect: { x: 350, y: 300, w: 150, h: 24 } },
+    ];
+    const s = sk(100, 600, 40);
+    const spanOnly: Candidate[] = [{ boxId: v.id, category: 'phone', reason: 'PHONE', confidence: 1, span: { start: 3, end: 13 } }];
+    // 合成的亮度圖：白底，兩段字形墨水，中間留 10 px 背景空隙（span 只遮值需要墨水證據與切點）
+    const luma = new Uint8Array(FRAME.width * FRAME.height).fill(255);
+    for (const [x0, x1] of [[302, 338], [352, 498]] as const) for (let y = 304; y < 320; y++) for (let x = x0; x < x1; x += 3) luma[y * FRAME.width + x] = 0;
+    const before = planMasks([v, s], spanOnly, 1, FRAME, { luma });
+    expect(covered(before, v)).toBe(false); // 前提：只有 span 時只遮值，不是整框
+    const after = planMasks([v, s], [...spanOnly, ...conservativeCandidates([v, s], new Set([s.id]))], 1, FRAME, { luma });
+    expect(covered(after, v)).toBe(true);
+  });
+  it('incomplete = null（沒有 skipped）的幀不受影響：不產生任何候選', () => {
+    const { boxes } = page();
+    expect(conservativeCandidates(boxes, new Set())).toEqual([]);
+  });
+  it('budget 與 nosplit 兩種 incomplete 都遮全部（判定只看 skipped 非空，不分原因）', () => {
+    const { boxes, s1 } = page();
+    // budget：預算內沒送的框；nosplit：找不到切點的框——在 worker 裡兩者都進 notRecognized
+    for (const skipped of [new Set([s1.id]), new Set([boxes[2]!.id])]) expect(conservativeCandidates(boxes, skipped)).toHaveLength(boxes.length);
+  });
+  it('正式的 (b) 路徑不呼叫 (b2) 幾何（conservativeCandidates 的原始碼不含 isB2Neighbor／b2Relation）', async () => {
+    const { readFileSync } = await import('node:fs');
+    const src = readFileSync(new URL('../src/sender/incomplete-failclosed.ts', import.meta.url), 'utf8');
+    const body = src.slice(src.indexOf('export function conservativeCandidates'), src.indexOf('export function shouldHold'));
+    expect(body).not.toMatch(/isB2Neighbor|b2Relation/);
+  });
+});
+
+describe('(b2) 幾何（保留給 UN 與段落層級 S2；正式 (b) 已改成全遮）', () => {
+  it('同列右邊：「姓名」(skipped)｜Kevin Lin', () => {
+    const s = sk(100, 100, 40);
+    const v = rd('Kevin Lin', 150, 100, 90);
+    expect(masked([s, v], [s]).has(v.id)).toBe(true);
+  });
+  it('同列左邊（右對齊的值）：王小明｜「姓名」(skipped)', () => {
+    const v = rd('王小明', 100, 100, 60);
+    const s = sk(170, 100, 40);
+    expect(masked([s, v], [s]).has(v.id)).toBe(true);
+  });
+  it('正下方（上下排列的表單）：「姓名」(skipped) 下一行「王小明」', () => {
+    const s = sk(100, 100, 40);
+    const v = rd('王小明', 100, 132, 60);
+    expect(masked([s, v], [s]).has(v.id)).toBe(true);
+  });
+  it('整欄：欄頭「VIN」(skipped) 底下 11 列，含右對齊、中間有 — 和 N/A 的格子', () => {
+    const s = sk(994, 434, 39, 26);
+    const vals = Array.from({ length: 11 }, (_, i) => rd(i === 3 ? '—' : i === 6 ? 'N/A' : `Kevin${'abcdefghijk'[i]}`, 998, 468 + i * 30, 170, 20));
+    const right = rd('Lin', 1000, 820, 33, 20); // 右緣和欄頭對齊（靠右的值）
+    const m = masked([s, ...vals, right], [s]);
+    for (const v of vals) expect(m.has(v.id), v.text).toBe(true);
+    expect(m.has(right.id)).toBe(true);
+  });
+  it('距離太遠、不同欄不同列的框不遮', () => {
+    const s = sk(100, 100, 40);
+    const farRight = rd('設定', 100 + 40 + 9 * 16 + 20, 100, 40); // > 8 × fontPx
+    const otherCol = rd('說明', 600, 300, 40);
+    const above = rd('標題', 100, 40, 40);
+    const m = masked([s, farRight, otherCol, above], [s]);
+    expect([...m]).toEqual([]);
+  });
+  it('skipped 框的 fontPx 用框高 / WEB_FONT_K 推算（和 segments.ts 一致）', () => {
+    const s = sk(100, 100, 40, 30); // fontPx 20 → 同列右邊 160 px
+    const at = rd('Kevin', 100 + 40 + 159, 100, 40, 30);
+    const past = rd('Lin', 100 + 40 + 162, 100, 40, 30);
+    const m = masked([s, at, past], [s]);
+    expect(m.has(at.id)).toBe(true);
+    expect(m.has(past.id)).toBe(false);
+  });
+});
+
+describe('(a) 扣住的判定（PM 定案 (A)：從上一次放行起算）', () => {
+  it('budget、距離上一次放行 < T_hold → 扣住；≥ T_hold → 放行（帶 (b)）', () => {
+    expect(shouldHold('budget', 1100, 0, 0, 1200)).toBe(true);
+    expect(shouldHold('budget', 1200, 0, 0, 1200)).toBe(false);
+  });
+  it('扣住期間第二個沒跑完的幀：仍以上一次放行起算，不能讓扣住疊加超過 T_hold', () => {
+    expect(shouldHold('budget', 1100, 0, 0, 1200)).toBe(true); // 第 1 幀
+    expect(shouldHold('budget', 1450, 0, 0, 1200)).toBe(false); // 第 2 幀也沒跑完 → (b)
+  });
+  it('nosplit 不扣住；完整的幀不扣住', () => {
+    expect(shouldHold('nosplit', 100, 0, 0, 1200)).toBe(false);
+    expect(shouldHold(null, 100, 0, 0, 1200)).toBe(false);
+  });
+  it('T_hold = 0（量測開關）一律不扣住，單獨證明 (b)', () => {
+    expect(shouldHold('budget', 1, 0, 0, 0)).toBe(false);
+  });
+  it('從未放行過：從第一幀的擷取時間起算，不會無限扣住', () => {
+    expect(shouldHold('budget', 1000, null, 0, 1200)).toBe(true);
+    expect(shouldHold('budget', 1300, null, 0, 1200)).toBe(false);
+  });
+});
+
+describe('b2Relation：(b2) 關係的層級（核心 UN 分層 T1–T4）', () => {
+  // 錨點 40×24 → fontPx 16；同列伸展 8 × 16 = 128 px
+  const b = sk(200, 200, 40);
+  it('同列右 = 1、同列左 = 2、正下方 = 3、整欄 = 4、無關 = null', () => {
+    expect(b2Relation(b, rd('王小明', 250, 200, 60))).toBe(1);
+    expect(b2Relation(b, rd('王小明', 100, 200, 60))).toBe(2);
+    expect(b2Relation(b, rd('王小明', 200, 240, 60))).toBe(3);
+    expect(b2Relation(b, rd('王小明', 205, 600, 60))).toBe(4);
+    expect(b2Relation(b, rd('王小明', 900, 600, 60))).toBeNull();
+    expect(b2Relation(b, rd('王小明', 200, 100, 60))).toBeNull(); // 上方不算
+  });
+  it('同列伸展的邊界：右側 128 px 內 = 1，超過且不在下方 = null', () => {
+    expect(b2Relation(b, rd('x', 240 + 128, 200, 30))).toBe(1);
+    expect(b2Relation(b, rd('x', 240 + 129, 200, 30))).toBeNull();
+  });
+  it('isB2Neighbor 與 b2Relation !== null 一致', () => {
+    for (const r of [rd('a', 250, 200, 60), rd('a', 100, 200, 60), rd('a', 200, 240, 60), rd('a', 205, 600, 60), rd('a', 900, 600, 60)])
+      expect(isB2Neighbor(b, r)).toBe(b2Relation(b, r) !== null);
+  });
+});
+
+describe('重構前後等價：isB2Neighbor（b2Relation 之前的版本逐字保留在此當參考）', () => {
+  // 重構前的實作（2026-12-16 14:19 寫進 repo 的版本），只把 import 的常數換成字面值
+  const vOv = (a: TextBox, b: TextBox) => Math.min(a.rect.y + a.rect.h, b.rect.y + b.rect.h) - Math.max(a.rect.y, b.rect.y);
+  const xOv = (a: TextBox, b: TextBox) => Math.min(a.rect.x + a.rect.w, b.rect.x + b.rect.w) - Math.max(a.rect.x, b.rect.x);
+  function oldIsB2Neighbor(b: TextBox, r: TextBox): boolean {
+    const f = b.rect.h / 1.5;
+    const bR = b.rect.x + b.rect.w;
+    const bB = b.rect.y + b.rect.h;
+    const sameRow = vOv(b, r) >= 0.5 * Math.min(b.rect.h, r.rect.h);
+    if (sameRow) {
+      const right = r.rect.x - bR;
+      if (right >= -1 && right <= 8 * f) return true;
+      const left = b.rect.x - (r.rect.x + r.rect.w);
+      if (left >= -1 && left <= 8 * f) return true;
+    }
+    const below = r.rect.y - bB;
+    if (below >= -1) {
+      if (below <= 2 * b.rect.h && (xOv(b, r) > 0 || Math.abs(r.rect.x - b.rect.x) < 0.5 * b.rect.h)) return true;
+      const tol = 2 * f;
+      const rR = r.rect.x + r.rect.w;
+      if (xOv(b, r) > 0 || Math.abs(r.rect.x - b.rect.x) < tol || Math.abs(rR - bR) < tol || Math.abs(r.rect.x + r.rect.w / 2 - (b.rect.x + b.rect.w / 2)) < tol) return true;
+    }
+    return false;
+  }
+  it('fontPx 換算與舊版相同（WEB_FONT_K = 1.5）', async () => {
+    const { WEB_FONT_K } = await import('../src/sender/segments');
+    expect(WEB_FONT_K).toBe(1.5);
+  });
+  it('錨點 × 可讀框的網格（位置、大小、邊界 ±1 px）結果完全相同', () => {
+    let cases = 0;
+    for (const [bw, bh] of [[40, 24], [18, 12], [120, 36]] as const) {
+      const b = sk(300, 300, bw, bh);
+      const rs: TextBox[] = [];
+      for (let x = 0; x <= 900; x += 9) for (let y = 150; y <= 900; y += 11) for (const [w, h] of [[30, 12], [60, 24], [200, 36]] as const) rs.push(rd('王小明', x, y, w, h));
+      for (const r of rs) {
+        expect(isB2Neighbor(b, r), `${JSON.stringify(b.rect)} ${JSON.stringify(r.rect)}`).toBe(oldIsB2Neighbor(b, r));
+        cases++;
+      }
+    }
+    expect(cases).toBeGreaterThan(30000);
+  }, 30_000);
+});

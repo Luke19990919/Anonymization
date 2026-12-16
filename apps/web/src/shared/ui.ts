@@ -6,10 +6,15 @@ export function $<T extends HTMLElement = HTMLElement>(sel: string, root: Parent
 
 export type Tone = 'neutral' | 'info' | 'success' | 'warning' | 'danger' | 'local';
 
-/** 切換 section.screen[data-screen]（hidden 屬性），並把焦點移到標題。 */
+/**
+ * 切換 section.screen[data-screen]（hidden 屬性），並把焦點移到標題。
+ * 先捲回頂端，再 focus({ preventScroll: true })：focus 自己捲動時，會把頁首和試用版橫幅捲到 sticky 的 topbar 底下
+ * （PM 12-16：使用者回報橫幅被蓋住一半；ui-spec §2.1）。每個畫面一開始都看得到完整的頁首和橫幅。
+ */
 export function showScreen(name: string, root: Document = document): void {
   for (const s of root.querySelectorAll<HTMLElement>('section.screen')) s.hidden = s.dataset.screen !== name;
-  root.querySelector<HTMLElement>(`section.screen[data-screen="${name}"] .screen__title`)?.focus();
+  root.defaultView?.scrollTo(0, 0);
+  root.querySelector<HTMLElement>(`section.screen[data-screen="${name}"] .screen__title`)?.focus({ preventScroll: true });
 }
 
 /** 步驟列：current 從 1 起算；0 表示隱藏。 */

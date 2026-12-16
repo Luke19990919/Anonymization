@@ -11,7 +11,8 @@
 
 ## 共同規則
 
-- 共用工作目錄：`/Users/luke0919/Training/Side Project/Anonymization`
+- 共用工作目錄：這個 repo 的根目錄（所有成員在同一台機器的同一份 clone 上工作）
+- scratch 的檔案不要用符號連結指向 repo，也不要在 scratch 執行 pnpm（12-16 事故後的規則）。
 - **不要 git commit 或 push**，由 PM 整合後統一提交。
 - 不得提交真實畫面、截圖、個資或模型權重，測試只用合成假資料。
 - 介面契約以 `docs/architecture/contracts.md` 為準；要改契約請先通知 PM。

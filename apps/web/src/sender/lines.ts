@@ -19,6 +19,14 @@ type PageContext = Parameters<typeof classify>[1];
 
 export const LINE_GAP_RATIO = 1.5;
 
+/**
+ * H0'（PM 2026-12-16 裁定，unreadable-geometric-release.md §7）：行片段對這些 reason 停止投影。
+ * **預設關閉**：要等 (1) AI 科學家在 tune 的 OCR 版本確認「只靠 line 遮住的敏感框 = 0」、(2) split E2E（含小字版）0 px，才打開。
+ * 逐框 classify 不受影響。打開方式：VITE_LINE_SKIP=1 建置（量測用），定案後改成常數。
+ */
+export const LINE_SKIP_REASONS: ReadonlySet<string> = new Set(['ADDRESS_PATTERN', 'BALANCE_LABEL_INLINE', 'RESIDENCE_UNIT', 'NAME_PATTERN', 'LABEL_ADJ_NAME']);
+export const LINE_SKIP_ENABLED = import.meta.env.VITE_LINE_SKIP === '1';
+
 /** 把框（含讀不出字的框）串成行片段（只回傳 ≥ 2 個框的片段），每個片段內依 x 排序。 */
 export function lineGroups(boxes: readonly TextBox[]): TextBox[][] {
   const live = [...boxes].sort((a, b) => a.rect.x - b.rect.x);
@@ -72,6 +80,7 @@ export function lineCandidates(boxes: readonly TextBox[], ctx: PageContext): Can
         fontPx: Math.max(...g.map((b) => b.fontPx)),
       };
       for (const c of classify([line], ctx)) {
+        if (LINE_SKIP_ENABLED && LINE_SKIP_REASONS.has(c.reason)) continue;
         const s = c.span?.start ?? 0;
         const e = c.span?.end ?? text.length;
         for (const r of ranges) {

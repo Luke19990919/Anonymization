@@ -20,16 +20,19 @@
       <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></symbol>
     </svg>
 
-    <header class="topbar">
-      <div class="topbar__brand">
-        <svg class="icon" aria-hidden="true"><use href="#i-shield" /></svg>
-        <span data-copy="common.brand" data-copy-en="none"></span>
-        <span class="status topbar__badge" data-tone="warning" data-copy="common.badge" data-copy-en="none"></span>
+    <!-- ui-spec §2.1：頁首與試用版橫幅包在 .masthead，大視窗一起 sticky（PM 12-16 橫幅被蓋住的修正） -->
+    <div class="masthead">
+      <header class="topbar">
+        <div class="topbar__brand">
+          <svg class="icon" aria-hidden="true"><use href="#i-shield" /></svg>
+          <span data-copy="common.brand" data-copy-en="none"></span>
+          <span class="status topbar__badge" data-tone="warning" data-copy="common.badge" data-copy-en="none"></span>
+        </div>
+      </header>
+      <div class="banner" data-tone="warning">
+        <svg class="icon" aria-hidden="true"><use href="#i-alert" /></svg>
+        <p data-copy="common.banner.sender"></p>
       </div>
-    </header>
-    <div class="banner" data-tone="warning">
-      <svg class="icon" aria-hidden="true"><use href="#i-alert" /></svg>
-      <p data-copy="common.banner.sender"></p>
     </div>
 
     <main>
@@ -123,6 +126,7 @@
           <li class="checklist__item" data-check="browser" data-state="pending"><span class="checklist__label" data-copy="sender.selfcheck.browser" data-copy-en="none"></span><span class="checklist__detail"></span></li>
           <li class="checklist__item" data-check="compute" data-state="pending"><span class="checklist__label" data-copy="sender.selfcheck.compute" data-copy-en="none"></span><span class="checklist__detail"></span></li>
           <li class="checklist__item" data-check="model" data-state="pending"><span class="checklist__label" data-copy="sender.selfcheck.model" data-copy-en="none"></span><span class="checklist__detail"></span></li>
+          <li class="checklist__item" data-check="semantic" data-state="pending" hidden><span class="checklist__label" data-copy="sender.selfcheck.semantic" data-copy-en="none"></span><span class="checklist__detail"></span></li>
           <li class="checklist__item" data-check="perf" data-state="pending"><span class="checklist__label" data-copy="sender.selfcheck.perf" data-copy-en="none"></span><span class="checklist__detail"></span></li>
           <li class="checklist__item" data-check="network" data-state="pending"><span class="checklist__label" data-copy="sender.selfcheck.network" data-copy-en="none"></span><span class="checklist__detail"></span></li>
         </ul>

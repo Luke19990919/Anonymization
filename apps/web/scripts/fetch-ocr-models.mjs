@@ -1,7 +1,8 @@
 /**
  * ADR-013：PP-OCRv5 mobile 權重與 onnxruntime-web 執行檔 → public/ocr/（自架、同源，CSP 不放寬）。
  * - 權重只從 PaddlePaddle 官方 Hugging Face repo 的固定 commit 下載（docs/architecture/ppocr-v5-web-reference.md §1），
- *   逐檔驗證位元組數與 SHA-256，不符就中止建置（exit 1）。
+ *   逐檔驗證位元組數與 SHA-256，不符就中止建置（exit 1）。雜湊在 ocr-models.lock.json（PREPROCESS_FINGERPRINT 也讀它）。
+ * - 寫進 public/ocr/ 的檔（rec.onnx 接上 ArgMax 後、dict.json）也驗證 publishedSha256，確保瀏覽器跑的就是指紋綁定的那一份。
  * - 下載結果快取在 .cache/ocr-models/（不提交）；public/ocr/ 也不提交（.gitignore）。
  * - 字典由 rec 的 inference.yml 以 FAILSAFE_SCHEMA 讀取（所有值都是字串），長度必須是 18383。
  * - Cloudflare 靜態檔單檔上限 25 MiB：任何輸出檔超過就中止。
@@ -22,31 +23,38 @@ const MAX_FILE_BYTES = 25 * 1024 * 1024;
 const DICT_LENGTH = 18383;
 
 const HF = 'https://huggingface.co/PaddlePaddle';
+const LOCK = JSON.parse(readFileSync(join(HERE, 'ocr-models.lock.json'), 'utf8'));
+const lock = (name) => {
+  const l = LOCK[name];
+  if (!l) throw new Error(`ocr-models.lock.json: ${name} missing`);
+  return { name, bytes: l.bytes, sha256: l.sha256, publishedSha256: l.publishedSha256 };
+};
 export const MODEL_FILES = [
   {
-    name: 'det.onnx',
+    ...lock('det.onnx'),
     url: `${HF}/PP-OCRv5_mobile_det_onnx/resolve/e6f4fa85f00e168c862bc462aebca69eef9b3d3d/inference.onnx`,
-    bytes: 4826518,
-    sha256: 'a431985659dc921974177a95adcfbb90fd9e51989a5e04d70d0b75f597b6e61d',
     publish: 'ppocr/det.onnx',
   },
   {
-    name: 'rec.onnx',
+    ...lock('rec.onnx'),
     url: `${HF}/PP-OCRv5_mobile_rec_onnx/resolve/ed152b8b495f84de93cda5709d768548a9127622/inference.onnx`,
-    bytes: 16534782,
-    sha256: 'da72dc72ca4dc220df0dfde68c1dedc31c58d3e76a25871122e5056227d50092',
     publish: 'ppocr/rec.onnx',
     // 驗證過的原檔 → 在圖的輸出接上 ArgMax／ReduceMax（只讀回 [N, T]），見 fuse-argmax.mjs
     transform: (buf) => Buffer.from(fuseArgmax(buf).bytes),
   },
   {
-    name: 'rec.yml',
+    ...lock('rec.yml'),
     url: `${HF}/PP-OCRv5_mobile_rec_onnx/resolve/ed152b8b495f84de93cda5709d768548a9127622/inference.yml`,
-    bytes: 148345,
-    sha256: '5dfeb2777f6d0db8177d8128a8acfcf6e6276dc4ac73ea3bf0dc06d6a5e85d8e',
-    publish: null, // 只用來產生 dict.json
+    publish: null, // 只用來產生 dict.json（publishedSha256 驗 dict.json）
   },
 ];
+
+/** 寫進 public/ocr/ 的位元組必須和鎖檔的 publishedSha256 相同。 */
+function writePublished(f, rel, out) {
+  const h = sha256(out);
+  if (h !== f.publishedSha256) fail(`published ${rel}: sha256 ${h} ≠ ${f.publishedSha256}`);
+  writeFileSync(join(OUT, rel), out);
+}
 
 const sha256 = (buf) => createHash('sha256').update(buf).digest('hex');
 
@@ -97,7 +105,7 @@ export function dictFromYaml(src) {
 mkdirSync(join(OUT, 'ppocr'), { recursive: true });
 for (const f of MODEL_FILES) {
   const buf = await obtain(f);
-  if (f.publish) writeFileSync(join(OUT, f.publish), f.transform ? f.transform(buf) : buf);
+  if (f.publish) writePublished(f, f.publish, f.transform ? f.transform(buf) : buf);
   if (f.name === 'rec.yml') {
     let dict;
     try {
@@ -106,7 +114,7 @@ for (const f of MODEL_FILES) {
       fail(`dict: ${e.message}`);
     }
     if (dict.length !== DICT_LENGTH) fail(`dict length ${dict.length} ≠ ${DICT_LENGTH}`);
-    writeFileSync(join(OUT, 'ppocr', 'dict.json'), JSON.stringify(dict));
+    writePublished(f, 'ppocr/dict.json', Buffer.from(JSON.stringify(dict)));
   }
 }
 

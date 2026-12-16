@@ -6,8 +6,11 @@
 // Chrome 啟動參數與 tests/privacy-egress/e2e/strict-e2e.mjs 第 298–300 行相同。只綁 127.0.0.1，不連外。
 import { createRequire } from 'node:module';
 import { writeFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { serve } from './server.mjs';
-const REPO = process.env.REPO ?? '/Users/luke0919/Training/Side Project/Anonymization';
+// repo 根目錄：本檔在 tests/routing-recall/semantic/browser-bench/，往上四層（可用 REPO 環境變數覆寫）
+const REPO = process.env.REPO ?? resolve(fileURLToPath(new URL('../../../..', import.meta.url)));
 const { chromium } = createRequire(REPO + '/tests/privacy-egress/noop.js')('playwright-core');
 const CHROME = process.env.CHROME ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 const arg = (k, d) => { const i = process.argv.indexOf(k); return i > 0 ? process.argv[i + 1] : d; };

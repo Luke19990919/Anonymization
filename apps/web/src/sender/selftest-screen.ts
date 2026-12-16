@@ -64,3 +64,58 @@ export function drawSelftestScreen(
   }
   return { chars, regions };
 }
+
+/**
+ * 量測建置專用（第八輪，QA 定義）：語意模型最壞情況的格子畫面，boxes 個短格子（預設 768 = 24 列 × 32 欄）。
+ * - kind = 'account'：帳號密集頁，16 種帳號形狀的假值依序循環；每 8 欄插 1 欄欄頭類的 KEEP 字。
+ * - kind = 'text'：一般短詞（SELFTEST_FILLER）。
+ * 全部是 QA 編的假值。det 實際切出的框數會略有出入，以 selftest-result 回報的框數為準。
+ */
+export const ACCOUNT_DENSE_TOKENS = [
+  'tsai.jh', 'wang_yt', 'lee.k', 'chen.mx', 'tsai,jh', 'CORP\\hank.lee', 'user=lin_amy', 'IP20481736',
+  'PF-482913', 'SB-318-2056', 'DR07-51842', 'B10901234', 'A棟12F-3', 'S8-318-2056', 'j.huang02', 's,liu88',
+] as const;
+export const ACCOUNT_DENSE_HEADERS = ['Username', 'Account', '會員編號', '學號'] as const;
+
+export function drawGridScreen(
+  ctx: OffscreenCanvasRenderingContext2D,
+  W: number,
+  H: number,
+  boxes = 768,
+  kind: 'account' | 'text' = 'account',
+): { chars: number; regions: Region[] } {
+  // 24 欄（768 框 = 24 × 32）：32 欄時格寬只有 60 px、字縮到 52 px，相鄰格子只隔 8 px，
+  // det 會把整列連成一條長行（QA 12-16：768 框自檢只出 52 框）。字寬上限是格寬的 55%，格子間至少隔約 2.5 個字寬。
+  const cols = 24;
+  const rows = Math.ceil(boxes / cols);
+  const cw = W / cols;
+  const ch = H / rows;
+  ctx.fillStyle = '#fff';
+  ctx.fillRect(0, 0, W, H);
+  ctx.fillStyle = '#222';
+  ctx.textBaseline = 'middle';
+  ctx.font = `${Math.max(9, Math.min(16, Math.floor(ch * 0.4)))}px sans-serif`;
+  let chars = 0;
+  let k = 0;
+  let hk = 0;
+  for (let i = 0; i < boxes; i++) {
+    const r = Math.floor(i / cols);
+    const c = i % cols;
+    const word =
+      kind === 'account'
+        ? c % 8 === 0
+          ? ACCOUNT_DENSE_HEADERS[hk++ % ACCOUNT_DENSE_HEADERS.length]!
+          : ACCOUNT_DENSE_TOKENS[k++ % ACCOUNT_DENSE_TOKENS.length]!
+        : SELFTEST_FILLER[(r * 7 + c * 3) % SELFTEST_FILLER.length]!;
+    // 字寬超過上限時縮小，避免相鄰格子被 det 連成一框
+    const maxW = cw * 0.55;
+    const w = ctx.measureText(word).width;
+    ctx.save();
+    ctx.translate(c * cw + 4, r * ch + ch / 2);
+    if (w > maxW) ctx.scale(maxW / w, 1);
+    ctx.fillText(word, 0, 0);
+    ctx.restore();
+    chars += countChars(word);
+  }
+  return { chars, regions: [] };
+}

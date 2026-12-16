@@ -26,8 +26,9 @@ export type AugmentOptions = {
   /** 代號帶 OCR 混淆（O/0、l/1、S/5、B/8）的機率。 */
   confuse: number;
   /** r4：第四輪的組合（預設，可重現第四輪的訓練檔）；r5：第五輪的組合（§L，ADR-014 §9 第 3 條）；r6：第六輪（§M.5，ADR-014 §11）；
-   *  r7：第七輪（§N，ADR-014 §12）＝ r6，但房號對照組只用旅館客房與會議室的情境（指引 v3.4 第 1、2 條）。 */
-  profile: 'r4' | 'r5' | 'r6' | 'r7';
+   *  r7：第七輪（§N，ADR-014 §12）＝ r6，但房號對照組只用旅館客房與會議室的情境（指引 v3.4 第 1、2 條）；
+   *  r8：第八輪（§O，ADR-014 §15）：注入的內容和 r7 相同；另外由 dump_pages 呼叫 expandGeometry 模擬網頁 det 框的外擴。 */
+  profile: 'r4' | 'r5' | 'r6' | 'r7' | 'r8';
 };
 export const AUGMENT_DEFAULTS: AugmentOptions = { rate: 0.4, maxGroups: 3, maxBoxesPerPage: 760, confuse: 0.12, profile: 'r4' };
 
@@ -429,8 +430,8 @@ export function augmentScenes(scenes: Scene[], seed: number, opts: Partial<Augme
     for (let gi = 0; gi < n; gi++) {
       if (sc.boxes.length + 3 > o.maxBoxesPerPage) break;
       let g: Group, sens: boolean, shape: string;
-      if (o.profile === 'r5' || o.profile === 'r6' || o.profile === 'r7') {
-        const r7 = o.profile === 'r7';
+      if (o.profile === 'r5' || o.profile === 'r6' || o.profile === 'r7' || o.profile === 'r8') {
+        const r7 = o.profile === 'r7' || o.profile === 'r8';
         const [side, what] = weighted(r, o.profile === 'r5' ? R5_MIX : R6_MIX).split(':') as [string, string];
         sens = side === '敏感';
         if (what in R6_GEN) {
@@ -472,4 +473,34 @@ export function augmentScenes(scenes: Scene[], seed: number, opts: Partial<Augme
     if (any) stats.pagesAugmented++;
   }
   return { scenes, stats };
+}
+
+/**
+ * 第八輪（profile r8，§O；PM 裁定）：模擬網頁 det 框的 unclip 外擴。網頁的 det 框高約是字級的 1.2–1.8 倍，
+ * 生成器的框緊貼文字（約 1.2 倍），所以模型的幾何特徵（h/H、w/W、位置、以中位框高為單位的座標）在訓練和推論之間有落差。
+ * - 只回傳「模型看到的框」：dump_pages 用它輸出 x、y、w、h。規則判定照舊用原本的框和字級（網頁的規則看到的也是字級的語意），標註不變。
+ * - 每頁以 rate 的機率外擴（其餘頁面維持原本的框，讓模型兩種都看過）：頁面的目標倍率 t ~ U[1.2, 1.8]，每框再乘 U[0.95, 1.05]。
+ * - unclip 是把多邊形往外推一段固定距離，所以寬和高加同樣的量：四邊各外擴 max(0, (t·字級 − 框高) / 2)，以框中心為準，裁在畫面內。
+ * - 用自己的亂數（和注入內容的亂數分開），所以不影響 r4–r8 注入的內容。
+ */
+export function expandGeometry(scenes: Scene[], seed: number, rate = 0.5): { rects: Map<string, Rect>; stats: { pages: number; pagesExpanded: number; boxesExpanded: number; meanTarget: number } } {
+  const r = new Rng((seed * 40503) ^ 0x6e0b0c8);
+  const rects = new Map<string, Rect>();
+  const r2 = (v: number) => Math.round(v * 100) / 100;
+  let pagesExpanded = 0, boxesExpanded = 0, tSum = 0;
+  for (const sc of scenes) {
+    if (!r.chance(rate)) continue;
+    const t = 1.2 + 0.6 * r.next();
+    pagesExpanded++; tSum += t;
+    for (const b of sc.boxes) {
+      const f = b.fontPx || b.rect.h / 1.2;
+      const pad = Math.max(0, (t * (0.95 + 0.1 * r.next()) * f - b.rect.h) / 2);
+      if (pad <= 0) continue;
+      const x0 = Math.max(0, b.rect.x - pad), y0 = Math.max(0, b.rect.y - pad);
+      const x1 = Math.min(sc.width, b.rect.x + b.rect.w + pad), y1 = Math.min(sc.height, b.rect.y + b.rect.h + pad);
+      rects.set(`${sc.id}\u0000${b.id}`, { x: r2(x0), y: r2(y0), w: r2(x1 - x0), h: r2(y1 - y0) });
+      boxesExpanded++;
+    }
+  }
+  return { rects, stats: { pages: scenes.length, pagesExpanded, boxesExpanded, meanTarget: pagesExpanded ? Math.round((tSum / pagesExpanded) * 1000) / 1000 : 0 } };
 }

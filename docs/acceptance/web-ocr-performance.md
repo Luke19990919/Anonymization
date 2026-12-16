@@ -137,7 +137,7 @@ StallGuard（ADR-010 §6，已核准）的語意是：分析中的影格逾期�
 - 目前沒有執行中的指令或瀏覽器測試；檔案都已寫入。
 - 已驗證：apps/web/src/sender/main.ts 我最後的修改只有 S2 無 GPU alert 改成 data-tone="warning"。改完已跑 typecheck、web 108 個測試，以及正式建置（含 25 MiB 檢查），全部通過。如果 main.ts 之後還有其他人的修改，那些我沒有驗證。
 - 下一步：ArgMax／ReduceMax 接進 rec 圖，讓自檢 p95 < 1.0 s（見第四輪「尚未解決的瓶頸」）。完成後重跑五個情境加捲動的 E2E，並記錄外露與暖機時間；驗收通過後刪除 tesseract 程式碼與相依套件（ADR-013 §5）。
-- E2E 腳本在 scratchpad（/private/tmp/claude-501/s/559439268833/scratchpad/e2e/），重開機可能被清掉。量測方法以本文件為準。
+- E2E 腳本在前端工程師的 scratchpad（不在 repo），重開機可能被清掉。量測方法以本文件為準。
 
 ## 第五輪：ArgMax 接進 rec 圖＋跨分桶打包（2026-12-14 上午）
 
@@ -295,3 +295,68 @@ harness 結論：「OK (0 leaked PII pixels, no cross-origin requests, sharing l
 - **S2 顯示診斷代碼給使用者**（PM：這一輪不做，避免 QA 驗的不是最終程式碼）：下一輪由設計師提供 `sender.selfcheck.diag` 文案 key（例如「診斷代碼：{code}」），再接到 S2 失敗畫面。目前代碼只記在 `[data-check] data-diag` 屬性上。
 - 捲動的 deadline 餘裕：見「已知風險」；嚴格捲動中途終止已由 rec 時間預算解決（見上）。密集自檢在持續負載下貼著門檻，見上。
 - privacy-egress 的 W7 規則已由 QA 擴充，會檢查 onnxruntime-web 的 wasmPaths；apps/web 已明確設定，通過。
+
+## 第八輪：語意模型整合（進行中，2026-12-16 起，分支 feat/round-8，不 commit）
+
+依據：ADR-013 補充 C、D、E；semantic-model-evaluation.md §M.10；docs/architecture/semantic-over-768-boxes.md（PM 裁定採方案 B）。
+
+**PM 裁定（12-16）**
+- 門檻 0.9，寫在 manifest 裡。
+- 特徵只能用瀏覽器算得出來的：fr = fontPx／中位 fontPx（'fr=glyph-v1'；網頁上等於框高比）。
+- 前端額外的候選不算進 rule，但參與聯集。
+- 超過 768 框時，依閱讀順序取前 768 框送進模型，其餘的框照 fail-closed 處理。截斷的幀記 MODEL_TRUNCATED_768，只在本機計數，不新增任何對外連線。
+- 工作階段層級的失敗（載入失敗、版本不符、裝置遺失）擋下分享；單幀的失敗走 fail-closed。這兩種行為由 CONFIG.semanticSessionFailure 切換。
+- fail-closed 在 boxRole 定案（ADR-015）之前一律全遮（KEEP_NONE）。
+- segments.ts 的 fontPx 改成 det 框高 ÷ k，k 用合成頁在瀏覽器跑真的 PP-OCR 校準，在 v8 嚴格 E2E 一起驗證。
+
+**進度**
+- [x] 斷詞器 `src/sender/semantic/tokenizer.ts` 和測試（Python 向量比對要設定 SEMANTIC_TOKENIZER_DIR）。
+- [x] 特徵編碼 `features.ts`、閱讀順序、視窗與合併 `plan.ts`，以及測試 `test/semantic-plan.test.ts`。
+- [x] 載入、驗證和推論 `model.ts`：用核心的 verifyModelBinding 和 encodeReasonIds；故障注入只在量測建置有效。
+- [x] 接進 worker（模型開啟時只跑一次 explain，規則候選用 candidatesFromDecisions 導出，和 classify 逐筆相同，有測試把關）、S2 的 semantic 列、pipeline 的 fatal 和探針欄位。
+- [x] ADR-015 的恢復與升級：`semantic/health.ts`。N_recover = 3；T_escalate 是真正失敗的累計時間，到 30 s 就升級為 SEMANTIC_PERSISTENT_FAILURE；預算跳過時暫停計時。
+- [x] 量測建置的故障注入：
+  - VITE_PERF_MODEL_FAULT 用於工作階段層級的故障：mismatch、mismatch-failclosed、loadfail、devicelost；
+  - VITE_PERF_MODEL_FAULT_PLAN 是時間窗，種類有 timeout、overrun、error、nan、skip、success；
+    - timeout：推論在 T_model 之後 50 ms 才開始，所以在 T_model 之後、下一幀 deadline 之前結束（ADR-015 案例 1–5）；
+    - overrun（12-16 新增）：推論先佔住 VITE_PERF_MODEL_OVERRUN_MS（預設 2 × deadline = 3000 ms）才開始。下一幀等它結束後超過 deadline，stall guard 終止，本機遙測記 SEMANTIC_INFERENCE_OVERRUN（探針是 `__anonTelemetry` 和 `__anonFatalDiag`）；
+    - 這兩種都讓 m.inflight 真的一直被佔住；
+  - 另外還有 VITE_PERF_MODEL_DELAY_MS 和 VITE_PERF_SEMANTIC_DEADLINE_MS。
+  - 正式建置會移除這些程式碼（已檢查 dist）。
+- [x] 建置腳本 `scripts/fetch-semantic-model.mjs`：用鎖檔、規則指紋和結構驗證，旗標關閉時清空 public/semantic，check-asset-sizes 也會檢查 dist。CI 用測試時產生的假 ONNX（`test/helpers/fake-semantic-model.ts`）。
+- [ ] 鎖檔 `semantic-model.lock.json`：等 v8 的 digest 出來再寫；鎖檔測試在有鎖檔時才會執行。
+- [x] segments.ts：fontPx = det 框高 ÷ WEB_FONT_K，k 初值是 1.5（DET_UNCLIP），待校準。
+- [x] 斷詞器對 Python 向量（3,778 條）：0 條不同（12-16 11:32）。
+- [x] 整頁張量 CPU 對照 `test/semantic-pages.test.ts`（設定 SEMANTIC_PAGES_DIR）：p1–p8 整數張量逐值相同，浮點相對誤差 ≤ 1e-6（12-16 11:32）。
+- [x] 逐框 `<unk>` fail-closed（PM 12-16）：視窗內 reason 對到 `<unk>` 且規則沒遮的框一律遮，origin 是 `unk`，不算失敗幀；探針有 unkBoxes／unkMasked，量測建置可用 VITE_PERF_FORCE_UNK_REASONS 強制。
+- [x] UNBOUND 量測建置（PM 核准）：VITE_PERF_SEMANTIC_UNBOUND=1 必須搭配 VITE_PERF_PROBE=1；check-dist-probe 擋正式建置；結果只當時間數字。
+- [x] 第三方授權（PM 12-16）：`scripts/collect-licenses.mjs` 每次建置都附上 ORT（MIT）、Vite polyfill（MIT）、PP-OCR（Apache-2.0，修改過）的授權全文；語意模型在旗標開啟時附 Apache-2.0 和 NOTICE；`build` 和 `check:dist` 缺檔就失敗。清單在 docs/THIRD-PARTY-NOTICES.md。
+- [x] 瀏覽器 WebGPU fp16 對照 p1–p8（12-16 11:35）：決策 2,102/2,103 一致，唯一翻轉在 p5，就在門檻上，方向是多遮；rule=0 的框最大差 0.011。p6 打亂：決策差 0，prob 最大差 0.0018（請 AI 科學家判斷是否接受）。
+- [x] app 內 S2（UNBOUND 量測建置）修好 3 個 bug：UNBOUND 的 requiredReasons、自檢 deadline = Infinity 立刻逾時、逾時後推論和下一幀 OCR 在同一個 ORT wasm 重疊（memory access out of bounds）。現在 OCR 之前先 settleSemantic，`test/semantic-run.test.ts` 把關。
+- [x] fail-closed 的可留清單：只有 boxRole = header（KEEP_HEADER，PM 12-16 更正，label 也要遮）。整幀失敗和視窗外（> 768）的框都適用（核心確認）；逐框 `<unk>` 不套用。
+  - **整合相依**：KEEP_HEADER 和 test/semantic-plan.test.ts 用到 Decision.boxRole（privacy-core classify.ts，AI 科學家的 v8）。v8 要先整合，前端的這些改動才編譯得過。
+- [x] 768 框格子自檢改成 24 × 32（QA 發現 32 欄時 det 把整列連成一條，只出 52 框）。實際框數待瀏覽器確認。
+- [ ] **S2 速度門檻**：模型開啟後自檢 p95 是 1.2–1.6 s（旗標關閉是 0.72–0.74 s，同樣負載，load avg 約 20），OCR 本身也變慢約 50%。等 QA 在 CPU 安靜時正式量測。
+- [ ] 校準 k（需要 GPU）。
+- [x] 介面：S2 semantic 列、版本不一致擋下、UNBOUND_PROBE 明細。
+- [ ] signaling 主持人工作階段契約：docs/architecture/host-session-contract.md v2，PM 12-16 核准（含 4411 分享到期、設計師文案）；實作排在模型之後。
+
+### 第八輪 v8 阻擋項：rec 沒跑完的幀（2026-12-16 下午，前端）
+
+數字出處：QA 報告 `docs/acceptance/web-round8-fail-closed-2026-12-16.md`（下面只列結論）。
+
+- **起因（VIN）**：換頁後第一幀 rec 預算用完，由寬到窄的批次順序讓最短的框（欄頭「VIN」）最先被跳過；11 個值都讀對了，但沒有遮（0/11）。第二幀走快取才完整。
+- **短框優先**（`ppocr.ts` planRecBatches）：rec 寬 ≤ `REC_SHORT_W`（4 × REC_H = 192）的段落先送，兩組各自由寬到窄、不混批；形狀仍全在暖機範圍內。mislabel 量到被預算跳過的框 ar 全部 ≥ 4.05，標籤和欄頭都有辨識到。
+- **整幀 fail-closed**（`incomplete-failclosed.ts`，核心簽核、PM 15:2x 接受）：
+  - (a) 扣住：只有 `incomplete = budget`，而且距離上一次放行（從未放行則從第一幀擷取時間）< T_hold = 1200 ms（`CONFIG.recHoldMs`）才扣住；扣住不算 reject、不計入終止。nosplit 不扣住。
+  - (b) 放行時**遮掉這一幀所有的 det 框**（每框一個整框候選，蓋過同框的 span 候選）。原本的 (b1) 數字／前綴 ＋ (b2) 鄰框幾何，在標籤沒跑 rec 時只涵蓋 419／501，所以改成全遮。
+  - 結果：故障注入（T_hold = 0；short、random30、halfbudget）和正式 T_hold 下，scroll、scroll-dense、split、flood、mislabel 都是 viewer 0 px、探針層 0 漏（mislabel 第 3 頁 tsai.jh 除外，屬 v8.1）。正常模式的 (b) 比例：scroll 0.009、scroll-dense 0.073、flood 0.18、split／mislabel／usability 0；(b) 幀面積只比「所有框外擴 3 px」的上限多約 3 個百分點。
+  - 量測開關（`VITE_PERF_HOLD_MS`、`VITE_PERF_REC_FAULT`）只在 `VITE_PERF_PROBE` 建置有效，自檢期間不注入故障；check-dist-probe 擋正式建置（REC_FAULT、rec_fault、halfbudget、random30）。
+  - perf 欄位 `conservativeAdded` 現在是「(b) 真正多遮的框數」，和 14:19 版的意義不同，不能直接比較。
+- **自檢 A/B**（CPU 乾淨，短框優先 vs 最寬優先，各 10 個 session × 5 次）：20 個 session 都沒有 perf:fail，最大 781／844 ms，尖峰沒有固定在某一次；短框優先每次自檢多 1 次小 rec 呼叫，約 +15 ms。先前的 1077 ms 是在另一個 CPU 批次的負載下量到的。
+- **不採用的降誤遮方案**（都只在量測建置計算，不改遮罩）：
+  - 幾何放行（讀不出字的小框放行）：usability 基準 85 秒放行 0 框；CTC 軟證據 P_ub 分不開圖示（0.27–0.95）和窄字母（0.20–0.85）。程式不合併。
+  - UN（讀不出字的框當標籤、遮它的鄰框）：最窄的 T1（同列右）就讓遮罩面積 +41.8%（基準）／+12.5%（0.85），含整欄的 T4 是 +143.8%／+56.0%。
+  - 段落層級（只遮讀不出的段）：基準 0/3257 幀有可拆的讀不出框，收益 0；0.85 單做 S1 是 −23.2%，加上必要的 S2 鄰框後變成 +19.8%／+35.1%。
+  - header-failclosed 的接線：依核心總表沒有收益，不合併。
+- **v8.1 降誤遮主軸**：usability 的誤遮面積有 85% 來自讀不出字的框，其中最大宗是**單段的 REC_LOW_CONF／REC_EMPTY 寬框**（h > 36、ar > 3，約 42%），問題在 rec 讀不好，不在遮罩幾何。下一步：先描述這些框（幾何、對比、顏色、深淺主題、圖示＋文字，不記錄文字），再評估原解析度與放大後重新辨識；安全條件依 `docs/architecture/unreadable-geometric-release.md` §6（信心門檻 0.6 不放寬、算進 rec 預算、讀出的文字完整走規則）。另外，scroll 約每 60 秒有 4 幀因 (b) 從 5% 跳到 60%，也列入 v8.1。

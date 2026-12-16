@@ -1,0 +1,19 @@
+PP-OCRv5 text detection and recognition models (served at /ocr/ppocr/)
+=====================================================================
+
+det.onnx, rec.onnx and dict.json are derived from PaddleOCR PP-OCRv5 mobile
+models by PaddlePaddle, licensed under the Apache License, Version 2.0.
+
+  Upstream:        github.com/PaddlePaddle/PaddleOCR
+  ONNX source:     huggingface.co/PaddlePaddle (PP-OCRv5_mobile_det_onnx,
+                   PP-OCRv5_mobile_rec_onnx), pinned revisions, verified by SHA-256
+
+Modifications (these files are MODIFIED from the upstream work):
+  - rec.onnx: ArgMax and ReduceMax nodes are appended to the graph outputs
+    (apps/web/scripts/fuse-argmax.mjs). The weights are unchanged.
+  - dict.json: the character dictionary from the upstream inference.yml
+    (PostProcess.character_dict), converted to JSON. The characters are unchanged.
+  - det.onnx: unchanged from the pinned upstream ONNX file.
+
+The full text of the Apache License, Version 2.0 is in LICENSE-Apache-2.0.txt in
+this folder.
