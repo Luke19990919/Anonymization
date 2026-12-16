@@ -11,10 +11,12 @@
  *   0 瀏覽器框架和工具列（淺色）  1 搜尋結果加縮圖（深色）  2 深色遊戲商店（網頁）
  *   3 設定面板（淺色）            4 原生桌面程式（無瀏覽器框，深色，大張主視覺加疊字）
  *   5 簡體中文購物頁（淺色；選用，USAB_PAGES=5，預設輪播不含）
+ *   6 側欄最上面有「網域＋時間」的網頁程式（淺色；選用，USAB_PAGES=6）：核心 2026-12-17（Nh 審查）——左上角的通知種子區會把側欄導覽遮成通知內文；
+ *     usability 第 0–5 頁的側欄沒有「網域或帳號＋時間」的框，種子不會觸發，所以驗不到。這頁在左上和右上各放一個「最近造訪」清單（虛構網域＋時間），下面接導覽列。
  * 第 5 頁（核心和 AI 科學家 2026-12-16，Lv 審查）：簡中的一般詞常以姓氏字開頭（钟表、叶子、陈列、黄金、马上、许多、顾客、陆续、钱包、纪录…），
  * Lv 加了簡體標籤和簡體姓氏之後，這類詞可能被當成人名遮掉。這頁沒有任何個資，所以任何遮罩都算誤遮；店名和商品全是虛構的。
  */
-export const USABILITY_PAGES = ['browser-chrome', 'search-results', 'game-store-web', 'settings', 'desktop-app', 'store-zh-hans'];
+export const USABILITY_PAGES = ['browser-chrome', 'search-results', 'game-store-web', 'settings', 'desktop-app', 'store-zh-hans', 'sidebar-recent'];
 
 export function usabilityDraw(g, W, H, pg) {
   let chars = 0;
@@ -239,6 +241,25 @@ const avatar = (x, y, s, seed) => {
     text('评价', 1480, 712, 16, ink, 700);
     [['匿名用户', '钟表走时很准，包装也很好。'], ['匿名用户', '叶子书签很精致，送朋友正合适。'], ['匿名用户', '马上就到货了，许多细节超出预期。']].forEach(([u, t], i) => { const y = 748 + i * 84; icon('user', 1480, y, 24, dim); text(u, 1512, y + 3, 14, dim); text(t, 1480, y + 34, 14, ink); icon('star', 1800, y, 20, '#d9822b'); });
     text('关于我们 · 帮助中心 · 隐私政策 · 联系客服 · 商家入驻', 40, 1050, 14, dim); text('青禾优选 示例商城（虚构）', 1500, 1050, 14, dim);
+    return chars;
+  }
+  if (pg === 6) {
+    // 側欄最上面有「最近造訪：網域＋時間」的網頁程式（淺色）。沒有個資：任何遮罩都算誤遮（特別看導覽列有沒有被當成通知內文）
+    const ink = '#1f2328', dim = '#57606a', line = '#d0d7de', acc = '#2f6f9f';
+    pageBg('#ffffff'); rect(0, 0, 300, H, '#f6f8fa'); rect(300, 0, 1, H, line);
+    text('最近造訪', 24, 24, 13, dim, 700);
+    [['git.example.org · 2 分鐘前', 'grid4'], ['docs.example.com · 10:32', 'menu'], ['shop.example.tw · 剛剛', 'star']].forEach(([t, k], i) => { icon(k, 24, 52 + i * 36, 18, dim); text(t, 52, 53 + i * 36, 14, ink); });
+    rect(16, 166, 268, 1, line);
+    ['首頁', '設定', '會員中心', '訂單查詢', '我的收藏', '說明中心', '意見回饋', '登出'].forEach((t, i) => { const y = 186 + i * 44; if (i === 0) rrect(12, y - 8, 276, 36, 6, '#dbe9f6'); icon(['home', 'gear', 'user', 'menu', 'star', 'chat', 'bell', 'x'][i], 28, y, 20, i === 0 ? acc : dim); text(t, 60, y + 1, 15, i === 0 ? acc : ink, i === 0 ? 700 : 400); });
+    // 右上：同樣的「最近更新」清單，下面接頁面內的分頁連結
+    rect(1560, 0, 360, 420, '#f6f8fa'); rect(1559, 0, 1, 420, line); text('最近更新', 1580, 24, 13, dim, 700);
+    [['status.example.net · 5 min ago'], ['blog.example.io · 下午 3:12']].forEach(([t], i) => text(t, 1580, 53 + i * 36, 14, ink));
+    ['總覽', '活動紀錄', '通知設定', '匯出資料', '帳單與方案'].forEach((t, i) => text(t, 1580, 150 + i * 44, 15, acc));
+    // 主內容（無個資）
+    text('會員中心', 340, 28, 26, ink, 700); text('管理你的偏好設定、訂閱和通知方式。', 340, 72, 15, dim);
+    [['訂閱方案', '進階版（每月）'], ['下次扣款', '2027 年 1 月 15 日'], ['通知方式', '僅限重要通知'], ['語言', '繁體中文'], ['時區', '(GMT+08:00) 台北']].forEach(([a, v], i) => { const y = 130 + i * 64; rrect(340, y, 1180, 52, 8, '#ffffff', line); text(a, 364, y + 16, 15, ink); text(v, 1240, y + 16, 15, dim); });
+    for (let i = 0; i < 3; i++) thumb(340 + i * 400, 480, 380, 200, 160 + i, false);
+    text('更多功能即將推出', 340, 700, 18, ink, 700); text('敬請期待新的整合與自動化工具。', 340, 732, 15, dim);
     return chars;
   }
   // 第 4 頁：原生桌面程式（沒有瀏覽器框）：自訂標題列、左側欄、大張主視覺加疊字
