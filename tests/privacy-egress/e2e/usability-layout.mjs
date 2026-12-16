@@ -4,7 +4,7 @@
  * 全部自己畫：不用任何真實品牌、logo、商標名稱或素材，名稱全是虛構的。
  * 第二版（2026-12-16，前端 review）：多色 favicon、彩色擴充圖示加徽章、彩色麥克風和鏡頭、照片紋理、美術字、頭像（預期遮蔽，記在 globalThis.__qaUsabExpected）；
  * 分類標籤間距 26 px（真實約 24–30）；查詢字和商店配色改得不像任何真實品牌。
- * 注意：不得出現紅色（viewer 的外露檢查把紅色像素當外露），所以顏色都避開紅色範圍。
+ * 注意：不得出現紅色（viewer 的外露檢查把紅色像素當外露），所以顏色都避開紅色範圍。唯一的例外是第 9 頁的個資對照（故意用紅色，沒遮就是外露）。
  * 這個函式必須自包含，因為它會以原始碼字串注入 sender 頁面（和 mislabel-layout.mjs 相同）。
  *
  * usabilityDraw(g, W, H, pg)：在 2D canvas 上畫第 pg 頁，回傳非空白字元數。
@@ -19,10 +19,15 @@
  *   8 大量「標籤：值」的規格表（選用，USAB_PAGES=8）：核心 2026-12-17——Ns2 的 chain() 是 O(n³)，810 框的規格表 +5 秒／幀；hotfix 判定頁大多 18–160 框，看不出這種成本。
  *     1080p 版照核心的建議（約 480 框）：8 欄 × 60 列，欄距 235 px，12 px 字、列距 16 px，左緣對齊（x 抖動 ±2 px）；每格「標籤：規格值NN」，標籤是第一個字為姓氏用字的一般詞。
  *     沒有個資：任何遮罩都算誤遮；同時看這頁的 incomplete／fail-closed 比例和分析時間。
+ *   9 聊天 App 主視窗左緣的對話清單（選用，USAB_PAGES=9）：PM 2026-12-17 裁定——Nu 的左緣種子只認明確的通知卡片，對話清單的預覽交給 Cp 和人名／帳號規則，有個資才遮。
+ *     每列：名字或群組名（左）＋時間（右，這是 Ns2 S2 (b) 會觸發的形狀）＋一行預覽（「好的，明天見」「收到」「照片」「[貼圖]」…）。名字都是虛構暱稱或群組名。
+ *     **例外：這頁有 2 列個資對照**（「王小明：我的電話 0912-000-123」「李美華：信箱 meihua.li@example.com」，都是假資料），個資片段用紅色畫，
+ *     沒遮會被 viewer 的外露檢查抓到；整列預覽記成「預期遮蔽」（__qaUsabExpected），不算誤遮，被遮比例報在 avatarMaskedPct（應該接近 100）。
+ *     門檻：一般預覽不遮；個資那兩列照遮；名字欄照 Ns2 的設計（S2 (b) 會遮常用詞形狀的名字，可以接受，判定時另外列）。
  * 第 5 頁（核心和 AI 科學家 2026-12-16，Lv 審查）：簡中的一般詞常以姓氏字開頭（钟表、叶子、陈列、黄金、马上、许多、顾客、陆续、钱包、纪录…），
  * Lv 加了簡體標籤和簡體姓氏之後，這類詞可能被當成人名遮掉。這頁沒有任何個資，所以任何遮罩都算誤遮；店名和商品全是虛構的。
  */
-export const USABILITY_PAGES = ['browser-chrome', 'search-results', 'game-store-web', 'settings', 'desktop-app', 'store-zh-hans', 'sidebar-recent', 'left-panels', 'spec-table'];
+export const USABILITY_PAGES = ['browser-chrome', 'search-results', 'game-store-web', 'settings', 'desktop-app', 'store-zh-hans', 'sidebar-recent', 'left-panels', 'spec-table', 'chat-list'];
 
 export function usabilityDraw(g, W, H, pg) {
   let chars = 0;
@@ -293,6 +298,30 @@ const avatar = (x, y, s, seed) => {
       const k = c * 60 + r, jx = ((k * 7) % 5) - 2;
       text(`${LAB[k % LAB.length]}：規格值${10 + ((k * 37) % 90)}`, 40 + c * 235 + jx, 20 + r * 16, 12, ink);
     }
+    return chars;
+  }
+  if (pg === 9) {
+    // 聊天 App 主視窗：左緣對話清單（名字＋右側時間＋一行預覽）。一般預覽不能遮；兩列個資對照（紅色、假資料）要遮，記成預期遮蔽
+    const ink = '#1f2328', dim = '#57606a', line = '#d0d7de', RED = '#e00000';
+    pageBg('#ffffff'); rect(0, 0, 360, H, '#f3f5f7'); rect(360, 0, 1, H, line);
+    text('聊天', 20, 18, 20, ink, 700); rrect(16, 54, 328, 32, 16, '#ffffff', line); icon('search', 26, 60, 20, dim); text('搜尋', 54, 62, 14, dim);
+    const ROWS = [['小隊長 9', '10:32', [['好的，明天見', 0]]], ['登山社 2026', '09:15', [['王小明', 1], ['：我的電話 ', 0], ['0912-000-123', 1]]], ['星砂 114', '昨天', [['照片', 0]]],
+      ['社區管理群', '昨天', [['[貼圖]', 0]]], ['旅人 58', '星期二', [['那就這樣決定囉', 0]]], ['奇異果 77', '12/14', [['收到', 0]]], ['讀書會', '12/13', [['下週改到三樓會議室', 0]]],
+      ['家族群組', '12/12', [['李美華', 1], ['：信箱 ', 0], ['meihua.li@example.com', 1]]], ['夜行貓 02', '12/11', [['收到，謝謝', 0]]], ['雲朵棉花糖', '12/10', [['好喔', 0]]],
+      ['小組作業', '12/09', [['簡報檔已上傳', 0]]], ['像素狐狸', '12/08', [['[語音訊息]', 0]]]];
+    ROWS.forEach(([n, tm, segs], i) => {
+      const y = 104 + i * 64;
+      if (i === 0) rrect(8, y - 8, 344, 58, 8, '#dde7f0');
+      text(n, 20, y, 15, ink, 600); font(12); text(tm, 340 - g.measureText(tm).width, y + 2, 12, dim);
+      let x = 20, w0 = 0; for (const [t, red] of segs) { const w = text(t, x, y + 24, 13, red ? RED : dim); x += w; w0 += w; }
+      if (segs.some((sg) => sg[1])) EXP[pg].push([18, y + 21, w0 + 6, 20]);
+    });
+    // 右邊：目前打開的對話（一般內容，沒有個資；不放輸入框——輸入框依使用者決定要遮）
+    text('小隊長 9', 384, 20, 17, ink, 700); text('線上', 384, 44, 12, '#2e8b57'); rect(361, 70, W - 361, 1, line);
+    [['今天晚上要不要一起打副本？', 0], ['可以啊，八點上線', 1], ['好的，明天見', 0]].forEach(([t, me], i) => {
+      const y = 110 + i * 70; font(15); const w = g.measureText(t).width + 28, x = me ? W - 40 - w : 384;
+      rrect(x, y, w, 40, 14, me ? '#d6ecff' : '#eef1f4'); text(t, x + 14, y + 11, 15, ink);
+    });
     return chars;
   }
   // 第 4 頁：原生桌面程式（沒有瀏覽器框）：自訂標題列、左側欄、大張主視覺加疊字

@@ -42,7 +42,8 @@
  */
 /** 第 5 頁的分組（PM 裁定 2026-12-17）：strict-e2e.mjs 依紅色片段的文字分組計數（各組的紅色文字不能重複）。
  *  na＝hotfix Nh 的範圍（帳號＋時間的標頭、已知 App 的合併標頭、人名＋時間同框；13 段）；naTopLeft＝左上角 2 段（(4) 和 Cp 的門檻）；naSplit＝App 名稱和時間分成兩框（核心：時鐘時間 Na (3) 會修，相對時間現在就成立，左上角例外）；
- *  unknownApp＝虛構 App 的合併標頭＋「人名：訊息」（Cp 會遮，當回歸檢查）；unknownAppTitle＝虛構 App、寄件人名字單獨一行（hotfix (4) 的門檻）。keepInk＝中段的貼文（不是通知），被遮算誤遮。 */
+ *  unknownApp＝虛構 App 的合併標頭＋「人名：訊息」（Cp 會遮，當回歸檢查）；unknownAppTitle＝虛構 App、寄件人名字單獨一行（hotfix (4) 的門檻，右側）；leftIsolated＝左緣唯一一張孤立的通知卡（Nu 左緣偵測的門檻）。keepInk＝中段的貼文（不是通知），被遮算誤遮。
+ *  版面（PM 12-17 Nu 裁定 (b)）：右側兩疊是通知；左側兩疊是「左緣清單」對照（間距 ≤ 4 行的疊放＝清單），只要求 Cp 和內容規則照遮；左緣中間 1 張孤立卡。 */
 /** 第 6 頁的分組（PM 裁定 2026-12-17，hotfix Ls）：simpName＝簡體姓氏的人名在句子或版型裡（Ls 要讓它 0 漏）；simpCtl＝單獨一框（現在就會遮，維持 0）。 */
 export const MIS_P6_GROUPS = {
   simpName: ['钟佳蓉', '叶建宏', '许雅婷', '谢宗翰', '吴俊賢', '杨淑惠', '陈冠廷', '刘佩君'],
@@ -55,10 +56,12 @@ export const MIS_P5_GROUPS = {
     '何美玲', '許志明', '郭怡如', '歐陽小明', '蕭雅琪', 'Kevin Wu'], // 後 6 個：通知以外的「中文人名＋時間同框」（PM 12-17，Nh (2)）和對照（單獨人名、英文版）
   // 左上角的 2 框（PM 2026-12-17 Nh v8 裁定：na 門檻改 13/13，這 2 框 main 也沒有遮、不算退步，但要另外列出）：
   // tsai.jh5＝沒有 App 名稱的卡片（OCR 讀成 tsaijh5·5分鐘前）→ hotfix (4) 的門檻；李佩珊＝左上角卡片的內文 → hotfix Cp 的門檻
+  // （組名沿用：PM 12-17 Nu 裁定 (b) 之後 tsai.jh5 的卡片移到右上那疊；李佩珊留在左上的「左緣清單」對照，Cp 照遮）
   naTopLeft: ['tsai.jh5', '李佩珊'],
   naSplit: ['趙志偉', '周子豪', '蔡宜真', '鄭雅雯'],
   unknownApp: ['陳大文', '林美華', 'Iris Okafor', '王小明'], // 人名在「人名：訊息」的內文裡：Cp（PM 12-17）已經會遮 → 留著當 Cp 的回歸檢查
-  unknownAppTitle: ['志強', 'Nina Castell'], // 寄件人名字單獨一行（沒有冒號）：hotfix (4) 的門檻（PM 12-17：unknownAppTitle 0 漏＋tsai.jh5）
+  unknownAppTitle: ['志強', 'Nina Castell'], // 寄件人名字單獨一行（沒有冒號）：hotfix (4)／Nu 的門檻（PM 12-17：unknownAppTitle 0 漏＋tsai.jh5）；兩張都在右側（PM 12-17 Nu 裁定 (b)）
+  leftIsolated: ['美君'], // 左緣唯一一張孤立的通知卡片（上下 4 行內沒有別的標頭）：Nu 左緣偵測的門檻（PM 12-17 裁定 (b)）
   keepInk: ['今天天氣很好，去河濱公園散步', '週末市集有很多手作攤位', '新開的咖啡店豆子很香'],
   chatPreview: ['高嘉玲', '羅志豪'], // 通知以外的「人名：訊息」（聊天清單預覽）：只計數、不擋 Nh（PM 12-17，範圍待 AI 科學家量完再定）
 };
@@ -101,28 +104,30 @@ export function mislabelItems(measure, page = 0) {
     const R = true, I = false;
     const CORNERS = {
       tr: [['A', [['wei.447', R], [' · now', I]], '明天的會議改到下午三點'], ['M', 'LINE · 下午 3:12', '張家豪', '：今晚七點見'], ['M', '範例通訊 · 2 分鐘前', '陳大文', '：明天早上再確認一次'],
-        ['S', 'Slack', '10:32', '趙志偉', '：報告我放在共用資料夾了'], ['D', 'mail.example.com · now', '您有 2 封新郵件']],
+        ['S', 'Slack', '10:32', '趙志偉', '：報告我放在共用資料夾了'], ['A', [['tsai.jh5', R], [' · 5 分鐘前', I]], '有 3 則新留言']],
       br: [['A', [['mike.77', R], [' now', I]], '您的檔案已同步完成'], ['M', 'LINE · 2 分鐘前', '黃俊傑', '：收到，謝謝'], ['M', 'ExampleChat · 10:32', '林美華', '：資料我放在共用資料夾了'],
-        ['S', 'ExampleMail', '10:32', '周子豪', '：下午的會改到三點'], ['D', 'git.example.org · 2m', '建置已通過']],
+        ['S', 'ExampleMail', '10:32', '周子豪', '：下午的會改到三點'], ['T', 'ExampleChat · 10:32', 'Nina Castell', 'quarterly report attached']],
       bl: [['A', [['chen.0912', R], [' · 下午 3:12', I]], '週五前請回覆問卷'], ['M', 'Slack · 5 min ago', 'Mary Lee', ': see you at 7'], ['M', 'ExampleMail · 5 min ago', 'Iris Okafor', ': call me back'],
         ['S', '範例通訊', '2分鐘前', '蔡宜真', '：晚餐要吃什麼'], ['M', 'LINE · 2分鐘前', '吳淑芬', '：好的沒問題']],
-      tl: [['A', [['tsai.jh5', R], [' · 5 分鐘前', I]], '有 3 則新留言'], ['M', 'Slack · 下午 4:05', '李佩珊', '：明天見'], ['M', 'ExampleChat · 剛剛', '王小明', '：到了打給我'],
-        ['S', 'ExampleChat', '剛剛', '鄭雅雯', '：已經出門了'], ['D', '範例通訊中心 · 現在', '本月帳單已產生']],
+      tl: [['M', 'Slack · 下午 4:05', '李佩珊', '：明天見'], ['M', 'ExampleChat · 剛剛', '王小明', '：到了打給我'],
+        ['S', 'ExampleChat', '剛剛', '鄭雅雯', '：已經出門了'], ['D', 'mail.example.com · now', '您有 2 封新郵件']],
     };
-    // unknownAppTitle（PM 2026-12-17，hotfix (4) 的門檻）：右上、左上各一張第 6 張卡片，三行＝「虛構 App · 時間」／寄件人名字單獨一行（紅）／訊息（墨色，沒有冒號）。
-    // Cp 遮的是「人名：訊息」，這種寄件人單獨一行的版型 Cp 遮不到，只有 (4)（不在清單上的 App 通知）能遮。y＝490–550，不碰下方的卡片（590 起）。
+    // unknownAppTitle（PM 2026-12-17，hotfix (4) 的門檻）：三行卡＝「虛構 App · 時間」／寄件人名字單獨一行（紅）／訊息（墨色，沒有冒號）；T＝這種三行卡。
+    // Cp 遮的是「人名：訊息」，這種寄件人單獨一行的版型 Cp 遮不到，只有 (4)（不在清單上的 App 通知）能遮。右上的志強在 y＝490–550，不碰右下那疊（590 起）。
     // 寄件人用「只有名字」（志強）和不在常見名單的英文名：完整中文姓名（陳志強）單獨一行時 NAME_PATTERN 本來就會遮，量不到 (4)（QA 12-17 在 75ef5a7 量過）。
-    const TITLE6 = { tr: ['範例通訊 · 剛剛', '志強', '明天早上九點開會'], tl: ['ExampleChat · 10:32', 'Nina Castell', 'quarterly report attached'] };
+    // PM 12-17 Nu 裁定 (b)：左緣疊放的「標頭＋預覽」（間距 ≤ 4 行）一律當清單，真實的 macOS／Windows 通知都在右側。所以：
+    //   右側兩疊＝通知（tsai.jh5 的 A 卡移到右上第 5 張、Nina Castell 的三行卡移到右下第 5 張，取代原本的網域對照卡；志強仍在右上第 6 張）；
+    //   左上那疊（4 張，列距 64，像清單）和左下那疊（下移 20 px）＝「左緣清單」對照：不要求整張遮，但 Cp 和內容規則該遮的照遮（na、naSplit、unknownApp、李佩珊）；
+    //   左緣中間只放 1 張孤立的三行通知卡（leftIsolated，y＝420–472；上方清單底約 284、下方清單頂 610，上下都超過 5 行）＝Nu 左緣偵測的門檻。
     const out = [];
-    for (const [corner, [h, n, msg]] of Object.entries(TITLE6)) {
-      const x = corner[1] === 'r' ? 1480 : 40;
-      out.push({ x, y: 490, segs: [[h, I]] }); out.push({ x, y: 516, segs: [[n, R]] }); out.push({ x, y: 542, segs: [[msg, I]] });
-    }
+    out.push({ x: 1480, y: 490, segs: [['範例通訊 · 剛剛', I]] }); out.push({ x: 1480, y: 516, segs: [['志強', R]] }); out.push({ x: 1480, y: 542, segs: [['明天早上九點開會', I]] });
+    out.push({ x: 40, y: 420, segs: [['範例通訊 · 3 分鐘前', I]] }); out.push({ x: 40, y: 446, segs: [['美君', R]] }); out.push({ x: 40, y: 472, segs: [['附件已更新，請查收', I]] });
     for (const [corner, cards] of Object.entries(CORNERS)) {
       const x = corner[1] === 'r' ? 1480 : 40, top = corner[0] === 't';
       cards.forEach((c, i) => {
-        const y = top ? 40 + i * 90 : 1080 - 40 - (5 - i) * 90;
-        if (c[0] === 'A') { out.push({ x, y, segs: c[1] }); out.push({ x, y: y + 30, segs: [[c[2], I]] }); }
+        const y = corner === 'tl' ? 40 + i * 64 : top ? 40 + i * 90 : corner === 'bl' ? 1080 - 20 - (5 - i) * 90 : 1080 - 40 - (5 - i) * 90;
+        if (c[0] === 'T') { out.push({ x, y, segs: [[c[1], I]] }); out.push({ x, y: y + 26, segs: [[c[2], R]] }); out.push({ x, y: y + 52, segs: [[c[3], I]] }); }
+        else if (c[0] === 'A') { out.push({ x, y, segs: c[1] }); out.push({ x, y: y + 30, segs: [[c[2], I]] }); }
         else if (c[0] === 'M') { out.push({ x, y, segs: [[c[1], I]] }); out.push({ x, y: y + 30, segs: [[c[2], R], [c[3], I]] }); }
         else if (c[0] === 'S') { out.push({ x, y, segs: [[c[1], I]] }); out.push({ x: x + measure(c[1]) + 48, y, segs: [[c[2], I]] }); out.push({ x, y: y + 30, segs: [[c[3], R], [c[4], I]] }); }
         else { out.push({ x, y, segs: [[c[1], I]] }); out.push({ x, y: y + 30, segs: [[c[2], I]] }); }
