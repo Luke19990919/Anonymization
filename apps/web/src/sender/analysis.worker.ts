@@ -31,7 +31,8 @@ import { INK_DELTA, RecCache, medianBoxHeight } from './rec-cache';
 import { mergeSegments } from './segments';
 import { lineCandidates, unreadableNeighborCandidates } from './lines';
 import { isUnreadable, unreadableCandidates } from './unreadable';
-import { maskProbe, spanOutcomes, type ProbeMaskInfo } from './mask-probe';
+import { maskProbe, type ProbeMaskInfo } from './mask-probe';
+import { spanBoxIds, spanOffOutcome, stripSpans } from './span-off';
 import { conservativeCandidates } from './incomplete-failclosed';
 import { REC_SHORT_W, recWidth } from './ppocr';
 import { analysisContext, paintMasks, verifyMasks } from './sanitize';
@@ -368,8 +369,16 @@ async function analyze(
     // 讀不出字的框：一律整框遮（幾何放行經 PM 12-16 裁定不合併；程式留在 scratch 當紀錄）
     const unreadable = unreadableCandidates(boxes);
     unreadableCount = unreadable.length;
-    const lineCands = lineCandidates(boxes, pageCtx);
-    const neighborCands = unreadableNeighborCandidates(boxes);
+    const lineCandsRaw = lineCandidates(boxes, pageCtx);
+    const neighborCandsRaw = unreadableNeighborCandidates(boxes);
+    // span 止血（PM 12-16 隱私裁定，span-off.ts）：規則、語意、行片段、鄰接的候選一律不帶 span，全部遮整框。
+    // 這裡先拿掉是為了讓下面的 whole／conservativeAdded 和探針看同一份；安全保證是送進 planMasks 前的最後一次 stripSpans。
+    // 探針的 spanOutcome 對原本帶 span 的框報 'SPAN_OFF'（不會是 'SPAN'）；止血解除時改回 mask-probe 的 spanOutcomes()。
+    const spanOff = import.meta.env.VITE_PERF_PROBE === '1' ? spanBoxIds([...ruleCands, ...semanticCands, ...lineCandsRaw, ...neighborCandsRaw, ...unreadable]) : undefined;
+    ruleCands = stripSpans(ruleCands);
+    semanticCands = stripSpans(semanticCands);
+    const lineCands = stripSpans(lineCandsRaw);
+    const neighborCands = stripSpans(neighborCandsRaw);
     // (b) 保守遮蔽（v8 阻擋項）：沒跑完的幀一定帶，和其他候選走同一次 planMasks／verifyMasks
     conservative = incomplete ? conservativeCandidates(boxes, notRecognized) : [];
     if (conservative.length) {
@@ -378,12 +387,13 @@ async function analyze(
       conservativeAdded = conservative.filter((c) => !whole.has(c.boxId)).length;
     }
     const extra = [...lineCands, ...unreadable, ...neighborCands, ...conservative];
-    const cands = [...ruleCands, ...extra, ...semanticCands];
+    // 安全保證（span 止血）：送進 planMasks 的每個候選都沒有 span
+    const cands = stripSpans([...ruleCands, ...extra, ...semanticCands]);
     // contracts v0.8／ADR-010：帶 luma → planMasks 以 refineToInk 校正框到真實字形
     masks = planMasks(boxes, cands, dpiScale, { width: w, height: h }, { luma });
     if (import.meta.env.VITE_PERF_PROBE === '1') {
       origins = maskOrigins(masks, { rule: ruleCands, extra, semantic: semanticCands, unkIds: new Set(unkMaskedIds) });
-      const spanOutcome = spanOutcomes(boxes, cands, luma, { width: w, height: h });
+      const spanOutcome = spanOffOutcome(spanOff);
       probeInfo = maskProbe(masks, boxes, { rule: ruleCands, line: lineCands, unreadable, neighbor: neighborCands, semantic: semanticCands, unkIds: new Set(unkMaskedIds), spanOutcome, nonBlankP }, boxWhy);
     }
   } catch (e) {
