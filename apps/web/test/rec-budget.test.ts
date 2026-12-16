@@ -5,7 +5,7 @@
  * - RecCache 保留兩代，只沿用文字；框座標一律用當前幀的 det。
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { classify, planMasks } from '@anon/privacy-core';
+import { classify, planMasks, rectCoveredByMasks } from '@anon/privacy-core';
 
 let clock = 0;
 let recCalls = 0;
@@ -97,7 +97,7 @@ describe('rec time budget (ADR-005 補充 B)', () => {
     expect(() => (masks = planMasks(boxes, cands, 1, { width: W, height: H }, { luma }))).not.toThrow();
     dets.forEach((d, i) => {
       if (results[i] !== null) return;
-      const whole = masks.some((m) => m.rect.x <= d.x0 && m.rect.y <= d.y0 && m.rect.x + m.rect.w >= d.x1 && m.rect.y + m.rect.h >= d.y1);
+      const whole = rectCoveredByMasks({ x: d.x0, y: d.y0, w: d.x1 - d.x0, h: d.y1 - d.y0 }, masks);
       expect(whole, `box ${i} not masked whole`).toBe(true);
     });
   });

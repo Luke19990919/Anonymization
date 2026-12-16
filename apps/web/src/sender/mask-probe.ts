@@ -187,6 +187,8 @@ export function maskProbe(masks: readonly MaskRect[], boxes: readonly TextBox[],
   }
 
   const byId = new Map(boxes.map((b) => [b.id, b]));
+  // contracts v0.10：一群重疊的框會拆成好幾塊遮罩，每一塊都帶整群的 sourceBoxIds，所以同一個框會出現在好幾塊的 boxes 裡。
+  // 下游（harness、分析腳本）要數「框數」時，請依 boxes[].id 去重；這裡照遮罩逐塊輸出，不去重（核心 12-16）。
   return masks.map((m) => {
     const reasons = new Set<string>();
     const info: ProbeBoxInfo[] = [];

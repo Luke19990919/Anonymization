@@ -1,6 +1,6 @@
 /** rec 沒跑完的幀的整幀 fail-closed（v8 阻擋項，設計 v3）：(b) 保守遮蔽的範圍、(a) 扣住的判定。 */
 import { describe, expect, it } from 'vitest';
-import { coverageBounds, planMasks, type Candidate, type TextBox } from '@anon/privacy-core';
+import { clampRect, coverageBounds, planMasks, rectCoveredByMasks, type Candidate, type TextBox } from '@anon/privacy-core';
 import { b2Relation, conservativeCandidates, HOLD_CONSERVATIVE, isB2Neighbor, shouldHold } from '../src/sender/incomplete-failclosed';
 
 let n = 0;
@@ -10,8 +10,8 @@ const sk = (x: number, y: number, w: number, h = 24): TextBox => ({ id: `s${++n}
 const masked = (boxes: TextBox[], skipped: TextBox[]) => new Set(boxes.filter((r) => !skipped.includes(r) && skipped.some((b) => isB2Neighbor(b, r))).map((r) => r.id));
 const FRAME = { width: 1920, height: 1080 };
 const covered = (masks: readonly { rect: { x: number; y: number; w: number; h: number } }[], b: TextBox) => {
-  const req = coverageBounds(b.rect, 1).required;
-  return masks.some((m) => m.rect.x <= req.x && m.rect.y <= req.y && m.rect.x + m.rect.w >= req.x + req.w && m.rect.y + m.rect.h >= req.y + req.h);
+  // v0.10：聯集判定；先夾進畫面，避免「沒蓋住」只是因為 required 超出畫面（:50 的 false 才有意義，核心 12-16）
+  return rectCoveredByMasks(clampRect(coverageBounds(b.rect, 1).required, FRAME) ?? b.rect, masks);
 };
 
 describe('(b)：rec 沒跑完的幀遮掉所有 det 文字框（PM 12-16 裁定，取代 (b1)／(b2)）', () => {

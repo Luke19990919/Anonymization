@@ -22,6 +22,7 @@ import {
   type MaskRect,
   type RejectReason,
   type TextBox,
+  rectCoveredByMasks,
 } from '@anon/privacy-core';
 import { p95 } from '../shared/release-status';
 import { CONFIG, SEMANTIC_MODEL_BUILD } from '../shared/config';
@@ -535,11 +536,8 @@ async function selftest(dpiScale: number, runs: number): Promise<void> {
       unreadableTotal += r.unreadable;
       boxCount = r.boxCount;
       paths.add(r.modelCode ?? r.modelPath);
-      covered &&= regions.every((g) =>
-        r.masks.some(
-          (m) => m.rect.x <= g.x + 2 && m.rect.y <= g.y + 2 && m.rect.x + m.rect.w >= g.x + g.w - 2 && m.rect.y + m.rect.h >= g.y + g.h - 2,
-        ),
-      );
+      // contracts v0.10：一個區域可能由好幾塊不重疊的遮罩合起來蓋住，用聯集判定（核心審查 12-16）；每側容許 2 px 和以前相同
+      covered &&= regions.every((g) => rectCoveredByMasks(g, r.masks, 2));
       r.bitmap.close();
     }
     post({

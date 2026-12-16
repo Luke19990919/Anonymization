@@ -97,8 +97,22 @@ function dropWorker(): void {
 function setCheck(id: string, state: CheckState, detail = ''): void {
   const li = $(`[data-check="${id}"]`);
   li.dataset.state = state;
-  delete li.dataset.variant; // 只有「電腦較忙」會在 setCheck 之後加上 busy；任何狀態改變都清掉
+  delete li.dataset.tone; // 只有「電腦較忙」會在 setCheck 之後加上 warning；任何狀態改變都清掉
   $('.checklist__detail', li).textContent = detail;
+  // 報讀器讀到的是「{label}：通過／未通過」（電腦較忙仍是未通過）；可見的標題 aria-hidden，避免重複朗讀（ui-spec S2，設計師 12-16）
+  const label = $('.checklist__label', li);
+  let status = li.querySelector<HTMLElement>('.checklist__status');
+  if (state === 'pass' || state === 'fail') {
+    if (!status) {
+      status = el('span', { class: 'visually-hidden checklist__status' });
+      label.after(status);
+    }
+    status.textContent = t(state === 'pass' ? 'a11y.checkPass' : 'a11y.checkFail', { label: label.textContent ?? '' });
+    label.setAttribute('aria-hidden', 'true');
+  } else {
+    if (status) status.textContent = '';
+    label.removeAttribute('aria-hidden');
+  }
 }
 
 /**
@@ -248,7 +262,7 @@ async function checkPerf(): Promise<boolean> {
 /** 電腦較忙（覆蓋通過、速度不夠）：第 4 項 fail＋info 提示（role="status"，版面同「沒有 WebGPU」）＋「再測一次速度」。 */
 function showPerfBusy(remaining: number, seconds: string): void {
   setCheck('perf', 'fail', t('sender.selfcheck.perf.busy', { seconds }));
-  $('[data-check="perf"]').dataset.variant = 'busy'; // 設計師 12-16：琥珀色圖示、一般色文字；data-state 維持 fail（QA 判定不變）
+  $('[data-check="perf"]').dataset.tone = 'warning'; // 設計師 12-16（ui-spec §10：JS 只切 data-tone）：琥珀色圖示；data-state 維持 fail（QA 判定、報讀器的「未通過」都不變）
   const base = 'sender.selfcheck.perf.busy';
   const box = el('div', { class: 'alert', 'data-tone': 'info', role: 'status' });
   const title = el('p', { class: 'alert__title', id: 'perf-busy-title' });

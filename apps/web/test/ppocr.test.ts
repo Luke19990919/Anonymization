@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { TextBox } from '@anon/privacy-core';
-import { classify, isUnresolved, planMasks } from '@anon/privacy-core';
+import { classify, isUnresolved, planMasks, rectCoveredByMasks } from '@anon/privacy-core';
 import {
   REC_BUCKETS,
   REC_H,
@@ -256,7 +256,7 @@ describe('fail closed: unreadable det boxes are always masked (architecture §1)
     const cands = [...classify(boxes, analysisContext(1920, 1080, 1)), ...unreadableCandidates(boxes)];
     const masks = planMasks(boxes, cands, 1, { width: 1920, height: 1080 });
     const r = boxes[0]!.rect;
-    expect(masks.some((m) => m.rect.x <= r.x && m.rect.y <= r.y && m.rect.x + m.rect.w >= r.x + r.w && m.rect.y + m.rect.h >= r.y + r.h)).toBe(true);
+    expect(rectCoveredByMasks(r, masks)).toBe(true);
     // 讀得出、不敏感的框不被這條規則遮
     const k = boxes[1]!.rect;
     expect(masks.some((m) => m.rect.x < k.x + k.w && m.rect.x + m.rect.w > k.x)).toBe(false);

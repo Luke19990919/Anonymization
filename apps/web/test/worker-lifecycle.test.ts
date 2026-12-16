@@ -72,9 +72,15 @@ describe('main：所有結束路徑', () => {
     const busy = fn(m, 'function showPerfBusy(remaining: number, seconds: string): void {');
     expect(busy).toMatch(/id: 'perf-busy-title'/);
     expect(busy).toMatch(/id: 'perf-busy-remaining'/);
-    // 電腦較忙的那一列：data-state 維持 fail，另加 data-variant="busy"；任何 setCheck 都會清掉
-    expect(busy).toMatch(/setCheck\('perf', 'fail', t\('sender\.selfcheck\.perf\.busy', \{ seconds \}\)\);\s*\$\('\[data-check="perf"\]'\)\.dataset\.variant = 'busy';/);
-    expect(fn(m, "function setCheck(id: string, state: CheckState, detail = ''): void {")).toMatch(/li\.dataset\.state = state;\s*delete li\.dataset\.variant;/);
+    // 電腦較忙的那一列：data-state 維持 fail，另加 data-tone="warning"（ui-spec §10）；任何 setCheck 都會清掉
+    expect(busy).toMatch(/setCheck\('perf', 'fail', t\('sender\.selfcheck\.perf\.busy', \{ seconds \}\)\);\s*\$\('\[data-check="perf"\]'\)\.dataset\.tone = 'warning';/);
+    expect(m).not.toMatch(/dataset\.variant/);
+    const sc = fn(m, "function setCheck(id: string, state: CheckState, detail = ''): void {");
+    expect(sc).toMatch(/li\.dataset\.state = state;\s*delete li\.dataset\.tone;/);
+    // 報讀器：pass／fail 時讀「{label}：通過／未通過」，可見標題 aria-hidden；pending／running 時清空並還原
+    expect(sc).toMatch(/if \(state === 'pass' \|\| state === 'fail'\) \{/);
+    expect(sc).toMatch(/t\(state === 'pass' \? 'a11y\.checkPass' : 'a11y\.checkFail', \{ label: label\.textContent \?\? '' \}\)/);
+    expect(sc).toMatch(/label\.setAttribute\('aria-hidden', 'true'\);\s*\} else \{\s*if \(status\) status\.textContent = '';\s*label\.removeAttribute\('aria-hidden'\);/);
     // 自檢途中被重新開始：舊結果不再改畫面（run token，核心審查 12-16）
     const perf2 = fn(m, 'async function checkPerf(): Promise<boolean> {');
     expect(perf2).toMatch(/^\s*const run = selfcheckNo;/);
