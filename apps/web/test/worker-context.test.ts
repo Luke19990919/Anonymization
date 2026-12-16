@@ -35,10 +35,13 @@ describe('classify ctx.dpiScale (contracts v0.7)', () => {
     // 第八輪：規則候選來自 classify（旗標關閉）或同一份 explain 判定（旗標開啟，candidates.ts）；兩者都用 pageCtx
     expect(src).toMatch(/explain\(boxes, pageCtx\)/);
     expect(src).toMatch(/ruleCands = classify\(boxes, pageCtx\)/);
-    expect(src).toMatch(/lineCands = lineCandidates\(boxes, pageCtx\)/);
-    expect(src).toMatch(/neighborCands = unreadableNeighborCandidates\(boxes\)/);
+    // span 止血（PM 12-16，span-off.ts）：各來源先拿掉 span，送進 planMasks 前再拿一次
+    expect(src).toMatch(/lineCandsRaw = lineCandidates\(boxes, pageCtx\)/);
+    expect(src).toMatch(/neighborCandsRaw = unreadableNeighborCandidates\(boxes\)/);
+    expect(src).toMatch(/const lineCands = stripSpans\(lineCandsRaw\)/);
+    expect(src).toMatch(/const neighborCands = stripSpans\(neighborCandsRaw\)/);
     expect(src).toMatch(/extra = \[\.\.\.lineCands, \.\.\.unreadable, \.\.\.neighborCands, \.\.\.conservative\]/);
-    expect(src).toMatch(/cands = \[\.\.\.ruleCands, \.\.\.extra, \.\.\.semanticCands\]/);
+    expect(src).toMatch(/cands = stripSpans\(\[\.\.\.ruleCands, \.\.\.extra, \.\.\.semanticCands\]\)/);
     // contracts v0.8：luma 由 privacy-core 的 toLuma 產生（RGBA），本地版本已刪除
     expect(src).toMatch(/luma = toLuma\(pixels, w, h, 'RGBA'\)/);
     expect(src).toMatch(/planMasks\(boxes, cands, dpiScale, \{ width: w, height: h \}, \{ luma \}\)/);
