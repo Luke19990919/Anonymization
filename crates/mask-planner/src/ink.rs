@@ -14,9 +14,14 @@
 //!    第 6 點得到 R1。R1 的上邊（下邊）被釘住、有同欄鄰框（x 重疊 xo > 0 且 xo ≥ 0.5·min(兩寬)、中心 y = y + h/2 嚴格在上方（下方），
 //!    取中心最近；同樣近時上方取下緣最小、下方取上緣最大），而且從 ⌊鄰框中心⌋ 往 ⌊自己中心⌋ 掃（以 R1 的 x 範圍）找得到第一段
 //!    連續背景列 [s, e) 時：上邊 T* = max(R1.y0, min(⌊(s+e)/2⌋, ⌊鄰框下緣⌋, Y0 − C))；下邊 B* = min(R1.y1, max(⌈(s+e)/2⌉, ⌈鄰框上緣⌉, Y1 + C))。
-//!    C = [`valley_clip_margin_px`]`(h)` = max(6, ⌈2h/5⌉)（分析影格像素）。結果 = [R1.x0, R1.x1) × [T*, B*)：不重新收斂，左右與 status 同 R1。
+//!    C = [`valley_clip_margin_px`]`(h)` = max(6, ⌈2h/5⌉)（分析影格像素）。結果 = [第 8 點的左右] × [T*, B*)：不重新收斂，status 同 R1。
 //!    不變量：R1 ⊇ 整數框（debug_assert）；結果 ⊆ R1、⊇ R1 ∩（整數框 ± C 的列）。OCR 框上下被裁 ≤ C 時自己的墨水不會比 R1 多露。
 //!    行為以整個 `neighbors` 集合定義（傳整幀或只傳 x 重疊 > 0 的子集合結果相同，[`crate::plan_masks_with_ink`] 用後者）。
+//!    **v0.15**（ADR-010 補充 D）：沒有同欄鄰框、或掃不到背景段時，被釘住的上邊改成 max(R1.y0, Y0 − C)、下邊 min(R1.y1, Y1 + C)
+//!    （v0.11 在這裡照 R1）。`Some(&[])` 也算有傳（沒有鄰框）。
+//! 8. **被釘住的左右邊往內收**（contracts v0.15、ADR-010 補充 D；只在 `neighbors` 是 `Some` 時）：左 → max(R1.x0, X0 − C_lr)、
+//!    右 → min(R1.x1, X1 + C_lr)；C_lr = [`side_clip_margin_px`]`(h)` = max(6, ⌈3h/5⌉)（暫定）。沒被釘住的邊照 R1。
+//!    結果 ⊆ R1、⊇ R1 ∩（整數框 ±（上下 C、左右 C_lr））；status 同 R1。
 
 use std::fmt;
 
@@ -35,7 +40,7 @@ pub struct InkOptions<'a> {
     pub max_expand_px: Option<u32>,
     /// 停止縫隙（px，≥ 1）。預設 [`default_min_gap_px`]`(ceil(rect.h))`。
     pub min_gap_px: Option<u32>,
-    /// 同一幀的其他 OCR 框（分析影格座標，框自己會被排除）。`Some` 時被釘住的上下邊改停在行間谷底（檔頭第 7 點）；`None` 和 v0.10 相同。
+    /// 同一幀的其他 OCR 框（分析影格座標，框自己會被排除）。`Some` 時被釘住的邊往內收（檔頭第 7–8 點，含 `Some(&[])`）；`None` 和 v0.10 相同。
     pub neighbors: Option<&'a [Rect]>,
 }
 
@@ -140,6 +145,11 @@ fn ceil_s(v: f64) -> i64 {
 /// 第 7 點的裁切容忍 C（px）= max(6, ⌈2h/5⌉)，h = OCR 框高（分析影格像素；與 TS `valleyClipMarginPx` 相同的算式，先 snap 再 ceil）。
 pub fn valley_clip_margin_px(h: f64) -> i64 {
     ceil_s((2.0 * h) / 5.0).max(6)
+}
+
+/// 第 8 點的左右裁切容忍 C_lr（px）= max(6, ⌈3h/5⌉)（與 TS `sideClipMarginPx` 相同的算式；contracts v0.15，**暫定**）。
+pub fn side_clip_margin_px(h: f64) -> i64 {
+    ceil_s((3.0 * h) / 5.0).max(6)
 }
 
 /// 同欄、中心在上方（`up`）或下方最近的鄰框；中心同樣近時取保守的（上方：下緣最小；下方：上緣最大）。
@@ -383,28 +393,33 @@ pub fn refine_to_ink(rect: &Rect, luma: &[u8], frame: FrameSize, opts: InkOption
     let status = if pin_l || pin_r || pin_t || pin_b { InkStatus::InkUnresolved } else { InkStatus::Ok };
     debug_assert!(b.x0 <= b0.x0 && b.y0 <= b0.y0 && b.x1 >= b0.x1 && b.y1 >= b0.y1, "R1 ⊇ integer box");
     let Some(ns) = opts.neighbors else { return Ok(InkResult { rect: b.to_rect(), status }) };
-    if !(pin_t || pin_b) {
+    if !(pin_l || pin_r || pin_t || pin_b) {
         return Ok(InkResult { rect: b.to_rect(), status });
     }
-    // 第 7 點：被釘住的上下邊往內收（不重新收斂；左右沿用 R1），但不收進「整數框 ± C」
+    // 第 7–8 點：被釘住的邊往內收（不重新收斂），但不收進「整數框 ± C」（上下）或「整數框 ± C_lr」（左右）
     let cy = floor_s(rect.y + rect.h / 2.0);
     let c = valley_clip_margin_px(rect.h);
+    let c_lr = side_clip_margin_px(rect.h);
     let (mut top, mut bottom) = (b.y0, b.y1);
-    if pin_t
-        && let Some(n) = nearest_column_neighbor(rect, ns, true)
-        && let Some((s, e)) =
+    if pin_t {
+        // v0.11：有同欄鄰框而且有谷底 → 谷底公式；v0.15：否則 Y0 − C
+        let valley = nearest_column_neighbor(rect, ns, true).and_then(|n| {
             first_background_run(&ink, win.y0.max(floor_s(n.y + n.h / 2.0)), (height - 1).min(cy), b.x0, b.x1, true)
-    {
-        top = b.y0.max((s + e).div_euclid(2).min(floor_s(n.y + n.h)).min(b0.y0 - c));
+                .map(|(s, e)| (s + e).div_euclid(2).min(floor_s(n.y + n.h)).min(b0.y0 - c))
+        });
+        top = b.y0.max(valley.unwrap_or(b0.y0 - c));
     }
-    if pin_b
-        && let Some(n) = nearest_column_neighbor(rect, ns, false)
-        && let Some((s, e)) =
+    if pin_b {
+        let valley = nearest_column_neighbor(rect, ns, false).and_then(|n| {
             first_background_run(&ink, cy.max(0), (win.y1 - 1).min(floor_s(n.y + n.h / 2.0)), b.x0, b.x1, false)
-    {
-        bottom = b.y1.min((s + e + 1).div_euclid(2).max(ceil_s(n.y)).max(b0.y1 + c));
+                .map(|(s, e)| (s + e + 1).div_euclid(2).max(ceil_s(n.y)).max(b0.y1 + c))
+        });
+        bottom = b.y1.min(valley.unwrap_or(b0.y1 + c));
     }
-    Ok(InkResult { rect: IBox { x0: b.x0, y0: top, x1: b.x1, y1: bottom }.to_rect(), status })
+    // v0.15 第 8 點：被釘住的左右邊收到 C_lr（被釘住 ⇔ 已在視窗邊界，所以結果仍 ⊆ R1）
+    let left = if pin_l { b.x0.max(b0.x0 - c_lr) } else { b.x0 };
+    let right = if pin_r { b.x1.min(b0.x1 + c_lr) } else { b.x1 };
+    Ok(InkResult { rect: IBox { x0: left, y0: top, x1: right, y1: bottom }.to_rect(), status })
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
