@@ -875,6 +875,8 @@ export const NO_LABEL_RULES: {
   Ln: boolean;
   Ic: boolean;
   Lnj: boolean;
+  Rl: boolean;
+  Rln: boolean;
   Cp: boolean;
   Ce: boolean;
   Dl: boolean;
@@ -1044,6 +1046,10 @@ export const NO_LABEL_RULES: {
   Sig: true, SigCore: false, SigBare: true, Bc: true, Nsp: true, Csx: true, Dlx: true, Ax: true, Ln: true, Ic: true,
   // v8.1.2 Lnj：Ln 的黏字版（OCR 吞掉名字後面的空白；名字的第 2、3 字都要是常見名字用字，事件詞在前 4 字內），以及休假類事件詞（輪休、補休、特休、調休、公假，名字形狀同樣要嚴格）。只加遮，理由同 Ln。
   Lnj: true,
+  // v8.2 Rl：「角色｜名字」「角色：名字」同一框（角色詞＋直線或冒號＋整個值是名字形狀），整框遮（NAME_ROLE_LABEL，只加遮）。
+  Rl: true,
+  // v8.2 Rl v2 的無分隔版（QA 12-17 第 11 頁真實 OCR：「櫃台｜鄭美玲」讀成「櫃台鄭美玲」）：所有中文角色詞後面直接接名字，名字只收 Rl 的嚴格中文形狀（3 字、複姓 4 字）。只加遮。
+  Rln: true,
 };
 /** 舊開關：只控制 C（連字號版本）。 */
 export function setNoLabelIdHyphen(v: boolean): void { NO_LABEL_RULES.C = v; }
@@ -1232,6 +1238,10 @@ export const commonWordNotName = (raw: string): boolean => NO_LABEL_RULES.Nw && 
 
 /** v8.1 Nf：常見複姓（4 個中文字的人名樣式只認這些）。 */
 const CJK_COMPOUND_SURNAMES = new Set(['歐陽', '范姜', '張簡', '司馬', '諸葛', '上官', '東方', '司徒', '端木', '皇甫', '夏侯', '公孫', '長孫', '慕容', '令狐', '宇文', '尉遲', '軒轅', '鍾離', '西門', '南宮', '呼延', '澹臺', '左丘', '張廖']);
+/** v8.2 Rl：前兩字是常見複姓（「諸葛博晴」：「諸」不是單姓，looksLikeName 不收）。 */
+export function compoundSurnameStart(t: string): boolean {
+  return CJK_COMPOUND_SURNAMES.has(t.slice(0, 2));
+}
 /** v8.1 Nf：4 個中文字、前兩字不是複姓（單姓＋3 字：「古城謎案」這類標題，或冠夫姓的「陳林美玉」）。classify 只在人名情境才當人名遮。 */
 export function fourCharSingleSurname(raw: string): boolean {
   const t = raw.normalize('NFKC').trim();

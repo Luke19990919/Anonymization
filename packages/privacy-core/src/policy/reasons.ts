@@ -70,6 +70,7 @@ export const REASON_CODES = {
   PHONE_CHAR_CHAIN: 'PHONE_CHAR_CHAIN', // v8.1.1：直排或橫排、一字一框的電話號碼（「(」「+」開頭，只收電話字元）
   NAME_LINE_START: 'NAME_LINE_START', // v8.1.1：清單或段落行首的完整中文人名，後面的敘述是只有人會發生的事（受傷、請假、值班…）
   ROLE_ID_CODE: 'ROLE_ID_CODE', // v8.1.1：角色或證件詞後面的個人短編號（停車證 P-0342、倉管 #257）
+  NAME_ROLE_LABEL: 'NAME_ROLE_LABEL', // v8.2：「角色｜名字」「角色：名字」同一框（「櫃台｜林俊豪」「師傅：周妤翰」），整框遮
   NAME_EMBEDDED: 'NAME_EMBEDDED', // 句子中的人名（轉帳給 X、X 回覆了你）
   FREE_TEXT_SECRET: 'FREE_TEXT_SECRET', // 句子中的密碼／驗證碼
   WRAPPED_NUMBER: 'WRAPPED_NUMBER', // 換行拆成兩行的號碼：相鄰兩行接起來才符合格式（ADR-014 補充 B，R7）
