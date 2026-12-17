@@ -26,7 +26,7 @@
   - host session（B1，網頁版 v1）會加上兩項：
     1. 每個 session 最多發 10 次 sender 憑證；
     2. session 變成 used 或到期時，用 Cloudflare 的 revoke API 撤銷這個 session 發出的所有憑證。
-  - 用量告警照舊。
+  - 費用的後備是帳號層級的預算告警（2026-12-17 設定：任何用量費用 ≥ 1 美元就寄信給帳號擁有者，每天計算一次；Cloudflare 沒有專門針對 TURN 的告警，所以最慢可能晚大約一天才發現）。
 - **使用條件**（QA 核准 threat-model 修改時附的兩個條件）：
   1. 在 B1 的每個 session 發放上限和結束時撤銷上線之前，11400 秒的 TTL 只能用在有 Cloudflare Access 保護的 staging，不能開放給公開或外部受測者。理由：B1 之前 `/turn-credentials` 只檢查 roomId 格式，任何人自己編一個 32 碼 hex 的 roomId，就能拿到 3 小時的中繼憑證。
      - **狀態（2026-12-17）**：B1 已經實作這兩項（feat/host-session 0d57028）。**B1 部署到 staging，而且 QA 確認以下兩點以後，這個條件才成立：**
