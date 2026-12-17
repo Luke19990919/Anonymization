@@ -35,15 +35,17 @@ describe('getIceServers', () => {
     expect(f).not.toHaveBeenCalled();
   });
 
-  it('requests 600s credentials when configured', async () => {
+  it('requests credentials that outlive the 3 h share limit when configured (ADR-002 addendum A)', async () => {
     const f = okFetch();
     const r = await getIceServers(env, f as unknown as typeof fetch);
-    expect(r).toEqual({ iceServers: servers, turn: true, ttl: 600 });
-    expect(TURN_TTL_SECONDS).toBe(600);
+    expect(r).toEqual({ iceServers: servers, turn: true, ttl: 11_400 });
+    expect(TURN_TTL_SECONDS).toBe(11_400);
+    // 分享上限 3 小時：有效期必須更長，否則走中繼的連線會在分享中途斷掉
+    expect(TURN_TTL_SECONDS).toBeGreaterThan(3 * 60 * 60);
     const [url, init] = f.mock.calls[0] as unknown as [string, RequestInit];
     expect(url).toContain('/turn/keys/kid/credentials/generate-ice-servers');
     expect((init.headers as Record<string, string>).Authorization).toBe('Bearer tok');
-    expect(JSON.parse(init.body as string)).toEqual({ ttl: 600 });
+    expect(JSON.parse(init.body as string)).toEqual({ ttl: 11_400 });
   });
 
   it('falls back to STUN when upstream fails or throws', async () => {
@@ -72,7 +74,7 @@ describe('handleTurnCredentials (POST, contracts v0.4)', () => {
     expect(res.headers.get('Cache-Control')).toBe('no-store');
     const text = await res.text();
     expect(text).not.toContain(ROOM);
-    expect(JSON.parse(text)).toMatchObject({ turn: true, ttl: 600 });
+    expect(JSON.parse(text)).toMatchObject({ turn: true, ttl: 11_400 });
   });
 
   it('refuses GET (even with ?room=) with 405 and never calls upstream', async () => {

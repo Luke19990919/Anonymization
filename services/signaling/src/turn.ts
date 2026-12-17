@@ -1,11 +1,15 @@
 // GET /turn-credentials?room=<roomId>：Cloudflare Realtime TURN 短效憑證；未設定時只回 STUN。
-// ADR-002 §4：只對格式正確的 roomId 發放、TTL 600 秒、依 IP 限速。
+// ADR-002 §4：只對格式正確的 roomId 發放、依 IP 限速。TTL 11400 秒（3 小時分享上限 ＋ 10 分鐘，ADR-002 補充 A）。
 import { isOriginAllowed, isValidRoomId } from './protocol';
 
 export type IceServer = { urls: string | string[]; username?: string; credential?: string };
 
 export const STUN_ONLY: IceServer[] = [{ urls: ['stun:stun.cloudflare.com:3478'] }];
-export const TURN_TTL_SECONDS = 600;
+/**
+ * 憑證有效期（秒）。瀏覽器在通話中用原本的憑證更新 TURN allocation，沒有中途換憑證的機制，所以有效期要涵蓋整次分享
+ * （Cloudflare TURN 的建議：ttl 大於最長的通話）。600 秒會讓走中繼的連線在 10–20 分鐘後斷掉（ADR-002 補充 A）。
+ */
+export const TURN_TTL_SECONDS = 11_400;
 /** 每個 IP 每分鐘最多幾次（沒有 Rate Limiting binding 時的記憶體內備援值）。 */
 export const TURN_RATE_LIMIT = { limit: 10, periodMs: 60_000 };
 
