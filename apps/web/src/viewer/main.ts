@@ -8,7 +8,7 @@ import { HeartbeatMonitor } from '../shared/heartbeat';
 import { applyCopy, setTitle, t } from '../shared/i18n';
 import { candidateJson, type SignalMsg } from '../shared/protocol';
 import { parseRoomFromHash } from '../shared/room';
-import { SignalingError, connectSignaling, fetchIceServers, type Signaling } from '../shared/signaling';
+import { connectSignaling, fetchIceServers, type Signaling } from '../shared/signaling';
 import { StaleTracker } from '../shared/stale';
 import { formatElapsed } from '../shared/ui';
 import {
@@ -115,7 +115,7 @@ async function onSignal(m: SignalMsg): Promise<void> {
 
 async function main(): Promise<void> {
   const room = parseRoomFromHash(location.hash);
-  if (!room) return fail('invalidLink');
+  if (!room) return fail('legacyLink');
   if (typeof RTCPeerConnection === 'undefined') return fail('browser');
   showWaiting(view, true);
   iceServers = (await fetchIceServers(room)).iceServers;
@@ -128,7 +128,7 @@ async function main(): Promise<void> {
       },
     });
   } catch (e) {
-    return fail(e instanceof SignalingError && e.code === 'role_taken' ? 'occupied' : 'network');
+    return fail('network');
   }
   showWaiting(view, false);
   watchTimer = window.setInterval(() => {

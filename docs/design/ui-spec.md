@@ -226,10 +226,9 @@ QA 驗收：
 
 ### S3 選擇分享螢幕 `data-screen="select"`
 
-分兩步，用編號卡片呈現：
+只有一步（第 1 步「把連結傳給管理者」已隨 B2 刪除，主持人建立工作階段，見 §4A.4）：
 
-1. ~~**把連結傳給管理者**~~：**第八輪起刪除**（主持人建立工作階段，見 §4A.4），前端改完後刪除 `sender.select.step1.*`。舊規則：`.card` 內放 `.copyfield`。按下複製後，按鈕文字改成「已複製」，2 秒後還原；同時用 `role="status"` 朗讀「已複製連結」。
-2. **選擇整個螢幕**：說明文字加上 `.btn.btn--primary`「選擇螢幕」。
+- **選擇整個螢幕**：說明文字加上 `.btn.btn--primary`「選擇螢幕」。
 
 **呼叫 `getDisplayMedia` 的建議參數**（給前端參考）：`video: { displaySurface: 'monitor' }`、`audio: false`、`selfBrowserSurface: 'exclude'`、`surfaceSwitching: 'exclude'`、`monitorTypeSurfaces: 'include'`。
 
@@ -399,6 +398,7 @@ QA 驗收：
 | `terminated` | **立即移除，含最後一幀** | 異常終止說明 + 錄影狀態 | 隱藏 | **alert（assertive）** | `viewer.terminated.*` |
 | `terminated`（`performance_insufficient`） | 移除（照理不存在） | 處理速度不足說明 + 錄影狀態 | 隱藏 | alert（assertive） | `viewer.terminated.performance.*` |
 | `lost` | **立即移除，含最後一幀** | 連線中斷說明 | 隱藏 | alert | `viewer.lost.*` |
+| `replaced`（close code `4000`） | **立即移除，含最後一幀** | 在另一個分頁開啟的說明（v1 沒有按鈕，見 §4A.8） | 隱藏 | status（polite） | `viewer.replaced.*` |
 
 ### 等待（waiting）
 
@@ -495,11 +495,10 @@ overlay 內容：
 
 | 代碼 | 文案 key |
 |---|---|
-| `invalid_link` | `viewer.error.invalidLink` |
-| `room_not_found` | `viewer.error.notFound` |
-| `room_occupied` | `viewer.error.occupied` |
 | `browser_unsupported` | `viewer.error.browser` |
 | `signaling_unreachable` | `viewer.error.network` |
+
+`4000`（同一個測試在另一個分頁開啟）不用這個版面，見上方狀態表的 `replaced` 和 §4A.8。舊流程的 `invalid_link`、`room_not_found`、`room_occupied` 隨 B2 刪除：持有 hostKey 的連線會取代舊的，`/host` 也不再解析連結。
 
 ---
 
@@ -508,6 +507,44 @@ overlay 內容：
 > 依據：ADR-014 §13（分領域上線，使用者 2026-12-15 裁定）、§14（目前只有 z6 的領域通過），`semantic-model-evaluation.md` §M.10 第 9 項，探索稿 `docs/design/explore/uncertain-box-review.md`。PM 2026-12-16 裁定見 §9 第 10 列。
 >
 > 用語：規格裡稱「主持人端（host）」；**文案裡仍稱「管理者」**，和受測者頁、觀看頁一致，避免同一個人有兩種叫法。
+
+
+### 4A.v1 網頁版 v1 的主持人流程（12-25，PM 2026-12-17）
+
+v1 的範圍比本章其餘各節小。**4A.0–4A.7 是 v1.1 的完整設計**，v1 只用到下面這些。
+
+| 項目 | v1 |
+|---|---|
+| 流程 | H1「建立測試」→ H3「受測者連結」→ 觀看。**沒有內建的 H2**：按下建立後，頁面在背景依序呼叫 `POST /session`、`POST /session/:id/checked`，然後進入 H3 |
+| 產品類型 | **任何地方都不顯示**（主持人端、受測者端都一樣）。v1 的遮蔽範圍對所有產品相同，契約的 domain 欄位用固定預設值。S1 的 `sender.disclosure.domain`、觀看頁的 `viewer.meta.domain` 都不顯示 |
+| 步驟列 | 兩步：`host.steps.1`「建立測試」、`host.steps.2`「邀請受測者」。`host.steps.3` 在 v1 不使用 |
+| 試跑 | **另外建立一次練習用的測試**（見下）。一個連結只能分享一次，所以不能拿要給受測者的連結來試跑 |
+| v1 不使用、留給 v1.1 的 key | `host.domain.*`、`host.check.*`、`host.steps.3`、`title.host.domain`、`title.host.check`、`sender.disclosure.domain`、`viewer.meta.domain`、`sender.entry.error.versionChanged.*`（C4 還沒採用）、`host.session.restored`、`host.session.rebuilt.*` |
+
+**試跑（PM 定義，QA 可以再細化）**：正式測試前，主持人先建立一次練習用的測試：
+1. 自己用另一個視窗或另一台裝置打開那個連結；
+2. 用假資料分享要測試的產品，走過這次會用到的畫面；
+3. 在觀看頁確認該遮的都遮住了，產品的圖片和介面沒有被遮；
+4. 結束練習，再建立新的測試，把新的連結傳給受測者。
+
+有該遮卻沒遮的地方，就不要進行測試，並回報。
+
+**什麼時候要試跑（PM 2026-12-17）**：第一次測試某個產品、產品版本或要測的畫面有變動時，以及每個測試日開始時。不需要每位受測者前都試跑。
+
+**H1 建立測試** `data-screen="create"`：
+- 標題 `host.create.title`，導言 `host.create.lead`。
+- 試跑說明：一則 `.alert[data-tone="info"]`，標題 `host.dryRun.title`，下面一行 `host.dryRun.when`（什麼時候要試跑），`<ol>` 放 `host.dryRun.1`–`.4`，最後一行 `<strong>` `host.dryRun.stop`。放在建立按鈕**上方**，主持人決定要建立練習還是正式測試之前就會看到。
+- `.btn--primary` `host.create.cta`。按下後按鈕設 `disabled`、`aria-busy="true"`；請求失敗時顯示 `host.session.network.*`（§4A.8）。
+- 分頁標題 `title.host.create`。H1 不顯示 `host.leaveNote`：這時還沒有建立測試，重新整理不會失去任何東西。
+
+**H3 受測者連結**（沿用 §4A.3 的版面，改動如下）：
+- 連結卡片上方加一行 `.fine-print` `host.invite.dryRun`：如果這次是練習，連結要自己打開，不要傳給受測者。
+- `host.invite.title`、`.lead`、`.note`、`.recheck` 改成 v1 的說法（不提產品類型和測試前檢查）。
+- `host.leaveNote` 的位置見 §4A.8。
+
+**觀看頁結束後**：`ended`、`terminated`、`lost` 的 overlay 加一顆 `.btn--secondary` `viewer.ended.newTest`，回到 H1。
+- 試跑結束後要馬上建立正式測試，所以需要明確的下一步。
+- v1 沒有恢復，回到 H1 就是一次全新的測試。測試已經結束，所以這時 `beforeunload` 已經拿掉了。
 
 ### 4A.0 原則
 
@@ -642,7 +679,7 @@ z2（表單填寫與編輯）、z3（自由版面）是**版面類型**，不是
 |---|---|
 | **E0 連結檢查**（S1 之前） | 打開頁面時先檢查網址，再用 `GET /session/:id` 的**伺服器狀態**決定要不要放行（連結上的 `d`、`c` 只用來提早顯示，不作為判斷依據）。狀態和文案的對應見 §4A.8。版面用 `.screen` 加上 `.alert[data-tone="warning"]`，不顯示任何按鈕。**這只是 UX 關卡**：就算被繞過，遮蔽也不會變少。 |
 | S1 | 標題下方加一行 `.status[data-tone="info"]`：`sender.disclosure.domain`，`{domain}` 用 `host.domain.option.<代碼>` 的文字。 |
-| S3 | 刪掉第 1 步「把連結傳給管理者」，只剩「選擇整個螢幕」。`sender.select.step1.*` 在前端改完後刪除。 |
+| S3 | 刪掉第 1 步「把連結傳給管理者」，只剩「選擇整個螢幕」。第 1 步的 key（`sender.select.step1.*`、`.copy`、`.copied`、`.copied.announce`）隨 B2 刪除。 |
 | S4 | `sender.preparing.viewer`（等待管理者加入）保留，但不再顯示邀請連結。主持人通常已經在觀看頁等待。 |
 | 觀看須知 | `viewer.guide.5`：說明可能多遮，需要看清楚的內容請在測試後用假資料重現（ADR-014 §14 的可用性代價）。 |
 
@@ -690,8 +727,8 @@ z2（表單填寫與編輯）、z3（自由版面）是**版面類型**，不是
 | 情境 | 誰看到 | 呈現 | 文案 |
 |---|---|---|---|
 | **舊連結等不到主持人**（例如主持人重新整理後重建了工作階段，受測者手上還是舊連結） | 受測者（S4） | 沿用 S4 的 viewer-timeout 版面：`.alert[data-tone="info"]`，按鈕「繼續等待」「取消」不變。文案改寫成：等了好幾分鐘的話，連結可能已失效，請向管理者索取新的連結 | `sender.preparing.error.viewerTimeout`（改寫） |
-| **主持人重新整理，恢復成功** | 主持人 | 回到原本的畫面。H2 的檢查畫面不會回來（只存在分頁記憶體，C6），在 H2 中途重新整理的話，要從 H2a 重新開始。用 polite 區域朗讀一次 | `host.session.restored` |
-| **主持人重新整理，恢復失敗**（`404`、`4403`、`4410`），重建工作階段 | 主持人 | 回到 H1，標題下方一則 `.alert[data-tone="warning"]`、`role="alert"`，主持人選了產品類型以後就隱藏。主持人要重新選產品類型、重做 H2（C7），才拿得到新連結 | `host.session.rebuilt.title`、`.body` |
+| **（v1.1）主持人重新整理，恢復成功** | 主持人 | 回到原本的畫面。H2 的檢查畫面不會回來（只存在分頁記憶體，C6），在 H2 中途重新整理的話，要從 H2a 重新開始。用 polite 區域朗讀一次 | `host.session.restored` |
+| **（v1.1）主持人重新整理，恢復失敗**（`404`、`4403`、`4410`），重建工作階段 | 主持人 | 回到 H1，標題下方一則 `.alert[data-tone="warning"]`、`role="alert"`，主持人選了產品類型以後就隱藏。主持人要重新選產品類型、重做 H2（C7），才拿得到新連結 | `host.session.rebuilt.title`、`.body` |
 
 **E0 狀態對應**（前端 2026-12-16 確認）：
 
@@ -703,8 +740,43 @@ z2（表單填寫與編輯）、z3（自由版面）是**版面類型**，不是
 | `checked`，但產品類型不支援（照理不會發生：H1 擋下了，`POST /session` 也只接受白名單） | `sender.entry.error.notReady.*` |
 | `sharing` 或 `used`，而且不是本人重連（`4410`） | `sender.entry.error.expired.*` |
 | 指紋和檢查時不同（C4，採用後才有） | `sender.entry.error.versionChanged.*` |
+| 連不上服務（`GET /session/:id` 網路失敗） | `sender.entry.error.network.*`，加「再試一次」（見下方「連不上服務」） |
 
 **分享到期時的受測者端（PM 2026-12-16 核准）**：受測者頁不知道 expiresAt，如果只是一般的斷線，會進入 S8，把到期說成網路問題。所以 DO 在 `sharing` 到期時以 **`4411`** 關閉 sender 和 viewer（host-session-contract）。受測者頁收到時進入 S6，導言用 `sender.stopped.lead.timeLimit`。其他的關閉照原規則進入 S8。**例外**：到期時受測者正好在重連的 grace 期間、不在線，收不到 `4411`；重連時拿到 `4404`，照舊進入 S8。
+
+**網頁版 v1 的範圍（PM 2026-12-17）**：v1（12-25）沒有重新整理恢復、沒有 Web Lock，也不處理另一個分頁，這些都在 v1.1。所以上表標成（v1.1）的兩列，以及 `host.session.restored`、`host.session.rebuilt.*`，v1 不會用到。key 先保留，給 v1.1 用。
+
+**v1：重新整理或關閉主持人頁，就要重新建立測試和連結**
+- 期間：從 H1 建立測試（`POST /session` 成功）開始，到測試結束（`ended`、`terminated`、`lost`）為止。這段期間重新整理或關閉主持人頁，這次測試就不能繼續了。
+- 重新整理後，頁面從 H1 重新開始，就像第一次打開一樣，不會提到之前的測試。之前傳給受測者的連結會怎樣：
+  - 還沒開始分享：受測者在 S4 等不到主持人，會看到 `sender.preparing.error.viewerTimeout`（上表第一列）。
+  - 分享中：受測者收到 `peer-left`，進入 S6。
+- 畫面上的提醒（`.fine-print`，一律放在主要內容的上方、步驟列或 `.viewer__meta` 下方，**不放在影片區域內**）：
+  - H3（v1 沒有內建的 H2，改成人工試跑），以及觀看頁還沒開始分享時：`host.leaveNote`。
+  - 受測者送出 offer（工作階段轉成 `sharing`）之後：換成 `viewer.live.leaveNote`。不是從第一個畫面才換：受測者準備遮蔽的那段時間，重新整理一樣會結束測試。
+  - 觀看須知的 `viewer.guide.6`，在等待時就先提醒。
+- 同一段期間啟用 `beforeunload`。瀏覽器的離開確認不會顯示自訂文字，所以畫面上這一行就是唯一的說明。測試結束後，拿掉提醒和 `beforeunload`。
+- 重新整理後不另外顯示「上一個測試已失效」的提示。要做的話，就得在 sessionStorage 留一個標記；但複製分頁時這個標記也會被複製，原本的分頁明明還在進行，新分頁卻會說之前的測試失效了。
+
+**同一個測試在另一個分頁開啟（close code `4000`）**：持有 hostKey 的另一條連線加入時，舊的連線以 `4000` 關閉（host-session-contract §2.5）。
+- v1 的 hostKey 只放在分頁記憶體，複製出來的分頁拿不到，會從 H1 開始一個新的測試。所以正常使用下不會出現這個畫面。
+- 只有分頁**目前正在用的連線**收到 `4000` 才處理。分頁自己重連時，舊連線收到的 `4000` 要忽略。收到後**不自動重連**。
+- 進入 `data-state="replaced"`：立即移除影片，overlay 用 `viewer.replaced.title`、`.body`，分頁標題用 `title.viewer.replaced`，status（polite）朗讀。
+- v1 沒有「改用這個分頁」按鈕。按鈕、接手前的查詢，以及另一個分頁的各種狀態，都在 v1.1。
+
+**連不上服務（B2）**：這兩處都不是安全關卡，所以讓使用者自己重試。
+
+| 情境 | 誰看到 | 呈現 | 文案 |
+|---|---|---|---|
+| E0 查詢連結時連不上 | 受測者 | E0 的版面加一顆 `.btn--primary` `common.retry`（E0 唯一的按鈕）。按下後設 `disabled`、`aria-busy="true"`，重新查詢，結果照上方 E0 對應走；失敗就維持原畫面，焦點回到按鈕 | `sender.entry.error.network.*` |
+| 主持人頁的請求連不上（v1 只有 H1 建立測試：`POST /session` 或接著的 `POST /checked`） | 主持人 | 建立按鈕上方一則 `.alert[data-tone="warning"]`、`role="alert"`，裡面放 `.btn--secondary` `common.retry`。只重送失敗的那個請求：`POST /session` 成功、`POST /checked` 失敗時，只重送 `POST /checked`，不會多建立一個測試 | `host.session.network.*` |
+
+**舊連結頁（靜態，B2）**：`view.html#room=…` 等舊流程的路徑，改成一頁靜態說明 `legacy.*`（§5.15）。
+- 讀者可能是受測者，也可能是拿著舊觀看連結的管理者，頁面分不出來。所以主文寫給受測者，最後一行 `legacy.host` 加上連到 `/host` 的 `legacy.host.link`，給管理者看（PM 2026-12-17 核准）。
+- 版面同 E0：品牌列、h1、說明，沒有按鈕。
+- 純靜態：不載入 JS、不讀網址 `#` 後面的內容、不發任何對外請求。分頁標題用 `title.legacy`。
+- 中英文上下並列：`<html lang="zh-Hant-TW">`，英文區塊加 `lang="en"`，中間一條分隔線。
+- 新格式的連結（`/#s=…`）失效時仍走 E0，不進這一頁。
 
 ---
 
@@ -729,13 +801,14 @@ python3 -I docs/design/tools/copy-export.py --check  # 只檢查 JSON 是否和 
 |---|---|---|
 | `common.brand` | 畫面去識別化 | Screen De-identification |
 | `common.badge` | 試用版 | Preview |
-| `common.banner.sender` | 試用版：遮蔽尚未通過正式隱私驗收，可能會漏遮。請使用測試帳號或假資料，不要顯示真實的餘額或證件號碼。 | Preview build: masking has not passed formal privacy validation and may miss items. Please use test accounts or dummy data. |
-| `common.banner.host` | 試用版：遮蔽尚未通過正式隱私驗收，只支援已驗證的產品類型。每次測試前都要先用假資料檢查。 | Preview build: masking has not passed formal privacy validation and only verified product types are supported. Check with dummy data before every session. |
+| `common.banner.sender` | 試用版：遮蔽尚未通過正式隱私驗收，可能會漏遮。請使用測試帳號或假資料，不要顯示真實的餘額或證件號碼。 | Preview build: masking has not passed formal privacy validation and may miss items. Please use test accounts or dummy data, and don't show real balances or ID numbers. |
+| `common.banner.host` | 試用版：遮蔽尚未通過正式隱私驗收。正式測試前，請先建立一次練習用的測試，用假資料試跑。 | Preview build: masking has not passed formal privacy validation. Before a real session, set up a practice session and do a dry run with dummy data. |
 | `common.banner.viewer` | 試用版：遮蔽尚未通過正式隱私驗收，可能會漏遮。請勿截圖、錄影或轉傳畫面。 | Preview build: masking has not passed formal privacy validation. Do not capture, record or forward the screen. |
 | `common.steps.1` | 了解處理方式 | How it works |
 | `common.steps.2` | 環境檢查 | System check |
 | `common.steps.3` | 選擇螢幕 | Choose screen |
 | `common.steps.4` | 分享 | Share |
+| `common.retry` | 再試一次 | Try again |
 
 ### 5.2 分頁標題 `title.*`
 
@@ -749,9 +822,12 @@ python3 -I docs/design/tools/copy-export.py --check  # 只檢查 JSON 是否和 
 | `title.host.domain` | 選擇產品類型・畫面去識別化 | Product type · Screen De-identification |
 | `title.host.check` | 測試前檢查・畫面去識別化 | Pre-test check · Screen De-identification |
 | `title.host.invite` | 邀請受測者・畫面去識別化 | Invite participant · Screen De-identification |
+| `title.host.create` | 建立測試・畫面去識別化 | Set up a session · Screen De-identification |
 | `title.viewer.waiting` | 等待分享・畫面去識別化 | Waiting · Screen De-identification |
 | `title.viewer.live` | ● 觀看中・畫面去識別化 | ● Watching · Screen De-identification |
 | `title.viewer.ended` | 分享已結束・畫面去識別化 | Session ended · Screen De-identification |
+| `title.viewer.replaced` | 已在另一個分頁開啟・畫面去識別化 | Open in another tab · Screen De-identification |
+| `title.legacy` | 連結已失效・畫面去識別化 | Link expired · Screen De-identification |
 
 ### 5.3 S1 隱私揭露 `sender.disclosure.*`
 
@@ -772,9 +848,9 @@ python3 -I docs/design/tools/copy-export.py --check  # 只檢查 JSON 是否和 
 | `.promise.2.title` | 只送出已完成遮蔽的畫面 | Only masked frames are sent |
 | `.promise.2.text` | 每一張畫面都要先通過遮蔽檢查才會送出。來不及處理的畫面直接捨棄，不會送出。 | Every frame must pass the masking check before it is sent. Frames that can't be processed in time are discarded, not sent. |
 | `.promise.3.title` | 會被遮蔽的內容 | What gets masked |
-| `.promise.3.text` | 個人資料欄位（例如姓名、身分證字號、電話、Email、地址）、帳號與密碼欄、帳戶餘額，以及通知的訊息內容（保留 App 圖示）。 | Personal-data fields (name, ID number, phone, email, address), account and password fields, account balances, and notification text (app icons stay visible). |
+| `.promise.3.text` | 輸入欄位裡填的內容（例如帳號、密碼、姓名、地址、生日、銀行帳號）；畫面上任何地方的 Email 和電話號碼（公司的客服電話、專線、總機，以及 service@ 這類公司共用信箱除外），以及身分證字號、信用卡號和驗證碼；個人資料頁的姓名、電話和 Email；網路銀行、信用卡、電子錢包和帳單頁面上的帳戶餘額、交易金額、消費紀錄、帳號、卡號、電話和 Email；購物網站購物車、結帳頁和訂單紀錄裡的金額；通訊 App 聊天列表的訊息預覽；跳出的通知，連同 App 圖示。網址列或分頁標題裡如果有會遮的 Email、電話號碼這類資料，那一段會整段遮住。 | Anything entered in input fields (such as account names, passwords, names, addresses, birthdays and bank account numbers); email addresses and phone numbers anywhere on screen (except companies' customer-service lines, hotlines and switchboards, and shared company mailboxes such as service@), as well as ID numbers, credit card numbers and verification codes; the name, phone number and email address on profile pages; balances, transaction amounts, transaction history, account and card numbers, phone numbers and email addresses on online banking, credit card, e-wallet and billing pages; amounts in shopping sites' carts, checkout pages and order history; message previews in messaging apps' chat lists; and pop-up notifications, including the app icon. If the address bar or a tab title contains an email address, phone number or similar item that would be masked, that whole entry is masked. |
 | `.promise.4.title` | 管理者看得到的內容 | What the facilitator can see |
-| `.promise.4.text` | 你的操作、一般頁面內容和一般金額（例如商品價格）不會被遮蔽，這樣管理者才能引導測試。 | Your actions, general page content and ordinary amounts (e.g. prices) stay visible so the facilitator can guide the session. |
+| `.promise.4.text` | 只有上一項列出的內容會被遮蔽。其他內容管理者都看得到，才能引導測試，例如你的操作、一般文字、圖片、商品頁上的價格、公司的客服電話和共用信箱、網址列和分頁標題。 | Only the items above are masked. The facilitator can see everything else so they can guide the session, such as your actions, ordinary text, images, prices on product pages, companies' customer-service numbers and shared mailboxes, the address bar and tab titles. |
 | `.promise.5.title` | 不錄影，隨時可以停止 | No recording, stop any time |
 | `.promise.5.text` | 試用版不提供錄影。按「停止分享」或瀏覽器的「停止共用」，分享就會立即結束。 | This preview does not record. Press "Stop sharing" or the browser's own stop button to end immediately. |
 | `.limits.title` | 試用版的限制 | Preview limitations |
@@ -852,12 +928,7 @@ python3 -I docs/design/tools/copy-export.py --check  # 只檢查 JSON 是否和 
 | key | 繁中 | English |
 |---|---|---|
 | `.title` | 選擇要分享的螢幕 | Choose the screen to share |
-| `.step1.title` | 1. 把這個連結傳給管理者 | 1. Send this link to the facilitator |
-| `.step1.note` | 這個連結只能用在這次分享，分享結束後就會失效。 | This link works for this session only and expires when sharing ends. |
-| `.copy` | 複製連結 | Copy link |
-| `.copied` | 已複製 | Copied |
-| `.copied.announce` | 已複製邀請連結 | Invite link copied |
-| `.step2.title` | 2. 選擇「整個螢幕」 | 2. Choose "Entire screen" |
+| `.step2.title` | 選擇「整個螢幕」 | Choose "Entire screen" |
 | `.step2.text` | 按下按鈕後，瀏覽器會請你選擇要分享的內容。請選「整個螢幕」，不要選單一視窗或分頁，這樣跳出的通知才會一起被遮蔽。如果你有多個螢幕，請選這個瀏覽器視窗所在的那一個。不需要分享音訊。 | Your browser will ask what to share. Choose "Entire screen", not a window or tab, so pop-up notifications are masked too. If you have several screens, pick the one this browser window is on. Audio is not needed. |
 | `.cta` | 選擇螢幕 | Choose screen |
 | `.error.cancelled` | 你取消了選擇。準備好之後，再按一次「選擇螢幕」。 | You cancelled. Press "Choose screen" when you're ready. |
@@ -988,15 +1059,17 @@ python3 -I docs/design/tools/copy-export.py --check  # 只檢查 JSON 是否和 
 | `.preparing.body` | 第一次處理整個螢幕需要一點時間，最多約 15 秒。準備完成前不會送出任何畫面，完成後畫面會自動出現。 | Processing the whole screen the first time takes a moment, up to about 15 seconds. Nothing is sent until it's ready; the screen then appears automatically. |
 | `.guide.title` | 觀看須知 | Before you watch |
 | `.guide.1` | 你看到的是受測者電腦上已經遮蔽過的畫面，原始畫面不會傳到你這裡。 | You see a view that was masked on the participant's computer; the original screen never reaches you. |
-| `.guide.2` | 灰色方塊是遮罩，蓋住了個人資料欄位、帳號密碼、餘額與通知內容。 | Grey blocks are masks covering personal fields, credentials, balances and notification text. |
+| `.guide.2` | 灰色方塊是遮罩，蓋住了：輸入欄位的內容；Email 和電話號碼（公司的客服電話、專線、總機，以及 service@ 這類公司共用信箱除外）；身分證字號、信用卡號和驗證碼；個人資料頁的姓名、電話和 Email；網路銀行、信用卡、電子錢包和帳單頁面上的帳戶餘額、交易金額、消費紀錄、帳號、卡號、電話和 Email；購物車、結帳頁和訂單紀錄裡的金額；聊天列表的預覽；跳出的通知，連同 App 圖示。商品頁上的價格和圖片不會遮。 | Grey blocks are masks covering: input-field contents; email addresses and phone numbers (except companies' customer-service lines, hotlines and switchboards, and shared company mailboxes such as service@); ID numbers, credit card numbers and verification codes; the name, phone and email on profile pages; balances, transaction amounts, transaction history, account and card numbers, phones and emails on online banking, credit card, e-wallet and billing pages; amounts in shopping carts, checkout pages and order history; chat-list previews; and pop-up notifications, including the app icon. Prices on product pages and images aren't masked. |
 | `.guide.3` | 畫面大約比受測者的操作晚 1–2 秒。受測者捲動或換頁時，畫面可能暫停更新，這是為了不送出沒遮好的畫面；這時畫面會變暗，並標示「畫面暫停更新」。 | The view runs about 1–2 seconds behind. While the participant scrolls or switches pages, updates may pause so unmasked frames are never sent; the view then dims and shows "Paused". |
 | `.guide.4` | 請勿截圖、錄影或轉傳畫面。 | Please don't capture, record or forward the screen. |
-| `.guide.5` | 為了不漏遮，可能會多遮一些不是個資的編號或金額。需要看清楚的內容，請在測試後用假資料重現。 | To avoid misses, some IDs or amounts that aren't personal may be masked too. If you need to see them, recreate them with dummy data after the session. |
+| `.guide.5` | 為了不漏遮，可能會多遮一些不是個資的數字，例如沒標明是客服或專線的公司電話、看起來像證件或卡號的編號，或是商品頁上的價格。需要看清楚的內容，請在測試後用假資料重現。 | To avoid misses, some numbers that aren't personal may be masked too, such as company phone numbers not labelled as customer service or a hotline, numbers that look like ID or card numbers, or prices on product pages. If you need to see them, recreate them with dummy data after the session. |
+| `.guide.6` | 測試結束前，請不要重新整理或關閉這個分頁，否則就要重新建立測試和連結；分享中這樣做，受測者那邊也會停止分享。 | Until the session ends, don't reload or close this tab, or you'll need a new session and link. Doing this during sharing also stops the participant's sharing. |
 | `.meta.domain` | 產品類型：{domain} | Product type: {domain} |
 | `.live.badge` | 已遮蔽畫面 · 約延遲 1–2 秒 | Masked view · ~1–2 s delay |
 | `.live.status` | 觀看中 | Watching |
 | `.live.announce` | 已開始觀看受測者的遮蔽後畫面 | Now viewing the participant's masked screen |
 | `.live.elapsed` | 已觀看 {elapsed} | Watched {elapsed} |
+| `.live.leaveNote` | 重新整理或關閉這個分頁，測試會立刻結束，要繼續就得重新建立測試和連結。 | Reloading or closing this tab ends the session right away; to continue, you'd need a new session and link. |
 | `.stale.badge` | 畫面暫停更新 · {seconds} 秒前 | Paused · updated {seconds}s ago |
 | `.stale.status` | 畫面延遲中 | View delayed |
 | `.stale.title` | 畫面更新延遲 | Screen updates delayed |
@@ -1006,10 +1079,11 @@ python3 -I docs/design/tools/copy-export.py --check  # 只檢查 JSON 是否和 
 | `.degraded.notice` | 受測者電腦的語意判斷模型沒有啟動，畫面會比平常遮得多。 | The context model isn't running on the participant's computer, so more of the screen is masked than usual. |
 | `.ended.title` | 受測者已結束分享 | The participant ended sharing |
 | `.ended.body` | 本次分享已正常結束，畫面已移除。 | This session ended normally and the view has been removed. |
+| `.ended.newTest` | 建立新的測試 | Set up a new session |
 | `.ended.timeLimit.title` | 已達 3 小時上限，分享已結束 | The 3-hour limit was reached and sharing has ended |
-| `.ended.timeLimit.body` | 畫面已移除。需要繼續測試的話，請建立新的測試，並重新做測試前檢查。 | The view has been removed. To keep testing, set up a new session and run the pre-test check again. |
+| `.ended.timeLimit.body` | 畫面已移除。需要繼續測試的話，請建立新的測試，再把新的連結傳給受測者。 | The view has been removed. To keep testing, set up a new session and send the participant the new link. |
 | `.expiry.title` | 這次分享將在 {time} 自動結束 | This session will end automatically at {time} |
-| `.expiry.body` | 每次分享最長 3 小時，到期會自動結束，不能延長。需要繼續測試的話，請在結束後建立新的測試，重新做測試前檢查，再把新的連結傳給受測者。 | Each session lasts up to 3 hours and ends automatically; it can't be extended. To keep testing, set up a new session afterwards, run the pre-test check again and send the participant a new link. |
+| `.expiry.body` | 每次分享最長 3 小時，到期會自動結束，不能延長。需要繼續測試的話，請在結束後建立新的測試，再把新的連結傳給受測者。 | Each session lasts up to 3 hours and ends automatically; it can't be extended. To keep testing, set up a new session afterwards and send the participant the new link. |
 | `.terminated.title` | 分享因隱私處理異常而結束 | Sharing ended due to a privacy-processing error |
 | `.terminated.body` | 受測者電腦上的遮蔽處理無法安全完成，系統已自動停止分享並移除畫面。 | Masking on the participant's computer couldn't complete safely, so sharing was stopped and the view removed. |
 | `.terminated.next` | 這個頁面不會自動重新連線。如需繼續，請受測者重新完成環境檢查後，開始新的分享。 | This page won't reconnect automatically. To continue, the participant must rerun the system check and start a new session. |
@@ -1019,13 +1093,12 @@ python3 -I docs/design/tools/copy-export.py --check  # 只檢查 JSON 是否和 
 | `.terminated.performance.next` | 這個頁面不會自動重新連線。可以請受測者關閉其他耗用效能的程式，重新完成環境檢查後開始新的分享，或改用另一台電腦。 | This page won't reconnect automatically. Ask the participant to close other heavy apps, rerun the system check and start a new session, or use another computer. |
 | `.lost.title` | 連線中斷，畫面已移除 | Connection lost; view removed |
 | `.lost.body` | 與受測者的連線中斷。為了安全，系統不會自動重新連線，也不會保留最後一個畫面。 | The connection to the participant dropped. For safety, it won't reconnect or keep the last frame. |
+| `.replaced.title` | 這個測試已在另一個分頁開啟 | This session is open in another tab |
+| `.replaced.body` | 這個分頁已不再顯示畫面，之後請改用另一個分頁。 | This tab no longer shows the view. Please use the other tab from now on. |
 | `.recording.none` | 本次未啟用錄影 | Recording was not enabled for this session |
 | `.recording.destroying` | 本次錄影已作廢，正在銷毀 | This recording has been voided and is being destroyed |
 | `.recording.destroyed` | 本次錄影已銷毀 | This recording has been destroyed |
 | `.recording.pending` | 銷毀尚未完成：所有存取已封鎖，系統會持續重試 | Destruction pending: all access is blocked and the system keeps retrying |
-| `.error.invalidLink` | 這個連結無效。請向受測者確認連結是否完整。 | This link is invalid. Check with the participant that it's complete. |
-| `.error.notFound` | 這個分享已結束或不存在。 | This session has ended or doesn't exist. |
-| `.error.occupied` | 這個分享已經有人在觀看。 | Someone is already watching this session. |
 | `.error.browser` | 這個瀏覽器無法觀看。請改用最新版的 Chrome、Edge、Safari 或 Firefox。 | This browser can't play the session. Use the latest Chrome, Edge, Safari or Firefox. |
 | `.error.network` | 無法連線到服務，請稍後再試。 | Can't reach the service. Please try again later. |
 
@@ -1059,9 +1132,19 @@ H1–H3（§4A）。文案裡稱主持人為「你」，稱受測者為「受測
 
 | key | 繁中 | English |
 |---|---|---|
-| `.steps.1` | 選擇產品類型 | Product type |
-| `.steps.2` | 測試前檢查 | Pre-test check |
+| `.steps.1` | 建立測試 | Set up session |
+| `.steps.2` | 邀請受測者 | Invite participant |
 | `.steps.3` | 邀請受測者 | Invite participant |
+| `.create.title` | 建立測試 | Set up a session |
+| `.create.lead` | 每次測試會產生一個受測者連結，只能給一位受測者分享一次。 | Each session creates one participant link, which one participant can use to share once. |
+| `.create.cta` | 建立測試 | Set up session |
+| `.dryRun.title` | 正式測試前，先用一次練習測試自己試跑 | Before a real session, do a practice run yourself |
+| `.dryRun.when` | 什麼時候要試跑：第一次測試某個產品、產品版本或要測的畫面有變動時，以及每個測試日開始時。不需要每位受測者前都試跑。 | When to do one: the first time you test a product, whenever the product version or the screens to test change, and at the start of each test day. You don't need one before every participant. |
+| `.dryRun.1` | 建立一次練習用的測試，用另一個視窗或另一台裝置，自己打開受測者連結。 | Set up a practice session and open its participant link yourself, in another window or on another device. |
+| `.dryRun.2` | 用假資料分享要測試的產品，走過這次會用到的畫面，例如註冊或登入表單、個人資料頁，可以的話也跳出一則通知。 | Share the product using dummy data and go through the screens this test will use, such as sign-up or login forms, the profile page and, if possible, a notification. |
+| `.dryRun.3` | 在觀看頁確認：輸入欄位、個人資料頁的姓名和電話、個人的 Email 和手機號碼、角落的通知都有遮住；產品的圖片和介面沒有被遮。 | In the viewer, check that input fields, the profile name and phone, personal emails and mobile numbers, and corner notifications are masked, and product images and UI are not. |
+| `.dryRun.4` | 結束練習，再建立一次新的測試，把新的連結傳給受測者。 | End the practice, then set up a new session and send the participant the new link. |
+| `.dryRun.stop` | 有該遮卻沒遮的地方，就不要進行測試，並告訴專案團隊是哪一類畫面（不要附上真實資料）。 | If anything that should be masked isn't, don't run the test, and tell the project team what kind of screen it was (without real data). |
 | `.domain.title` | 這次要測試哪一類產品？ | What kind of product are you testing? |
 | `.domain.lead` | 遮蔽準不準，和產品類型有關：每一類產品都有自己特有的編號格式。只有驗證過的類型才能開始測試。 | How well masking works depends on the product type: each type has its own ID formats. Only verified types can be tested. |
 | `.domain.group.supported` | 已驗證 | Verified |
@@ -1133,31 +1216,50 @@ H1–H3（§4A）。文案裡稱主持人為「你」，稱受測者為「受測
 | `.check.confirm.cta` | 完成檢查，建立受測者連結 | Finish and create participant link |
 | `.check.confirm.back` | 回去繼續檢查 | Back to the check |
 | `.check.confirm.cleared` | 檢查用的畫面已從這個分頁清除。 | The check screens have been cleared from this tab. |
-| `.invite.title` | 把連結傳給受測者 | Send this link to the participant |
-| `.invite.lead` | 受測者打開連結後，會先看到隱私說明和本次的產品類型，完成環境檢查後才開始分享。 | When the participant opens the link, they'll see the privacy explanation and this session's product type, then run the system check before sharing starts. |
+| `.invite.title` | 受測者連結已建立 | Participant link ready |
+| `.invite.lead` | 受測者打開連結後，會先看到隱私說明，完成環境檢查後才開始分享。 | When the participant opens the link, they'll see the privacy explanation, then run the system check before sharing starts. |
 | `.invite.copy` | 複製連結 | Copy link |
 | `.invite.copied` | 已複製 | Copied |
-| `.invite.note` | 這個連結只給一位受測者，用在這次測試。連結裡只有工作階段代碼和產品類型，沒有任何畫面內容。 | This link is for one participant and this session only. It contains only a session code and the product type, no screen content. |
-| `.invite.recheck` | 下一位受測者需要新的連結，也要重新做一次測試前檢查。 | The next participant needs a new link and a new pre-test check. |
+| `.invite.note` | 這個連結只能給一位受測者分享一次。連結裡沒有任何畫面內容或個人資料。 | This link lets one participant share once. It contains no screen content or personal data. |
+| `.invite.dryRun` | 如果這次是練習，請自己打開這個連結試跑，不要傳給受測者；試跑完再建立新的測試。 | If this is a practice session, open the link yourself for the dry run instead of sending it, then set up a new session afterwards. |
+| `.invite.recheck` | 下一位受測者要用新的連結，請再建立一次測試。今天已經試跑過、產品和畫面也沒變的話，不用再試跑。 | The next participant needs a new link, so set up another session. If you've already done a dry run today and the product and screens haven't changed, there's no need to repeat it. |
 | `.invite.cta` | 前往觀看頁，等待受測者 | Go to the viewer and wait for the participant |
+| `.leaveNote` | 重新整理或關閉這個分頁，就要重新建立測試，再把新的連結傳給受測者。 | If you reload or close this tab, you'll need to set up a new session and send the participant a new link. |
 | `.session.restored` | 已回到原本的測試。 | Back in your session. |
 | `.session.rebuilt.title` | 之前的測試已失效，已改為建立新的測試 | Your previous session has ended, so a new one is being set up |
 | `.session.rebuilt.body` | 之前的測試已經到期或用過，重新整理後無法回到原本的測試，之前傳給受測者的連結也已經失效。請重新選擇產品類型、完成測試前檢查，再把新的連結傳給受測者。 | Your previous session expired or was already used, so it couldn't be restored after the reload, and the link you sent the participant no longer works. Choose the product type again, run the pre-test check and send the participant the new link. |
+| `.session.network.title` | 連不上服務 | Can't reach the service |
+| `.session.network.body` | 請確認網路連線後再試一次。重試不會重複建立測試。 | Check your connection and try again. Retrying won't create a duplicate session. |
 
 ### 5.14 受測者頁的連結檢查 `sender.entry.*`
 
-E0（§4A.4）。只顯示說明，不提供按鈕。
+E0（§4A.4）。只顯示說明，不提供按鈕。唯一的例外是連不上服務時的「再試一次」（`common.retry`，§4A.8）：那不是安全關卡。
 
 | key | 繁中 | English |
 |---|---|---|
 | `.error.noSession.title` | 請使用管理者提供的連結 | Please use the link from the facilitator |
 | `.error.noSession.body` | 這個頁面要從管理者傳給你的連結開啟。請向管理者索取連結。 | This page must be opened from the link the facilitator sent you. Please ask them for it. |
 | `.error.notReady.title` | 這個連結還不能使用 | This link isn't ready yet |
-| `.error.notReady.body` | 管理者還沒完成測試前檢查，或這類產品目前還不支援。請聯絡管理者。 | The facilitator hasn't finished the pre-test check, or this product type isn't supported yet. Please contact the facilitator. |
+| `.error.notReady.body` | 這個連結還沒有設定完成。請聯絡管理者。 | This link hasn't been fully set up yet. Please contact the facilitator. |
 | `.error.expired.title` | 這個連結已失效 | This link has expired |
 | `.error.expired.body` | 每個連結只能用在一次測試。請向管理者索取新的連結。 | Each link works for one session only. Please ask the facilitator for a new one. |
 | `.error.versionChanged.title` | 需要重新檢查 | A new check is needed |
 | `.error.versionChanged.body` | 遮蔽程式在管理者檢查之後更新過了。請管理者重新做一次測試前檢查，再傳新的連結給你。 | The masking engine was updated after the facilitator's check. Please ask them to run the pre-test check again and send you a new link. |
+| `.error.network.title` | 無法確認這個連結 | Can't check this link |
+| `.error.network.body` | 目前連不上服務，所以還無法確認這個連結能不能用。請確認網路連線後再試一次。 | The service can't be reached right now, so this link can't be checked yet. Check your connection and try again. |
+
+### 5.15 舊連結頁 `legacy.*`
+
+靜態頁（§4A.8「舊連結頁」）。中英文上下並列；`legacy.host.link` 是 `legacy.host` 下一行的獨立連結，連到 `/host`。`legacy.title` 和 `sender.entry.error.expired.title` 文字相同，要一起改。
+
+| key | 繁中 | English |
+|---|---|---|
+| `.title` | 這個連結已失效 | This link has expired |
+| `.body` | 這是舊的連結，已經停止使用。每個連結只能用在一次測試。 | This is an old link and no longer works. Each link works for one session only. |
+| `.action` | 請向管理者索取這次測試的新連結。 | Please ask the facilitator for a new link for this session. |
+| `.safe` | 打開這個頁面不會分享你的畫面。 | Opening this page doesn't share your screen. |
+| `.host` | 如果你是管理者，請建立新的測試，再把新的連結傳給受測者。 | If you're the facilitator, set up a new session and send the participant the new link. |
+| `.host.link` | 建立新的測試 | Set up a new session |
 
 ---
 
@@ -1258,7 +1360,7 @@ E0（§4A.4）。只顯示說明，不提供按鈕。
 | 1 | 試用版橫幅「請使用測試帳號或假資料」 | 保留，直到正式隱私驗收通過才移除 | §2.1、`common.banner.*` |
 | 2 | 瀏覽器「停止共用」（track ended） | 網頁版視為 `user_stop`：受測者端顯示「已停止分享」，管理者端顯示正常結束。桌面版 OS 權限撤回仍屬重大故障。 | S6 `sender.stopped.lead.browser`、管理者 `ended` |
 | 3 | 管理者中途離開（`peer-left`） | 受測者端立即結束分享，不等待、不重連；再分享要重新自檢並產生新連結 | S6 `sender.stopped.lead.peerLeft` |
-| 4 | 房間規則 | 一個連結只允許一位觀看者，每次分享都產生新連結 | `sender.select.step1.note`、`viewer.error.occupied` |
+| 4 | 房間規則 | 一個測試只給一位受測者和一個觀看分頁，每次測試都產生新連結。v1 沒有重新整理恢復：測試結束前重新整理或關閉主持人頁，就要重新建立測試和連結（恢復和另一個分頁的處理在 v1.1；B2，PM 2026-12-17） | `host.invite.note`、`host.leaveNote`、`viewer.live.leaveNote` |
 | 5 | 放行狀態門檻（暫定） | normal p95 ≤ 1000 ms；slow > 1000 ms；critical > 1300 ms 或連續拒絕 ≥ 10 幀；終止：deadline 1500 ms、連續拒絕 30 幀或 fatal | S5 放行狀態表 |
 | 6 | 文案格式 | 設計師提供 `apps/web/src/copy/zh-TW.json`、`en.json` | §5 |
 | 7 | 螢幕規格（ADR-004） | 以「分析時字形不小於 1080p、100% 基準」判定（`s × dpr ≥ 1.0`），不寫死解析度；Retina Mac、4K 200% 支援；2560×1440 100%、4K 150%、多螢幕擋下；一律不做降解析度。補充 A：頁面縮放必須是 100%（±3%），無法可靠判斷也擋下；分享中縮放或 dpr 改變就重新判定，不符合即終止。執行期最低字高檢查列為待驗證。 | S3 結果處理、S5 縮放監測、`sender.select.error.pageZoom.*`、`.display.*`、`.multiDisplay.*`、`sender.terminated.*.displayChanged` |

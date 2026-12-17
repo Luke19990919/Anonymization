@@ -8,7 +8,13 @@ import type { StaleView } from '../shared/stale';
 
 export type StageState = 'waiting' | 'live' | 'stale' | 'ended' | 'terminated' | 'lost';
 export type EndKind = 'privacy_failure' | 'performance_insufficient' | 'user_stop' | 'lost';
-export type ErrorKind = 'invalidLink' | 'occupied' | 'browser' | 'network';
+/**
+ * 舊的 view.html#room= 流程在 B1 之下已不能用（{room} 請求回 400）；step 3 改成靜態舊連結頁（legacy.*）。
+ * 在那之前：連結讀不出 → legacyLink（顯示 legacy.title）；occupied 在 v2 沒有了（第二個觀看者是 4000 取代），併入 network。
+ */
+export const ERROR_KINDS = ['legacyLink', 'browser', 'network'] as const;
+export type ErrorKind = (typeof ERROR_KINDS)[number];
+export const errorKey = (kind: ErrorKind): string => (kind === 'legacyLink' ? 'legacy.title' : `viewer.error.${kind}`);
 
 export type StageView = {
   stage: HTMLElement;
@@ -168,7 +174,7 @@ export function showError(view: StageView, kind: ErrorKind): void {
   removeVideo(view.stage);
   view.stage.dataset.state = 'waiting';
   view.spinner.hidden = true;
-  view.overlayTitle.textContent = t(`viewer.error.${kind}`);
+  view.overlayTitle.textContent = t(errorKey(kind));
   view.result.replaceChildren();
 }
 

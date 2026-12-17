@@ -1094,9 +1094,9 @@ main > .steps:not([hidden]) ~ .screen {
 
 /* ===================== Stage（管理者觀看區） ===================== */
 /*
- * data-state: waiting | live | stale | ended | terminated | lost
+ * data-state: waiting | live | stale | ended | terminated | lost | replaced
  * stale：畫面更新延遲（ADR-011 §3），video 保留但壓暗、徽章改成警示，見 ui-spec §4。
- * terminated / lost：前端會從 DOM 移除 video.stage__video；
+ * terminated / lost / replaced：前端會從 DOM 移除 video.stage__video；
  * 下方 CSS 隱藏規則只是第二道保險，不可取代移除。
  */
 .stage {

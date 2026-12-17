@@ -43,8 +43,24 @@
         <li class="steps__item" data-copy="common.steps.4" data-copy-en="none"></li>
       </ol>
 
+      <!-- E0 連結檢查（B2；ui-spec §4A.8）：只看伺服器狀態，通過才顯示 S1。只有 network 有「再試一次」 -->
+      <section class="screen" data-screen="entry" aria-labelledby="e0-title" hidden>
+        <header class="screen__header">
+          <h1 class="screen__title" id="e0-title" tabindex="-1"></h1>
+        </header>
+        <div class="screen__body stack">
+          <div class="alert" data-tone="warning" role="alert">
+            <svg class="icon" aria-hidden="true"><use href="#i-alert" /></svg>
+            <p class="alert__body" id="e0-body"></p>
+          </div>
+        </div>
+        <div class="screen__actions">
+          <button class="btn btn--secondary" type="button" id="btn-entry-retry" data-copy="common.retry" data-copy-en="inline" hidden></button>
+        </div>
+      </section>
+
       <!-- S1 隱私揭露 -->
-      <section class="screen" data-screen="disclosure" aria-labelledby="s1-title">
+      <section class="screen" data-screen="disclosure" aria-labelledby="s1-title" hidden>
         <header class="screen__header">
           <h1 class="screen__title" id="s1-title" tabindex="-1" data-copy="sender.disclosure.title"></h1>
           <p class="screen__lead" data-copy="sender.disclosure.lead"></p>
@@ -144,15 +160,6 @@
         </header>
         <div class="screen__body stack">
           <div class="card">
-            <h2 class="card__title" data-copy="sender.select.step1.title"></h2>
-            <div class="copyfield">
-              <input class="copyfield__input" id="room-link" readonly data-copy-aria="a11y.inviteLink" />
-              <button class="btn btn--secondary copyfield__btn" type="button" id="btn-copy" data-copy="sender.select.copy" data-copy-en="none"></button>
-            </div>
-            <p class="fine-print" data-copy="sender.select.step1.note"></p>
-            <p class="visually-hidden" role="status" id="copy-announce"></p>
-          </div>
-          <div class="card">
             <h2 class="card__title" data-copy="sender.select.step2.title"></h2>
             <p class="muted" data-copy="sender.select.step2.text" data-copy-en="none"></p>
             <div id="select-alert-slot"></div>
@@ -175,9 +182,6 @@
             <li class="checklist__item" data-check="viewer" data-state="pending"><span class="checklist__label" data-copy="sender.preparing.viewer" data-copy-en="none"></span><span class="checklist__detail"></span></li>
             <li class="checklist__item" data-check="connect" data-state="pending"><span class="checklist__label" data-copy="sender.preparing.connect" data-copy-en="none"></span><span class="checklist__detail"></span></li>
           </ul>
-          <div class="copyfield">
-            <input class="copyfield__input" id="room-link-2" readonly data-copy-aria="a11y.inviteLink" />
-          </div>
           <div class="alert" data-tone="info" id="viewer-timeout" hidden>
             <svg class="icon" aria-hidden="true"><use href="#i-info" /></svg>
             <p class="alert__body" data-copy="sender.preparing.error.viewerTimeout"></p>
