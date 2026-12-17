@@ -36,4 +36,6 @@
        - 每個工作階段 sender 最多 10 張、viewer 最多 20 張，超過回 429。
        - 工作階段變成 used 或到期時，撤銷它發出的所有憑證；撤銷失敗每 60 秒重試，最多 3 次。
      - 部署前（staging 現在跑的還是 B1 之前的 Worker），這個條件照舊。
+     - 撤銷重試 3 次都失敗時，Worker 會記一行 `{"event":"turn_revoke_gave_up","retries":3,"credentials":<張數>}`，不含任何 ID 或憑證內容。因為 §1 關閉了 observability，這行只出現在即時日誌（wrangler tail 或 dashboard 的 Live），不會儲存，也不能觸發告警。要告警得另外開 Workers Logs、Logpush 或 Tail Worker，這是另一個決定：Workers Logs 會存請求 URL（含 /session/<id>），和 §1 衝突。現階段的後備是 TURN 用量告警。
+       公開上線前要決定處理方式：Tail Worker 只轉送這一行（需要新的帳號資源）、Analytics Engine 的無 ID 計數告警（需要新的帳號資源），或者 DO 在放棄後每 30 分鐘再補撤銷一次，直到最後一張憑證的 TTL 到期（只改 room.ts，不需要新資源）。這是使用者的安全政策決定，列在 QA 的上線前清單。
   2. B1 開放給外部受測者之前，**如果使用者核准一把測試用的 TURN key 或 Access service token**，就做一次 25 分鐘的純中繼實測。600 秒如果不會斷，就改回短的 TTL，加上通話中換憑證的機制。沒有核准的話，照 Cloudflare 的建議維持長 TTL，搭配撤銷。
