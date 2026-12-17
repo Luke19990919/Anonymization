@@ -115,10 +115,11 @@ describe('雙標籤長框（rec 切成兩段）：整個框都要遮住', () => 
       const cands = candidatesOf([box]);
       expect(cands.some((c) => c.boxId === 'b')).toBe(true);
 
-      // 反向對照：span 保留時（止血前的行為），值所在的第一段沒被遮 → 這個測試抓得到外露
+      // 反向對照：span 保留時（止血前的行為），值所在的第一段沒被遮 → 這個測試抓得到外露。
+      // v8.1 規則（PM 12-17 凍結）對這些框直接整框遮、不給 span：那時沒有可對照的外露，改成直接要求整框被覆蓋。
       const before = planMasks([box], cands, 1, FRAME, { luma });
-      expect(cands.some((c) => c.span !== undefined)).toBe(true);
-      expect(rectCoveredByMasks(rectOf(segs[0]!), before)).toBe(false);
+      if (cands.some((c) => c.span !== undefined)) expect(rectCoveredByMasks(rectOf(segs[0]!), before)).toBe(false);
+      else for (const s of segs) expect(rectCoveredByMasks(rectOf(s), before)).toBe(true);
 
       // 止血：送進 planMasks 的候選都沒有 span → 整個 det 框（外擴、夾邊）都被覆蓋
       const stripped = stripSpans(cands);

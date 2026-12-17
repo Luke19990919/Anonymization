@@ -41,6 +41,10 @@ import {
   CARD_BACK_CODE_LABELS,
   HS_CODE_LABELS,
   STAFF_ID_LABELS,
+  V81_PII_LABELS,
+  V81_STAFF_ID_LABELS,
+  V81_BALANCE_LABELS,
+  ATTENDANCE_CUE_RE,
   CARD_UID_HEADER_EXACT,
   BADGE_COLUMN_HEADERS,
   UNIT_LABELS,
@@ -53,11 +57,13 @@ import {
   BILL_CODE_LABELS,
   VIN_LABELS,
   MEMBER_BARE_EXACT,
+  V81_PHONE_LABELS,
+  V81_PASSCODE_LABELS,
   type PiiField,
 } from './lexicon.js';
 import * as LEXICON from './lexicon.js';
 import { KEEP_REASONS, REASON_CODES } from './reasons.js';
-import { urlSensitive, standaloneUsername, urlOneTimeOnly, vinRunValue, vinRunLoose, vinStandalone, memberIdValue, withNormCache, NO_LABEL_RULES, unitShape, UNIT_STRONG_IN, UNIT_LEAD, pickupCodeValue, userToken, logUserAccount, gluedPieces, shortDigitsValue, isLabelOnlyWithH, compact, containsEmbeddedName, containsSecret, detectPattern, detectPatternWide, looksLikeAddress, looksLikeName, findTerm, PLATE_RE, fuzzyFindTerm, isNumericLike, lower, parseAmount, type AmountParse, type PatternHit } from './text.js';
+import { urlSensitive, standaloneUsername, commonWordNotName, urlOneTimeOnly, fourCharSingleSurname, vinRunValue, vinRunLoose, vinStandalone, memberIdValue, withNormCache, NO_LABEL_RULES, unitShape, UNIT_STRONG_IN, UNIT_LEAD, pickupCodeValue, userToken, logUserAccount, gluedPieces, shortDigitsValue, isLabelOnlyWithH, compact, containsEmbeddedName, containsSecret, detectPattern, detectPatternWide, looksLikeAddress, looksLikeName, sfFold, surnameNameShape, findTerm, PLATE_RE, fuzzyFindTerm, isNumericLike, lower, parseAmount, type AmountParse, type PatternHit, digitFix, foldTermChars } from './text.js';
 
 export type AmountSemantic = 'balance' | 'other_amount' | 'unknown';
 
@@ -103,6 +109,8 @@ type Info = {
   inline6: boolean;
   /** 第七輪：這個標籤只因第七輪新增的詞才成立（Y、S、Ac、Pc），記下是哪一類：值有額外限制，也不算填寫頁的個資欄位。 */
   label7: R7Kind | undefined;
+  /** v8.1 Lx：只因 V81_PII_LABELS 才是標籤。只用來找自己的值；對其他規則仍然不算標籤（isAnyLabel），所以既有的決定都不變（只加遮）。 */
+  lxOnly: boolean;
   /** 第七輪：同框「標籤 值」只因第七輪的標籤才成立。 */
   inline7: boolean;
   inlinePii: PiiField | undefined;
@@ -121,6 +129,9 @@ const PII_FIELD_CATEGORY: Record<PiiField, Category> = {
   address: 'personal_info',
   birthday: 'personal_info',
   pii_other: 'personal_info',
+  health_finding: 'personal_info',
+  health_narrative: 'personal_info',
+  body_measure: 'personal_info',
 };
 
 const PII_FIELD_REASON: Record<PiiField, string> = {
@@ -134,6 +145,9 @@ const PII_FIELD_REASON: Record<PiiField, string> = {
   address: REASON_CODES.LABEL_ADJ_ADDRESS,
   birthday: REASON_CODES.LABEL_ADJ_BIRTHDAY,
   pii_other: REASON_CODES.LABEL_ADJ_PII_OTHER,
+  health_finding: REASON_CODES.LABEL_ADJ_PII_OTHER,
+  health_narrative: REASON_CODES.LABEL_ADJ_PII_OTHER,
+  body_measure: REASON_CODES.LABEL_ADJ_PII_OTHER,
 };
 
 const PATTERN_CATEGORY: Record<PatternHit['kind'], Category> = {
@@ -183,7 +197,7 @@ function r7LabelKind(text: string): R7Kind | undefined {
   if (NO_LABEL_RULES.Y && short(PICKUP_CODE_LABELS)) return 'pickup';
   if (NO_LABEL_RULES.Pc && short(PAYMENT_CODE_LABELS)) return 'pay';
   if (NO_LABEL_RULES.Pc && short(BILL_CODE_LABELS)) return 'bill';
-  if (NO_LABEL_RULES.S && (short(SCHOOL_ID_LABELS) || short(STAFF_ID_LABELS))) return 'school';
+  if (NO_LABEL_RULES.S && (short(SCHOOL_ID_LABELS) || short(STAFF_ID_LABELS) || (NO_LABEL_RULES.Lx && short(V81_STAFF_ID_LABELS)))) return 'school';
   if (NO_LABEL_RULES.Cu && CARD_UID_HEADER_EXACT.includes(compact(text))) return 'carduid';
   // Ac：整框就是 Account／Login（Account balance、My account 不算）
   if (NO_LABEL_RULES.Ac && ACCOUNT_HEADER_EXACT.includes(compact(text))) return 'acct';
@@ -240,7 +254,14 @@ function r7Value(kind: R7Kind, text: string): boolean {
 }
 
 /** use6 = false：不看第六輪新增的標籤（K、I），用來判斷一個標籤是不是只因第六輪才成立。use7 = false：不看第七輪新增的標籤。 */
-function piiFieldOf(text: string, use6 = true, use7 = true): PiiField | undefined {
+/** v8.1 Lw：命中的 Lx 詞是英文時，整框（去掉結尾的冒號、星號）要剛好是那個詞；中文詞照舊。 */
+function lxLatinWhole(text: string, terms: readonly string[]): boolean {
+  const hit = findTerm(text, terms);
+  if (hit === undefined || !/^[a-z.\s]+$/i.test(String(hit))) return true;
+  const whole = compact(text.normalize('NFKC').replace(/[\s:：*＊]+$/, '').replace(/^[\s*＊]+/, ''));
+  return terms.some((t) => /^[a-z]+$/.test(t) && whole === t);
+}
+function piiFieldOf(text: string, use6 = true, use7 = true, useLx = true): PiiField | undefined {
   // 第五輪 N：發給個人的編號（停車證號、門禁卡號、Permit no.、Badge no.）→ account；放在最前面，避免「門禁卡號」先命中卡號
   // 第六輪 K：卡片背面末三碼的通用說法 → 密碼（放最前面：「卡片背面末三碼」不能先被當成卡號）
   if (use6 && NO_LABEL_RULES.K && findTerm(text, CARD_BACK_CODE_LABELS)) return 'password';
@@ -251,6 +272,15 @@ function piiFieldOf(text: string, use6 = true, use7 = true): PiiField | undefine
   // 第七輪：第六輪以前的標籤都沒命中時，才看第七輪新增的詞（不改變既有標籤的類別）
   const k7 = use7 ? r7LabelKind(text) : undefined;
   if (k7) return R7_FIELD[k7];
+  // v8.1 Lx：既有的詞表都沒命中時，才看 v8.1 核准的詞（不改變既有標籤的類別）
+  if (use7 && useLx && NO_LABEL_RULES.Lx) for (const [field, terms] of V81_PII_LABELS) if (findTerm(text, terms)) {
+    if (NO_LABEL_RULES.Lw && !lxLatinWhole(text, terms)) continue;
+    return field;
+  }
+  // v8.1 R-c：聯絡方式、連絡方式、聯繫方式 → 電話（和 Lx 一樣，useLx = false 時不算，所以只用來找自己的值）
+  if (use7 && useLx && NO_LABEL_RULES.Rc && findTerm(text, V81_PHONE_LABELS)) return 'phone';
+  // v8.1 Lp：通行碼、門禁密碼 → 密碼（和 Lx 一樣，useLx = false 時不算）
+  if (use7 && useLx && NO_LABEL_RULES.Lp && findTerm(text, V81_PASSCODE_LABELS)) return 'password';
   // R1：OCR 把標籤裡的字母讀成數字（Security c0de、M0bile、EmaiI、Pers0nal）時，換回字母再比一次
   const unconf = letterFix(text);
   if (unconf !== text) for (const [field, terms] of PII_LABELS) if (findTerm(unconf, terms)) return field;
@@ -282,11 +312,14 @@ function inlinePiiField(text: string, use6 = true, use7 = true): PiiField | unde
     const first = /^\S+/.exec(value.normalize('NFKC').trim())?.[0] ?? '';
     return k !== undefined && (r7Value(k, first) || r7Value(k, value));
   };
-  const m = /^\s*\*?\s*([^:]{1,20}?)\s*:\s*(.+)$/.exec(lower(text));
+  const l0 = lower(text);
+  // v8.1 Hv：第一個冒號是時刻（「行動電話 · 09:41」）就不是標籤的冒號，改走下面「沒有冒號」那條
+  const m = NO_LABEL_RULES.Hv && hvClockColon(l0, l0.indexOf(':')) ? null : /^\s*\*?\s*([^:]{1,20}?)\s*:\s*(.+)$/.exec(l0);
   if (m) {
     const value = (m[2] as string).trim();
     if (!value || isPlaceholder(value)) return undefined;
     const f = piiFieldOf(m[1] as string, use6, use7);
+    if (f && NO_LABEL_RULES.Hv && hvNotValue(f, value)) return undefined;
     return r7Ok(m[1] as string, /:\s*(.+)$/.exec(text.normalize('NFKC').replace(/[：﹕]/g, ':'))?.[1] ?? value, f) ? f : undefined;
   }
   // 沒有冒號：「Acct 5241337」「保單號碼 L514098279」「收款人 王小明」
@@ -297,6 +330,7 @@ function inlinePiiField(text: string, use6 = true, use7 = true): PiiField | unde
   const rest = (sp[2] as string).trim();
   const field = piiFieldOf(head, use6, use7);
   if (!field || isPlaceholder(rest)) return undefined;
+  if (NO_LABEL_RULES.Hv && hvNotValue(field, rest)) return undefined;
   if (field === 'name') return looksLikeName(rest) ? field : undefined;
   if (field === 'address') return looksLikeAddress(rest) ? field : undefined;
   if (!r7Ok(head, rest, field)) return undefined;
@@ -307,12 +341,27 @@ function inlinePiiField(text: string, use6 = true, use7 = true): PiiField | unde
 }
 
 /**
+ * v8.1 Na（核心審查 12-16 第 3 點）：NFKC 之後 index 能不能對回原文。每個 code point 單獨 NFKC 後 UTF-16 長度不變，
+ * 而且整串的 NFKC 等於逐字 NFKC 的串接（組合字元在字與字之間合成時不成立）。不成立就不給 span → 核心遮整框。
+ */
+export function nfkcAligned(text: string): boolean {
+  let cat = '';
+  for (const ch of text) {
+    const f = ch.normalize('NFKC');
+    if (f.length !== ch.length) return false;
+    cat += f;
+  }
+  return cat === text.normalize('NFKC');
+}
+
+/**
  * contracts v0.5：同框「標籤：值」中值的 UTF-16 範圍 [start, end)，讓核心只遮值。
  * 只在 NFKC 正規化不改變長度時產生（index 才能對回原文）；算不出來就不給 span，核心會遮整個框。
  */
 export function inlineValueSpan(text: string): TextSpan | undefined {
   const t = text.normalize('NFKC');
   if (t.length !== text.length) return undefined;
+  if (NO_LABEL_RULES.Na && !nfkcAligned(text)) return undefined;
   const end = t.trimEnd().length;
   const colon = /^\s*\*?\s*[^:]{1,20}?\s*:\s*/.exec(t);
   const sp = colon ?? /^\s*\S{1,12}?(?:\s+|(?<=[\u4e00-\u9fff])(?=[A-Za-z0-9*]))/.exec(t);
@@ -336,10 +385,12 @@ function buildInfo(b: TextBox): Info {
   const shortLabel = !placeholder && b.fontPx <= MAX_LABEL_FONT && c.length > 0 && c.length <= MAX_LABEL_LEN && !/\d{3,}/.test(c) && !pattern && !amount;
   const inlinePii = inlinePiiField(b.text);
   const piiLabel = shortLabel && !inlinePii ? piiFieldOf(b.text) : undefined;
+  // v8.1 Lx：只因 V81 詞才成立的標籤（lxOnly）不算表單標籤，也不算進個資填寫頁的欄位數（只加遮，不改變既有的判斷）
+  const lxOnly = piiLabel !== undefined && NO_LABEL_RULES.Lx && piiFieldOf(b.text, true, true, false) === undefined;
   const formLabel =
     shortLabel &&
     !inlinePii &&
-    (piiLabel !== undefined ||
+    ((piiLabel !== undefined && !lxOnly) ||
       findTerm(b.text, GENERIC_FORM_LABELS) !== undefined ||
       /[:]\s*$/.test(l) ||
       /^\s*\*/.test(l) ||
@@ -359,11 +410,411 @@ function buildInfo(b: TextBox): Info {
     kLabel: piiLabel === 'password' && NO_LABEL_RULES.K && piiFieldOf(b.text, false) !== 'password',
     inline6: inlinePii !== undefined && inlinePiiField(b.text, false) !== inlinePii,
     label7: piiLabel !== undefined && piiFieldOf(b.text, true, false) !== piiLabel ? r7LabelKind(b.text) : undefined,
+    lxOnly,
     inline7: inlinePii !== undefined && inlinePiiField(b.text, true, false) !== inlinePii,
     inlinePii,
     formLabel,
     placeholder,
   };
+}
+
+// ---------------- v8.1 R-d：同框任何位置的欄位標籤（PM 2026-12-16；核心規格 R-d-inline-label-anywhere.md） ----------------
+// 等價原則：同一框的「… L V …」，遮蔽的程度至少要和把 L、V 拆成相鄰兩框時一樣。只在 explain 的 3g 使用（判成 keep 的框 → mask），不改 Info。
+/** 標籤詞的比對鍵：小寫、去空白和標點、簡體／日文字形換成繁體。R-d 要求整個視窗「剛好是一個標籤詞」：「電話費」「Hotel」「手機殼」「Telegram」都不是。 */
+const rdKey = (s: string): string => foldTermChars(compact(s));
+// 快取依 Rh 分開（golden 在同一個程序裡切換旗標）
+const RD_TERMS = new Map<boolean, Set<string>>();
+function rdTermSet(): Set<string> {
+  const hit = RD_TERMS.get(NO_LABEL_RULES.Rh);
+  if (hit) return hit;
+  const all: string[] = [
+    ...CARD_BACK_CODE_LABELS, ...PERSON_ISSUED_LABELS, ...V33_PERSON_LABELS, ...PII_LABELS.flatMap(([, t]) => t),
+    ...PICKUP_CODE_LABELS, ...PAYMENT_CODE_LABELS, ...BILL_CODE_LABELS, ...SCHOOL_ID_LABELS, ...STAFF_ID_LABELS, ...V81_STAFF_ID_LABELS,
+    ...CARD_UID_HEADER_EXACT, ...ACCOUNT_HEADER_EXACT, ...VIN_LABELS, ...MEMBER_BARE_EXACT, ...V81_PII_LABELS.flatMap(([, t]) => t), ...V81_PHONE_LABELS, ...V81_PASSCODE_LABELS,
+    // Rh（PM 12-16 22:5x）：帳號名稱、使用者名稱這類帳號欄頭也是 R-d 的帳號標籤（「帳號名稱 mayling88」）
+    ...(NO_LABEL_RULES.Rh ? ACCOUNT_NAME_HEADERS : []),
+  ];
+  const set = new Set(all.map(rdKey).filter((k) => k.length > 0));
+  RD_TERMS.set(NO_LABEL_RULES.Rh, set);
+  return set;
+}
+/** 標籤後面的尾綴（「電話號碼：」「Phone No.」「ID #」）與值前面要跳過的部分。 */
+const RD_SUFFIX_TAIL = /(?:\s*(?:號碼|號|no\.?|number|num|#|[:：﹕]))+$/i;
+/** 標籤和值之間的連接詞（核心審查 12-16：「電話請撥 02-…」「帳號是 …」）。 */
+const RD_CONNECTIVE = '請撥打|請撥|請打|請洽|請聯絡|請聯繫|請填|撥打|是|為';
+const RD_CONNECTIVE_ONLY = new RegExp(`^(?:${RD_CONNECTIVE})$`);
+const RD_CONNECTIVE_START = new RegExp(`^(?:${RD_CONNECTIVE})`);
+// v8.1 Rg：no／num／number 後面要是詞邊界（「Recipient not home」的 not 不是 No.）；英文的 is／was／are 和中文的「是」一樣是連接詞（「My birthday is 1968-03-28」）
+const RD_SUFFIX_HEAD = new RegExp(`^(?:\\s*(?:號碼|no\\.?(?![a-z])|number(?![a-z])|num(?![a-z])|#|[:：﹕=]|(?:is|was|are)(?![a-z])|${RD_CONNECTIVE}))*\\s*`, 'i');
+const RD_CJK = /[㐀-鿿豈-﫿]/;
+type RdLabel = { s: number; e: number; field: PiiField; v33: boolean; k: boolean; l7: R7Kind | undefined; lxOnly: boolean; role?: boolean };
+/**
+ * v8.1 Rp（R-d 等價性質 12-16）：人的角色詞當人名標籤。拆成兩框時，值框「林翰雅」「鄭先生」單獨就會被 NAME_PATTERN 遮；
+ * 合成一框（「收貨人 林翰雅」「Created by 曾雅」）後，值的開頭要通過 rdNameAt（人名形狀）才遮，span 只到人名。
+ */
+const RD_ROLE_LABELS = [
+  '收貨人', '收件人', '寄件人', '聯絡人', '申請人', '填表人', '經手人', '司機', '騎士', '外送員', '送貨員', '召集人', '主辦人', '主持人',
+  '邀請對象', '與會者', '參與者', '出席者', '客戶', '顧客', '房客', '住客', '乘客', '病患', '家長', '店長', '主管', '發言人', '負責人', '承辦人', '經辦人',
+  '聯絡窗口', '窗口', '業務', '主治', '醫師', '老師', '導師', '作者', '署名',
+  'created by', 'assigned to', 'assignee', 'organizer', 'host', 'attendees', 'guests', 'recipients', 'participants', 'driver', 'customer',
+  'owner', 'author', 'contact', 'reporter', 'sender', 'recipient', 'attn', 'by', 'from', 'to',
+];
+let RD_ROLES: Set<string> | undefined;
+const rdRoleSet = (): Set<string> => (RD_ROLES ??= new Set(RD_ROLE_LABELS.map(rdKey)));
+const RD_HONORIFIC = /^(?:先生|小姐|女士|太太|同學|老師|醫師|經理|主任)/;
+/** 值開頭的人名（rdNameAt）：中文 2–4 字（可接稱謂：「鄭先生」「王小姐」）或拉丁字母 2–4 個首字大寫的字。回傳人名的長度，不是人名回傳 0。 */
+function rdNameAt(v: string): number {
+  const c = /^[\u4e00-\u9fff○〇*＊]{1,6}/.exec(v);
+  if (c) {
+    const run = c[0];
+    for (let k = Math.min(4, run.length); k >= 2; k--) {
+      const cand = run.slice(0, k), tail = run.slice(k);
+      if ((tail === '' || RD_HONORIFIC.test(tail)) && looksLikeName(cand)) return tail === '' ? k : k + (RD_HONORIFIC.exec(tail)?.[0].length ?? 0);
+    }
+    // 姓（或姓名）＋稱謂，後面還有字（「鄭先生您好」「王小姐，」）：looksLikeName('鄭○') 只看姓氏
+    for (let k = 1; k <= 3 && k < run.length; k++) {
+      const h = RD_HONORIFIC.exec(run.slice(k));
+      if (h && (k === 1 ? looksLikeName(`${run[0]}○`) : looksLikeName(run.slice(0, k)))) return k + h[0].length;
+    }
+    return 0;
+  }
+  const l = /^[A-Z][a-z]+(?:[ .'-][A-Z][a-z]*\.?){1,3}/.exec(v);
+  if (l && (looksLikeName(l[0]) || LX_LATIN_NAME_RE.test(l[0]))) return l[0].length;
+  return 0;
+}
+/**
+ * Rp 的「to」前面是這些詞時不是角色詞（「Intro to Machine Learning」「Welcome to Taipei」「Back to Home」）。
+ * 用排除表、不用動詞白名單：「update my emergency contact to <人名>」「talked to <人名>」都要遮（golden 敏感 4 框，12-16 23:4x）。
+ */
+const RD_TO_NOT = /(?:^|\s)(?:intro|introduction|guide|welcome|back|go|up|due|next|how|path|road|journey|according|compared|similar|related|prior|subscribe|subscribed|upgrade|upgraded|downgrade|downgraded|migrate|migrated|convert|converted|translate|translated|add|added|return|returned|listen|listening|jump|skip|scroll)$/i;
+/** Rp 的角色詞後面：人名後面直接接下一個標籤詞也算（「客戶 王小明電話 946…」：電話是下一個標籤）。 */
+function rdNameLead(v: string): number {
+  const k = rdNameAt(v);
+  if (k) return k;
+  const run = /^[\u4e00-\u9fff]{3,10}/.exec(v)?.[0];
+  if (!run) return 0;
+  for (let k2 = Math.min(4, run.length - 2); k2 >= 2; k2--) {
+    const cand = run.slice(0, k2), tail = run.slice(k2);
+    if (!looksLikeName(cand)) continue;
+    for (let j = Math.min(8, tail.length); j >= 2; j--) { const L = rdLabelAt(tail, 0, j); if (L && !L.role) return k2; }
+  }
+  return 0;
+}
+/** 標籤後面的「值」其實是說明或另一個標籤（核心 golden 12-16 的誤遮）：英文狀態詞開頭（Password changed、Passport expiry、Recipient not home）。 */
+const RD_STATUS_WORD = /^(?:changed|updated|reset|expired|expiry|expires|expiration|holder|data|scanned|sent|verified|required|optional|not|will|strength|hint|format|type|status|details|info|information|history|settings|policy|issued|valid|validity|photo|copy|scan|page|on|must|should|can|cannot|does|may|preview|bank)(?=\s|$|[,;:!?](?:\s|$))/u;
+/** 值整段只有虛詞（「Security code for」）。開頭是虛詞但後面還有東西的照常判斷（「Update address for Tony Tsai」）。 */
+const RD_FUNCTION_ONLY = /^(?:(?:for|of|in|and|or|the|a|an|with|to|is|was|by)\s*)+$/i;
+/**
+ * 整段只是一個標籤（Rg 用）：沒有數字，全是拉丁字母（≤ 3 個字）或全是中文（≤ 8 字），而且含有欄位標籤詞
+ *（「Current password」「National ID」「訂房編號」）。混了值的不算（「address 臺中市東區」「0912345678 地址 …」）。
+ */
+function labelPhrase(x: string): boolean {
+  const t = x.normalize('NFKC').trim().replace(/[:：*＊]+$/, '').trim();
+  if (!t || /\d/.test(t)) return false;
+  // 核心第二次審查第 2 點：Rp 的角色詞（老師、To、by）不算標籤詞，否則「聯絡人 王老師 電話 …」的「王老師」會被當成標籤
+  const lab = (u: string): boolean => { const L = rdLabelAt(u, 0, u.length); return L !== undefined && !L.role; };
+  if (lab(t)) return true;
+  if (/^[A-Za-z][A-Za-z.'/-]*(?:\s+[A-Za-z][A-Za-z.'/-]*){0,2}$/.test(t)) {
+    // 英文的修飾詞在前、標籤名詞在最後（Current password、National ID、Passport number）；最後一個字不是標籤詞就不是標籤（nameIris Okafor）
+    const w = t.split(/\s+/), last = w[w.length - 1]!, last2 = w.slice(-2).join(' ');
+    const k = lab(last) ? 1 : w.length >= 2 && lab(last2) ? 2 : 0;
+    if (!k) return false;
+    // 核心第 1 點：前面是人名（「John Smith Phone」：電話在另一個框）就不是標籤
+    const pre = w.slice(0, w.length - k).join(' ');
+    return !(pre && (rdNameAt(pre) === pre.length || looksLikeName(pre)));
+  }
+  if (/^[\u4e00-\u9fff]{2,8}$/.test(t)) {
+    // 中文：以標籤詞結尾（訂房編號、英文姓名）；前面是人名的不算（核心第 1 點：「王小明電話」）
+    for (let k = 2; k < t.length; k++) if (lab(t.slice(t.length - k))) {
+      const pre = t.slice(0, t.length - k);
+      return !(rdNameAt(pre) === pre.length || looksLikeName(pre));
+    }
+  }
+  return false;
+}
+/**
+ * Sw（span 白名單，PM 12-16 22:3x 裁定 B，取代 Sg）：span 外面只能是標籤詞、角色詞、一般欄頭詞、連接詞、說明詞與標點，否則不給 span、整框遮。
+ * 這是「span 外面沒有未知內容」的保證（核心第二次審查：黑名單只能靠量測，白名單可以逐字證明）。
+ * 中文逐字、英文逐字（整個字）比對，可以由幾個詞接成（「收件人姓名」「Phone number」）；有數字的字一律不在白名單。
+ */
+const SW_TERMS = new Map<boolean, Set<string>>();
+function swTermSet(): Set<string> {
+  const hit = SW_TERMS.get(NO_LABEL_RULES.Rh);
+  if (hit) return hit;
+  const extra = ['號碼', '號', 'no', 'number', 'num', 'is', 'was', 'are', '的', ...RD_CONNECTIVE.split('|'), ...RD_NOTE_WORDS];
+  const set = new Set<string>([...rdTermSet(), ...rdRoleSet(), ...[...ROLE_HEADER_VOCAB].map(rdKey), ...extra.map(rdKey)]);
+  // 也常是值的標籤詞（關係「配偶」、客戶分類「常客」）不算
+  for (const w of ['配偶', '常客']) set.delete(rdKey(w));
+  set.delete('');
+  SW_TERMS.set(NO_LABEL_RULES.Rh, set);
+  return set;
+}
+function spanOutsideWhitelisted(out: string): boolean {
+  const T = swTermSet();
+  for (const chunk of out.normalize('NFKC').split(/[:：﹕=*＊#()（）[\]【】/／,，、|·•;；!?！？「」"'。…]+/)) {
+    const units = chunk.match(/[A-Za-z0-9]+(?:[.'’-][A-Za-z0-9]+)*\.?|[\u3400-\u9fff\uf900-\ufaff]|[^\s]/g) ?? [];
+    // 純標點的單位（-、.、&）不影響；其他要能整段切成白名單的詞
+    const u = units.filter((x) => /[\p{L}\p{N}]/u.test(x));
+    if (!u.length) continue;
+    const ok = new Array<boolean>(u.length + 1).fill(false);
+    ok[0] = true;
+    for (let a = 0; a < u.length; a++) {
+      if (!ok[a]) continue;
+      for (let b = a + 1; b <= Math.min(u.length, a + 12); b++) if (!ok[b] && T.has(rdKey(u.slice(a, b).join(' ')))) ok[b] = true;
+    }
+    if (!ok[u.length]) return false;
+  }
+  return true;
+}
+/** Rg：值前面可以跳過的說明括號（白名單；核心第二次審查第 3 點：括號裡可能就是值，「負責人（王小明）」）。 */
+const RD_NOTE_WORDS = ['如有', '若有', '必填', '選填', '非必填', '可不填', '可空白', '選擇性', '中文', '英文', '西元', '民國', '本人', '含區碼', '含國碼', '同上',
+  'optional', 'required', 'if any', 'if applicable', 'as on passport', 'as shown on passport', 'as on id', 'as shown on id', 'as on card', 'same as above', 'english', 'chinese',
+  'yyyy/mm/dd', 'yyyy-mm-dd', 'mm/dd/yyyy', 'dd/mm/yyyy', 'yyyy.mm.dd'];
+const RD_NOTE = RD_NOTE_WORDS.map((w) => w.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&').replace(/ /g, '\\s*')).join('|');
+const RD_NOTE_SKIP = /^(?:[*＊]\s*|[(（][^)）]{1,24}[)）]\s*|[/／,，、|]\s*)/u;
+/** 值是括號包起來的人名（「Owner (王小明)」「Assigned to (Iris Okafor)」「負責人（王小明）」，核心第二次審查第 3 點）：回傳括號內人名的 [起點, 長度]。 */
+function rdParenName(v: string): [number, number] | undefined {
+  const m = /^\s*[(（]\s*([^)）]{2,24}?)\s*[)）]/.exec(v);
+  if (!m) return undefined;
+  const inner = m[1] as string, k = rdNameAt(inner);
+  if (k !== inner.length && !looksLikeName(inner)) return undefined;
+  return [m[0].indexOf(inner), inner.length];
+}
+/** 搜尋框、輸入提示（「搜尋姓名 / 訂房編號」「Search name, unit, phone」）：整框不做 R-d。 */
+const RD_PROMPT_BOX = /^\s*(?:搜尋|搜索|查詢|輸入|請輸入|search|find|enter|type)(?![a-z])/i;
+function rdPromptOnly(n: string): boolean {
+  const m = RD_PROMPT_BOX.exec(n);
+  if (!m) return false;
+  const parts = n.slice(m[0].length).replace(/(?:…|\.{3})\s*$/, '').split(/[/／,，、|:：]|\s+(?:or|and)\s+|或|及/i).map((p) => p.trim()).filter(Boolean);
+  // 每一段都要像欄位名：標籤詞、白名單的詞、以編號／號碼／名稱結尾、或全小寫的英文字（人名會大寫）；人名形狀的不算（「搜尋 王小明」）
+  return parts.every((p) => !/\d/.test(p) && compact(p).length <= 12 && rdNameAt(p) === 0 && !looksLikeName(p) &&
+    (labelPhrase(p) || spanOutsideWhitelisted(p) || /(?:編號|號碼|單號|代碼|名稱|關鍵字)$/.test(p) || /^[a-z]+(?:\s[a-z]+){0,2}$/.test(p)));
+}
+/** 視窗 [s, e) 是不是標籤：先試只去掉結尾冒號／# 的原樣（「帳號」「學號」「卡號」這類本身以「號」結尾的詞），再試去掉「號碼／號／no.」後綴的（「電話號碼」→「電話」）。 */
+function rdLabelAt(n: string, s: number, e: number): RdLabel | undefined {
+  const raw = n.slice(s, e);
+  const a = raw.replace(/(?:\s*[:：﹕#])+$/, '').trim(), b = raw.replace(RD_SUFFIX_TAIL, '').trim();
+  return rdLabelTry(a, s, e) ?? (b !== a ? rdLabelTry(b, s, e) : undefined);
+}
+function rdLabelTry(lab: string, s: number, e: number): RdLabel | undefined {
+  if (!lab || compact(lab).length > 12) return undefined;
+  const fixed = letterFix(lab).replace(/(?<=[a-z])I\b/g, 'l'); // OCR：Te1、TeI → Tel
+  if (/\d/.test(fixed)) return undefined;
+  if (NO_LABEL_RULES.Rp && !rdTermSet().has(rdKey(fixed)) && rdRoleSet().has(rdKey(fixed))) return { s, e, field: 'name', v33: false, k: false, l7: undefined, lxOnly: false, role: true };
+  if (!rdTermSet().has(rdKey(fixed)) && !(NO_LABEL_RULES.Vh && /^v[il1]?n(?:no|#|number)?$/.test(compact(lab)))) return undefined;
+  const field = piiFieldOf(lab) ?? piiFieldOf(fixed);
+  if (!field) return undefined;
+  const l = piiFieldOf(lab) ? lab : fixed;
+  return {
+    s, e, field,
+    v33: field === 'account' && NO_LABEL_RULES.I && findTerm(l, V33_PERSON_LABELS) !== undefined && piiFieldOf(l, false) !== 'account',
+    k: field === 'password' && NO_LABEL_RULES.K && piiFieldOf(l, false) !== 'password',
+    l7: piiFieldOf(l, true, false) !== field ? r7LabelKind(l) : undefined,
+    lxOnly: NO_LABEL_RULES.Lx && piiFieldOf(l, true, true, false) === undefined,
+  };
+}
+type RdTok = { s: number; e: number; cjk: boolean };
+/** 以空白、中文／非中文的交界切 token；英數 token 裡黏在一起的「字母標籤＋數字」（Tel0946597593、Tel:0946）再切一次。 */
+function rdTokens(n: string): RdTok[] {
+  const out: RdTok[] = [];
+  const re = /[㐀-鿿豈-﫿]+|[^\s㐀-鿿豈-﫿]+/g;
+  for (let m: RegExpExecArray | null; (m = re.exec(n)); ) {
+    const cjk = RD_CJK.test(m[0][0] as string);
+    const g = cjk ? null : /^([A-Za-z][A-Za-z.]{1,11}[:#]?)(?=[0-9(+*])/.exec(m[0]);
+    if (g) {
+      out.push({ s: m.index, e: m.index + (g[1] as string).length, cjk });
+      out.push({ s: m.index + (g[1] as string).length, e: m.index + m[0].length, cjk });
+    } else out.push({ s: m.index, e: m.index + m[0].length, cjk });
+  }
+  return out;
+}
+/** 標籤後面要是空白、冒號、#、數字（含括號、+、遮罩點）、No.／號碼，或框尾（規格 §2.1）。 */
+function rdBoundaryOk(n: string, e: number): boolean {
+  const rest = n.slice(e);
+  return rest === '' || /^[\s:：﹕#0-9(+*•●]/.test(rest) || /^no\.?/i.test(rest) || rest.startsWith('號碼') || RD_CONNECTIVE_START.test(rest);
+}
+function rdLabels(n: string, skipHead: boolean): RdLabel[] {
+  const toks = rdTokens(n);
+  if (toks.length < 2) return [];
+  const first = toks[0]!;
+  const headIsLabel = first.cjk && rdLabelAt(n, first.s, first.e) !== undefined;
+  const found: RdLabel[] = [];
+  for (let j = 0; j < toks.length; j++) {
+    const t = toks[j]!;
+    const cands: [number, number][] = [];
+    for (let w = 3; w >= 1; w--) {
+      if (j + w > toks.length) continue;
+      const seg = toks.slice(j, j + w);
+      if (seg.some((x) => x.cjk !== t.cjk)) continue;
+      cands.push([t.s, toks[j + w - 1]!.e]);
+    }
+    // 中文 token 裡的標籤：後段（「客戶王小明電話」的「電話」），或後面只接連接詞（「電話請撥」「王小明電話是」）；
+    // 開頭的 token 本身就是標籤時，交給現行規則
+    if (t.cjk && !(j === 0 && headIsLabel)) {
+      for (let i = t.s; i < t.e - 1; i++) for (let k = Math.min(8, t.e - i); k >= 2; k--) {
+        if (i === t.s && k === t.e - t.s) continue; // 整個 token 已經在上面試過
+        const tail = n.slice(i + k, t.e);
+        if (tail === '' || RD_CONNECTIVE_ONLY.test(tail)) cands.push([i, i + k]);
+      }
+    }
+    for (const [s, e] of cands) {
+      // 框開頭的標籤：現行的 inlinePiiField 已經判出欄位時交給它；沒判出時（「病歷 高血壓」「密碼 hunter」：開頭規則要 ≥ 3 位數字）由 R-d 照相鄰框的判準補（核心審查 12-16 第 2 點，只加遮）
+      if (s === first.s && skipHead) continue;
+      if (!rdBoundaryOk(n, e)) continue;
+      const L = rdLabelAt(n, s, e);
+      // Rp 的角色詞只有後面接著人名時才算標籤（「due to give birth」的 to 不能把前一個標籤的值切斷）
+      if (L && L.role && rdKey(n.slice(L.s, L.e)) === 'to' && RD_TO_NOT.test(n.slice(0, L.s).trimEnd())) continue;
+      if (L && L.role && !rdNameLead(n.slice(e).replace(RD_SUFFIX_HEAD, '')) && !rdParenName(n.slice(e).replace(RD_SUFFIX_HEAD, ''))) continue;
+      if (L) { found.push(L); break; }
+    }
+  }
+  found.sort((a, b) => a.s - b.s || b.e - a.e);
+  const out: RdLabel[] = [];
+  for (const L of found) if (!out.length || L.s >= out[out.length - 1]!.e) out.push(L);
+  return out;
+}
+type RdHit = { field: PiiField; span?: TextSpan; labels: number };
+/** 3g 用：框裡（第 2 個 token 起）每個標籤後面的值，通過該欄位相鄰框時的判準就遮。span = 所有通過的值的聯集（NFKC 改變長度時不給 span → 整框）。 */
+function inlineAnywhere(b: TextBox): RdHit | undefined {
+  const n = b.text.normalize('NFKC');
+  if (NO_LABEL_RULES.Rg && rdPromptOnly(n)) return undefined;
+  // Rh（PM 12-16 22:5x，只加遮）：框開頭的標籤也由 R-d 判（3g 只看 keep 的框，所以開頭規則沒遮的才會到這裡；「帳號名稱 mayling88」）
+  const labs = rdLabels(n, !NO_LABEL_RULES.Rh && inlinePiiField(b.text) !== undefined);
+  if (!labs.length) return undefined;
+  let field: PiiField | undefined;
+  let s0 = Infinity, e0 = -1, hits = 0;
+  for (let x = 0; x < labs.length; x++) {
+    const L = labs[x]!;
+    let vs = L.e;
+    vs += RD_SUFFIX_HEAD.exec(n.slice(vs))?.[0].length ?? 0;
+    // 地址的值裡面的地址詞（「Address 12 Baker Street」的 Street）不切斷值
+    let nx = x + 1;
+    while (NO_LABEL_RULES.Rh && L.field === 'address' && nx < labs.length && labs[nx]!.field === 'address') nx++;
+    let ve = nx < labs.length ? labs[nx]!.s : n.length;
+    while (ve > vs && /\s/.test(n[ve - 1] as string)) ve--;
+    if (ve <= vs) continue;
+    // v8.1 Rg（R-d 的精確化，12-16 golden 誤遮）：值前面的必填星號、不含數字的說明括號（「車牌（如有） *」「Name (as on passport)」）跳過
+    if (NO_LABEL_RULES.Rg) {
+      // 對框尾比對（說明括號可能跨過下一個標籤：「Name (as on passport)」）；括號跨過值的結尾 → 這個標籤沒有值
+      for (let guard = 0; guard < 6; guard++) {
+        const m = RD_NOTE_SKIP.exec(n.slice(vs));
+        if (!m) break;
+        // 括號裡像值（人名形狀、@、數字：「Owner (王小明)」「負責人（王小明）」）就不跳過；說明文字（「（每組限用一次）」「(as in passport)」）跳過
+        const inner = /^[(（]\s*([^)）]*?)\s*[)）]/.exec(m[0])?.[1];
+        if (inner !== undefined && (/[@\d]/.test(inner) || rdNameAt(inner) === inner.length || looksLikeName(inner))) break;
+        vs += m[0].length;
+      }
+      if (ve <= vs) continue;
+    }
+    if (NO_LABEL_RULES.Rk) {
+      // 值後面接第二個「標籤:」（「Name Iris Okafor Note: none」「姓名 王小明 備註: 無」）：先試切在第二個標籤前的值，不通過再用整段
+      const cut = /\s+[^\s:：\d][^\s:：]{0,15}\s*[:：]/.exec(n.slice(vs + 1, ve));
+      if (cut) {
+        const ce = vs + 1 + cut.index;
+        const e = rdJudge(b, n, L, vs, ce);
+        if (e > vs) { field ??= L.field; s0 = Math.min(s0, vs); e0 = Math.max(e0, e); hits++; continue; }
+      }
+    }
+    const e = rdJudge(b, n, L, vs, ve);
+    if (e <= vs) continue;
+    field ??= L.field;
+    s0 = Math.min(s0, vs);
+    e0 = Math.max(e0, e);
+    hits++;
+  }
+  if (!field) return undefined;
+  return n.length === b.text.length && (!NO_LABEL_RULES.Na || nfkcAligned(b.text)) ? { field, span: { start: s0, end: e0 }, labels: hits } : { field, labels: hits };
+}
+/** R-d：標籤 L 後面 [vs, ve) 的值通過該欄位相鄰框的判準嗎；通過回傳 span 的結尾（人名角色詞只到人名），不通過回傳 -1。 */
+function rdJudge(b: TextBox, n: string, L: RdLabel, vs: number, ve: number): number {
+  {
+    // 人名欄位、角色詞：括號裡的人名（核心第 3 點）只判斷括號內，span 也只到括號內
+    if (NO_LABEL_RULES.Rg && L.field === 'name') {
+      const pn = rdParenName(n.slice(vs, ve));
+      if (pn) return rdJudge(b, n, L, vs + pn[0], vs + pn[0] + pn[1]);
+    }
+    const v = n.slice(vs, ve);
+    if (!/[\p{L}\p{N}]/u.test(v) || isPlaceholder(v) || isExamplePlaceholder(v)) return -1; // 範例提示、只有標點（第七輪 Y）
+    if (NO_LABEL_RULES.Rg) {
+      // 值本身是另一個標籤（雙語標籤「目前密碼 Current password」「Passport number」「異常項目 Findings」），或英文狀態詞開頭
+      // 值到框尾整段是標籤也算（「目前密碼 Current password」：Current 後面緊接著下一個標籤 password）
+      const vt = v.trim();
+      const nameLike = rdNameAt(vt) > 0 || looksLikeName(vt);
+      if (!nameLike && (labelPhrase(vt) || labelPhrase(n.slice(vs).trim()))) return -1;
+      if (RD_STATUS_WORD.test(vt) || RD_FUNCTION_ONLY.test(vt)) return -1;
+      // 人名欄位的值至少要有一個字母或漢字（「Return to sender (3)」的 (3) 是件數）
+      if (L.field === 'name' && !/\p{L}/u.test(vt)) return -1;
+      // 人名欄位的英文值，第一個字是介面詞（「Name Format Invalid」「Name Change Request」「Full Name Field」；和 Lg 用同一個詞表）
+      if (L.field === 'name' && /^[A-Za-z]/.test(vt) && LG_UI_WORDS.has((/^[A-Za-z]+/.exec(vt)?.[0] ?? '').toLowerCase())) return -1;
+    }
+    if (L.field === 'name' && L.role) {
+      // Rp 的角色詞：值開頭要是人名形狀（拆成兩框時值框會被 NAME_PATTERN 遮的那種），span 只到人名。
+      // 本來就是人名欄位的標籤（姓名、收件人、與被保險人關係）照 v81e 用 plausibleValue（「關係 父」拆成兩框時也遮）
+      const k = rdNameAt(v);
+      return k ? vs + k : -1;
+    }
+    if (!plausibleValue(L.field, buildInfo({ ...b, id: `${b.id}#rd`, text: v }))) return -1;
+    if ((L.v33 && !/\d/.test(v)) || (L.k && !/^[\d*•●]{3,4}$/.test(v.trim())) || (L.l7 && !r7Value(L.l7, v))) return -1;
+    if (L.lxOnly && (L.field === 'name' || L.field === 'address') &&
+      !(L.field === 'name' ? looksLikeName(v) || LX_LATIN_NAME_RE.test(v.trim()) : looksLikeAddress(v) || LX_LATIN_STREET_RE.test(v.trim()))) return -1;
+    // 免付費客服專線：只有「值本身」完整是 080x 號碼、而且不含 09 手機時才放過（同框其他地方有 080x 不算；核心審查 12-16）
+    if (L.field === 'phone' || L.field === 'account') {
+      const d = digitFix(v);
+      const m = /(?<!\d)080\d[\s-]?\d{3}[\s-]?\d{3}(?!\d)/.exec(d);
+      if (m && d.replace(/\D/g, '') === m[0].replace(/\D/g, '') && !/(?<!\d)(?:\+?886|0)9\d{2}/.test(d.replace(/[\s-]/g, ''))) return -1;
+    }
+    return ve;
+  }
+}
+
+/**
+ * v8.1 Rv（R-d 等價性質 12-16，只加遮）：框尾的一段「單獨看就會被遮的值」。拆成兩框時，值框「王明傑」「鄭先生」「●●●●」單獨就被
+ * NAME_PATTERN／PASSWORD_DOTS 遮；合成一框（「通報人 王明傑」「Booked by 周柏婷」「密碼鎖 ●●●●」）時前面的詞不一定是標籤詞，
+ * 所以不靠標籤表：框尾（最後一個空白之後）整段是人名形狀（rdNameAt 吃完整段；英文要 looksLikeName 的「名 姓」）或一串遮罩點，
+ * 前面的部分短（≤ 16 字，不是句子）時遮框尾的 span。
+ */
+function valueTail(n: string): { field: PiiField; reason: string; start: number } | undefined {
+  if (rdPromptOnly(n)) return undefined;
+  const head = (k: number): boolean => { const h = n.slice(0, k).trim(); const c = compact(h); return c.length >= 1 && c.length <= 16 && !/[。！？!?]/.test(h); };
+  const c = /\s([\u4e00-\u9fff○〇*＊]{2,6})\s*$/.exec(n);
+  if (c && head(c.index) && rdNameAt(c[1] as string) === (c[1] as string).length) return { field: 'name', reason: REASON_CODES.NAME_PATTERN, start: c.index + 1 };
+  for (const w of [3, 2]) {
+    const l = new RegExp(`\\s((?:[A-Z][a-z]+[ -]){${w - 1}}[A-Z][a-z]+)\\s*$`).exec(n);
+    if (l && head(l.index) && looksLikeName(l[1] as string)) return { field: 'name', reason: REASON_CODES.NAME_PATTERN, start: l.index + 1 };
+  }
+  const p = /\s([●•*·]{4,})\s*$/.exec(n);
+  if (p && head(p.index)) return { field: 'password', reason: REASON_CODES.PASSWORD_DOTS, start: p.index + 1 };
+  return undefined;
+}
+
+// ---------------- v8.1 候選 Hv（R-d0 第 2 版；會減遮，和 R-d 分開量、分開裁定；預設關） ----------------
+// 第 1 版的 Hb（標籤詞後面接中文字就不算）和 Hv（值要通過相鄰框的 plausibleValue）在 golden 上分別放掉 183、12 個真個資
+//（「手機改為 0957…」「驗證碼傳到我手機了：836167」「員工編號已存在：201」「身分證字號重複：Y21」），已撤掉；
+// 第 2 版只認「冒號是時刻」和「值明顯不是個資」的窄形狀，其他一律照舊。
+/** 冒號是時刻的一部分（「行動電話 · 09:41」「Phone · 1O:l7am」）：冒號前 1–2 位、後 2 位（可接 :ss、am/pm），前後不接其他字母數字，至少 2 個真數字。l 已經 lower()。 */
+function hvClockColon(l: string, idx: number): boolean {
+  const pre = /(?:^|[^\p{L}\p{N}])([0-9oli|]{1,2})$/u.exec(l.slice(0, idx));
+  const post = /^([0-9olisb|]{2})(?::[0-9olisb|]{2})?(?:\s?(?:am|pm))?(?![\p{L}\p{N}])/u.exec(l.slice(idx + 1));
+  if (!pre || !post) return false;
+  return ((pre[1] as string) + (post[1] as string)).replace(/\D/g, '').length >= 2;
+}
+/** Hv：同框標籤後面的值明顯不是個資（規格、數量、金額、距離、密碼強度、「已於 日期 變更」）。 */
+function hvNotValue(field: PiiField, value: string): boolean {
+  const v = value.normalize('NFKC').toLowerCase().trim();
+  switch (field) {
+    case 'phone': case 'account': case 'id': case 'card':
+      // ≤ 4 位整數（或千分位）＋單位（128GB、6.7 吋、350 元、2 個）；只有千分位的金額（1,280）；貨幣開頭（NT$ 390）
+      return /^(?:\d{1,4}|\d{1,3}(?:,\d{3})+)(?:\.\d+)?\s*(?:gb|tb|mb|kb|mah|吋|寸|inch|元|塊|個|件|入|台|支|組)(?![\p{L}\p{N}])/u.test(v)
+        || /^\d{1,3}(?:,\d{3})+(?:\.\d+)?$/.test(v)
+        || /^(?:nt\$|ntd|us\$|\$)\s*\d/.test(v);
+    case 'address':
+      return /^\d+(?:\.\d+)?\s*(?:m|km|公尺|公里|米)$/.test(v);
+    case 'password':
+      return /^(?:很弱|弱|中等|中|強|很強|普通|weak|fair|medium|good|strong)$/.test(v)
+        || /^(?:已於|已在|於)?\s*\d{4}[/.-]\d{1,2}[/.-]\d{1,2}(?:\s+\d{1,2}:\d{2}(?::\d{2})?)?\s*(?:變更|更新|修改|重設)(?:完成|成功)?[。.!！]?$/.test(v);
+    default:
+      return false;
+  }
 }
 
 // ---------------- Lg：開頭的人名標籤和人名黏在一起（PM 12-16 22:4x，v8e hotfix 第二項；只加遮，整框） ----------------
@@ -470,11 +921,17 @@ const LV_WORDS: ReadonlyArray<readonly [string, string]> = ([
   ['用户名', '使用者名稱'], ['用户账号', '使用者帳號'], ['账户', '帳戶'], ['银行卡号', '銀行卡號'], ['银行账号', '銀行帳號'], ['收货人', '收貨人'], ['收货地址', '收貨地址'],
   ['详细地址', '詳細地址'], ['护照号码', '護照號碼'], ['出生日期', '出生日期'], ['验证码', '驗證碼'], ['密码', '密碼'], ['车牌号', '車牌號碼'], ['工号', '員工編號'],
   ['学号', '學號'], ['门牌号', '門牌號碼'], ['房号', '房號'],
+  // v8.1：一字多對的「钟」（姓氏是鍾，時鐘是鐘）
+  ['钟表', '鐘錶'], ['闹钟', '鬧鐘'], ['分钟', '分鐘'], ['钟点', '鐘點'], ['钟头', '鐘頭'],
 ] as const).slice().sort((a, b) => b[0].length - a[0].length);
 /** OCR 異體字、簡體字 → 繁體字。 */
 const LV_PAIRS = '别別号號码碼话話证證户戶帐帳账帳机機邮郵联聯络絡护護车車学學员員门門层層区區县縣乡鄉镇鎮楼樓电電编編关關龄齡岁歲签簽亲親属屬监監负負责責请請収收発發単單缴繳费費额額统統资資项項数數总總' +
   // 簡體的常見姓氏（「收件人陈大文」：人名本身也是簡體時，looksLikeName 要繁體的姓）
-  '陈陳吴吳黄黃张張刘劉杨楊赵趙郑鄭谢謝许許邓鄧冯馮韩韓叶葉罗羅苏蘇卢盧蒋蔣贾賈钟鍾骆駱龙龍顾顧孙孫马馬韦韋庄莊严嚴欧歐';
+  '陈陳吴吳黄黃张張刘劉杨楊赵趙郑鄭谢謝许許邓鄧冯馮韩韓叶葉罗羅苏蘇卢盧蒋蔣贾賈钟鍾骆駱龙龍顾顧孙孫马馬韦韋庄莊严嚴欧歐' +
+  // v8.1（核心審查 12-16 23:5x：繁體「蕭美華」「賴美玲」會遮、簡體不遮，繁簡不一致）
+  '萧蕭赖賴陆陸吕呂钱錢连連汤湯邹鄒华華贺賀谭譚龚龔温溫阎閻齐齊颜顏纪紀鲁魯万萬乔喬宁寧聂聶卫衛蓝藍' +
+  // v8.1 Nw：常用詞的第二個字（換了一半的「許愿瓶」「羅盘」比不到 CJK_STOP_V81）
+  '设設旧舊贴貼开開愿願绝絕边邊围圍园園处處条條盘盤价價尔爾讯訊体體报報约約称稱历歷镜鏡圆圓锁鎖线線续續简簡录錄';
 const LV_FOLD: ReadonlyMap<string, string> = new Map([...LV_PAIRS].flatMap((ch, i, a) => (i % 2 === 0 ? [[ch, a[i + 1] as string] as [string, string]] : [])));
 const LV_RE = new RegExp(`[${[...LV_FOLD.keys()].join('')}]`, 'g');
 const LV_WORD_RE = new RegExp(LV_WORDS.map(([w]) => w).join('|'), 'g');
@@ -502,8 +959,49 @@ const LV_TERM_RE: RegExp = (() => {
   return new RegExp([...terms].sort((a, b) => b.length - a.length).join('|'));
 })();
 /** 簡體姓氏、地址用字（換到這些字時才需要看人名、地址的形狀）。 */
-const LV_SURNAME_SRC = new Set([...'陈吴黄张刘杨赵郑谢许邓冯韩叶罗苏卢蒋贾钟骆龙顾孙马韦庄严欧']);
+const LV_SURNAME_SRC = new Set([...'陈吴黄张刘杨赵郑谢许邓冯韩叶罗苏卢蒋贾钟骆龙顾孙马韦庄严欧萧赖陆吕钱连汤邹华贺谭龚温阎齐颜纪鲁万乔宁聂卫蓝']);
 const LV_ADDR_SRC = new Set([...'区县乡镇号楼层门']);
+/**
+ * v8e hotfix Ls：簡體 → 繁體的常用字（不含姓氏），用來判斷頁面或框是不是繁體上下文。
+ * 簡繁同形的字、繁體也常用的字（公里的「里」）、OCR 異體字（别、户）不算；姓氏另外處理（rec 誤讀的就是姓氏，不能拿來判上下文）。
+ */
+const LS_SCRIPT_PAIRS = '们們这這个個说說时時来來对對会會为為发發与與从從国國学學实實点點让讓还還进進过過开開关關问問题題长長门門见見记記带帶资資约約' +
+  '诊診读讀贤賢达達责責转轉帐帳请請确確认認钱錢买買卖賣东東书書业業电電话話号號码碼间間后後样樣办辦当當应應该該么麼谁誰预預览覽' +
+  '线線经經订訂单單货貨务務项項设設网網页頁续續际際级級图圖历歷视視频頻节節试試验驗证證联聯络絡车車员員层層区區楼樓总總数數';
+const LS_SIMP = new Set([...LS_SCRIPT_PAIRS].filter((_, k) => k % 2 === 0));
+const LS_TRAD = new Set([...LS_SCRIPT_PAIRS].filter((_, k) => k % 2 === 1));
+/** 簡體姓氏 → 繁體姓氏（只換姓氏）。 */
+const LS_SURNAME_FOLD: ReadonlyMap<string, string> = new Map([...'陈陳吴吳黄黃张張刘劉杨楊赵趙郑鄭谢謝许許邓鄧冯馮韩韓叶葉罗羅苏蘇卢盧蒋蔣贾賈钟鍾骆駱龙龍顾顧孙孫马馬韦韋庄莊严嚴欧歐']
+  .flatMap((ch, k, a) => (k % 2 === 0 ? [[ch, a[k + 1] as string] as [string, string]] : [])));
+/** 框裡的繁體字數、簡體字數（LS_SCRIPT_PAIRS 裡的字）。 */
+function lsScript(text: string): [number, number] {
+  let tr = 0, si = 0;
+  for (const ch of text) { if (LS_TRAD.has(ch)) tr++; else if (LS_SIMP.has(ch)) si++; }
+  return [tr, si];
+}
+function lsFoldSurname(text: string): string {
+  let out = '';
+  for (const ch of text) out += LS_SURNAME_FOLD.get(ch) ?? ch;
+  return out;
+}
+/**
+ * v8e hotfix Ls（PM 12-17）：rec 把繁體姓氏讀成簡體（黃雅怡→黄雅怡、吳宗佳→吴宗佳、鍾→钟）。繁體上下文裡，判定前先把框裡的簡體姓氏字換回繁體，
+ * 整頁照 OCR 讀對的樣子判一次（不重判，成本只有掃一遍文字）。繁體上下文＝整頁的繁體字 ≥ 3、而且 ≥ 簡體字的 3 倍，
+ * 或這一框自己有 ≥ 2 個繁體字、沒有簡體字；簡中頁不換。換字是一對一、同長度，span 的位置不變；輸出只用 boxId，不帶文字。
+ */
+const LS_SIMP_SURNAME_RE = new RegExp(`[${[...LS_SURNAME_FOLD.keys()].join('')}]`);
+function lsFoldInput(boxes: readonly TextBox[]): readonly TextBox[] {
+  if (!boxes.some((b) => LS_SIMP_SURNAME_RE.test(b.text))) return boxes;
+  let tr = 0, si = 0;
+  for (const b of boxes) { const [a, s] = lsScript(b.text); tr += a; si += s; }
+  const pageTrad = tr >= 3 && tr >= 3 * si;
+  return boxes.map((b) => {
+    const f = lsFoldSurname(b.text);
+    if (f === b.text) return b;
+    if (!pageTrad) { const [a, s] = lsScript(b.text); if (a < 2 || s > 0) return b; }
+    return { ...b, text: f };
+  });
+}
 /**
  * 便宜的篩選（核心審查 12-16 22:5x：簡中頁每個框都呼叫 explain 會 +105 ms）。號碼形狀和換字無關，原文已經判過。
  * 回傳 'explain'（換字後才出現規則詞表裡的詞，而且框裡不只是那個詞：單獨的標籤框本來就不會遮）、'name'（換到簡體姓氏後才像人名，直接判，不呼叫 explain）、或 undefined。
@@ -538,27 +1036,108 @@ function vGapBelow(top: Rect, bottom: Rect): number {
 
 /** 標籤右側同列的方框，依距離排序。 */
 function rightOf(all: Info[], a: Info, maxGap: number): Info[] {
-  return all
+  return rowCands(all, a)
     .filter((o) => o !== a && sameRow(a, o) && o.r.x >= a.r.x + a.r.w - 4 && o.r.x - (a.r.x + a.r.w) <= maxGap)
     .sort((p, q) => p.r.x - q.r.x);
 }
 /** 左側同列的方框，由近到遠。 */
 function leftOf(all: Info[], a: Info, maxGap: number): Info[] {
-  return all
+  return rowCands(all, a)
     .filter((o) => o !== a && sameRow(a, o) && o.r.x + o.r.w <= a.r.x + 4 && a.r.x - (o.r.x + o.r.w) <= maxGap)
     .sort((p, q) => q.r.x + q.r.w - (p.r.x + p.r.w));
 }
 /** 下方、左對齊或水平重疊的方框，由近到遠。 */
 function below(all: Info[], a: Info, maxGap: number): Info[] {
-  return all
+  return belowCands(all, a, maxGap)
     .filter((o) => o !== a && vGapBelow(a.r, o.r) >= -4 && vGapBelow(a.r, o.r) <= maxGap && (xOverlap(a.r, o.r) > 0 || Math.abs(o.r.x - a.r.x) <= 40))
     .sort((p, q) => p.r.y - q.r.y);
 }
 /** 上方、左對齊或水平重疊的方框，由近到遠。 */
 function above(all: Info[], a: Info, maxGap: number): Info[] {
-  return all
+  return aboveCands(all, a, maxGap)
     .filter((o) => o !== a && vGapBelow(o.r, a.r) >= -4 && vGapBelow(o.r, a.r) <= maxGap && (xOverlap(a.r, o.r) > 0 || Math.abs(o.r.x - a.r.x) <= 40))
     .sort((p, q) => q.r.y - p.r.y);
+}
+
+// ---------------- v8.1 效能：同列／上下的候選索引（PM 12-17，0 差異） ----------------
+// rightOf、leftOf、above、below 原本每次都掃整頁（all.filter），v8.1 新的規則對每個候選框都呼叫，大頁變成 O(n²)。
+// 這裡每頁建一次排好序的索引，只拿掉「不可能符合篩選條件」的框，篩選條件和排序完全照舊，所以結果逐一相同：
+//   - 候選一律照 all 原本的順序（依 all 的索引排序）；篩選再 stable sort，和對 all 篩選再 stable sort 的結果相同。
+//   - 同列：sameRow 要 |a.cy − o.cy| ≤ 0.5·max(a.h, o.h)。框高 ≤ hCap 的框只可能在 a.cy ± 0.5·max(a.h, hCap) 內；
+//     框高 > hCap 的框（很少）每次都逐一列入候選。
+//   - 上方：vGapBelow(o, a) ∈ [−4, maxGap] ⇔ o 的框底 ∈ [a.y − maxGap, a.y + 4]；下方：o 的框頂 ∈ [a 的框底 − 4, a 的框底 + maxGap]。
+//   - 範圍兩端各多放 1 px（座標限制在 ±1e7 內，浮點誤差遠小於 1）；多放進來的框會被原本的條件篩掉。
+//   - 框數少於 GEO_MIN、座標不是有限數或超過 ±1e7、框高為負、maxGap 不是有限數時不用索引，回傳 all（原本的寫法）。
+//   - 索引以 all 這個陣列為鍵（WeakMap）；classify 不會改 all 和框的座標。
+const GEO_MIN = 48;
+const GEO_LIM = 1e7;
+interface GeoIndex { cyIdx: Int32Array; cyKey: Float64Array; tall: Int32Array; hCap: number; topIdx: Int32Array; topKey: Float64Array; botIdx: Int32Array; botKey: Float64Array }
+const geoIndexCache = new WeakMap<readonly Info[], GeoIndex | null>();
+const geoOk = (i: Info): boolean =>
+  Math.abs(i.r.x) <= GEO_LIM && Math.abs(i.r.y) <= GEO_LIM && Math.abs(i.r.w) <= GEO_LIM && i.r.h >= 0 && i.r.h <= GEO_LIM && Math.abs(i.cy) <= GEO_LIM;
+function geoSorted(idx: readonly number[], key: (k: number) => number): { idx: Int32Array; key: Float64Array } {
+  const ks = Float64Array.from({ length: idx.length }, (_, k) => key(idx[k] as number));
+  const ord = Array.from({ length: idx.length }, (_, k) => k).sort((p, q) => (ks[p] as number) - (ks[q] as number) || p - q);
+  return { idx: Int32Array.from(ord, (k) => idx[k] as number), key: Float64Array.from(ord, (k) => ks[k] as number) };
+}
+function geoIndex(all: readonly Info[]): GeoIndex | null {
+  let ix = geoIndexCache.get(all);
+  if (ix === undefined) {
+    ix = null;
+    if (all.length >= GEO_MIN && all.every(geoOk)) {
+      const hs = all.map((i) => i.r.h).sort((p, q) => p - q);
+      const hCap = 2 * (hs[Math.floor(0.9 * (hs.length - 1))] as number);
+      const ids = all.map((_, k) => k);
+      const row = geoSorted(ids.filter((k) => (all[k] as Info).r.h <= hCap), (k) => (all[k] as Info).cy);
+      const top = geoSorted(ids, (k) => (all[k] as Info).r.y);
+      const bot = geoSorted(ids, (k) => (all[k] as Info).r.y + (all[k] as Info).r.h);
+      ix = { cyIdx: row.idx, cyKey: row.key, tall: Int32Array.from(ids.filter((k) => (all[k] as Info).r.h > hCap)), hCap, topIdx: top.idx, topKey: top.key, botIdx: bot.idx, botKey: bot.key };
+    }
+    geoIndexCache.set(all, ix);
+  }
+  return ix;
+}
+/** key 在 [lo, hi] 的框（all 的索引）。 */
+function geoRange(idx: Int32Array, key: Float64Array, lo: number, hi: number, out: number[]): void {
+  let a = 0;
+  let b = key.length;
+  while (a < b) { const m = (a + b) >> 1; if ((key[m] as number) < lo) a = m + 1; else b = m; }
+  for (let k = a; k < key.length && (key[k] as number) <= hi; k++) out.push(idx[k] as number);
+}
+const geoPick = (all: Info[], ids: number[]): Info[] => ids.sort((p, q) => p - q).map((k) => all[k] as Info);
+/** sameRow(a, ·) 可能成立的框，照 all 的順序。 */
+function rowCands(all: Info[], a: Info): Info[] {
+  const ix = geoIndex(all);
+  if (!ix || !geoOk(a)) return all;
+  const R = 0.5 * Math.max(a.r.h, ix.hCap) + 1;
+  const ids = Array.from(ix.tall);
+  geoRange(ix.cyIdx, ix.cyKey, a.cy - R, a.cy + R, ids);
+  return geoPick(all, ids);
+}
+/** 框頂在 [lo, hi] 的框（呼叫端的條件要隱含 lo ≤ o.r.y ≤ hi），照 all 的順序。 */
+function topCands(all: Info[], lo: number, hi: number): Info[] {
+  const ix = geoIndex(all);
+  if (!ix || !(Math.abs(lo) <= GEO_LIM) || !(Math.abs(hi) <= GEO_LIM)) return all;
+  const ids: number[] = [];
+  geoRange(ix.topIdx, ix.topKey, lo - 1, hi + 1, ids);
+  return geoPick(all, ids);
+}
+/** 框底在 [a.y − maxGap, a.y + 4] 的框（above 的必要條件），照 all 的順序。 */
+function aboveCands(all: Info[], a: Info, maxGap: number): Info[] {
+  const ix = geoIndex(all);
+  if (!ix || !geoOk(a) || !Number.isFinite(maxGap) || Math.abs(maxGap) > GEO_LIM) return all;
+  const ids: number[] = [];
+  geoRange(ix.botIdx, ix.botKey, a.r.y - maxGap - 1, a.r.y + 4 + 1, ids);
+  return geoPick(all, ids);
+}
+/** 框頂在 [a 的框底 − 4, a 的框底 + maxGap] 的框（below 的必要條件），照 all 的順序。 */
+function belowCands(all: Info[], a: Info, maxGap: number): Info[] {
+  const ix = geoIndex(all);
+  if (!ix || !geoOk(a) || !Number.isFinite(maxGap) || Math.abs(maxGap) > GEO_LIM) return all;
+  const ids: number[] = [];
+  const ab = a.r.y + a.r.h;
+  geoRange(ix.topIdx, ix.topKey, ab - 4 - 1, ab + maxGap + 1, ids);
+  return geoPick(all, ids);
 }
 
 // ---------------- 第八輪效能：欄位索引 ----------------
@@ -622,7 +1201,7 @@ function* colBelowOf(all: readonly Info[], o: Info, limit: number): Generator<In
 }
 
 function isAnyLabel(i: Info): boolean {
-  return i.formLabel || i.piiLabel !== undefined;
+  return i.formLabel || (i.piiLabel !== undefined && !i.lxOnly);
 }
 
 /** 找標籤對應的值：先右側同列，再下方。 */
@@ -696,6 +1275,14 @@ function wCellShape(text: string): boolean {
 }
 
 /** 標籤旁的值是否像該欄位的值（避免把表格中的其他格、按鈕當成值）。 */
+/** v8.1 Lx：健康欄裡的空白格佔位符號（v3.5 第 2 條；OCR 常把「—」讀成「一」）：不是值、不遮，欄位往上走時跳過、不中斷。 */
+/** v8.1 Lx：英文人名（Clara Tanaka、Marta O.）與英文街道地址（5603 Juniper Ln）的形狀；looksLikeName／looksLikeAddress 以中文為主。 */
+const LX_LATIN_NAME_RE = /^[A-Z][a-z]+(?:[ .'-][A-Z][a-z]*\.?){1,3}$/;
+const LX_LATIN_STREET_RE = /^\d{1,6}\s+[A-Za-z][A-Za-z.]+/;
+/** v8.1 Lx：健康欄裡的狀態、處置詞（不是檢查結果）。 */
+const HEALTH_STATUS_RE = /^(?:追蹤|待追蹤|已追蹤|複檢|複查|回診|正常|異常|無異常|已完成|follow-?up|normal|abnormal|recheck|retest)/i;
+const HEALTH_PLACEHOLDER_RE = /^(?:[—–\-－−一~～]+|n\/?a|無|未填|空白|none|null)$/i;
+
 function plausibleValue(field: PiiField, v: Info): boolean {
   const t = v.box.text.normalize('NFKC');
   const digits = t.replace(/[^0-9]/g, '').length;
@@ -722,6 +1309,15 @@ function plausibleValue(field: PiiField, v: Info): boolean {
       return !v.amount && digits < 3 && !/[:]/.test(v.lower) && v.compact.length <= 30 && findTerm(t, FORM_CUES) === undefined;
     case 'address':
       return looksLikeAddress(t) || (/\d/.test(t) && v.compact.length >= 6) || stars;
+    // v8.1 Lx（PM 2026-12-16）：健康資料標籤的值。佔位符號（—、一、無、N/A）不是值；事件經過只配像句子的值（旁邊的短標籤「傷勢」「通報人」不算）；身體數值要有數字
+    case 'health_finding':
+      // 狀態、處置的詞（追蹤、複檢、正常、Follow-up）不是異常項目
+      return !v.amount && findTerm(t, FORM_CUES) === undefined && !HEALTH_PLACEHOLDER_RE.test(t.trim()) && !HEALTH_STATUS_RE.test(v.compact);
+    case 'health_narrative':
+      // 像句子：有句讀，或中文 ≥ 8 字，或英文 ≥ 4 個詞（「Injury」「First aid」「Reported by」這類英文標籤不算）
+      return !v.amount && findTerm(t, FORM_CUES) === undefined && (/[，。；、,.;!?！？]/.test(t) || (t.match(/[\u3400-\u9fff]/g) ?? []).length >= 8 || t.trim().split(/\s+/).filter((w) => /[A-Za-z]{2,}/.test(w)).length >= 4);
+    case 'body_measure':
+      return /\d/.test(t) && findTerm(t, FORM_CUES) === undefined;
     default:
       return !v.amount && findTerm(t, FORM_CUES) === undefined;
   }
@@ -729,8 +1325,12 @@ function plausibleValue(field: PiiField, v: Info): boolean {
 
 // ---------------- 通知 ----------------
 /** 瀏覽器通知的來源網域（social.example.org）；完整網址（含 http 或路徑）不算。 */
+/** Dl 補償用：true 時 isDomain 照 v8e（不要求英文字母），只在 explainPage 的 Dl 補償裡暫時打開。 */
+let domainV8e = false;
 function isDomain(t: string): boolean {
-  return /^(?!https?:)[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(t) && !/^\d+(\.\d+)+$/.test(t);
+  // v8.1 Dl（PM 12-17 核准、核心第二次審查的寫法）：至少要有一個英文字母（稅則號「8542.31.00.00-1」不是網域）。
+  // 只看最後一段會讓「wei.447」不算網域，通知的帳號標頭種子就偵測不到（核心實測：內文 mask→keep），所以看整個 token
+  return /^(?!https?:)[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(t) && !/^\d+(\.\d+)+$/.test(t) && (!NO_LABEL_RULES.Dl || domainV8e || /[a-z]/.test(t));
 }
 
 /** v8e hotfix Nh(3)：時鐘時間（「下午3:12」「10:32」「3:12pm」）。NOTIF_TIME_RE 是對 compact 後的字比，compact 會拿掉「:」，時鐘的分支比不到。 */
@@ -793,8 +1393,9 @@ function nameTokenNh(tok: string): boolean {
   if (!looksLikeName(t)) return false;
   if (!/^[\u4e00-\u9fff○〇Ｏ*＊]+$/.test(t)) return true;
   const n = [...t].length;
-  if (NH_COMMON_EXTRA.has(t)) return false;
-  return (n === 2 && !NH_COMMON_2.has(t)) || n === 3 || (NH_COMPOUND_SURNAME_RE.test(t) && n >= 3 && n <= 4);
+  const f = sfFold(t); // Sf：簡體寫法也查繁體的詞表
+  if (NH_COMMON_EXTRA.has(t) || NH_COMMON_EXTRA.has(f)) return false;
+  return (n === 2 && !NH_COMMON_2.has(t) && !NH_COMMON_2.has(f)) || n === 3 || (NH_COMPOUND_SURNAME_RE.test(t) && n >= 3 && n <= 4);
 }
 const nhApp = (t: string): boolean => NOTIF_APP_NAMES.includes(compact(t)) || (!/^[\d.]+$/.test(t) && isDomain(t.toLowerCase()));
 function hasAppNh(i: Info): boolean {
@@ -811,8 +1412,9 @@ export function chatPreviewNameCp(raw: string): boolean {
   const m = CP_PREVIEW_RE.exec(raw.normalize('NFKC'));
   if (!m) return false;
   const head = (m[1] as string).trim();
-  if (piiFieldOf(head) !== undefined || findTerm(head, GENERIC_FORM_LABELS) !== undefined || NH_COMMON_2.has(head) || NH_COMMON_EXTRA.has(head) || CP_COMMON.has(head) || /^[周週][一二三四五六日末]$/.test(head)) return false;
-  return nameTokenNh(head);
+  // 先看人名形狀（便宜、多數框在這裡就不是），過了才查標籤詞表和常用詞（核心 12-17 bench 建議；結果相同）
+  if (!nameTokenNh(head)) return false;
+  return !(piiFieldOf(head) !== undefined || findTerm(head, GENERIC_FORM_LABELS) !== undefined || NH_COMMON_2.has(head) || NH_COMMON_EXTRA.has(head) || CP_COMMON.has(head) || /^[周週][一二三四五六日末]$/.test(head));
 }
 function hasTimeNh(i: Info): boolean {
   return notifTokensNh(i).some(isNotifTimeNh) || timeTailNh(i) !== undefined;
@@ -860,6 +1462,8 @@ function detectNotifications(all: Info[], ctx: PageContext): Map<string, 'text' 
   const bottom = (i: Info): boolean => i.r.y >= 0.6 * H;
   const seedOk = (i: Info): boolean => {
     if (!isNotifMeta(i) || i.compact.length > 24) return false;
+    // v8.1 Ns：只有標點、箭頭的框（下拉選單的「<」）不能當種子。星號遮罩的值（「****-」「************」）照 v8e（PM 12-17：z5 路線頁的電話片段、z7 的卡別靠它遮）
+    if (NO_LABEL_RULES.Ns && i.compact === '' && !/[*＊]/.test(i.box.text)) return false;
     const domainOnly = i.lower.split(/[\s·•|]+/).filter(Boolean).every((t) => isDomain(t));
     if (right(i) || bottom(i)) return true;
     // 只有網域的種子可出現在其他位置，但不能是鍵值列中的值（例如 OCR 把「amy@example.com」讀成「amyeexample.com」，
@@ -883,7 +1487,7 @@ function notifCard(all: Info[], seed: Info, isMeta: (i: Info) => boolean, colGap
     // 標頭列：與種子同一列、水平 320px 內的方框（App 名稱、時間、網域）
     const header = all.filter((o) => sameRow(seed, o) && Math.abs(o.cx - seed.cx) <= 320);
     // 表格中的時間欄（上下對齊還有其他時間）不是通知標頭；通知標頭最多 3 個方框
-    const timeColumn = all.some((o) => o !== seed && isMeta(o) && Math.abs(o.r.x - seed.r.x) < 10 && Math.abs(o.cy - seed.cy) < colGap * seed.r.h);
+    const timeColumn = all.some((o) => o !== seed && Math.abs(o.r.x - seed.r.x) < 10 && Math.abs(o.cy - seed.cy) < colGap * seed.r.h && isMeta(o));
     if (timeColumn || header.length > 3) return undefined;
     const x0 = Math.min(...header.map((o) => o.r.x));
     const headerBottom = Math.max(...header.map((o) => o.r.y + o.r.h));
@@ -923,12 +1527,13 @@ function detectNotificationsNh(all: Info[], ctx: PageContext, out: Map<string, '
   // 右側、下方（和原本一樣），加上左上角（核心 12-17：四個角落；頂端 3% 是選單列）
   // 只用右側和下方（核心 12-17 審查、PM 裁定：左上角會把側欄網域下面的導覽列整排遮掉，移到 (4) 搭配排除條件）
   const corner = (i: Info): boolean => (i.r.x >= 0.55 * W && i.r.y >= 0.03 * H) || i.r.y >= 0.6 * H;
-  const metaNh = (i: Info): boolean => isNotifMeta(i) || isMergedHeaderNh(i);
+  const metaMemo = new Map<Info, boolean>();
+  const metaNh = (i: Info): boolean => { let v = metaMemo.get(i); if (v === undefined) { v = isNotifMeta(i) || isMergedHeaderNh(i); metaMemo.set(i, v); } return v; };
   for (const seed of all) {
     // 種子：合併標頭，或原本的 meta 標頭（卡片被 4 行內的另一張卡片標頭當成時間欄而沒成立的，在這裡用 2.5 行再試一次）。
     // 後者要同時有 App 名稱或網域和時間（「LINE · 2分鐘前」）：只有時間的框（動態、聊天清單的「剛剛」「44 分鐘前」）、
     // 只有網域形狀的框（表格裡的使用者名稱 chen.mx）不重試
-    if (out.has(seed.box.id) || extra.has(seed.box.id) || seed.compact.length > 24 || !(isMergedHeaderNh(seed) || (isNotifMeta(seed) && hasTimeNh(seed) && hasAppNh(seed))) || !corner(seed)) continue;
+    if (out.has(seed.box.id) || extra.has(seed.box.id) || seed.compact.length > 24 || !corner(seed) || !(isMergedHeaderNh(seed) || (isNotifMeta(seed) && hasTimeNh(seed) && hasAppNh(seed)))) continue;
     // 疊放的通知卡片（標頭間隔約 4 行）不算時間欄：只看 2.5 行內上下對齊的標頭
     const card = notifCard(all, seed, metaNh, 2.5);
     if (!card) continue;
@@ -938,11 +1543,131 @@ function detectNotificationsNh(all: Info[], ctx: PageContext, out: Map<string, '
   return extra;
 }
 
+/** v8e hotfix Nu：側欄、導覽列的整框詞（中英、繁簡）。卡片內文任一行整框是這些詞就不是通知。 */
+const NU_NAV_WORDS = new Set([
+  '首頁', '首页', '主頁', '主页', '設定', '设定', '設置', '设置', '會員中心', '会员中心', '個人資料', '个人资料', '帳號設定', '账号设置', '帳戶', '账户',
+  '訂單查詢', '订单查询', '我的訂單', '我的订单', '我的收藏', '收藏', '收藏庫', '遊戲庫', '游戏库', '說明中心', '帮助中心', '幫助中心', '意見回饋', '意见反馈',
+  '登出', '登入', '登录', '退出', '總覽', '总览', '活動紀錄', '活动记录', '通知設定', '通知设置', '匯出資料', '导出数据', '帳單與方案', '账单与方案',
+  '商店', '社群', '社区', '好友', '好友列表', '下載', '下载', '歷史紀錄', '历史记录', '書籤', '书签', '最近造訪', '最近更新', '探索', '搜尋', '搜索', '訊息', '消息',
+  'home', 'settings', 'library', 'store', 'community', 'friends', 'profile', 'downloads', 'history', 'bookmarks', 'account', 'help', 'sign out', 'log out',
+  'sign in', 'log in', 'logout', 'login', 'overview', 'dashboard', 'activity', 'explore', 'discover', 'search', 'favorites', 'recent', 'wishlist', 'news', 'support',
+  // 信箱的資料夾（核心 12-17 審查：左上角「wei.447 · 10:32」下面的「收件匣」「寄件備份」「草稿」）
+  '收件匣', '收件夾', '寄件備份', '寄件匣', '草稿', '草稿匣', '垃圾郵件', '垃圾桶', '封存', '已傳送', '已加星號', '收件箱', '发件箱', '草稿箱', '垃圾箱', '已发送',
+  'inbox', 'sent', 'drafts', 'spam', 'trash', 'archive', 'starred', 'outbox', 'junk',
+]);
+function navWordNu(text: string): boolean {
+  const c = text.normalize('NFKC').toLowerCase().replace(/\s+/g, ' ').trim();
+  if (NU_NAV_WORDS.has(c)) return true;
+  // 圖示讀成的前綴（「三 訂單查詢」「8 會員中心」「*設定」「☆ 收藏」）
+  const s = c.replace(/^(?:[^\p{L}\p{N}]+|\S\s+)/u, '').trim();
+  return s !== c && NU_NAV_WORDS.has(s);
+}
+/** v8e hotfix Nu：好友清單的狀態、下載清單的狀態（QA 第 7 頁左側面板：「線上·10:32」「遊戲中·剛剛」「已完成·5分鐘前」）。 */
+const NU_STATUS = '線上|在線|在线|離線|离线|遊戲中|游戏中|忙碌|離開|离开|閒置|闲置|勿擾|勿扰|上次上線|上次上线|最後上線|最后上线|已完成|下載中|下载中|已暫停|已暂停|失敗|失败|已取消|' +
+  'online|offline|in-?game|in game|away|busy|idle|playing|last online|last seen|last active|completed|downloading|paused|failed|cancell?ed|canceled';
+/** X4：框的結尾（「王小明 遊戲中」「Kevin · Online」）或開頭（「遊戲中·剛剛」「離線·昨天」「上次上線：3天前」）是狀態詞。 */
+const NU_STATUS_RE = new RegExp(`(?:^|[\\s·•|,，、(（-])(?:${NU_STATUS})[)）]?$|^(?:${NU_STATUS})(?:[\\s·•|:：,，.]|$)`, 'i');
+/** 標頭的標題整個是狀態詞（「線上·10:32」「已完成·5分鐘前」）時不當未知 App 的標頭。 */
+const NU_STATUS_HEAD_RE = new RegExp(`^(?:${NU_STATUS})$`, 'i');
+/** 日期形狀的標題（「Aug 8」「11/15」「Yesterday」「週三」）。 */
+const NU_DATE_HEAD_RE = /^(?:(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?\s*\d{0,2}|\d{1,4}\s*[/.\-年月]\s*\d{1,2}(?:\s*[/.\-月日]\s*\d{0,4})?\s*日?|yesterday|today|tomorrow|昨天|今天|明天|前天|(?:週|周|星期)[一二三四五六日天]|(?:mon|tue|wed|thu|fri|sat|sun)[a-z]*\.?)$/i;
+/**
+ * v8e hotfix Nu（(4)）：未知 App 的通知標頭「短標題＋分隔＋尾端時間片語」（「範例通訊·剛剛」「ExampleChat · 10:32」「tsaijh5·5分鐘前」）。
+ * 標題 1–3 個 token、2–20 字；不是日期、純數字、句子、個資或表單標籤、導覽詞、狀態詞；數字只能在帳號形狀的 token 裡。
+ * 時間要是時鐘、「剛剛／現在／now／昨天」或「N 單位＋前／ago」（時長「2h」不算）。App 名稱不必認得。
+ */
+function unknownHeaderNu(i: Info): boolean {
+  if (i.compact.length > 24) return false;
+  const tail = timeTailNh(i);
+  if (!tail || tail.head.length < 1 || tail.head.length > 3) return false;
+  // 標題和時間之間要有分隔（「範例通訊·剛剛」「ExampleChat · 10:32」「範例通訊.2 分鐘前」）；黏在一起的（OCR 的「war ro0m」）不算
+  const t = i.box.text.normalize('NFKC').trim();
+  if (!/[\s·•・.|｜,，、:：-]/.test(t[t.length - tail.time.length - 1] ?? '')) return false;
+  const head = tail.head.join(' ');
+  // 日期（「Aug 8 10:18」「Yesterday 12:39pm」「11/15 10:32」「週三 10:32」）不是 App 標題
+  if (NU_DATE_HEAD_RE.test(head.trim())) return false;
+  // 時間要是時鐘、「剛剛／現在／now／昨天」或「N 單位＋前／ago」：只有時長的「加班 2h」「USB-C cable 2m」「3h 06m」不算
+  if (!/:\d{2}|剛剛|現在|昨天|now|yesterday|前$|ago$/i.test(tail.time.trim())) return false;
+  // 標題裡的數字只能在帳號形狀的 token 裡（「tsaijh5」「chen.0912」）；編號、日期（「S45924 · 12/27」「FD-9250」「Thu, Feb 13」）不是 App 標題
+  if (tail.head.some((k) => /\d/.test(k) && !/^[a-z]{3,12}\d{1,5}$/.test(k) && !isAccountTokenNh(k))) return false;
+  const hc = compact(head);
+  if (hc.length < 2 || hc.length > 20 || /^[\d.,:]+$/.test(hc) || /[，。！？!?：:;；]/.test(head)) return false;
+  return piiFieldOf(head) === undefined && findTerm(head, GENERIC_FORM_LABELS) === undefined && !navWordNu(head) && !NU_STATUS_HEAD_RE.test(head.trim());
+}
+/** v8e hotfix Nu：卡片標頭裡 OCR 吃掉點的帳號（「tsaijh5」）。只在確定的卡片裡用（卡片外照 PM 12-17 的裁定不遮）。 */
+function looseAccountNu(i: Info): boolean {
+  return timeTailNh(i)?.head.some((t) => /^[a-z]{3,12}\d{1,5}$/.test(t)) ?? false;
+}
+/**
+ * v8e hotfix Nu（(4)，PM 12-17 核准）：未知 App 的通知卡片。種子是 unknownHeaderNu，位置是右側 30%（x ≥ 0.7W）或左緣（x ≤ 0.12W），只看桌面寬度（W ≥ 1000）。
+ * 卡片形狀用 notifCard（2.5 行的時間欄檢查＝X1 疊放的標頭，未知 App 的標頭也算），再排除：
+ *   X2 清單：內文最後一行下面還接著左緣對齊的行（4 行以上的清單、側欄）；
+ *   X3 導覽詞：內文任一行整框是導覽詞（首頁、設定、Home、Library…）；
+ *   X4 好友清單：內文（含同列右邊的框）有「名字＋狀態」（線上、遊戲中、Online、Away…）；
+ *   X5 明細：內文有欄位標籤（「Phone」「收件人」）；
+ *   X6 紀錄：標頭那一列有別的框，或內文有只有時間的框、「X · 時間」的列，或內文沒有文字（看板、紀錄、語音信箱、成員清單）；
+ *   X7 左緣清單（PM 12-17 裁定）：左緣的種子上下 4 行內（用種子的行高算）還有左緣對齊的標頭形狀的框 → 聊天、郵件、動態清單，不是卡片。
+ *      左緣只認孤立的單張卡片；真實的 macOS、Windows 通知在右側，左緣疊放的通知卡片不偵測（已知限制）。
+ * 距離門檻都相對於種子的行高（框高；normalizeGeometry 已經除過 dpiScale），用 max(原本的 px, 倍數 × 行高)：一般字高時和原本一樣，
+ * dpiScale 沒有給或字比較大的畫面門檻跟著放大（只會排除更多，不會多遮）。
+ * 回傳要遮的 id：內文全部；標頭只有帳號形狀（含 tsaijh5）時才遮。已經在原本通知或 Nh 卡片裡的種子跳過。
+ */
+function detectNotificationsNu(all: Info[], ctx: PageContext, done: (id: string) => boolean, headersOut?: Set<string>): Set<string> {
+  const extra = new Set<string>();
+  if (!NO_LABEL_RULES.Nu) return extra;
+  const W = ctx.frameWidth;
+  const H = ctx.frameHeight;
+  // 位置：右側 30%（macOS 右上、Windows 右下）或左緣 12%（瀏覽器通知的左下）。上方中間、下方中間的通知不在範圍（已知限制）。只看桌面寬度的畫面（W ≥ 1000）：
+  // 手機、平板版型的左緣和右側就是一般內容（golden 的值班表、房務看板）
+  if (W < 1000) return extra;
+  const zone = (i: Info): boolean => i.r.y >= 0.03 * H && (i.r.x >= 0.7 * W || i.r.x <= 0.12 * W);
+  const memo = new Map<Info, boolean>();
+  const metaNu = (i: Info): boolean => { let v = memo.get(i); if (v === undefined) { v = isNotifMeta(i) || isMergedHeaderNh(i) || unknownHeaderNu(i); memo.set(i, v); } return v; };
+  for (const seed of all) {
+    if (done(seed.box.id) || extra.has(seed.box.id) || seed.compact.length > 24 || !zone(seed) || !unknownHeaderNu(seed)) continue;
+    const lh = seed.r.h; // 行高
+    const tolX = Math.max(14, 0.7 * lh);
+    // X7：左緣的種子上下 4 行內還有左緣對齊的標頭形狀的框（「阿明 · 10:32」「Kevin · 09:15」…）→ 清單；
+    // 拆開的標頭（「ExampleChat」｜「剛剛」：同列右邊 12 行高內是只有時間的框）也算
+    const splitHdr = (o: Info): boolean => rowCands(all, o).some((t) => t !== o && sameRow(o, t) && t.r.x >= o.r.x + o.r.w && t.r.x - (o.r.x + o.r.w) <= 12 * lh && NOTIF_TIME_RE.test(t.compact));
+    if (seed.r.x <= 0.12 * W && topCands(all, seed.r.y - 4 * lh, seed.r.y + 4 * lh).some((o) => o !== seed && Math.abs(o.r.x - seed.r.x) <= tolX && Math.abs(o.r.y - seed.r.y) <= 4 * lh && o.compact.length <= 24 && (metaNu(o) || splitHdr(o)))) continue;
+    const card = notifCard(all, seed, metaNu, 2.5);
+    if (!card) continue;
+    const { header } = card;
+    if (header.length !== 1) continue; // X6：標頭那一列只有種子自己（看板、表格列不是通知標頭）
+    // 疊放的通知卡片：內文到下一個標頭形狀的框（下一張卡片的「App · 時間」）為止
+    const next = card.body.filter((o) => metaNu(o)).sort((p, q) => p.r.y - q.r.y)[0];
+    const body = next ? card.body.filter((o) => o.r.y < next.r.y - Math.max(2, 0.1 * lh)) : card.body;
+    if (body.length === 0) continue;
+    const x0 = Math.min(...header.map((o) => o.r.x));
+    const bottom = Math.max(...[...header, ...body].map((o) => o.r.y + o.r.h));
+    // X2：下一行不是下一張卡片的標頭，而且還接著左緣對齊的行
+    if (!next && all.some((o) => !header.includes(o) && !body.includes(o) && Math.abs(o.r.x - x0) <= tolX && o.r.y >= bottom - Math.max(2, 0.1 * lh) && o.r.y - bottom <= Math.max(1.6 * o.r.h, 14))) continue;
+    if (body.some((o) => navWordNu(o.box.text))) continue; // X3
+    if (body.some((o) => o.formLabel || o.piiLabel !== undefined)) continue; // X5：內文有欄位標籤（「Phone」「收件人」）是表單或明細，不是通知
+    // X6 紀錄：內文沒有只有時間的框、沒有「X · 時間」的列（紀錄、語音信箱、成員清單），而且至少一行是文字
+    const timeRow = (o: Info): boolean => {
+      const tl = timeTailNh(o);
+      if (!tl) return false;
+      const s = o.box.text.normalize('NFKC').trim();
+      return tl.head.length === 0 || /[·•|｜]/.test(s.slice(0, s.length - tl.time.length)); // 「管理員 · 12/04 22:14」「mobile · 2:43」
+    };
+    if (body.some(timeRow)) continue;
+    if (!body.some((o) => /[\u4e00-\u9fff].*[\u4e00-\u9fff]|[A-Za-z]{3}/.test(o.box.text))) continue;
+    // X4：內文那幾列（同列、卡片寬度內）有狀態詞
+    if (body.some((b) => rowCands(all, b).some((o) => sameRow(b, o) && o.r.x >= x0 - Math.max(4, 0.2 * lh) && o.r.x <= x0 + Math.max(560, 28 * lh) && NU_STATUS_RE.test(o.box.text.normalize('NFKC').trim())))) continue;
+    for (const m of header) if (!metaNu(m) || hasAccountToken(m) || looseAccountNu(m)) extra.add(m.box.id);
+    for (const m of body) extra.add(m.box.id);
+    if (headersOut) for (const m of header) headersOut.add(m.box.id);
+  }
+  return extra;
+}
+
 // ---------------- 個資填寫頁 ----------------
 function detectPiiForm(all: Info[]): boolean {
   const fields = new Set<PiiField>();
   for (const i of all) {
-    const f = (i.v33Label || i.kLabel || i.label7 ? undefined : i.piiLabel) ?? (i.inline6 || i.inline7 ? undefined : i.inlinePii);
+    const f = (i.v33Label || i.kLabel || i.label7 || i.lxOnly ? undefined : i.piiLabel) ?? (i.inline6 || i.inline7 ? undefined : i.inlinePii);
     if (f && f !== 'password') fields.add(f);
   }
   const hasCue = all.some((i) => i.compact.length <= 24 && findTerm(i.box.text, FORM_CUES) !== undefined);
@@ -1002,7 +1727,7 @@ function baseLabelSemantic(text: string): 'balance' | 'other_amount' | 'quantity
   if (findTerm(text, QUANTITY_LABELS)) return 'quantity';
   if (findTerm(text, AVAILABLE_CREDIT_LABELS)) return 'balance'; // ADR-006
   if (findTerm(text, STRONG_OTHER_AMOUNT_LABELS)) return 'other_amount';
-  if (findTerm(text, BALANCE_LABELS)) return 'balance';
+  if (findTerm(text, BALANCE_LABELS) || (NO_LABEL_RULES.Lx && findTerm(text, V81_BALANCE_LABELS))) return 'balance';
   if (findTerm(text, OTHER_AMOUNT_LABELS)) return 'other_amount';
   return undefined;
 }
@@ -1045,6 +1770,14 @@ function isCell(i: Info): boolean {
   return i.numeric || i.pattern !== undefined || /^[\d\s\/:.\-+%]+$/.test(i.lower);
 }
 
+/** v8.1 Nf：人名情境的標籤（人名欄位的標籤由 piiLabel === 'name' 涵蓋，這裡補「負責人、By、From」這類）。 */
+const NAME_CONTEXT_LABELS = ['負責人', '承辦人', '經辦人', '聯絡窗口', '窗口', '業務', '主治', '醫師', '老師', '導師', '發言人', '作者', '署名', 'by', 'from', 'to', 'author', 'contact', 'owner', 'assignee', 'reporter', 'sender', 'recipient', 'attn'];
+const NAME_GREETING_AFTER_RE = /^(?:您好|你好|妳好|敬上|敬啟|謹上|謹啟|拜上|先生|小姐|女士|同學|老師|醫師|經理|主任|收|啟)/;
+const NAME_GREETING_BEFORE_RE = /(?:親愛的|敬愛的|致|嗨|哈囉|dear|hi|hello|to)\s*[:：,，]?$/i;
+/** v8.1 Pd：商品卡上的折扣徽章（-35%、−35 %、7 折、75折、33% off）。 */
+const DISCOUNT_BADGE_RE = /^(?:[-−]\s?\d{1,2}\s?%|\d{1,2}(?:\.\d)?\s?折|\d{1,2}\s?%\s?off)$/i;
+/** v8.1 Pd：框裡含折扣徽章（前面是框頭、空白或括號；後面不接數字：line 片段的無空白串法「-35%NT$448」也算）。 */
+const DISCOUNT_INLINE_RE = /(?:^|[\s(（])(?:[-−]\s?\d{1,2}\s?%|\d{1,2}(?:\.\d)?\s?折|\d{1,2}\s?%\s?off)(?![\d.,])/i;
 function classifyAmount(all: Info[], a: Info, financePage: boolean, medianFont: number, headerRows: HeaderRow[], commercePage: boolean, assetPage: boolean): AmountVerdict {
   // 資產總覽頁：「金額」「保險」這類弱標籤代表的是持有部位
   const labelSemantic = (text: string): ReturnType<typeof baseLabelSemantic> => {
@@ -1151,7 +1884,8 @@ function classifyAmount(all: Info[], a: Info, financePage: boolean, medianFont: 
 
   // 2) 卡片上下文（帶正負號的列表金額已在上面判為交易金額）：附近（上方 260px、下方 120px、左右 260px）的帳戶線索 vs 價格線索，取最近者
   let bestAcct = Infinity;
-  let bestPrice = Infinity;
+  // v8.1 Pd：同一框裡就有折扣徽章（「-35% NT$ 448」：line 片段把徽章和價格串成一框）→ 價格線索的距離是 0
+  let bestPrice = NO_LABEL_RULES.Pd && DISCOUNT_INLINE_RE.test(a.box.text.normalize('NFKC')) ? 0 : Infinity;
   for (const o of all) {
     if (o === a) continue;
     const dy = o.cy - a.cy;
@@ -1160,7 +1894,8 @@ function classifyAmount(all: Info[], a: Info, financePage: boolean, medianFont: 
     const d = Math.hypot(o.cx - a.cx, dy);
     // 第六輪 U：日誌裡的登入帳號（tsai.jh）不是銀行帳戶線索
     const acct = findTerm(o.box.text, ACCOUNT_CONTEXT_CUES) !== undefined || (o.pattern?.kind === 'account' && !(NO_LABEL_RULES.U && logUserAccount(o.box.text)));
-    const price = findTerm(o.box.text, PRICE_CONTEXT_CUES) !== undefined;
+    // v8.1 Pd：大字主金額（字級 ≥ 1.35 倍中位數）旁的「-22%」是漲跌幅，不當折扣徽章（PM 12-17：z3 動態頁的餘額）
+    const price = findTerm(o.box.text, PRICE_CONTEXT_CUES) !== undefined || (NO_LABEL_RULES.Pd && a.box.fontPx < 1.35 * medianFont && DISCOUNT_BADGE_RE.test(o.box.text.normalize('NFKC').trim()));
     if (acct) bestAcct = Math.min(bestAcct, d);
     if (price) bestPrice = Math.min(bestPrice, d);
   }
@@ -1209,8 +1944,13 @@ export function explain(rawBoxes: readonly TextBox[], rawCtx: PageContext): { de
 }
 
 function explainPage(rawBoxes: readonly TextBox[], rawCtx: PageContext): { decisions: Decision[]; page: PageAnalysis } {
-  const { boxes, ctx } = normalizeGeometry(rawBoxes, rawCtx);
+  const geo = normalizeGeometry(rawBoxes, rawCtx);
+  const ctx = geo.ctx;
+  const boxes = NO_LABEL_RULES.Ls ? lsFoldInput(geo.boxes) : geo.boxes;
   const all = boxes.map(buildInfo);
+  // v8.1 Lx（PM 2026-12-16）：出勤頁的「異常項目／異常說明」是打卡異常，不是健康資料 → 不當標籤。
+  // 出勤頁 = 同頁至少 3 個框有打卡、出勤、上班、下班、遲到（PM 裁定 B：HR 系統的導覽列幾乎都有一項「出勤管理」，只看 1 個框的話健康規則在 HR 系統裡等於不存在）
+  if (NO_LABEL_RULES.Lx && all.some((i) => i.piiLabel === 'health_finding') && all.filter((i) => ATTENDANCE_CUE_RE.test(i.box.text)).length >= 3) for (const i of all) if (i.piiLabel === 'health_finding') i.piiLabel = undefined;
   const byId = new Map(all.map((i) => [i.box.id, i]));
   const decided = new Map<string, RawDecision>();
   const mask = (i: Info, category: Category, reason: string, confidence: number, amount?: AmountSemantic, span?: TextSpan): void => {
@@ -1240,11 +1980,13 @@ function explainPage(rawBoxes: readonly TextBox[], rawCtx: PageContext): { decis
 
   // 1b) 第八輪 Ur（PM 2026-12-16）：網址列的敏感片段（?email=…、/user/12345678、&token=…）只遮那一段（span）。
   //     只會「加遮」：沒有敏感片段的網址不在這裡判，照後面原本的規則走；span 不合法就遮整框。
+  const urSpanIds = new Set<string>();
   if (NO_LABEL_RULES.Ur) {
     for (const i of all) {
       if (decided.has(i.box.id)) continue;
       const u = urlSensitive(i.box.text);
       if (!u) continue;
+      urSpanIds.add(i.box.id);
       // 範圍是在原文上算的（不經過 NFKC），所以不必像 inlineValueSpan 那樣要求 NFKC 不改變長度（截斷的「…」會變成 3 個字元）
       const span = !u.whole && u.start >= 0 && u.end <= i.box.text.length && u.start < u.end ? { start: u.start, end: u.end } : undefined;
       if (u.reason) mask(i, PII_FIELD_CATEGORY[u.field], u.reason, 0.9, undefined, span);
@@ -1259,6 +2001,11 @@ function explainPage(rawBoxes: readonly TextBox[], rawCtx: PageContext): { decis
     // 範例提示（例：0912-345-678、e.g. you@example.com）不是使用者資料。
     // ADR-014 補充 B（R0a）：「整框不遮」的捷徑只在明確的範例提示下生效；框裡有符合格式的值、又沒有範例提示時照樣遮
     if (i.placeholder && isExamplePlaceholder(i.box.text)) {
+      keep(i, KEEP_REASONS.NO_RULE, 0.5);
+      continue;
+    }
+    // v8.1 Tl：畫面左上角（x ≤ 4% 寬、框底 ≤ 6% 高）剛好 3 個圓點：macOS 視窗按鈕（紅黃綠），不是密碼遮罩。旁邊有密碼標籤時照遮
+    if (NO_LABEL_RULES.Tl && p.reason === 'PASSWORD_DOTS' && /^[•●⚫]{3}$/.test(i.box.text.normalize('NFKC').replace(/\s/g, '')) && i.r.x <= 0.04 * ctx.frameWidth && i.r.y + i.r.h <= 0.06 * ctx.frameHeight && !rightOf(all, i, 6 * i.r.h).some((o) => o.piiLabel === 'password')) {
       keep(i, KEEP_REASONS.NO_RULE, 0.5);
       continue;
     }
@@ -1287,18 +2034,70 @@ function explainPage(rawBoxes: readonly TextBox[], rawCtx: PageContext): { decis
     mask(i, PATTERN_CATEGORY[p.kind], freeText ? REASON_CODES.FREE_TEXT_PII : p.reason, p.reason.endsWith('FORMAT') || p.reason === 'ACCOUNT_LONG_DIGITS' ? 0.7 : 0.97);
   }
 
+  // v8.1 Nf：人名情境（PM 2026-12-16）。標籤相鄰、人名欄、招呼與署名、對話的發言者位置
+  const nameContext = (i: Info): boolean => {
+    const h = i.r.h;
+    const isNameLabel = (o: Info | undefined): boolean => !!o && (o.piiLabel === 'name' || findTerm(o.box.text, NAME_CONTEXT_LABELS) !== undefined);
+    if (isNameLabel(leftOf(all, i, Math.max(16 * h, 200)).filter((o) => !isCell(o))[0])) return true;
+    if (isNameLabel(above(all, i, 2.5 * h + 12).filter((o) => !isCell(o))[0])) return true;
+    const hc = headerCellFor(headerRowsEarly, i) ?? headerRowsEarly.filter((r) => r.bottom <= i.r.y + 2).flatMap((r) => r.cells).filter((c) => xOverlap(c.r, i.r) > 0).pop();
+    if (hc && isNameLabel(hc)) return true;
+    const right = rightOf(all, i, 3 * i.box.fontPx)[0];
+    if (right && NAME_GREETING_AFTER_RE.test(right.box.text.normalize('NFKC').trim())) return true;
+    const left = leftOf(all, i, 3 * i.box.fontPx)[0];
+    if (left && NAME_GREETING_BEFORE_RE.test(left.box.text.normalize('NFKC').trim())) return true;
+    // 對話的發言者：正下方（左對齊）是一段較長的訊息，字級不比訊息大；或同列有時間
+    const msg = below(all, i, 1.2 * h).filter((o) => Math.abs(o.r.x - i.r.x) <= 2 * h)[0];
+    if (msg && msg.compact.length >= 8 && i.box.fontPx <= 1.05 * msg.box.fontPx) return true;
+    if (rowCands(all, i).some((o) => o !== i && sameRow(i, o) && Math.abs(o.r.x - (i.r.x + i.r.w)) <= 12 * h && /^(?:(?:上午|下午|am|pm)?\s?\d{1,2}:\d{2}(?:\s?(?:am|pm))?|昨天|剛剛|yesterday|just now)$/i.test(o.box.text.normalize('NFKC').trim()))) return true;
+    // v8.1 Nc：名單（好友列表、群組成員、側邊聯絡人：同一欄左緣對齊；會議參與者：同一列、字級相同）裡還有一個清楚的人名。
+    // 「清楚」＝ looksLikeName 而且不是 4 字單姓樣式，所以一排遊戲名（古城謎案、林中小屋）不會互相當成名單
+    if (NO_LABEL_RULES.Nc) {
+      const clear = (o: Info): boolean => o !== i && !o.amount && !o.placeholder && looksLikeName(o.box.text) && !fourCharSingleSurname(o.box.text);
+      // 12-16 golden：只有一個清楚人名時，聯絡人裡的公司名（藍鯨顧問）、選項清單（簡訊備援）也會被當名單 → 要 ≥ 2 個清楚的人名
+      if (topCands(all, i.r.y - 12 * h, i.r.y + 12 * h).filter((o) => Math.abs(o.r.x - i.r.x) <= Math.max(4, 0.5 * h) && Math.abs(o.r.y - i.r.y) <= 12 * h && clear(o)).length >= 2) return true;
+      if (rowCands(all, i).filter((o) => sameRow(i, o) && Math.abs(o.box.fontPx - i.box.fontPx) <= 0.15 * i.box.fontPx && clear(o)).length >= 2) return true;
+    }
+    return false;
+  };
+  // v8.1 Nw：常用詞要「完全沒有人名線索」才不當人名。除了 nameContext，再加上較寬的寄件者版型（核心審查 12-17 00:1x：
+  // 聊天清單、通知卡片的寄件者字級常比訊息大，nameContext 的發言者條件認不到）：正下方左對齊有一段訊息（≥ 8 字），或同一列有時間
+  const nwNameCue = (i: Info): boolean => {
+    if (nameContext(i)) return true;
+    const h = i.r.h;
+    if (below(all, i, 1.8 * h).some((o) => Math.abs(o.r.x - i.r.x) <= 2 * h && o.compact.length >= 8)) return true;
+    return rowCands(all, i).some((o) => o !== i && sameRow(i, o) && /^(?:(?:上午|下午|am|pm)?\s?\d{1,2}:\d{2}(?:\s?(?:am|pm))?|昨天|前天|剛剛|刚刚|\d+\s?(?:分鐘|分钟|小時|小时)前|yesterday|just now|now)$/i.test(o.box.text.normalize('NFKC').trim()));
+  };
+
+  // v8.1 Nf／Nw（PM 12-17 裁定，golden 敏感 mask→keep 7 框）：欄位的值（同列左邊或正上方是欄位標籤：服務單位、國籍、品名）照 v8e 當人名判。
+  // 標籤：表單標籤、個資標籤，或 2–6 字、沒有數字、不像人名、字級不比值大的短字
+  const fieldValueCue = (i: Info): boolean => {
+    const h = i.r.h;
+    const tail = rightOf(all, i, 12 * h).length === 0; // 框本身右邊沒有東西（「顏色｜銀色」這列的「顏色」是標籤，不是值）
+    // generic：一般短字當標籤（沒有冒號、不在標籤詞表）。在上方時要緊貼（間距 ≤ 1 個框高）：等距排列的清單（「小林製藥／山田電器／田中商店」）是同一欄的項目，不是標籤和值
+    const lab = (o: Info | undefined, generic = true): boolean => !!o && !o.amount && o.pattern === undefined &&
+      (o.formLabel || o.piiLabel !== undefined || (generic && tail && o.compact.length >= 2 && o.compact.length <= 6 && !/\d/.test(o.box.text) && !looksLikeName(o.box.text) && o.box.fontPx <= 1.05 * i.box.fontPx));
+    if (lab(leftOf(all, i, Math.max(8 * h, 120)).filter((o) => !isCell(o))[0])) return true;
+    const up = above(all, i, 2.5 * h + 12).filter((o) => !isCell(o) && Math.abs(o.r.x - i.r.x) <= 2 * h)[0];
+    return lab(up, !!up && i.r.y - (up.r.y + up.r.h) <= h);
+  };
+  const nameCueV81 = (i: Info): boolean => nwNameCue(i) || fieldValueCue(i);
+  // Nf 另外：個資填寫頁（detectPiiForm）上的 4 字單姓樣式照 v8e 當人名（沒有標籤的值欄，例如保險申請頁的被保險人）
+  let piiFormMemo: boolean | undefined;
+  const nfCue = (i: Info): boolean => nameCueV81(i) || (piiFormMemo ??= detectPiiForm(all));
+
   // 2b) 啟發式：地址、人名、自由文字中的密碼
   for (const i of all) {
     if (decided.has(i.box.id) || i.placeholder) continue;
     // R0c：「WiFi 密碼 olivia_hsu92」會被當成標籤；框裡有含數字或符號的值時，照樣當句中密碼遮
-    if (i.piiLabel) {
+    if (i.piiLabel && !i.lxOnly) {
       if (containsSecret(i.box.text) && /\S\s*[:：]?\s*\S*[\d!@#$%^&_*•●]\S*\s*$/.test(i.box.text.normalize('NFKC')) && !isPlaceholder(i.box.text)) mask(i, 'password_field', REASON_CODES.FREE_TEXT_SECRET, 0.8);
       continue;
     }
     if (containsSecret(i.box.text)) mask(i, 'password_field', REASON_CODES.FREE_TEXT_SECRET, 0.8);
     else if (PLATE_RE.test(i.box.text.normalize('NFKC').toUpperCase())) mask(i, 'personal_info', REASON_CODES.PLATE_PATTERN, 0.7);
     else if (looksLikeAddress(i.box.text)) mask(i, 'personal_info', REASON_CODES.ADDRESS_PATTERN, 0.75, undefined, i.inlinePii ? inlineValueSpan(i.box.text) : undefined);
-    else if (!i.amount && looksLikeName(i.box.text)) mask(i, 'personal_info', REASON_CODES.NAME_PATTERN, 0.6, undefined, i.inlinePii ? inlineValueSpan(i.box.text) : undefined);
+    else if (!i.amount && looksLikeName(i.box.text) && !(NO_LABEL_RULES.Nf && fourCharSingleSurname(i.box.text) && !nfCue(i)) && !(commonWordNotName(i.box.text) && !nameCueV81(i))) mask(i, 'personal_info', REASON_CODES.NAME_PATTERN, 0.6, undefined, i.inlinePii ? inlineValueSpan(i.box.text) : undefined);
     else if (!i.amount && containsEmbeddedName(i.box.text)) mask(i, 'personal_info', REASON_CODES.NAME_EMBEDDED, 0.6, undefined, i.inlinePii ? inlineValueSpan(i.box.text) : undefined);
   }
 
@@ -1308,7 +2107,8 @@ function explainPage(rawBoxes: readonly TextBox[], rawCtx: PageContext): { decis
     if (!i.piiLabel) continue;
     const field = i.piiLabel;
     // 第六輪 I：只有 V33 認得的標籤（Driver ID、Emp. ID 常是表頭格）只配含數字的值，不配旁邊的表頭格（Plan、Date、Plate）
-    const v = valueFor(all, i, (c) => plausibleValue(field, c) && (!i.v33Label || /\d/.test(c.box.text)) && (!i.kLabel || /^[\d*•●]{3,4}$/.test(c.box.text.normalize('NFKC').trim())) && (!i.label7 || r7Value(i.label7, c.box.text)));
+    // v8.1 Lx：只因 V81 詞成立的人名、地址標籤，值要像人名（looksLikeName）、像地址（looksLikeAddress）（旁邊的標籤「Seat」「Carrier ID」「Areas of expertise」不算）
+    const v = valueFor(all, i, (c) => plausibleValue(field, c) && (!i.lxOnly || (field !== 'name' && field !== 'address') || (field === 'name' ? looksLikeName(c.box.text) || LX_LATIN_NAME_RE.test(c.box.text.trim()) : looksLikeAddress(c.box.text) || LX_LATIN_STREET_RE.test(c.box.text.trim()))) && (!i.v33Label || /\d/.test(c.box.text)) && (!i.kLabel || /^[\d*•●]{3,4}$/.test(c.box.text.normalize('NFKC').trim())) && (!i.label7 || r7Value(i.label7, c.box.text)));
     if (!v) continue;
     // 表頭列的「姓名」欄：只遮看起來像人名的格子（避免把股票名稱當人名）
     if (i.piiLabel === 'name' && headerRowsEarly.some((r) => r.cells.includes(i)) && !looksLikeName(v.box.text)) continue;
@@ -1397,7 +2197,9 @@ function explainPage(rawBoxes: readonly TextBox[], rawCtx: PageContext): { decis
       if (k7 && (!r7Value(k7, o.box.text) || between.some((b) => !r7Value(k7, b.box.text) && !wNonValue(b.box.text) && !kaMasked(b)))) break;
       // H 只用在值的形狀判準強的欄位；密碼、其他個資欄的值判準太寬（任何單一詞都算），不放寬
       const hField = NO_LABEL_RULES.H && ['account', 'id', 'phone', 'email', 'card', 'birthday'].includes(field);
-      let usedH = !plausibleValue(field, o) || between.some((b) => !plausibleValue(field, b));
+      // v8.1 Lx：健康欄裡的佔位格子（—、一、−）跳過，不算「不像值」
+      const hfSkip = (b: Info): boolean => NO_LABEL_RULES.Lx && field === 'health_finding' && HEALTH_PLACEHOLDER_RE.test(b.box.text.normalize('NFKC').trim());
+      let usedH = !plausibleValue(field, o) || between.some((b) => !plausibleValue(field, b) && !hfSkip(b));
       // 鍵值式標籤（同列右邊緊接著就有值，例如「Passcode｜797298」）不是欄標題
       const fpc = NO_LABEL_RULES.Fp ? c.box.fontPx || c.r.h / 1.2 : Math.max(c.box.fontPx, c.r.h / 1.2); // 第八輪 Fp（同 valueFor）
       // 第五輪 H：右邊緊鄰的格子如果自己底下也有一欄、而且和這一欄的第一格同列，它是另一個欄頭（「帳號｜狀態｜最後登入」），不是值。
@@ -1406,7 +2208,8 @@ function explainPage(rawBoxes: readonly TextBox[], rawCtx: PageContext): { decis
       const headerRowSize = all.filter((q) => q !== c && sameRow(q, c) && Math.abs(q.r.h - c.r.h) <= 0.5 * c.r.h).length + 1;
       const isOtherHeader = (r: Info) => headerRowSize >= 3 && !r.pattern && (r.box.text.match(/\d/g) ?? []).length < 3 &&
         all.some((q) => q !== r && q !== firstCell && q.r.y >= r.r.y + r.r.h - 2 && xOverlap(q.r, r.r) > 0 && sameRow(q, firstCell));
-      const kvRight = rightOf(all, c, 8 * fpc).filter((r) => !isAnyLabel(r) && Math.abs(r.r.h - c.r.h) <= 0.5 * c.r.h);
+      // v8.1 Lx：右鄰是 V81 的標籤（基礎代謝）時也算另一個欄頭，不當成鍵值標籤（只會讓更多欄成立 → 只加遮）
+      const kvRight = rightOf(all, c, 8 * fpc).filter((r) => !isAnyLabel(r) && !r.lxOnly && Math.abs(r.r.h - c.r.h) <= 0.5 * c.r.h);
       // 第七輪：第七輪的欄頭（接送碼…）值的限制夠嚴，右鄰是另一個欄頭時同樣不當成鍵值標籤
       const hOrK7 = hField || k7 !== undefined;
       if (kvRight.some((r) => !(hOrK7 && isOtherHeader(r)))) break;
@@ -1417,7 +2220,7 @@ function explainPage(rawBoxes: readonly TextBox[], rawCtx: PageContext): { decis
       if ((usedH || (NO_LABEL_RULES.H && isLabelOnlyWithH(c.box.text))) && field === 'account' && !o.pattern && /\s/.test(o.box.text.trim()) && !wCell(o)) break;
       if (field === 'name' && !looksLikeName(o.box.text)) break;
       // 同質欄：中間每一格也都要像同一種值（避免穿過別的區塊接到遠處的標籤）；W 另外接受 fail-closed 的格子和明確不是值的格子
-      if (between.some((b) => isAnyLabel(b) || !(colPlausible(field, b) || wCell(b) || wSkip(b) || wcPattern(b) || (k7 !== undefined && wNonValue(b.box.text))) || (field === 'name' && !looksLikeName(b.box.text)))) break;
+      if (between.some((b) => isAnyLabel(b) || !(colPlausible(field, b) || wCell(b) || wSkip(b) || wcPattern(b) || (k7 !== undefined && wNonValue(b.box.text)) || hfSkip(b)) || (field === 'name' && !looksLikeName(b.box.text)))) break;
       // 欄標題下方第一格要對齊（左緣、右緣或中心差 < 2 個字寬）
       const first = between[between.length - 1] ?? o;
       const tol = 2 * Math.max(c.box.fontPx, first.box.fontPx);
@@ -1438,11 +2241,11 @@ function explainPage(rawBoxes: readonly TextBox[], rawCtx: PageContext): { decis
     if (decided.get(c.box.id)?.action === 'mask') continue;
     const row = digitCells.filter((o) => Math.abs(o.cy - c.cy) < 0.4 * Math.max(o.r.h, c.r.h) && Math.abs(o.r.h - c.r.h) < 0.3 * c.r.h).sort((p, q) => p.r.x - q.r.x);
     // 部分輸入（6 格只填了 3 格）也算；只剩 1–2 格時，格子要接近正方形，而且提示語就在正上方（≤ 4 行高）
-    const cueRightAbove = all.some((o) => codeCue(o) && o.r.y < c.r.y && c.r.y - o.r.y < 4 * Math.max(c.r.h, o.r.h));
+    const cueRightAbove = all.some((o) => o.r.y < c.r.y && c.r.y - o.r.y < 4 * Math.max(c.r.h, o.r.h) && codeCue(o));
     if (row.length < 3 && !(cueRightAbove && row.every((o) => o.r.w <= 1.6 * o.r.h))) continue;
     const gaps = row.slice(1).map((o, k) => o.r.x - ((row[k] as Info).r.x + (row[k] as Info).r.w));
     if (gaps.some((g) => g > 6 * c.r.h)) continue;
-    if (!all.some((o) => codeCue(o) && o.r.y < c.r.y && c.r.y - o.r.y < 14 * c.r.h)) continue;
+    if (!all.some((o) => o.r.y < c.r.y && c.r.y - o.r.y < 14 * c.r.h && codeCue(o))) continue;
     for (const o of row) mask(o, 'password_field', REASON_CODES.CODE_CELLS, 0.85);
   }
   // R0c：備用碼頁面的提示語也包括「這些代碼存放在安全的地方」「只能使用一次」「keep them safe」；格式另接受 8 碼數字
@@ -1759,7 +2562,7 @@ function explainPage(rawBoxes: readonly TextBox[], rawCtx: PageContext): { decis
   const medianFont = median(all.map((i) => i.box.fontPx));
   const headerRows = detectHeaderRows(all, medianFont);
   const assetPage = all.some((i) => i.compact.length <= 30 && findTerm(i.box.text, ASSET_PAGE_CUES) !== undefined);
-  const commercePage = all.filter((i) => i.compact.length <= 40 && findTerm(i.box.text, COMMERCE_PAGE_CUES) !== undefined).length >= 2;
+  const commercePage = all.filter((i) => i.compact.length <= 40 && (findTerm(i.box.text, COMMERCE_PAGE_CUES) !== undefined || (NO_LABEL_RULES.Cs && i.compact.includes('商店')))).length >= 2;
   // 第六輪 O（PM 2026-12-15，fail-open 外露）：金額分支要把框判成「不遮」時，框裡其他 token 若是明確的帳號、證號、電話或 email，改成遮。
   // 例：OCR 把相鄰的欄合成一框（「8517.62.00 wang_yt」「NT$1,200 tsai.jh」）。只增加遮蔽；只看 token 本身：帳號形狀（U 的 logUserAccount）、
   // 手機、email、證號。
@@ -1799,75 +2602,48 @@ function explainPage(rawBoxes: readonly TextBox[], rawCtx: PageContext): { decis
       }
     }
   }
+  // v8.1 R-d（3g，PM 2026-12-16，只加遮）：所有規則與 Vs 都判完以後，判成 keep 的框（含沒有任何規則命中、最後補成 NO_RULE 的框）
+  // 如果框的中間有欄位標籤、後面接該欄位的值，就改成 mask，只遮值的 span。不改 Info，所以不影響任何規則、標籤、欄頭、表格與通知的推導；
+  // 已經是 mask 的框不動（mask 不會變成 keep，也不會改 reason／span）。
+  const rdMasked = new Set<string>();
+  if (NO_LABEL_RULES.Rd) {
+    for (const i of all) {
+      if (decided.get(i.box.id)?.action !== 'keep') continue;
+      const h = inlineAnywhere(i.box);
+      if (!h) continue;
+      const d: RawDecision = { boxId: i.box.id, action: 'mask', category: PII_FIELD_CATEGORY[h.field], reason: PII_FIELD_REASON[h.field], confidence: 0.85 };
+      // PM 12-17：span 不能比 main（Lg 整框遮）小 → Lg 會判的框整框遮
+      if (h.span && !(NO_LABEL_RULES.Lg && lgGluedValue(i.box.text))) d.span = h.span;
+      decided.set(i.box.id, d);
+      rdMasked.add(i.box.id);
+    }
+  }
+  // Rv：判成 keep 的框，或 3g 剛加遮而且有 span 的框（「客戶 王小明 通報人 劉怡」：span 取聯集）
+  const addTail = (i: Info, start: number, end: number, mk: () => RawDecision): void => {
+    const cur = decided.get(i.box.id);
+    const aligned = i.box.text.normalize('NFKC').length === i.box.text.length && (!NO_LABEL_RULES.Na || nfkcAligned(i.box.text));
+    if (cur?.action === 'keep') {
+      const d = mk();
+      if (aligned) d.span = { start, end };
+      decided.set(i.box.id, d);
+    } else if (cur && rdMasked.has(i.box.id) && cur.span) {
+      if (aligned) cur.span = { start: Math.min(cur.span.start, start), end: Math.max(cur.span.end, end) };
+      else delete cur.span;
+    }
+  };
+  if (NO_LABEL_RULES.Rd && NO_LABEL_RULES.Rv) {
+    for (const i of all) {
+      const a = decided.get(i.box.id)?.action;
+      if (!(a === 'keep' || rdMasked.has(i.box.id))) continue;
+      const n = i.box.text.normalize('NFKC');
+      const t = valueTail(n);
+      if (!t) continue;
+      let end = n.length;
+      while (end > t.start && /\s/.test(n[end - 1] as string)) end--;
+      addTail(i, t.start, end, () => ({ boxId: i.box.id, action: 'mask', category: PII_FIELD_CATEGORY[t.field], reason: t.reason, confidence: 0.8 }));
+    }
+  }
 
-  // v8e hotfix Lv（QA 12-16 22:4x，只加遮）：仍是 keep、而且有簡體詞或異體字的框，換成繁體後，換字才出現的標籤或值形狀成立時，再判一次；
-  // 會遮就整框遮（reason、category 照換字後的判定，不給 span）。已遮的框不動
-  if (NO_LABEL_RULES.Lv) {
-    // 需要再判的框一起送進一次 explain（核心審查 12-16 22:5x 的效能：逐框呼叫每次 0.2～0.5 ms），座標照舊。
-    // 已知限制：單獨的標籤框不送（lvTrigger），所以標籤和值分在兩個框（「户别」＋「9F-1」）不在範圍內
-    const batch: TextBox[] = [];
-    const orig = new Map<string, string>();
-    for (const i of all) {
-      if (decided.get(i.box.id)?.action !== 'keep') continue;
-      const folded = lvFold(i.box.text);
-      if (folded === i.box.text) continue;
-      const trig = lvTrigger(i.box.text, folded);
-      if (!trig) continue;
-      if (trig !== 'explain') {
-        // 換到簡體姓氏後才成立的人名（「陈大文」「收件人陈大文」）：直接遮，和繁體時的 NAME_PATTERN／LABEL_ADJ_NAME 相同
-        decided.set(i.box.id, { boxId: i.box.id, action: 'mask', category: PII_FIELD_CATEGORY[trig], reason: trig === 'name' && !lgGluedValue(folded) ? REASON_CODES.NAME_PATTERN : PII_FIELD_REASON[trig], confidence: 0.7 });
-        continue;
-      }
-      orig.set(`${i.box.id}#lv`, i.box.id);
-      batch.push({ ...i.box, id: `${i.box.id}#lv`, text: folded });
-    }
-    if (batch.length) for (const alt of explain(batch, ctx).decisions) {
-      if (alt.action !== 'mask' || !alt.category) continue;
-      const id = orig.get(alt.boxId);
-      if (id !== undefined && decided.get(id)?.action === 'keep') decided.set(id, { boxId: id, action: 'mask', category: alt.category, reason: alt.reason, confidence: Math.min(0.8, alt.confidence ?? 0.8) });
-    }
-  }
-  // v8.1／v8e hotfix Lg（PM 12-16 22:4x，只加遮）：所有規則判完以後仍是 keep 的框，開頭是人名標籤、後面緊接人名形狀的字（OCR 吃掉空白的
-  //「姓名林美華」、英文的「Name Iris Okafor Note: none」「NameMaryLee」），或地址、生日標籤黏著值（「地址台北市信義區松仁路」「DOB1990-03-28」）→ 整框遮，不給 span；已遮的框不動（不改 reason、category、span）
-  if (NO_LABEL_RULES.Lg) {
-    for (const i of all) {
-      if (decided.get(i.box.id)?.action !== 'keep') continue;
-      if (isPlaceholder(i.box.text) || isExamplePlaceholder(i.box.text)) continue;
-      const f = lgGluedValue(i.box.text);
-      if (f) decided.set(i.box.id, { boxId: i.box.id, action: 'mask', category: PII_FIELD_CATEGORY[f], reason: PII_FIELD_REASON[f], confidence: 0.8 });
-    }
-  }
-  // v8e hotfix Nh（PM 12-17，只加遮）：以下只改仍是 keep 的框，整框遮、不給 span；已遮的框不動（和 Lg 一樣）
-  if (NO_LABEL_RULES.Nh) {
-    // (1) 通知標頭（原本的偵測判成 meta）裡有帳號 token（「wei.447 · now」「LINE · wei.447 · now」）→ 當通知內文遮。
-    //     放在最後而不是改角色指派：標頭被電話、網址等規則遮過的（「Phone303.555.0154」）不改 reason
-    for (const [id, role] of notif) {
-      const i = byId.get(id) as Info;
-      if (role !== 'meta' || decided.get(id)?.action !== 'keep' || !hasAccountToken(i)) continue;
-      const inRegion = ctx.notificationRegions?.some((r) => inside(i.r, r)) ?? false;
-      decided.set(id, { boxId: id, action: 'mask', category: 'notification_text', reason: inRegion ? REASON_CODES.NOTIF_REGION_TEXT : REASON_CODES.NOTIF_TEXT, confidence: 0.9 });
-    }
-    // (3) 合併標頭「App 或網域＋時間片語」的卡片
-    for (const id of detectNotificationsNh(all, ctx, notif)) {
-      if (decided.get(id)?.action !== 'keep') continue;
-      decided.set(id, { boxId: id, action: 'mask', category: 'notification_text', reason: REASON_CODES.NOTIF_TEXT, confidence: 0.9 });
-    }
-    // (2) 帳號或人名和時間同框（「chen.0912 · 下午 3:12」「王小明 · 2小時前」「歐陽小明 · 3 分鐘前」）
-    for (const i of all) {
-      if (decided.get(i.box.id)?.action !== 'keep') continue;
-      const toks = notifTokensNh(i);
-      const tail = timeTailNh(i);
-      // 名稱部分：尾端時間片語前面的 1–3 個 token（標頭的形狀）
-      const head = tail && tail.head.length >= 1 && tail.head.length <= 3 && compact(tail.head.join('')).length <= 20 ? tail.head : [];
-      // 帳號：和單獨一框遮的同一個判斷（要有「.」「_」，排除版本號）。OCR 吃掉帳號的點（tsai.jh5 → tsaijh5）的「小寫字母＋數字」不收：
-      // 通知以外的「iphone15 · now」「windows11 · 10:32」「room101 · 下午 3:12」是產品名、房號（核心 12-17 審查、PM 裁定）；
-      // 通知卡片裡的框在 (1)(3) 已經遮了，這種標頭本身不當種子（左上角的 tsaijh5 移到 (4)）
-      if ((toks.length >= 2 && toks.some(isNotifTimeNh) && toks.some(isAccountTokenNh)) || head.some(isAccountTokenNh))
-        decided.set(i.box.id, { boxId: i.box.id, action: 'mask', category: 'account', reason: REASON_CODES.ACCOUNT_PATTERN, confidence: 0.65 });
-      else if (head.some(nameTokenNh) || (head.length > 1 && /^[A-Za-z]/.test(head[0] as string) && looksLikeName(head.join(' '))))
-        decided.set(i.box.id, { boxId: i.box.id, action: 'mask', category: 'personal_info', reason: REASON_CODES.NAME_PATTERN, confidence: 0.6 });
-    }
-  }
   // v8e hotfix Cp（PM 12-17，只加遮）：聊天預覽「人名：訊息」，只改仍是 keep 的框，整框遮、不給 span
   if (NO_LABEL_RULES.Cp) {
     for (const i of all) {
@@ -1888,7 +2664,7 @@ function explainPage(rawBoxes: readonly TextBox[], rawCtx: PageContext): { decis
   // 都是 content。欄頭也一樣：表頭偵測會把名單列當成欄頭（tune 集 z1、z2 量到），所以欄頭的字也要是已知的詞。
   // 和標籤詞同字的值（「ID type: ｜ Passport」「與申請人關係 ／ 配偶」「分類： ｜ 常客」）：同一列左邊（16 個框高內）有標籤、
   // 或正上方（2.5 個框高內）有標籤 → 這一框是值。寧可把真的標籤當成 content（fail-closed 時多遮），不要把值當成標籤。
-  const labelish = (i: Info): boolean => i.formLabel || i.piiLabel !== undefined;
+  const labelish = (i: Info): boolean => i.formLabel || (i.piiLabel !== undefined && !i.lxOnly);
   const valueOfLabel = (i: Info): boolean => {
     const h = i.r.h;
     for (const j of all) {
@@ -1921,6 +2697,254 @@ function explainPage(rawBoxes: readonly TextBox[], rawCtx: PageContext): { decis
     if (!ROLE_LABEL_VOCAB.has(key) || valueOfLabel(i)) return 'content';
     return 'label';
   };
+  // v8e hotfix Lv（QA 12-16 22:4x，只加遮）：仍是 keep、而且有簡體詞或異體字的框，換成繁體後，換字才出現的標籤或值形狀成立時，再判一次；
+  // 會遮就整框遮（reason、category 照換字後的判定，不給 span）。已遮的框不動
+  if (NO_LABEL_RULES.Lv) {
+    // 需要再判的框一起送進一次 explain（核心審查 12-16 22:5x 的效能：逐框呼叫每次 0.2～0.5 ms），座標照舊。
+    // 已知限制：單獨的標籤框不送（lvTrigger），所以標籤和值分在兩個框（「户别」＋「9F-1」）不在範圍內
+    const batch: TextBox[] = [];
+    const orig = new Map<string, string>();
+    for (const i of all) {
+      if (decided.get(i.box.id)?.action !== 'keep') continue;
+      const folded = lvFold(i.box.text);
+      if (folded === i.box.text) continue;
+      const trig = lvTrigger(i.box.text, folded);
+      if (!trig) continue;
+      if (trig !== 'explain') {
+        // v8.1：和第 2 段的 NAME_PATTERN 相同的條件（金額框不算；Nf：四字、單姓、沒有人名情境的不算，「连接设备」「陈列商品」）
+        if (trig === 'name' && (i.amount || (NO_LABEL_RULES.Nf && fourCharSingleSurname(folded) && !nfCue(i)) || (commonWordNotName(folded) && !nameCueV81(i)))) continue;
+        // 換到簡體姓氏後才成立的人名（「陈大文」「收件人陈大文」）：直接遮，和繁體時的 NAME_PATTERN／LABEL_ADJ_NAME 相同
+        decided.set(i.box.id, { boxId: i.box.id, action: 'mask', category: PII_FIELD_CATEGORY[trig], reason: trig === 'name' && !lgGluedValue(folded) ? REASON_CODES.NAME_PATTERN : PII_FIELD_REASON[trig], confidence: 0.7 });
+        continue;
+      }
+      orig.set(`${i.box.id}#lv`, i.box.id);
+      batch.push({ ...i.box, id: `${i.box.id}#lv`, text: folded });
+    }
+    if (batch.length) for (const alt of explain(batch, ctx).decisions) {
+      if (alt.action !== 'mask' || !alt.category) continue;
+      const id = orig.get(alt.boxId);
+      if (id !== undefined && decided.get(id)?.action === 'keep') decided.set(id, { boxId: id, action: 'mask', category: alt.category, reason: alt.reason, confidence: Math.min(0.8, alt.confidence ?? 0.8) });
+    }
+  }
+  // v8.1／v8e hotfix Lg（PM 12-16 22:4x，只加遮）：所有規則判完以後仍是 keep 的框，開頭是人名標籤、後面緊接人名形狀的字（OCR 吃掉空白的
+  //「姓名林美華」、英文的「Name Iris Okafor Note: none」「NameMaryLee」），或地址、生日標籤黏著值（「地址台北市信義區松仁路」「DOB1990-03-28」）→ 整框遮，不給 span；已遮的框不動（不改 reason、category、span）
+  // v8.1 Du（PM 12-17 裁定）：里程表、體重的欄位值（正上方或同列左邊是「里程」「Mileage」「Odometer」「體重」「Weight」標籤）照 v8e 當不明金額遮。
+  // 其他地方的距離（保養紀錄的里程、地圖的 3.2 km）照 Du 不當金額
+  if (NO_LABEL_RULES.Du) {
+    const DU_FIELD_LABEL_RE = /^(?:目前|現在|當前|車輛|總)?(?:里程數?|公里數)$|^(?:current\s+)?(?:mileage|odometer)(?:\s*\(km\))?$|^(?:體重|体重|body\s*weight|weight)(?:\s*\((?:kg|公斤)\))?$/i;
+    for (const i of all) {
+      if (decided.get(i.box.id)?.action !== 'keep' || !/^\s*\d[\d,，.\s]*\s?(?:km|公里|kg|公斤)\s*$/i.test(i.box.text.normalize('NFKC'))) continue;
+      const h = i.r.h;
+      const lab = above(all, i, 2.5 * h + 12).filter((o) => Math.abs(o.r.x - i.r.x) <= 2 * h)[0] ?? leftOf(all, i, Math.max(8 * h, 120))[0];
+      if (lab && DU_FIELD_LABEL_RE.test(lab.box.text.normalize('NFKC').replace(/[\s:：*＊]+$/, '').trim())) mask(i, 'unknown_sensitive', REASON_CODES.UNKNOWN_AMOUNT_DEFAULT_MASK, 0.3, 'unknown');
+    }
+  }
+  // v8.1 Ns 補償（PM 12-17，只加遮）：標籤和值中間隔著只有標點的框（「WiFi 密碼」｜「:」｜「tzuhan_…」，上下或左右排列）。
+  // v8e 靠「:」當通知種子碰巧把值遮掉；Ns 拿掉這個種子後，這裡跳過標點框找個資標籤。只改仍是 keep 的框，整框遮。
+  if (NO_LABEL_RULES.Ns) {
+    const punct = (o: Info | undefined): o is Info => !!o && o.compact === '' && !/[*＊]/.test(o.box.text);
+    for (const i of all) {
+      if (decided.get(i.box.id)?.action !== 'keep' || i.compact === '' || i.placeholder || i.piiLabel !== undefined || i.formLabel) continue;
+      const h = i.r.h;
+      const up = above(all, i, 2.5 * h + 12)[0];
+      const lf = leftOf(all, i, 4 * h)[0];
+      const lab = punct(up) ? above(all, up, 2.5 * up.r.h + 12).filter((o) => o !== i)[0] : punct(lf) ? leftOf(all, lf, 4 * h)[0] : undefined;
+      const f = lab?.piiLabel;
+      if (!f) continue;
+      decided.set(i.box.id, { boxId: i.box.id, action: 'mask', category: PII_FIELD_CATEGORY[f], reason: PII_FIELD_REASON[f], confidence: 0.75 });
+    }
+  }
+  if (NO_LABEL_RULES.Lg) {
+    for (const i of all) {
+      if (decided.get(i.box.id)?.action !== 'keep') continue;
+      if (isPlaceholder(i.box.text) || isExamplePlaceholder(i.box.text)) continue;
+      const f = lgGluedValue(i.box.text);
+      if (f) decided.set(i.box.id, { boxId: i.box.id, action: 'mask', category: PII_FIELD_CATEGORY[f], reason: PII_FIELD_REASON[f], confidence: 0.8 });
+    }
+  }
+  // v8e hotfix Nh（PM 12-17，只加遮）：以下只改仍是 keep 的框，整框遮、不給 span；已遮的框不動（和 Lg 一樣）
+  const nuHeaders = new Set<string>(); // Nu 卡片的標頭（Ns2 的 S1 用）
+  if (NO_LABEL_RULES.Nh) {
+    // (1) 通知標頭（原本的偵測判成 meta）裡有帳號 token（「wei.447 · now」「LINE · wei.447 · now」）→ 當通知內文遮。
+    //     放在最後而不是改角色指派：標頭被電話、網址等規則遮過的（「Phone303.555.0154」）不改 reason
+    for (const [id, role] of notif) {
+      const i = byId.get(id) as Info;
+      if (role !== 'meta' || decided.get(id)?.action !== 'keep' || !hasAccountToken(i)) continue;
+      const inRegion = ctx.notificationRegions?.some((r) => inside(i.r, r)) ?? false;
+      decided.set(id, { boxId: id, action: 'mask', category: 'notification_text', reason: inRegion ? REASON_CODES.NOTIF_REGION_TEXT : REASON_CODES.NOTIF_TEXT, confidence: 0.9 });
+    }
+    // (3) 合併標頭「App 或網域＋時間片語」的卡片
+    const nhIds = detectNotificationsNh(all, ctx, notif);
+    for (const id of nhIds) {
+      if (decided.get(id)?.action !== 'keep') continue;
+      decided.set(id, { boxId: id, action: 'mask', category: 'notification_text', reason: REASON_CODES.NOTIF_TEXT, confidence: 0.9 });
+    }
+    // (4) Nu：未知 App 的通知卡片（「範例通訊·剛剛」｜「志強」｜訊息）
+    for (const id of detectNotificationsNu(all, ctx, (id) => notif.has(id) || nhIds.has(id), nuHeaders)) {
+      if (decided.get(id)?.action !== 'keep') continue;
+      decided.set(id, { boxId: id, action: 'mask', category: 'notification_text', reason: REASON_CODES.NOTIF_TEXT, confidence: 0.9 });
+    }
+    // (2) 帳號或人名和時間同框（「chen.0912 · 下午 3:12」「王小明 · 2小時前」「歐陽小明 · 3 分鐘前」）
+    for (const i of all) {
+      if (decided.get(i.box.id)?.action !== 'keep') continue;
+      const toks = notifTokensNh(i);
+      const tail = timeTailNh(i);
+      // 名稱部分：尾端時間片語前面的 1–3 個 token（標頭的形狀）
+      const head = tail && tail.head.length >= 1 && tail.head.length <= 3 && compact(tail.head.join('')).length <= 20 ? tail.head : [];
+      // 帳號：和單獨一框遮的同一個判斷（要有「.」「_」，排除版本號）。OCR 吃掉帳號的點（tsai.jh5 → tsaijh5）的「小寫字母＋數字」不收：
+      // 通知以外的「iphone15 · now」「windows11 · 10:32」「room101 · 下午 3:12」是產品名、房號（核心 12-17 審查、PM 裁定）；
+      // 通知卡片裡的框在 (1)(3) 已經遮了，這種標頭本身不當種子（左上角的 tsaijh5 移到 (4)）
+      if ((toks.length >= 2 && toks.some(isNotifTimeNh) && toks.some(isAccountTokenNh)) || head.some(isAccountTokenNh))
+        decided.set(i.box.id, { boxId: i.box.id, action: 'mask', category: 'account', reason: REASON_CODES.ACCOUNT_PATTERN, confidence: 0.65 });
+      else if (head.some(nameTokenNh) || (head.length > 1 && /^[A-Za-z]/.test(head[0] as string) && looksLikeName(head.join(' '))))
+        decided.set(i.box.id, { boxId: i.box.id, action: 'mask', category: 'personal_info', reason: REASON_CODES.NAME_PATTERN, confidence: 0.6 });
+    }
+  }
+  // v8e hotfix Ns2（PM 12-17，只加遮）：結構上確定是人的清單或通知時，2–3 字姓氏開頭的人名形狀不套常用詞表（Nh／Cp 的詞表會漏掉
+  // 剛好是常用詞的真名：鍾情、田野、沈默、楊梅、溫柔）。標籤詞、星期照舊排除；單獨一行的照舊不遮。
+  //   S1：Nu 卡片的標頭「X · 時間」；
+  //   S2：聊天清單，≥ 2 行左緣對齊的「X：訊息」（相鄰間距 ≤ 4.5 行），而且 (b) 這一行和另一行同列右邊有時間（規格表、設定頁沒有時間欄）；
+  //   S3：動態標頭，≥ 2 個左緣對齊的「X · 時間」（間距 ≤ 12 行、下面接內文），而且 (a) 清單裡另一個 X 是明確的人名，或 (c) 下面接的內文是文字
+//       （不是數字、不是另一個「X · 時間」）。
+  //   規格表「高度：120cm／寬度：80cm」沒有 (b)；「最近瀏覽：馬克杯 · 2分鐘前／高跟鞋 · 昨天」沒有 (a)，下一行也不是內文，不遮。
+  if (NO_LABEL_RULES.Ns2) {
+    const ns2Memo = <V>(fn: (i: Info) => V): ((i: Info) => V) => { const m = new Map<Info, V>(); return (i) => { if (m.has(i)) return m.get(i) as V; const v = fn(i); m.set(i, v); return v; }; };
+    const cpHead = ns2Memo((i: Info): string | undefined => { const m = CP_PREVIEW_RE.exec(i.box.text.normalize('NFKC')); return m ? (m[1] as string).trim() : undefined; });
+    const notLabel = (h: string): boolean => piiFieldOf(h) === undefined && findTerm(h, GENERIC_FORM_LABELS) === undefined && !/^[周週][一二三四五六日末]$/.test(h);
+    const relaxed = (h: string): boolean => surnameNameShape(h) && notLabel(h);
+    const clear = (h: string): boolean => nameTokenNh(h) && !NH_COMMON_2.has(h) && !NH_COMMON_EXTRA.has(h) && !CP_COMMON.has(h) && notLabel(h);
+    const timeOnly = (o: Info): boolean => { const tl = timeTailNh(o); return !!tl && tl.head.length === 0; };
+    const timeRight = ns2Memo((i: Info): boolean => rowCands(all, i).some((o) => o !== i && sameRow(i, o) && o.r.x > i.r.x + i.r.w && o.r.x - (i.r.x + i.r.w) <= Math.max(640, 32 * i.r.h) && timeOnly(o)));
+    const headOf = ns2Memo((i: Info): string | undefined => { const tl = timeTailNh(i); return tl && tl.head.length === 1 ? (tl.head[0] as string).normalize('NFKC').trim() : undefined; });
+    // 清單：seed 出發、沿有向邊 s→o「左緣對齊（|Δx| ≤ max(4, 0.5·s.h)）且相鄰（|Δcy| ≤ gap·s.h）」可達的框（含 seed）。
+    // 呼叫端只問「可達集合裡有沒有 seed 以外、符合 want 的框」。原本每個種子整池掃描＋out.includes，長的左緣對齊清單整頁 O(n³)（810 框的規格表 +5 s）。
+    // 做法（結果相同）：邊用 cy 排序＋二分搜尋找候選（多留 1px，再套原條件）；Tarjan 求強連通分量（輸出順序：後繼分量先出），
+    // 每個分量記「可達的符合框，最多 2 個不同的」；seed 的答案＝自己分量的記錄裡有 seed 以外的框。整體 O(框＋邊)。
+    const chainOf = (pool: Info[], gap: number) => {
+      const edge = (s: Info, o: Info): boolean => Math.abs(o.r.x - s.r.x) <= Math.max(4, 0.5 * s.r.h) && Math.abs(o.cy - s.cy) <= gap * s.r.h;
+      const ok = pool.every((o) => Number.isFinite(o.cy) && Math.abs(o.cy) < 1e7);
+      const byCy = ok ? [...pool].sort((p, q) => p.cy - q.cy) : pool;
+      const lower = (v: number): number => { let lo = 0, hi = byCy.length; while (lo < hi) { const m = (lo + hi) >> 1; if ((byCy[m] as Info).cy < v) lo = m + 1; else hi = m; } return lo; };
+      const succ = new Map<Info, Info[]>();
+      for (const p of pool) {
+        const a: Info[] = [];
+        const g = gap * p.r.h;
+        if (!ok || !Number.isFinite(g) || g > 1e7) { for (const o of pool) if (o !== p && edge(p, o)) a.push(o); }
+        else if (g >= 0) for (let j = lower(p.cy - g - 1); j < byCy.length && (byCy[j] as Info).cy <= p.cy + g + 1; j++) { const o = byCy[j] as Info; if (o !== p && edge(p, o)) a.push(o); }
+        succ.set(p, a);
+      }
+      const idx = new Map<Info, number>(), low = new Map<Info, number>(), onSt = new Set<Info>(), st: Info[] = [];
+      const comp = new Map<Info, number>(), comps: Info[][] = [];
+      let n = 0;
+      const open = (v: Info): void => { idx.set(v, n); low.set(v, n); n++; st.push(v); onSt.add(v); };
+      for (const root of pool) {
+        if (idx.has(root)) continue;
+        open(root);
+        const work: [Info, number][] = [[root, 0]];
+        while (work.length) {
+          const top = work[work.length - 1] as [Info, number];
+          const v = top[0], ns = succ.get(v) as Info[];
+          if (top[1] < ns.length) {
+            const w = ns[top[1]++] as Info;
+            if (!idx.has(w)) { open(w); work.push([w, 0]); } else if (onSt.has(w)) low.set(v, Math.min(low.get(v) as number, idx.get(w) as number));
+            continue;
+          }
+          work.pop();
+          if (work.length) { const u = (work[work.length - 1] as [Info, number])[0]; low.set(u, Math.min(low.get(u) as number, low.get(v) as number)); }
+          if (low.get(v) === idx.get(v)) { const c: Info[] = []; let w: Info; do { w = st.pop() as Info; onSt.delete(w); comp.set(w, comps.length); c.push(w); } while (w !== v); comps.push(c); }
+        }
+      }
+      return (want: (o: Info) => boolean): ((seed: Info) => boolean) => {
+        const hits: Info[][] = [];
+        for (let c = 0; c < comps.length; c++) {
+          const h: Info[] = [];
+          const add = (o: Info): void => { if (h.length < 2 && !h.includes(o)) h.push(o); };
+          for (const v of comps[c] as Info[]) if (want(v)) add(v);
+          for (const v of comps[c] as Info[]) { if (h.length >= 2) break; for (const w of succ.get(v) as Info[]) { const cw = comp.get(w) as number; if (cw !== c) for (const o of hits[cw] as Info[]) add(o); } }
+          hits.push(h);
+        }
+        return (seed) => (hits[comp.get(seed) as number] as Info[]).some((o) => o !== seed);
+      };
+    };
+    const ns2 = (i: Info): void => {
+      if (decided.get(i.box.id)?.action === 'keep') decided.set(i.box.id, { boxId: i.box.id, action: 'mask', category: 'personal_info', reason: REASON_CODES.NAME_PATTERN, confidence: 0.6 });
+    };
+    for (const id of nuHeaders) { const i = byId.get(id) as Info; const hd = headOf(i); if (hd !== undefined && relaxed(hd)) ns2(i); } // S1
+    const cps = all.filter((i) => cpHead(i) !== undefined);
+    const chainCp = chainOf(cps, 4.5);
+    const otherTimeRight = chainCp(timeRight);
+    for (const i of cps) { // S2
+      if (decided.get(i.box.id)?.action !== 'keep' || !relaxed(cpHead(i) as string)) continue;
+      // (b) 這一行和清單裡另一行同列右邊都有時間（「另一行」存在就表示 ≥ 2 行）。
+      // 不用 (a)「另一行是明確人名」：規格表裡一個沒被排除的詞（OCR 讀成簡體的「温度」）就會讓整欄 60 列的「江南：…」「方向：…」都被遮
+      //（QA usability 第 8 頁 +157 框；zc 的聊天清單每一個命中的行都同時有 (b)，拿掉 (a) 不掉 recall）
+      if (timeRight(i) && otherTimeRight(i)) ns2(i);
+    }
+    // 標頭正下方、左緣對齊的第一行（最靠近的那一個）；這一行是另一個「X · 時間」時（最近瀏覽、紀錄的清單）不算動態標頭
+    const bodyOf = ns2Memo((i: Info): Info | undefined => all.filter((o) => o !== i && Math.abs(o.r.x - i.r.x) <= Math.max(14, 0.7 * i.r.h) && o.r.y >= i.r.y + i.r.h - Math.max(2, 0.1 * i.r.h) && o.r.y - (i.r.y + i.r.h) <= Math.max(1.6 * o.r.h, 14)).sort((p, q) => p.r.y - q.r.y)[0]);
+    // (c)：內文是文字，不是數字、單位（「32.1%」「120 cm」）
+    const textBody = (o: Info | undefined): boolean => {
+      if (!o) return false;
+      const s = o.box.text.normalize('NFKC').trim();
+      return /[\u4e00-\u9fffA-Za-z]/.test(s) && !/^[\d.,\s]+[a-z%°]*$/i.test(s) && [...s].length >= 2;
+    };
+    const feed = all.filter((i) => { const hd = headOf(i); const b = hd !== undefined ? bodyOf(i) : undefined; return hd !== undefined && (relaxed(hd) || clear(hd)) && b !== undefined && !timeTailNh(b); });
+    const chainFeed = chainOf(feed, 12);
+    const otherHead = chainFeed(() => true);
+    const otherClearHd = chainFeed((o) => clear(headOf(o) as string));
+    for (const i of feed) { // S3
+      if (decided.get(i.box.id)?.action !== 'keep' || !relaxed(headOf(i) as string)) continue;
+      // 原本：≥ 2 個標頭，而且 (a) 另一個是明確人名，或 (c) 這一個下面接的是文字內文
+      if (otherClearHd(i) || (textBody(bodyOf(i)) && otherHead(i))) ns2(i);
+    }
+  }
+  // v8e hotfix Lb（PM 12-17，只加遮）：框裡有人名標籤（2b 會跳過標籤框），但人名黏在標籤後面、後面又接著句子
+  //（「已轉帳給劉佩君，請確認是否收到」：標籤：值的切法拿不到乾淨的值）→ 句中人名（containsEmbeddedName）成立就整框遮。已遮的框不動
+  if (NO_LABEL_RULES.Lb) {
+    for (const i of all) {
+      if (decided.get(i.box.id)?.action !== 'keep' || !i.piiLabel || i.amount || i.placeholder) continue;
+      if (containsEmbeddedName(i.box.text)) decided.set(i.box.id, { boxId: i.box.id, action: 'mask', category: 'personal_info', reason: REASON_CODES.NAME_EMBEDDED, confidence: 0.6 });
+    }
+  }
+  // v8.1 Dl 補償（PM 12-17，只加遮）：v8e 把沒有字母、有減號的數字（「-52.00」）當成網域，碰巧把整欄金額當通知內文遮掉；
+  // Dl 拿掉這個種子後，欄裡沒有幣別的純數字（z3「289」）就沒有規則會遮。頁面上有這種 token 時，才用 v8e 的網域判斷再找一次通知：
+  // v8e 在通知裡、現在不在的框，仍是 keep、是純數字，而且同一欄（左緣或右緣對齊、上下 8 個框高內）有 2 個以上已遮的金額 → 照遮不明金額。
+  // 其他頁、其他框完全不動（前一版對所有金額欄補遮，golden 非敏感新增 2353 框）；稅則表（第 0 頁「8471.50.00」）是多段號碼、旁邊是帳號卡號形狀的遮罩，照舊不遮
+  if (NO_LABEL_RULES.Dl && all.some((i) => i.lower.split(/[\s·•|,，、]+/).some((t) => t.includes('-') && /^[0-9-]+(\.[0-9-]+)+$/.test(t)))) {
+    const oldIds = ((): Set<string> => {
+      domainV8e = true;
+      try {
+        const old = detectNotifications(all, ctx);
+        return new Set([...old.keys(), ...detectNotificationsNh(all, ctx, old)]);
+      } finally {
+        domainV8e = false;
+      }
+    })();
+    const amountMasked = (o: Info): boolean => {
+      const d = decided.get(o.box.id);
+      // 帳號卡號形狀的遮罩（UNLABELED_ACCOUNT_CARD：稅則表的「8471.30.00」）不算金額
+      return d?.action === 'mask' && (d.category === 'balance' || d.category === 'unknown_sensitive') && d.reason !== REASON_CODES.UNLABELED_ACCOUNT_CARD && /\d/.test(o.box.text);
+    };
+    for (const i of all) {
+      // 純數字：最多一個小數點（「289」「1,280.50」）；「8471.50.00」這類多段號碼不是金額
+      if (!oldIds.has(i.box.id) || notif.has(i.box.id) || decided.get(i.box.id)?.action !== 'keep' || !/^\s*\d[\d,，]*(?:\.\d+)?\s*$/.test(i.box.text.normalize('NFKC'))) continue;
+      const h = i.r.h;
+      const col = all.filter((o) => o !== i && Math.abs(o.cy - i.cy) <= 8 * h &&
+        (Math.abs(o.r.x - i.r.x) <= 0.5 * h || Math.abs(o.r.x + o.r.w - (i.r.x + i.r.w)) <= 0.5 * h) && amountMasked(o));
+      if (col.length >= 2) mask(i, 'unknown_sensitive', REASON_CODES.UNKNOWN_AMOUNT_DEFAULT_MASK, 0.3, 'unknown');
+    }
+  }
+  // v8.1 Sw（span 白名單，PM 12-16 22:3x 裁定 B，取代 Sg；只會拿掉 span）：span 外面不全是標籤詞、連接詞、標點時，整框遮。
+  // 框裡有一段被認出、另一段沒被認出（「姓名 王小明 備註: 無」只給「無」）時，網頁照 span 切會讓沒認出的那段外露（多段框現在就有 chars）。
+  // 網址（Ur）的 span 不在這裡：網址的結構由 urlSensitive 判斷，span 外是網址的其他段（另列核心審查）
+  if (NO_LABEL_RULES.Sw) {
+    for (const i of all) {
+      const d = decided.get(i.box.id);
+      if (d?.action !== 'mask' || !d.span || urSpanIds.has(i.box.id)) continue;
+      const out = i.box.text.slice(0, d.span.start) + ' ' + i.box.text.slice(d.span.end);
+      if (!spanOutsideWhitelisted(out)) delete d.span;
+    }
+  }
   const decisions: Decision[] = all.map((i) => {
     const d = decided.get(i.box.id) as RawDecision;
     return { ...d, boxRole: roleOf(i, d) };

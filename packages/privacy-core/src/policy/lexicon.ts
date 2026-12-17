@@ -5,7 +5,9 @@
  * 這裡只放規則詞彙，不含任何個人資料。
  */
 
-export type PiiField = 'id' | 'phone' | 'email' | 'account' | 'card' | 'password' | 'name' | 'address' | 'birthday' | 'pii_other';
+export type PiiField = 'id' | 'phone' | 'email' | 'account' | 'card' | 'password' | 'name' | 'address' | 'birthday' | 'pii_other'
+  // v8.1 Lx（PM 2026-12-16，指引 v3.6）：健康資料的三種標籤。類別、理由代碼都和 pii_other 相同（模型的 reason vocab 不變），只是值的條件不同（classify.ts plausibleValue）
+  | 'health_finding' | 'health_narrative' | 'body_measure';
 
 /** 個資欄位標籤：依序比對，先命中者勝（較長、較特定的詞放前面）。 */
 export const PII_LABELS: ReadonlyArray<readonly [PiiField, readonly string[]]> = [
@@ -27,8 +29,37 @@ export const PII_LABELS: ReadonlyArray<readonly [PiiField, readonly string[]]> =
  * 第五輪（指引 v3.2）：只在「標籤旁」或「同一欄的欄頭」才算數的短值標籤。值本身太短（#537、6918、0953），單看形狀不能判斷。
  * X 分機欄、L 付款方式欄（完整末四碼）。由 classify.ts 第 3f 步使用。
  */
+/**
+ * v8.1 Lx（PM 2026-12-16 核准；tune 網頁 OCR 的「標籤可讀卻漏遮」）：只在既有的詞表（含第七輪）都沒命中時才看（classify.ts piiFieldOf），
+ * 所以不改變任何既有標籤的類別。每組的指引依據：
+ * - address：Street、Deliver to（個人的收件／住家地址，v3.1 第 2 條）
+ * - name：Renter、Cashier、Traveler（人名；員工的真名也是姓名，v3.3 第 7 條）
+ * - health_finding：健檢的異常項目、異常說明（v3 第 3 條：診斷、症狀）。值是佔位符號、或同頁有打卡／出勤／上班／下班／遲到時不適用
+ * - health_narrative：事件經過（v3 第 3 條：傷病經過；事故經過已在 pii_other）。只遮像句子的值，旁邊的短標籤不算值
+ * - body_measure：體脂率、內臟脂肪、基礎代謝（指引 v3.6：人的身體數值是健康資料）。值要有數字
+ */
+export const V81_PII_LABELS: ReadonlyArray<readonly [PiiField, readonly string[]]> = [
+  ['address', ['street', 'deliverto']],
+  ['name', ['renter', 'cashier', 'traveler']],
+  ['health_finding', ['異常項目', '異常說明']],
+  ['health_narrative', ['事件經過']],
+  ['body_measure', ['體脂率', '內臟脂肪', '基礎代謝']],
+];
+/** v8.1 Lx：員工編號的寫法（Emp. no.）和被截斷的「員工編…」（account，v3 第 1 條）。 */
+export const V81_STAFF_ID_LABELS = ['emp.no', '員工編'];
+/** v8.1 Lx：今日剩餘轉帳額度的英文（Today's transfer remaining；指引邊界規則：還能用多少 → 餘額）。 */
+export const V81_BALANCE_LABELS = ['transferremaining'];
+/** v8.1 Lx：出勤頁的線索（異常項目／異常說明在出勤頁指的是打卡異常，不是健康資料）。 */
+export const ATTENDANCE_CUE_RE = /打卡|出勤|上班|下班|遲到/;
+/** v8.1 Lp（PM 12-16 22:2x：R-d 性質測試的「通行碼 065643」，門禁或寄物的通行碼是發給個人的密碼）→ password。 */
+export const V81_PASSCODE_LABELS = ['通行碼', '門禁密碼', '門禁碼'];
+/** v8.1 R-c：電話標籤（聯絡方式的值多半是電話；email、LINE ID 由各自的規則判斷）。 */
+export const V81_PHONE_LABELS = ['聯絡方式', '連絡方式', '聯繫方式'];
+
 export const EXT_LABELS = ['分機號碼', '分機', 'ext', 'extension', 'extno'];
-export const CARD_TAIL_LABELS = ['付款方式', '支付方式', '付款卡', '扣款卡', '公司卡', '卡片', '卡別', '末四碼', '末4碼', '信用卡', 'paymentmethod', 'paidwith', 'paymentcard', 'payment', 'card', 'cardused', 'corporatecard', 'companycard', 'last4', 'lastfour', 'cardending'];
+export const CARD_TAIL_LABELS = ['付款方式', '支付方式', '付款卡', '扣款卡', '公司卡', '卡片', '卡別', '末四碼', '末4碼', '信用卡',
+  // v8.1（前端 2026-12-16 回報：「後四碼 5678」不遮）
+  '後四碼', '後4碼', '卡號後四碼', '卡號後4碼', '卡號末四碼', '卡號末4碼', '卡末四碼', '後四位', '末四位', '尾號', '尾碼', '卡號尾數', '卡號尾碼', '卡號結尾', '結尾', 'last4digits', 'lastfourdigits', 'endingin', 'ending', 'paymentmethod', 'paidwith', 'paymentcard', 'payment', 'card', 'cardused', 'corporatecard', 'companycard', 'last4', 'lastfour', 'cardending'];
 /**
  * 第五輪 N（指引 v3.2 第 3 條）：發給特定個人的編號 → account。只收「編號／號碼」型的標籤（停車證號、Permit no.），
  * 不收單獨的「停車證」「門禁」，避免申請頁標題（「車位／停車證申請」）把旁邊的按鈕或日期當成值。
@@ -61,6 +92,8 @@ export const BADGE_COLUMN_HEADERS = ['訪客證', '訪客證號', '臨時證', '
 
 /** 第六輪 K：卡片背面的安全碼的通用說法（從「安全碼」類別出發，ADR-014 §11 的限制）→ password。 */
 export const CARD_BACK_CODE_LABELS = [
+  // v8.1（PM 2026-12-16）：沒有「背面」的末三碼、後三碼也當成安全碼類（遮的方向；身分證、手機的後三碼本來也是個資的一部分）
+  '末三碼', '後三碼', '末3碼', '後3碼', 'last3digits', 'lastthreedigits',
   '背面末三碼', '背面後三碼', '背面三碼', '背面三位數', '背面末3碼', '背面後3碼', '卡背末三碼', '卡背三碼', '卡片背面末三碼', '卡片背面三碼', '卡片背面後三碼', '卡片檢查碼', '卡片驗證碼', '信用卡驗證碼', '信用卡檢查碼',
   'cvv2', 'cvc2', 'csc', 'cardsecuritycode', 'cardverificationcode', 'cardverificationvalue', '3-digitcode', '3digitcode', 'threedigitcode',
 ];
