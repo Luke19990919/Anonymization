@@ -3225,8 +3225,10 @@ function explainPage(rawBoxes: readonly TextBox[], rawCtx: PageContext): { decis
   // 這裡只拿第一次不成立的種子打開 Ni 重試，重試才成立的卡片：內文和非 meta 的標頭仍是 keep 的才遮（圖示本身不遮）。只會把 keep 改成 mask。
   // v8.2.2 Ncx 第二輪多出來的框：不在這裡套，延到 explain 最後（Sw 之後）才把仍是 keep 的改成 mask（核心 12-17 審查，見最後）
   const ncxLate = new Set<string>();
+  // v8.2.3 NiLate：第一輪的加遮也延後（見 text.ts）
+  const niAdd = new Set<string>();
   if (NO_LABEL_RULES.Ni) {
-    const add = new Set<string>();
+    const add = niAdd;
     // v8.2.2 U（核心 12-17 審查、PM 裁定）：Ncx 放寬內文列以後，卡片會多讀幾行，多讀到的行可能讓原本成立的卡片整張被拒
     // （寬度 > 560、Nu 的導覽詞、欄位標籤、時間列、狀態列，續接／Nit 的導覽詞）。所以整段後處理跑兩次：第一輪 ncxOn = false，
     // 逐框等於 v8.2.1 hc，照舊在這裡套；第二輪 ncxOn = true，結果寫進 ncxLate，到 explain 最後才套（後面的 Dl 補償會讀鄰居的 category，
@@ -3319,9 +3321,11 @@ function explainPage(rawBoxes: readonly TextBox[], rawCtx: PageContext): { decis
       ncxOn = false;
       ncx2On = false;
     }
-    for (const id of add) {
-      if (decided.get(id)?.action !== 'keep') continue;
-      decided.set(id, { boxId: id, action: 'mask', category: 'notification_text', reason: REASON_CODES.NOTIF_TEXT, confidence: 0.9 });
+    if (!NO_LABEL_RULES.NiLate) {
+      for (const id of add) {
+        if (decided.get(id)?.action !== 'keep') continue;
+        decided.set(id, { boxId: id, action: 'mask', category: 'notification_text', reason: REASON_CODES.NOTIF_TEXT, confidence: 0.9 });
+      }
     }
   }
   // v8e hotfix Ns2（PM 12-17，只加遮）：結構上確定是人的清單或通知時，2–3 字姓氏開頭的人名形狀不套常用詞表（Nh／Cp 的詞表會漏掉
@@ -3534,7 +3538,7 @@ function explainPage(rawBoxes: readonly TextBox[], rawCtx: PageContext): { decis
     }
   }
   // v8.2.2 Ncx：第二輪多出來的框最後才套（核心 12-17 審查）。在這之前每一步的 decided 都和 v8.2.1 hc 逐框相同，這裡只把 keep 改成 mask
-  for (const id of ncxLate) {
+  for (const id of NO_LABEL_RULES.NiLate ? [...niAdd, ...ncxLate] : ncxLate) {
     if (decided.get(id)?.action !== 'keep') continue;
     decided.set(id, { boxId: id, action: 'mask', category: 'notification_text', reason: REASON_CODES.NOTIF_TEXT, confidence: 0.9 });
   }

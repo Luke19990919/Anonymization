@@ -883,6 +883,7 @@ export const NO_LABEL_RULES: {
   Nit: false | 'icon' | 'any';
   Ncx: boolean;
   Ncx2: boolean;
+  NiLate: boolean;
   Cp: boolean;
   Ce: boolean;
   Dl: boolean;
@@ -1070,6 +1071,10 @@ export const NO_LABEL_RULES: {
   // 2 框的列也套同樣的例外，但遠端標頭下面要緊接一行左緣對齊、不是標頭形狀的內文（真的是另一張卡片）；兩欄表格右欄是標頭形狀的不算。
   // 只在 Ni 後處理的第三輪，結果和 Ncx 一樣延後套用，所以第一、二輪逐框等於 v8.2.2（v822c）。
   Ncx2: true,
+  // v8.2.3 NiLate（核心 12-17 審查、PM 12-18 範圍）：Ni 後處理第一輪（v8.2.1 起）的加遮也延到 explain 最後才套，和 Ncx 的第二、三輪一樣。
+  // 原因：Dl 補償會讀鄰居的 category，第一輪在原位置遮成通知內文的純數字框不算進金額欄，同欄後面的框可能比 v8.2 少遮。延後以後，
+  // 最後那段之前的 decided 和沒有 Ni 的 v8.2 逐框相同。關掉就是 v8.2.2（原位置套）。
+  NiLate: true,
 };
 /** 舊開關：只控制 C（連字號版本）。 */
 export function setNoLabelIdHyphen(v: boolean): void { NO_LABEL_RULES.C = v; }
