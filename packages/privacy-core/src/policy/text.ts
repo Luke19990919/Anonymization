@@ -846,6 +846,8 @@ export const NO_LABEL_RULES: {
   Lv: boolean;
   Nh: boolean;
   Cp: boolean;
+  Nu: boolean;
+  Ns2: boolean;
 } = {
   A: true, C: true, D: true,
   // 第四輪候選（§K）：P 句中保單代號、E 多一個空白的號碼、F 使用者代號、Bn 窄化版形狀 B（旁邊有人名才遮，在 classify.ts）
@@ -917,6 +919,12 @@ export const NO_LABEL_RULES: {
   // v8e hotfix Cp（PM 12-17，只加遮，整框）：聊天預覽「人名：訊息」（「林志豪:報告我已經上傳到雲端了」「Kevin Wu: On my way」），
   // 冒號前面是人名形狀、最後仍是 keep 的框整框遮；冒號前面是標籤詞、常用詞的不算
   Cp: true,
+  // v8e hotfix Nu（(4)，PM 12-17）：未知 App 的通知卡片（「範例通訊·剛剛」下面單獨一行的「志強」和訊息）。右側 30%、左緣 12%，W ≥ 1000
+  // （上方中間、下方中間不在範圍）；疊放的標頭、清單、導覽詞、「名字＋狀態」清單、明細、紀錄都不算卡片（在 classify.ts）
+  Nu: true,
+  // v8e hotfix Ns2（PM 12-17）：結構上確定是人的清單或通知（聊天清單、動態標頭、通知卡片標頭）時，2–3 字姓氏開頭的人名形狀不套常用詞表
+  //（「田野：報告寄給你了」「鍾情 · 剛剛」）；單獨一行的「方向：…」「楊柳 · 昨天」照舊不遮
+  Ns2: true,
 };
 /** 舊開關：只控制 C（連字號版本）。 */
 export function setNoLabelIdHyphen(v: boolean): void { NO_LABEL_RULES.C = v; }
@@ -1083,6 +1091,12 @@ export function looksLikeName(raw: string): boolean {
   const m = /^([A-Z][a-z]+|[A-Z]+)(?:[ -]([A-Z][a-z]+|[A-Z]+))?\s+([A-Z][a-z]+|[A-Z]+)$/.exec(t);
   if (m) return ROMAN_SURNAMES.has((m[3] as string).toLowerCase()) || ROMAN_SURNAMES.has((m[1] as string).toLowerCase());
   return false;
+}
+
+/** v8e hotfix Ns2：2–3 字、姓氏開頭的中文（不看常用詞表；只在結構上確定是人的位置用）。 */
+export function surnameNameShape(raw: string): boolean {
+  const t = raw.normalize('NFKC').trim();
+  return /^[\u4e00-\u9fff]{2,3}$/.test(t) && CJK_SURNAMES.includes(t[0] as string);
 }
 
 /** 句子中嵌入的人名：「轉帳給 李淑婷」「Sent to Iris Huang」「與陳小明看診」「王小明 回覆了你」「Dr. Chen」。 */
