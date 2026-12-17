@@ -15,3 +15,4 @@
 1. **測試站先關閉 observability**（`"observability": { "enabled": false }`），不記錄 invocation logs。
 2. **正式公開之前**，WebSocket 必須改成固定路徑 `/room`，roomId 放在 join 訊息或 `Sec-WebSocket-Protocol` 標頭（契約變更，屆時另立版本）。改完之後才能重新開啟 observability。
 3. 部署時，`ALLOWED_ORIGINS` 必須填入測試站的完整 origin（https、不加結尾斜線），否則同源的 WebSocket 和 POST 都會回 403。
+   - **補充（2026-12-17）**：測試站的 origin 不再寫進 repo。這個 repo 是公開的，而 origin 從 Round 2 起就寫在 `deploy/staging/wrangler.jsonc` 裡，所以舊的 commit 歷史還查得到；使用者決定暫時不更換 workers.dev 子網域。現在 `wrangler.jsonc` 裡是對不上任何網站的佔位值 `https://set-at-deploy.invalid`，部署時用 `--var ALLOWED_ORIGINS:<測試站 origin>` 傳入，origin 只存在部署者本機、不在 repo 裡的檔案中。忘了傳 `--var` 時會一律回 403，不會變成全部放行（空字串才是全部放行）。
