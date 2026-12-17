@@ -849,6 +849,7 @@ export const NO_LABEL_RULES: {
   Nu: boolean;
   Ns2: boolean;
   Lb: boolean;
+  Ls: boolean;
 } = {
   A: true, C: true, D: true,
   // 第四輪候選（§K）：P 句中保單代號、E 多一個空白的號碼、F 使用者代號、Bn 窄化版形狀 B（旁邊有人名才遮，在 classify.ts）
@@ -928,6 +929,8 @@ export const NO_LABEL_RULES: {
   Ns2: true,
   // v8e hotfix Lb（PM 12-17）：框裡有人名標籤，人名黏在標籤後面又接著句子（「已轉帳給劉佩君，請確認是否收到」）時，照句中人名遮（在 classify.ts）
   Lb: true,
+  // v8e hotfix Ls（PM 12-17）：繁體上下文裡，rec 把繁體姓氏讀成簡體（黃→黄、吳→吴）的框，判定前先把姓氏換回繁體（每頁只判一次，在 classify.ts）
+  Ls: true,
 };
 /** 舊開關：只控制 C（連字號版本）。 */
 export function setNoLabelIdHyphen(v: boolean): void { NO_LABEL_RULES.C = v; }

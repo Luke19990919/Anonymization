@@ -505,6 +505,47 @@ const LV_TERM_RE: RegExp = (() => {
 const LV_SURNAME_SRC = new Set([...'陈吴黄张刘杨赵郑谢许邓冯韩叶罗苏卢蒋贾钟骆龙顾孙马韦庄严欧']);
 const LV_ADDR_SRC = new Set([...'区县乡镇号楼层门']);
 /**
+ * v8e hotfix Ls：簡體 → 繁體的常用字（不含姓氏），用來判斷頁面或框是不是繁體上下文。
+ * 簡繁同形的字、繁體也常用的字（公里的「里」）、OCR 異體字（别、户）不算；姓氏另外處理（rec 誤讀的就是姓氏，不能拿來判上下文）。
+ */
+const LS_SCRIPT_PAIRS = '们們这這个個说說时時来來对對会會为為发發与與从從国國学學实實点點让讓还還进進过過开開关關问問题題长長门門见見记記带帶资資约約' +
+  '诊診读讀贤賢达達责責转轉帐帳请請确確认認钱錢买買卖賣东東书書业業电電话話号號码碼间間后後样樣办辦当當应應该該么麼谁誰预預览覽' +
+  '线線经經订訂单單货貨务務项項设設网網页頁续續际際级級图圖历歷视視频頻节節试試验驗证證联聯络絡车車员員层層区區楼樓总總数數';
+const LS_SIMP = new Set([...LS_SCRIPT_PAIRS].filter((_, k) => k % 2 === 0));
+const LS_TRAD = new Set([...LS_SCRIPT_PAIRS].filter((_, k) => k % 2 === 1));
+/** 簡體姓氏 → 繁體姓氏（只換姓氏）。 */
+const LS_SURNAME_FOLD: ReadonlyMap<string, string> = new Map([...'陈陳吴吳黄黃张張刘劉杨楊赵趙郑鄭谢謝许許邓鄧冯馮韩韓叶葉罗羅苏蘇卢盧蒋蔣贾賈钟鍾骆駱龙龍顾顧孙孫马馬韦韋庄莊严嚴欧歐']
+  .flatMap((ch, k, a) => (k % 2 === 0 ? [[ch, a[k + 1] as string] as [string, string]] : [])));
+/** 框裡的繁體字數、簡體字數（LS_SCRIPT_PAIRS 裡的字）。 */
+function lsScript(text: string): [number, number] {
+  let tr = 0, si = 0;
+  for (const ch of text) { if (LS_TRAD.has(ch)) tr++; else if (LS_SIMP.has(ch)) si++; }
+  return [tr, si];
+}
+function lsFoldSurname(text: string): string {
+  let out = '';
+  for (const ch of text) out += LS_SURNAME_FOLD.get(ch) ?? ch;
+  return out;
+}
+/**
+ * v8e hotfix Ls（PM 12-17）：rec 把繁體姓氏讀成簡體（黃雅怡→黄雅怡、吳宗佳→吴宗佳、鍾→钟）。繁體上下文裡，判定前先把框裡的簡體姓氏字換回繁體，
+ * 整頁照 OCR 讀對的樣子判一次（不重判，成本只有掃一遍文字）。繁體上下文＝整頁的繁體字 ≥ 3、而且 ≥ 簡體字的 3 倍，
+ * 或這一框自己有 ≥ 2 個繁體字、沒有簡體字；簡中頁不換。換字是一對一、同長度，span 的位置不變；輸出只用 boxId，不帶文字。
+ */
+const LS_SIMP_SURNAME_RE = new RegExp(`[${[...LS_SURNAME_FOLD.keys()].join('')}]`);
+function lsFoldInput(boxes: readonly TextBox[]): readonly TextBox[] {
+  if (!boxes.some((b) => LS_SIMP_SURNAME_RE.test(b.text))) return boxes;
+  let tr = 0, si = 0;
+  for (const b of boxes) { const [a, s] = lsScript(b.text); tr += a; si += s; }
+  const pageTrad = tr >= 3 && tr >= 3 * si;
+  return boxes.map((b) => {
+    const f = lsFoldSurname(b.text);
+    if (f === b.text) return b;
+    if (!pageTrad) { const [a, s] = lsScript(b.text); if (a < 2 || s > 0) return b; }
+    return { ...b, text: f };
+  });
+}
+/**
  * 便宜的篩選（核心審查 12-16 22:5x：簡中頁每個框都呼叫 explain 會 +105 ms）。號碼形狀和換字無關，原文已經判過。
  * 回傳 'explain'（換字後才出現規則詞表裡的詞，而且框裡不只是那個詞：單獨的標籤框本來就不會遮）、'name'（換到簡體姓氏後才像人名，直接判，不呼叫 explain）、或 undefined。
  */
@@ -1330,7 +1371,9 @@ export function explain(rawBoxes: readonly TextBox[], rawCtx: PageContext): { de
 }
 
 function explainPage(rawBoxes: readonly TextBox[], rawCtx: PageContext): { decisions: Decision[]; page: PageAnalysis } {
-  const { boxes, ctx } = normalizeGeometry(rawBoxes, rawCtx);
+  const geo = normalizeGeometry(rawBoxes, rawCtx);
+  const ctx = geo.ctx;
+  const boxes = NO_LABEL_RULES.Ls ? lsFoldInput(geo.boxes) : geo.boxes;
   const all = boxes.map(buildInfo);
   const byId = new Map(all.map((i) => [i.box.id, i]));
   const decided = new Map<string, RawDecision>();
