@@ -21,7 +21,7 @@ import {
   sha256Hex,
   type SessionRecord,
 } from '../src/session';
-import { REVOKE_GAVE_UP_EVENT } from '../src/room';
+import { REVOKE_EXPIRED_EVENT, REVOKE_GAVE_UP_EVENT, REVOKE_RECOVERED_EVENT, REVOKE_SLOW_RETRY_MS } from '../src/room';
 import { TURN_TTL_SECONDS } from '../src/turn';
 import { makeHarness, type FakeWs, type Harness } from './fakes/do';
 
@@ -39,6 +39,33 @@ async function checked(h: Harness): Promise<void> {
 }
 const rec = (h: Harness) => h.state.storage.data.get(SESSION_KEY) as SessionRecord | undefined;
 const resumeHash = () => sha256Hex(SECRET);
+const TTL_MS = TURN_TTL_SECONDS * 1000;
+/** 待撤銷清單（storage key 'revoke'）：只看 username、次數、是否已放棄快速重試 */
+const pending = (h: Harness) => {
+  const t = h.state.storage.data.get('revoke') as { creds: { u: string; exp: number }[]; attempts: number; gaveUp?: true } | undefined;
+  return t && { users: t.creds.map((c) => c.u), attempts: t.attempts, ...(t.gaveUp ? { gaveUp: true } : {}) };
+};
+/** console.error 的事件（每行一個 JSON）；測試結束還原 */
+async function withLog(fn: (events: () => Record<string, unknown>[], raw: unknown[][]) => Promise<void>): Promise<void> {
+  const lines: unknown[][] = [];
+  const orig = console.error;
+  console.error = (...a: unknown[]) => { lines.push(a); };
+  try {
+    await fn(() => lines.map((l) => JSON.parse(l[0] as string) as Record<string, unknown>), lines);
+  } finally {
+    console.error = orig;
+  }
+}
+/** 發 sender 和 viewer 各一張憑證（u1、u2），sender terminate → used，再到刪除（撤銷失敗時：待撤銷清單 attempts 1） */
+async function issueTwoAndDelete(h: Harness): Promise<void> {
+  await checked(h);
+  await h.room.issueTurn({ sessionId: SID, role: 'sender' });
+  await h.room.issueTurn({ sessionId: SID, role: 'viewer', hostKey: HOST_KEY });
+  const sender = await joinSender(h);
+  await h.send(sender, { type: 'terminate', reason: 'user_stop' });
+  h.clock.t += USED_DELETE_MS;
+  await h.room.alarm();
+}
 
 async function joinSender(h: Harness, withSecret = false): Promise<FakeWs> {
   const ws = await h.connect('sender');
@@ -65,7 +92,7 @@ describe('POST /session、/checked、GET（RPC）', () => {
     const h = makeHarness();
     await created(h);
     const s = rec(h) as SessionRecord;
-    expect(s).toMatchObject({ state: 'created', domain: 'general', expiresAt: h.clock.t + SESSION_TTL_MS, senderTurnCount: 0, viewerTurnCount: 0, turnUsernames: [] });
+    expect(s).toMatchObject({ state: 'created', domain: 'general', expiresAt: h.clock.t + SESSION_TTL_MS, senderTurnCount: 0, viewerTurnCount: 0, turnCreds: [] });
     expect(s.hostKeyHash).toBe(await sha256Hex(HOST_KEY));
     expect(JSON.stringify([...h.state.storage.data])).not.toContain(HOST_KEY);
     expect(h.state.storage.alarm).toBe(s.expiresAt);
@@ -335,7 +362,7 @@ describe('TURN 憑證（§2.5 B6、PM 12-17：上限、相同的 403、撤銷）
     const ok = await h.room.issueTurn({ sessionId: SID, role: 'viewer', hostKey: HOST_KEY });
     expect(ok.status).toBe(200);
     expect(ok.body).toMatchObject({ turn: true, ttl: 11_400 });
-    expect(rec(h)).toMatchObject({ viewerTurnCount: 1, turnUsernames: ['u1'] });
+    expect(rec(h)).toMatchObject({ viewerTurnCount: 1, turnCreds: [{ u: 'u1', exp: h.clock.t + TTL_MS }] });
   });
 
   it('DO 實際向 Cloudflare 要的 ttl = TURN_TTL_SECONDS ≤ 11400（QA 12-17：TTL 上限要綁在 DO 發放的路徑）', async () => {
@@ -386,7 +413,7 @@ describe('TURN 憑證（§2.5 B6、PM 12-17：上限、相同的 403、撤銷）
     await checked(h);
     const r = await h.room.issueTurn({ sessionId: SID, role: 'sender' });
     expect(r).toMatchObject({ status: 200, body: { turn: false } });
-    expect(rec(h)?.turnUsernames).toEqual([]);
+    expect(rec(h)?.turnCreds).toEqual([]);
     expect(h.fetchCalls).toEqual([]);
   });
 
@@ -405,7 +432,7 @@ describe('TURN 憑證（§2.5 B6、PM 12-17：上限、相同的 403、撤銷）
       'https://rtc.live.cloudflare.com/v1/turn/keys/kid/credentials/u2/revoke',
     ]);
     expect(revoked.every((c) => c.init?.method === 'POST' && (c.init.headers as Record<string, string>).Authorization === 'Bearer tok')).toBe(true);
-    expect(rec(h)?.turnUsernames).toEqual([]);
+    expect(rec(h)?.turnCreds).toEqual([]);
   });
 
   it('撤銷失敗：used 時失敗的放回清單，刪除時再試；刪除時還失敗 → 留下待撤銷清單，每 60 s 重試最多 3 次', async () => {
@@ -415,57 +442,127 @@ describe('TURN 憑證（§2.5 B6、PM 12-17：上限、相同的 403、撤銷）
     await h.room.issueTurn({ sessionId: SID, role: 'sender' });
     const sender = await joinSender(h);
     await h.send(sender, { type: 'terminate', reason: 'user_stop' });
-    expect(rec(h)?.turnUsernames).toEqual(['u1']);
+    expect(rec(h)?.turnCreds.map((c) => c.u)).toEqual(['u1']);
     h.clock.t += USED_DELETE_MS;
     await h.room.alarm();
     expect(rec(h)).toBeUndefined();
-    expect(h.state.storage.data.get('revoke')).toEqual({ usernames: ['u1'], attempts: 1 });
+    expect(pending(h)).toEqual({ users: ['u1'], attempts: 1 });
     h.clock.t += 60_000;
     await h.room.alarm();
-    expect(h.state.storage.data.get('revoke')).toEqual({ usernames: ['u1'], attempts: 2 });
+    expect(pending(h)).toEqual({ users: ['u1'], attempts: 2 });
     status = 404; // 已經過期或撤銷過：當成完成
     h.clock.t += 60_000;
     await h.room.alarm();
     expect(h.state.storage.data.size).toBe(0);
   });
 
-  it('最後一次重試也失敗 → console.error 剛好一行（事件名稱、重試次數、張數），不含 ID、username 或憑證；之前的失敗不記', async () => {
-    const lines: unknown[][] = [];
-    const orig = console.error;
-    console.error = (...a: unknown[]) => { lines.push(a); };
-    try {
+  it('快速重試 3 次都失敗 → 記 gave_up 剛好一行（不含 ID、username 或憑證），清單留著，改成 30 min 後重試；之前的失敗不記', async () => {
+    await withLog(async (events, raw) => {
       const h = makeHarness({ revokeStatus: () => 500 });
-      await checked(h);
-      await h.room.issueTurn({ sessionId: SID, role: 'sender' });
-      await h.room.issueTurn({ sessionId: SID, role: 'viewer', hostKey: HOST_KEY });
-      const sender = await joinSender(h);
-      await h.send(sender, { type: 'terminate', reason: 'user_stop' });
-      h.clock.t += USED_DELETE_MS;
-      await h.room.alarm(); // 刪除：attempts 1
+      await issueTwoAndDelete(h);
       for (const n of [2, 3]) {
         h.clock.t += 60_000;
         await h.room.alarm();
-        expect(h.state.storage.data.get('revoke')).toEqual({ usernames: ['u1', 'u2'], attempts: n });
+        expect(pending(h)).toEqual({ users: ['u1', 'u2'], attempts: n });
       }
-      expect(lines).toEqual([]);
+      expect(raw).toEqual([]);
       h.clock.t += 60_000;
-      await h.room.alarm(); // 第 3 次重試也失敗 → 放棄
+      await h.room.alarm(); // 第 3 次重試也失敗 → 放棄快速重試
+      expect(events()).toEqual([{ event: REVOKE_GAVE_UP_EVENT, retries: 3, credentials: 2 }]);
+      expect(raw[0]!.length).toBe(1);
+      for (const secret of [SID, HOST_KEY, 'u1', 'u2', 'kid', 'tok', 'credentials/']) expect(String(raw[0]![0]).includes(secret), secret).toBe(false);
+      expect(pending(h)).toEqual({ users: ['u1', 'u2'], attempts: 4, gaveUp: true });
+      expect(h.state.storage.alarm).toBe(h.clock.t + REVOKE_SLOW_RETRY_MS);
+      // 慢速重試又失敗：不再記 gave_up，繼續每 30 min
+      h.clock.t += REVOKE_SLOW_RETRY_MS;
+      await h.room.alarm();
+      expect(events().length).toBe(1);
+      expect(h.state.storage.alarm).toBe(h.clock.t + REVOKE_SLOW_RETRY_MS);
+    });
+  });
+
+  it('放棄快速重試之後，某次慢速重試成功 → 記 recovered 一行，清單刪除，之後不再呼叫 Cloudflare', async () => {
+    await withLog(async (events) => {
+      let status = 500;
+      const h = makeHarness({ revokeStatus: () => status });
+      await issueTwoAndDelete(h);
+      for (let i = 0; i < 3; i++) { h.clock.t += 60_000; await h.room.alarm(); }
+      for (let i = 0; i < 2; i++) { h.clock.t += REVOKE_SLOW_RETRY_MS; await h.room.alarm(); }
+      expect(pending(h)?.gaveUp).toBe(true);
+      status = 204;
+      h.clock.t += REVOKE_SLOW_RETRY_MS;
+      await h.room.alarm();
+      expect(events()).toEqual([
+        { event: REVOKE_GAVE_UP_EVENT, retries: 3, credentials: 2 },
+        { event: REVOKE_RECOVERED_EVENT, credentials: 2 },
+      ]);
       expect(h.state.storage.data.size).toBe(0);
-      expect(lines.length).toBe(1);
-      expect(lines[0]!.length).toBe(1);
-      expect(JSON.parse(lines[0]![0] as string)).toEqual({ event: REVOKE_GAVE_UP_EVENT, retries: 3, credentials: 2 });
-      const out = String(lines[0]![0]);
-      for (const secret of [SID, HOST_KEY, 'u1', 'u2', 'kid', 'tok', 'credentials/']) expect(out.includes(secret), secret).toBe(false);
-      // 放棄之後不再有 alarm、不再呼叫 Cloudflare
       const calls = h.fetchCalls.length;
-      h.clock.t += 60_000;
+      h.clock.t += REVOKE_SLOW_RETRY_MS;
       await h.room.alarm();
       expect(h.fetchCalls.length).toBe(calls);
-      expect(lines.length).toBe(1);
-    } finally {
-      console.error = orig;
-    }
+    });
   });
+
+  it('一直失敗 → 每 30 min 重試到最後一張憑證的 TTL；最後一次 alarm 剛好在 TTL，記 expired 一行、不呼叫 Cloudflare，之後全停', async () => {
+    await withLog(async (events) => {
+      const h = makeHarness({ revokeStatus: () => 500 });
+      await checked(h);
+      const issuedAt = h.clock.t;
+      await h.room.issueTurn({ sessionId: SID, role: 'sender' });
+      const sender = await joinSender(h);
+      await h.send(sender, { type: 'terminate', reason: 'user_stop' });
+      h.clock.t += USED_DELETE_MS;
+      await h.room.alarm();
+      for (let i = 0; i < 3; i++) { h.clock.t += 60_000; await h.room.alarm(); }
+      expect(pending(h)?.gaveUp).toBe(true);
+      const ttlAt = issuedAt + TTL_MS;
+      let slowCalls = 0;
+      // 跟著 alarm 走，直到清單刪除
+      for (let guard = 0; h.state.storage.data.has('revoke') && guard < 20; guard++) {
+        const at = h.state.storage.alarm as number;
+        expect(at).toBeLessThanOrEqual(ttlAt);
+        h.clock.t = at;
+        const before = h.fetchCalls.length;
+        await h.room.alarm();
+        if (at < ttlAt) { expect(h.fetchCalls.length).toBe(before + 1); slowCalls++; }
+        else expect(h.fetchCalls.length).toBe(before); // TTL 那一刻：憑證已經失效，不呼叫 Cloudflare
+      }
+      expect(h.clock.t).toBe(ttlAt);
+      expect(h.state.storage.data.size).toBe(0);
+      expect(slowCalls).toBe(Math.ceil((ttlAt - (issuedAt + USED_DELETE_MS + 3 * 60_000)) / REVOKE_SLOW_RETRY_MS) - 1);
+      expect(events()).toEqual([
+        { event: REVOKE_GAVE_UP_EVENT, retries: 3, credentials: 1 },
+        { event: REVOKE_EXPIRED_EVENT, credentials: 1 },
+      ]);
+      // TTL 之後：沒有 alarm 的工作，不再呼叫 Cloudflare、不再記
+      const calls = h.fetchCalls.length;
+      h.clock.t += REVOKE_SLOW_RETRY_MS;
+      await h.room.alarm();
+      expect(h.fetchCalls.length).toBe(calls);
+      expect(events().length).toBe(2);
+    });
+  });
+
+  it('憑證各自的到期時間：先到期的不再撤銷，只重試還沒到期的', async () => withLog(async () => {
+    const h = makeHarness({ revokeStatus: () => 500 });
+    await checked(h);
+    await h.room.issueTurn({ sessionId: SID, role: 'sender' }); // u1，較早到期
+    h.clock.t += 60 * 60_000;
+    await h.room.issueTurn({ sessionId: SID, role: 'viewer', hostKey: HOST_KEY }); // u2，晚 1 小時到期
+    const sender = await joinSender(h);
+    await h.send(sender, { type: 'terminate', reason: 'user_stop' });
+    h.clock.t += USED_DELETE_MS;
+    await h.room.alarm();
+    for (let i = 0; i < 3; i++) { h.clock.t += 60_000; await h.room.alarm(); }
+    const u1Exp = (h.state.storage.data.get('revoke') as { creds: { u: string; exp: number }[] }).creds.find((c) => c.u === 'u1')!.exp;
+    h.clock.t = u1Exp + 1;
+    const before = h.fetchCalls.filter((c) => c.url.endsWith('/revoke')).length;
+    await h.room.alarm();
+    const revoked = h.fetchCalls.filter((c) => c.url.endsWith('/revoke')).slice(before).map((c) => c.url);
+    expect(revoked).toEqual(['https://rtc.live.cloudflare.com/v1/turn/keys/kid/credentials/u2/revoke']);
+    expect(pending(h)?.users).toEqual(['u2']);
+  }));
 
   it('產生憑證的期間工作階段變成 used，撤銷又失敗 → 不丟掉，放回清單，刪除時再試', async () => {
     let room: Harness['room'] | null = null;
@@ -483,11 +580,11 @@ describe('TURN 憑證（§2.5 B6、PM 12-17：上限、相同的 403、撤銷）
     expect(await h.room.issueTurn({ sessionId: SID, role: 'sender' })).toEqual(forbiddenBody);
     await new Promise((res) => setTimeout(res, 0));
     expect(rec(h)?.state).toBe('used');
-    expect(rec(h)?.turnUsernames).toEqual(['late']);
+    expect(rec(h)?.turnCreds.map((c) => c.u)).toEqual(['late']);
     h.clock.t += USED_DELETE_MS;
     await h.room.alarm();
     expect(h.fetchCalls.filter((c) => c.url.endsWith('/credentials/late/revoke')).length).toBe(2);
-    expect(h.state.storage.data.get('revoke')).toEqual({ usernames: ['late'], attempts: 1 });
+    expect(pending(h)).toEqual({ users: ['late'], attempts: 1 });
   });
 
   it('產生憑證的期間工作階段到期被刪除，撤銷又失敗 → 開一份待撤銷清單，60 s 後重試', async () => {
@@ -505,11 +602,11 @@ describe('TURN 憑證（§2.5 B6、PM 12-17：上限、相同的 403、撤銷）
     expect((await h.room.issueTurn({ sessionId: SID, role: 'sender' })).status).toBe(404);
     await new Promise((res) => setTimeout(res, 0));
     expect(rec(h)).toBeUndefined();
-    expect(h.state.storage.data.get('revoke')).toEqual({ usernames: ['late'], attempts: 1 });
+    expect(pending(h)).toEqual({ users: ['late'], attempts: 1 });
     expect(h.state.storage.alarm).toBe(h.clock.t + 60_000);
     h.clock.t += 60_000;
     await h.room.alarm();
-    expect(h.state.storage.data.get('revoke')).toEqual({ usernames: ['late'], attempts: 2 });
+    expect(pending(h)).toEqual({ users: ['late'], attempts: 2 });
   });
 
   it('到期刪除時也撤銷', async () => {

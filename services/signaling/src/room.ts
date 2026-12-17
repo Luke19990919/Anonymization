@@ -21,9 +21,10 @@ import {
   publicInfo,
   sha256Hex,
   type SessionRecord,
+  type TurnCred,
   type TurnRequest,
 } from './session';
-import { getIceServers, json, revokeTurnCredentials, turnUsernames, type TurnEnv, type TurnIssueResult } from './turn';
+import { TURN_TTL_SECONDS, getIceServers, json, revokeTurnCredentials, turnUsernames, type TurnEnv, type TurnIssueResult } from './turn';
 
 /**
  * 工作階段兼房間（host-session-contract v2：同一個 DO 同時是工作階段和房間，idFromName(sessionId)）。
@@ -51,17 +52,27 @@ export type RoomDeps = {
 export type CreateResult = { ok: true; expiresAt: number } | { ok: false };
 export type CheckedStatus = 204 | 403 | 404 | 409;
 
-/** 撤銷失敗時，工作階段刪除後留下的待撤銷清單（key {@link REVOKE_KEY}），每 60 s 重試，最多 3 次。 */
-type RevokeRetry = { usernames: string[]; attempts: number };
+/**
+ * 撤銷失敗時，工作階段刪除後留下的待撤銷清單（key {@link REVOKE_KEY}）。
+ * 先每 60 s 重試，最多 3 次；還失敗就「放棄快速重試」（gaveUp），改成每 30 min 重試一次，
+ * 直到清單裡最後一張憑證的 TTL 過了為止（使用者 12-17 決定，ADR-002 補充 A）。過了 TTL 的憑證自己失效，不再呼叫 Cloudflare。
+ */
+type RevokeRetry = { creds: TurnCred[]; attempts: number; gaveUp?: true };
 const REVOKE_KEY = 'revoke';
 const REVOKE_RETRY_MS = 60_000;
 const REVOKE_MAX_ATTEMPTS = 3;
+export const REVOKE_SLOW_RETRY_MS = 30 * 60_000;
 /**
- * 最後一次重試也撤銷失敗時記的事件名稱（console.error 一行 JSON）。憑證要等 TTL（11400 s）到才失效。
- * 只記事件名稱、重試次數和沒撤銷成功的張數；不記工作階段 ID（包括雜湊）、username 或憑證（ADR-002 §1）。
- * 在 alarm 裡發生，所以即時日誌的事件沒有請求 URL。
+ * 撤銷的事件（console.error 一行 JSON）。只記事件名稱和張數（放棄時加上重試次數）；
+ * 不記工作階段 ID（包括雜湊）、username 或憑證（ADR-002 §1）。都在 alarm 裡發生，所以即時日誌的事件沒有請求 URL。
+ * - gave_up：快速重試 3 次都失敗，改成每 30 min 重試（每份清單只記一次）；
+ * - recovered：放棄快速重試之後，某次慢速重試全部撤銷成功；
+ * - expired：放棄快速重試之後，剩下的憑證都過了 TTL，停止重試。
  */
 export const REVOKE_GAVE_UP_EVENT = 'turn_revoke_gave_up';
+export const REVOKE_RECOVERED_EVENT = 'turn_revoke_recovered';
+export const REVOKE_EXPIRED_EVENT = 'turn_revoke_expired';
+const logRevoke = (o: Record<string, string | number>): void => console.error(JSON.stringify(o));
 
 const FORBIDDEN: TurnIssueResult = { status: 403, body: { error: 'forbidden' } };
 const NOT_FOUND: TurnIssueResult = { status: 404, body: { error: 'not_found' } };
@@ -116,15 +127,22 @@ export class Room extends DurableObject<RoomEnv> {
 
   /** 刪除工作階段：先刪 storage、關閉連線（之後的請求都看到不存在），再撤銷 TURN。 */
   private async destroy(s: SessionRecord, code: number, now: number): Promise<void> {
-    const users = s.turnUsernames;
+    const creds = s.turnCreds;
     await this.ctx.storage.deleteAll();
     await this.ctx.storage.deleteAlarm();
     for (const ws of this.ctx.getWebSockets()) this.close(ws, code, code === CLOSE_TIME_LIMIT ? 'time_limit' : code === CLOSE_USED ? 'used' : 'not_found');
-    const failed = await revokeTurnCredentials(this.env, users, this.deps.fetch);
+    const failed = await this.revokeCreds(creds);
     if (failed.length) {
-      await this.ctx.storage.put(REVOKE_KEY, { usernames: failed, attempts: 1 } satisfies RevokeRetry);
+      await this.ctx.storage.put(REVOKE_KEY, { creds: failed, attempts: 1 } satisfies RevokeRetry);
       await this.ctx.storage.setAlarm(now + REVOKE_RETRY_MS);
     }
+  }
+
+  /** 撤銷這些憑證，回傳失敗、要重試的（沒設定 TURN → 全部當成不用撤銷）。 */
+  private async revokeCreds(creds: readonly TurnCred[]): Promise<TurnCred[]> {
+    if (creds.length === 0) return [];
+    const failed = new Set(await revokeTurnCredentials(this.env, creds.map((c) => c.u), this.deps.fetch));
+    return creds.filter((c) => failed.has(c.u));
   }
 
   /**
@@ -133,34 +151,34 @@ export class Room extends DurableObject<RoomEnv> {
    * 發出去的 TURN 憑證全部撤銷，失敗的放回清單，刪除時再試。
    */
   private async toUsed(s: SessionRecord, now: number): Promise<void> {
-    const users = s.turnUsernames;
+    const creds = s.turnCreds;
     s.state = 'used';
     s.deleteAt = now + USED_DELETE_MS;
     delete s.graceAt;
-    s.turnUsernames = [];
+    s.turnCreds = [];
     await this.save(s);
     for (const v of this.live('viewer')) {
       this.send(v, { type: 'peer-left' });
       this.close(v, CLOSE_USED, 'used');
     }
-    const failed = await revokeTurnCredentials(this.env, users, this.deps.fetch);
+    const failed = await this.revokeCreds(creds);
     if (failed.length) await this.retryRevokeLater(failed);
   }
 
   /**
    * 撤銷失敗的 username 留著重試，不丟掉：
-   * - 工作階段還在（used，等刪除）→ 放回 turnUsernames，刪除時再試；
-   * - 已經刪除 → 併進待撤銷清單；沒有清單時新開一份，60 s 後由 alarm 重試（已有清單時 alarm 已經排好）。
+   * - 工作階段還在（used，等刪除）→ 放回 turnCreds，刪除時再試；
+   * - 已經刪除 → 併進待撤銷清單（保留它的模式和次數）；沒有清單時新開一份，60 s 後由 alarm 重試（已有清單時 alarm 已經排好）。
    */
-  private async retryRevokeLater(failed: readonly string[]): Promise<void> {
+  private async retryRevokeLater(failed: readonly TurnCred[]): Promise<void> {
     const cur = await this.load();
     if (cur) {
-      cur.turnUsernames = [...cur.turnUsernames, ...failed];
+      cur.turnCreds = [...cur.turnCreds, ...failed];
       await this.ctx.storage.put(SESSION_KEY, cur);
       return;
     }
     const t = await this.ctx.storage.get<RevokeRetry>(REVOKE_KEY);
-    await this.ctx.storage.put(REVOKE_KEY, { usernames: [...(t?.usernames ?? []), ...failed], attempts: t?.attempts ?? 1 } satisfies RevokeRetry);
+    await this.ctx.storage.put(REVOKE_KEY, { ...(t ?? { attempts: 1 }), creds: [...(t?.creds ?? []), ...failed] } satisfies RevokeRetry);
     if (!t) await this.ctx.storage.setAlarm(this.deps.now() + REVOKE_RETRY_MS);
   }
 
@@ -172,7 +190,7 @@ export class Room extends DurableObject<RoomEnv> {
   async create(domain: string, hostKeyHash: string): Promise<CreateResult> {
     const now = this.deps.now();
     if (await this.load()) return { ok: false };
-    const s: SessionRecord = { state: 'created', domain, hostKeyHash, expiresAt: now + SESSION_TTL_MS, senderTurnCount: 0, viewerTurnCount: 0, turnUsernames: [] };
+    const s: SessionRecord = { state: 'created', domain, hostKeyHash, expiresAt: now + SESSION_TTL_MS, senderTurnCount: 0, viewerTurnCount: 0, turnCreds: [] };
     await this.save(s);
     return { ok: true, expiresAt: s.expiresAt };
   }
@@ -222,16 +240,17 @@ export class Room extends DurableObject<RoomEnv> {
     }
     await this.save(s);
     const ice = await getIceServers(this.env, this.deps.fetch);
-    const users = turnUsernames(ice.iceServers);
-    if (users.length) {
+    const exp = this.deps.now() + TURN_TTL_SECONDS * 1000;
+    const creds = turnUsernames(ice.iceServers).map((u): TurnCred => ({ u, exp }));
+    if (creds.length) {
       // 呼叫 Cloudflare 的期間可能有其他事件（input gate 打開），重新讀
       const cur = await this.load();
       if (!cur || cur.state === 'used') {
-        const failed = await revokeTurnCredentials(this.env, users, this.deps.fetch);
+        const failed = await this.revokeCreds(creds);
         if (failed.length) await this.retryRevokeLater(failed);
         return cur ? FORBIDDEN : NOT_FOUND;
       }
-      cur.turnUsernames = [...cur.turnUsernames, ...users];
+      cur.turnCreds = [...cur.turnCreds, ...creds];
       await this.ctx.storage.put(SESSION_KEY, cur);
     }
     return { status: 200, body: ice };
@@ -449,13 +468,31 @@ export class Room extends DurableObject<RoomEnv> {
     if (had) return;
     const t = await this.ctx.storage.get<RevokeRetry>(REVOKE_KEY);
     if (!t) return;
-    const failed = await revokeTurnCredentials(this.env, t.usernames, this.deps.fetch);
-    if (failed.length && t.attempts < REVOKE_MAX_ATTEMPTS) {
-      await this.ctx.storage.put(REVOKE_KEY, { usernames: failed, attempts: t.attempts + 1 } satisfies RevokeRetry);
-      await this.ctx.storage.setAlarm(now + REVOKE_RETRY_MS);
-    } else {
-      if (failed.length) console.error(JSON.stringify({ event: REVOKE_GAVE_UP_EVENT, retries: t.attempts, credentials: failed.length }));
+    const live = t.creds.filter((c) => c.exp > now);
+    if (live.length === 0) {
+      // 剩下的憑證都過了 TTL，已經自己失效：停止，不再呼叫 Cloudflare
+      if (t.gaveUp) logRevoke({ event: REVOKE_EXPIRED_EVENT, credentials: t.creds.length });
       await this.ctx.storage.deleteAll();
+      return;
     }
+    const failed = await this.revokeCreds(live);
+    // 呼叫 Cloudflare 的期間，競態路徑（retryRevokeLater）可能併進新的憑證：一起留下，不覆蓋掉
+    const after = await this.ctx.storage.get<RevokeRetry>(REVOKE_KEY);
+    const added = (after?.creds ?? []).filter((c) => !t.creds.some((o) => o.u === c.u));
+    const rest = [...failed, ...added];
+    if (rest.length === 0) {
+      if (t.gaveUp) logRevoke({ event: REVOKE_RECOVERED_EVENT, credentials: live.length });
+      await this.ctx.storage.deleteAll();
+      return;
+    }
+    if (!t.gaveUp && t.attempts < REVOKE_MAX_ATTEMPTS) {
+      await this.ctx.storage.put(REVOKE_KEY, { creds: rest, attempts: t.attempts + 1 } satisfies RevokeRetry);
+      await this.ctx.storage.setAlarm(now + REVOKE_RETRY_MS);
+      return;
+    }
+    // 快速重試用完（或已經在慢速重試）：每 30 min 一次，最晚在最後一張憑證的 TTL 那一刻再醒來一次，確認失效後停止
+    if (!t.gaveUp) logRevoke({ event: REVOKE_GAVE_UP_EVENT, retries: t.attempts, credentials: rest.length });
+    await this.ctx.storage.put(REVOKE_KEY, { creds: rest, attempts: t.attempts + 1, gaveUp: true } satisfies RevokeRetry);
+    await this.ctx.storage.setAlarm(Math.min(now + REVOKE_SLOW_RETRY_MS, Math.max(...rest.map((c) => c.exp))));
   }
 }

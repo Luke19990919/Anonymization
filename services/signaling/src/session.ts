@@ -26,9 +26,12 @@ export type SessionRecord = {
   senderTurnCount: number;
   /** 已發給 viewer 的 TURN 憑證數（上限 {@link VIEWER_TURN_CAP}） */
   viewerTurnCount: number;
-  /** 發出去、還沒撤銷的 TURN 憑證 username（工作階段結束時撤銷，ADR-002 補充 A）。不記錄、不回傳 */
-  turnUsernames: string[];
+  /** 發出去、還沒撤銷的 TURN 憑證（username 和到期時間，工作階段結束時撤銷，ADR-002 補充 A）。不記錄、不回傳 */
+  turnCreds: TurnCred[];
 };
+
+/** 一張 TURN 憑證：Cloudflare 的 username，和它自己失效的時間（發出時間 + TURN_TTL_SECONDS，epoch ms）。 */
+export type TurnCred = { u: string; exp: number };
 
 export const SESSION_KEY = 'session';
 

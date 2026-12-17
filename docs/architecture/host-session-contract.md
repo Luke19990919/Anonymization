@@ -56,9 +56,9 @@ DO storage 只存下列欄位，**沒有任何個資、畫面內容、IP 或使�
 | `resumeHash` | sha256(resumeSecret)，sender 第一次 join 時寫入 |
 | `expiresAt`、`deleteAt`、`graceAt` | 時間戳（epoch 毫秒）；graceAt 是 sharing 時 sender 斷線的重連期限 |
 | `senderTurnCount`、`viewerTurnCount` | 已發出的 TURN 憑證張數（上限見 §2.5 B6） |
-| `turnUsernames` | 已發出、還沒撤銷的 TURN 憑證 username（Cloudflare 產生的不透明字串），工作階段結束時撤銷；不回傳、不記錄 |
+| `turnCreds` | 已發出、還沒撤銷的 TURN 憑證：username（Cloudflare 產生的不透明字串）和它的到期時間（發出時間 + 11400 s），工作階段結束時撤銷；不回傳、不記錄 |
 
-- 工作階段刪除時如果撤銷失敗，只留下 `revoke`（待撤銷的 username 和重試次數），每 60 s 重試，最多 3 次，之後刪除。
+- 工作階段刪除時如果撤銷失敗，只留下 `revoke`（待撤銷的憑證、重試次數、是否已放棄快速重試）。先每 60 s 重試，最多 3 次；還失敗就改成每 30 min 重試一次，直到最後一張憑證的 TTL 過了為止，之後刪除，不再呼叫 Cloudflare（使用者 12-17 決定，ADR-002 補充 A）。
 
 狀態必須放在 storage，不能只放在記憶體（C13）：DO 休眠後記憶體會清空。現有的 `limiters` 只放在記憶體，休眠時重置是可以接受的。
 
