@@ -1801,7 +1801,7 @@ function notifCard(all: Info[], seed: Info, isMeta: (i: Info) => boolean, colGap
     const left = Math.min(...text.map((o) => o.r.x));
     // 只接受緊貼在標頭文字左邊的圖示（間隔 ≤ max(24px, 1.5 倍圖示高)）；gate11b：表格裡空值的「—」離標頭 200px 以上，不是圖示
     if (!icons.every((o) => o.r.x + o.r.w <= left + 2 && left - (o.r.x + o.r.w) <= Math.max(24, 1.5 * o.r.h))) continue;
-    const c = notifCardFrom(all, seed, isMeta, Math.max(colGap, 6), text, new Set(icons));
+    const c = notifCardFrom(all, seed, isMeta, colGap, text, new Set(icons));
     if (c) return { ...c, ni: true };
   }
   // 第二步（v821d）：還不成立時，把標頭列最左邊的框當成 App 圖示去掉再找一次（v821d，QA 12-17 第 7 頁真實 OCR：圖示裡的字形讀得很有把握，
@@ -1815,7 +1815,8 @@ function notifCard(all: Info[], seed: Info, isMeta: (i: Info) => boolean, colGap
   // 緊貼在標頭文字左邊：間隔 ≤ max(24px, 1.5 倍圖示高, 1.2 倍標頭高)（gate11b：表格裡空值的「—」離標頭 200px 以上；只框到圖示裡一部分的字形，間隔會大一點）
   const gap = left - (icon.r.x + icon.r.w);
   if (gap < -2 || gap > Math.max(24, 1.5 * icon.r.h, 1.2 * seed.r.h)) return undefined;
-  const c = notifCardFrom(all, seed, isMeta, Math.max(colGap, 6), text, new Set([icon]));
+  const ref = icon === seed ? text.reduce((p, o) => (o.r.x < p.r.x ? o : p)) : seed;
+  const c = notifCardFrom(all, ref, isMeta, colGap, text, new Set([icon]));
   return c ? { ...c, ni: true } : undefined;
 }
 
@@ -1828,6 +1829,8 @@ function iconLikeNiC(o: Info, seed: Info, strict: boolean): boolean {
   const t = o.box.text.normalize('NFKC').replace(/\s+/g, '');
   const unreadable = !/[\p{L}\p{N}]/u.test(t) || (!strict && [...t].length <= 2 && o.box.confidence < 0.5);
   const ar = o.r.w / Math.max(1, o.r.h);
+  // v821g：只框到圖示一角的空白碎片（QA 第 7 頁「」7×3px）高度不到標頭一半，不可能是字，不看寬高比
+  if (t === '' && o.r.h <= 0.5 * seed.r.h && o.r.w <= 2 * seed.r.h) return true;
   return unreadable && ar >= 0.5 && ar <= 2 && o.r.h <= 4 * seed.r.h;
 }
 
@@ -1842,6 +1845,9 @@ function iconLikeNi(o: Info, seed: Info): boolean {
   const t = o.box.text.normalize('NFKC').replace(/\s+/g, '');
   const n = [...t].length;
   if (n > 6 || /[:：]$/.test(t) || o.r.h > 3 * seed.r.h) return false;
+  // v821h（gate11g 12-17 20:3x）：金額形狀（3 位以上數字，或數字中間有逗號、小數點：「4,000」「2,400」）不是圖示：訂單表格的金額欄在「LINE Pay」付款方式的左邊，
+  // 被當成圖示後整個表格成立成卡片（z6_course_orders 8 框）。真實圖示是字形（「E」「K」「訊」）、文字型（「LINE」「CHAT」）或讀不出字的碎片。
+  if (/\d{3,}|\d[.,，]\d/.test(t)) return false;
   const ar = o.r.w / Math.max(1, o.r.h);
   // gate11e：留言串的頭像縮寫（「OL」「佳俊」）是 2 個字；圖示裡的字形是 1 個字（「E」「訊」），文字型圖示 3–6 個字（「LINE」）
   if (n === 2) return false;
@@ -3194,6 +3200,52 @@ function explainPage(rawBoxes: readonly TextBox[], rawCtx: PageContext): { decis
       if (NO_LABEL_RULES.Nh && nuDone) {
         for (const id of detectNotificationsNh(all, ctx, notif, undefined, niFailedNh)) add.add(id);
         for (const id of detectNotificationsNu(all, ctx, nuDone, undefined, undefined, niFailedNu)) add.add(id);
+      }
+      // v821g（QA 12-17 第 7 頁，A、B 都有）：疊放的卡片間距小時，上一張卡片的內文（最多 4 行）把下一張卡片的標頭吸進去，下一張卡片自己的
+      // 最後一行內文超出 4 行而外露（「晚餐要吃什麼」）。原本路徑卡片內文裡的標頭形狀框（App／網域＋時間、合併標頭、未知 App＋時間）當新的種子，
+      // 找它下面左緣對齊的內文，到下一個標頭形狀的列為止（不吸下一張卡片的圖示和標頭）。這個框已經在被接受的卡片裡，所以不做時間欄檢查。只加遮。
+      const hdrShape = (o: Info): boolean => o.compact.length <= 24 && (isNotifMeta(o) || isMergedHeaderNh(o) || unknownHeaderNu(o));
+      // v821h（gate11g 12-17 20:30）：新種子要是完整的標頭：App／網域或未知 App ＋時間在同一框，或已知 App 的框＋同列只有時間的框。
+      // 只有時間（「Yesterday」「昨天」「剛剛」）、只有 App 形狀的詞（「System」「Reminders」「LINE Pay」）、只有符號（「--」「**** ****」）的框不當種子：
+      // 它們在表格欄、留言串、信件簽名、設定頁裡，會讓原本就誤成立的卡片往下延伸（gate11g 的 43 個非敏感多遮）。停止條件照舊用 hdrShape。
+      const clockLikeC = (o: Info): boolean => NOTIF_TIME_RE.test(o.compact) || /^(?:上午|下午|am|pm)?\s*\d{1,2}[:：]\d{2}$/i.test(o.box.text.normalize('NFKC').trim());
+      const fullHdr = (o: Info): boolean => o.compact.length <= 24 && (unknownHeaderNu(o) || isMergedHeaderNh(o) || (isNotifMeta(o) && hasAppNh(o) && (hasTimeNh(o) || all.some((t) => t !== o && sameRow(o, t) && Math.abs(t.cx - o.cx) <= 320 && isNotifMeta(t) && !hasAppNh(t) && clockLikeC(t)))));
+      for (const [id, role] of notif) {
+        if (role !== 'text') continue;
+        const h = byId.get(id) as Info;
+        if (!fullHdr(h)) continue;
+        // 下一張卡片的標頭上方有卡片間距（QA 第 7 頁 26px ≈ 1.1 行、mislabel-5 36px ≈ 1.5 行）；卡片內文行距只有 3–6px。
+        // 內文本身剛好是標頭形狀（「會議 · 下午 3:00」）、上方是正常行距的不當新種子（核心 12-17 審查）。
+        const aboveB = all.filter((o) => o !== h && Math.abs(o.r.x - h.r.x) <= 14 && o.r.y + o.r.h <= h.r.y + 2 && h.r.y - (o.r.y + o.r.h) <= 2 * h.r.h).reduce((m, o) => Math.max(m, o.r.y + o.r.h), -Infinity);
+        if (aboveB === -Infinity || h.r.y - aboveB < 0.6 * h.r.h) continue;
+        const c = notifCardFrom(all, h, isNotifMeta, 0, all.filter((o) => sameRow(h, o) && Math.abs(o.cx - h.cx) <= 320));
+        if (!c) continue;
+        // 側欄、導覽列（「總覽」「匯出資料」）不是通知內文（同 Nu X3）：整張不收
+        if (c.body.some((m) => navWordNu(m.box.text))) continue;
+        // 到下一張卡片的標頭列為止：標頭形狀的框，或拆開的標頭（「ExampleMail」｜「10:32」：同列有只有時間的框）
+        const timeLike = (o: Info): boolean => NOTIF_TIME_RE.test(o.compact) || /^(?:上午|下午|am|pm)?\s*\d{1,2}[:：]\d{2}$/i.test(o.box.text.normalize('NFKC').trim());
+        const stop = c.body.filter((m) => hdrShape(m) || c.body.some((o) => sameRow(m, o) && timeLike(o))).sort((p, q) => p.r.y - q.r.y)[0];
+        for (const m of c.body) if (!stop || (m.r.y < stop.r.y && !sameRow(m, stop))) add.add(m.box.id);
+      }
+      // v8.2.2 候選 Nit（PM 12-17 裁定 (b')，QA 建議）：頂端 3% 帶（選單列）的種子原本不收。全螢幕 App（選單列隱藏）、分頁擷取裡網頁自己的 toast
+      // 可能貼近頂端（標頭 y 20–30）。只收：(i) 'icon'：標頭左邊緊貼著圖示（Ni 重試才成立的卡片）；'any'：不要求圖示；
+      // (ii) 標頭同時有 App 名稱或網域和時間（只有時鐘「週四 19:35」「19:35」的選單列不算）；(iii) 下面有左緣對齊的內文。只加遮。
+      if (NO_LABEL_RULES.Nit) {
+        const Wt = ctx.frameWidth, Ht = ctx.frameHeight;
+        const metaT = (o: Info): boolean => isNotifMeta(o) || isMergedHeaderNh(o);
+        for (const seed of all) {
+          if (seed.r.y >= 0.03 * Ht || seed.r.x < 0.55 * Wt || seed.compact.length > 24 || notif.has(seed.box.id) || !metaT(seed) || !hasAppNh(seed) || !hasTimeNh(seed)) continue;
+          const card = notifCard(all, seed, metaT, isNotifMeta(seed) ? 4 : 2.5);
+          if (!card || (NO_LABEL_RULES.Nit === 'icon' && !card.ni) || card.body.length === 0) continue;
+          if (card.body.some((m) => navWordNu(m.box.text))) continue;
+          // 內文到下一張卡片的標頭列為止（同疊放續接）
+          const timeLikeT = (o: Info): boolean => NOTIF_TIME_RE.test(o.compact) || /^(?:上午|下午|am|pm)?\s*\d{1,2}[:：]\d{2}$/i.test(o.box.text.normalize('NFKC').trim());
+          const stopT = card.body.filter((m) => hdrShape(m) || card.body.some((o) => sameRow(m, o) && timeLikeT(o))).sort((p, q) => p.r.y - q.r.y)[0];
+          const bodyT = card.body.filter((m) => !stopT || (m.r.y < stopT.r.y && !sameRow(m, stopT)));
+          if (bodyT.length === 0) continue;
+          for (const m of card.header) if (!metaT(m)) add.add(m.box.id);
+          for (const m of bodyT) add.add(m.box.id);
+        }
       }
     } finally {
       niRetry = false;

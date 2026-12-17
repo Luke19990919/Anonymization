@@ -879,6 +879,8 @@ export const NO_LABEL_RULES: {
   Rln: boolean;
   Ea: boolean;
   Ni: boolean;
+  /** v8.2.2 候選：頂端 3% 帶的通知卡片（'icon'：要有緊貼的圖示；'any'：不要求）。false＝不收（v8.2.1）。 */
+  Nit: false | 'icon' | 'any';
   Cp: boolean;
   Ce: boolean;
   Dl: boolean;
@@ -1057,6 +1059,8 @@ export const NO_LABEL_RULES: {
   // v8.2.1 Ni（PM 12-17 隱私問題）：通知標頭列最左邊有 App 圖示被 det 框起來（文字空白或只有符號）時，卡片的左緣被圖示拉走，內文對不齊，整張卡片不成立，
   // 內文不是人名就完全不遮。原本找不到卡片時，才去掉標頭最左邊的圖示框再找一次；原本成立的卡片一字不動，所以只加遮。
   Ni: true,
+  // v8.2.2 候選 Nit（PM 12-17 (b')）：頂端帶的卡片，量測用變體
+  Nit: 'any',
 };
 /** 舊開關：只控制 C（連字號版本）。 */
 export function setNoLabelIdHyphen(v: boolean): void { NO_LABEL_RULES.C = v; }
