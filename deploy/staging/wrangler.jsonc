@@ -22,8 +22,9 @@
   },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Room"] }],
   "vars": {
-    // 部署時填入測試站自己的網域，例如 "https://anonymization-staging.<subdomain>.workers.dev"
-    "ALLOWED_ORIGINS": "https://anonymization-staging.akye2350.workers.dev"
+    // 測試站的 origin 不寫進 repo（公開）。部署時用 --var ALLOWED_ORIGINS:<測試站 origin> 傳入（ADR-012 第 3 點）。
+    // 這裡的佔位值刻意對不上任何網站：忘了傳 --var 時，同源的 WebSocket 和 POST 一律 403（不會變成全部放行）。
+    "ALLOWED_ORIGINS": "https://set-at-deploy.invalid"
   },
   "ratelimits": [
     { "name": "TURN_RATE_LIMITER", "namespace_id": "1001", "simple": { "limit": 10, "period": 60 } },
