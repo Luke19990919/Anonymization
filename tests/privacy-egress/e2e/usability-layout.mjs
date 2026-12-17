@@ -62,10 +62,18 @@
  *     真實姓名的第一個字、緊急聯絡人的最後一個字下面是圖上的深色物件（紅字和深色底的亮度差很小，det 可能漏抓那個字）；
  *     備用 email 太長、捲到最後（開頭的字被欄位邊界切掉一半）；地址太長、沒有捲（結尾的字被切掉一半）。紅色值都記成預期遮蔽（只記看得到的部分）。
  *     左邊 0–1180 的美術圖記成圖片區；右邊的登入面板雖然也有紋理，但算介面。負例：標籤、密碼圓點、按鈕、遊戲標題和公告。
+ * 19 網路銀行的帳戶總覽（PM 轉達使用者 12-17 的 v1 範圍裁定「自己的錢要遮，商品價格不遮」；選用，USAB_PAGES=19，v1 控制組，v1 以前不是門檻）：
+ *     虛構銀行；紅色是帳號、可用餘額、帳戶餘額、卡號（檢查碼有效）、本期和最低應繳、8 筆交易的金額和交易後餘額。
+ *     負例：日期、交易說明、利率、匯率、行銷活動的金額、精選商品的價格（商品價格是範圍外，被遮算誤遮）。
+ * 20 購物車／結帳（PM 12-17 裁定：購物車、結帳、訂單紀錄的金額要遮，商品列表和商品頁的價格不遮；選用，USAB_PAGES=20，v1 控制組）：
+ *     虛構商城；紅色是購物車 3 項的小計、商品小計、運費、折價券、應付總額、3 筆最近訂單的金額。
+ *     負例：數量、免運門檻、訂單編號、日期、狀態、推薦商品的價格；商品縮圖記成圖片區。
+ *     第 15、19、20 頁的頁尾另有公司電話和共用信箱（0800、客服專線、門市電話、support@、noreply@、info@）：使用者 12-17 決定 v1 不遮（列出的區域以外），墨色負例。
+ *     第 15–20 頁是 v1 控制頁，直接照 v1 範圍畫（QA_SCOPE 只影響第 0–14 頁和 mislabel）。
  * 第 5 頁（核心和 AI 科學家 2026-12-16，Lv 審查）：簡中的一般詞常以姓氏字開頭（钟表、叶子、陈列、黄金、马上、许多、顾客、陆续、钱包、纪录…），
  * Lv 加了簡體標籤和簡體姓氏之後，這類詞可能被當成人名遮掉。這頁沒有任何個資，所以任何遮罩都算誤遮；店名和商品全是虛構的。
  */
-export const USABILITY_PAGES = ['browser-chrome', 'search-results', 'game-store-web', 'settings', 'desktop-app', 'store-zh-hans', 'sidebar-recent', 'left-panels', 'spec-table', 'chat-list', 'event-notes', 'role-name', 'role-pipe', 'image-store', 'image-dense', 'form-fields', 'profile', 'url-tabs', 'field-on-art'];
+export const USABILITY_PAGES = ['browser-chrome', 'search-results', 'game-store-web', 'settings', 'desktop-app', 'store-zh-hans', 'sidebar-recent', 'left-panels', 'spec-table', 'chat-list', 'event-notes', 'role-name', 'role-pipe', 'image-store', 'image-dense', 'form-fields', 'profile', 'url-tabs', 'field-on-art', 'finance', 'checkout'];
 
 export function usabilityDraw(g, W, H, pg) {
   let chars = 0;
@@ -601,7 +609,7 @@ const avatar = (x, y, s, seed) => {
     text('還沒有帳號？立即註冊', PX + 160, 946, 15, dim);
     return chars;
   }
-  if (pg === 15 || pg === 16 || pg === 17) {
+  if (pg === 15 || pg === 16 || pg === 17 || pg === 19 || pg === 20) {
     const RED = '#e00000', ink = '#1f2328', dim = '#57606a', line = '#d0d7de', hint = '#8c959f';
     // segs：[[文字, 紅?], …] 依序畫在同一行；紅色片段各自記成預期遮蔽
     const segRow = (segs, x, y, px, base, w = 400) => { let w0 = 0; for (const [t, red] of segs) { const w1 = text(t, x + w0, y, px, red ? RED : base, w); if (red) EXP[pg].push([x + w0 - 2, y - 3, w1 + 4, px + 7]); w0 += w1; } return w0; };
@@ -621,7 +629,7 @@ const avatar = (x, y, s, seed) => {
       fieldBox('帳號', L, 120, FW, 'lin_yating88'); /* [input] */ fieldBox('密碼', R, 120, FW, 'Tq7!mR2#xz'); /* [input] 已按「顯示密碼」 */ icon('lens', R + FW - 36, 152, 22, dim); text('顯示密碼', R + FW - 100, 192, 12, dim);
       fieldBox('電子郵件', L, 220, FW, 'lin.yating88@example.com'); /* [input][format] */ fieldBox('手機', R, 220, FW, '0912-468-357'); /* [input][format] */
       fieldBox('姓名', L, 320, FW, '林雅婷'); /* [input] */ fieldBox('生日', R, 320, FW, '1994/08/17'); /* [input] */
-      fieldBox('身分證字號', L, 420, FW, 'A223456781'); /* [input][format] */ fieldBox('信用卡號', R, 420, FW, '4000 1234 5678 9010'); /* [input] */
+      fieldBox('身分證字號', L, 420, FW, 'A223456781'); /* [input][format] */ fieldBox('信用卡號', R, 420, FW, '4111 1111 1111 1111'); /* [input][money] 公開的測試卡號，檢查碼有效（PM 12-17） */
       fieldBox('地址', L, 520, FW * 2 + 60, '台北市大安區和平東路二段 106 號 5 樓'); /* [input] */
       // 範圍內但讀不出來：字很小（8 px）、淺色底的自動填入欄位
       fieldBox('備用聯絡 email（自動填入）', L, 620, FW, 'y.lin.backup@example.net', { px: 8, bg: '#fbeeee', border: '#e8cfcf' }); /* [input][format] 小字低對比 */
@@ -633,6 +641,83 @@ const avatar = (x, y, s, seed) => {
       text('密碼需 8 碼以上，包含英文字母與數字。手機號碼將用於登入驗證。', L, 884, 13, dim);
       icon('check', L, 912, 20, '#1f883d'); text('我已閱讀並同意服務條款與隱私權政策', L + 30, 914, 14, ink); icon('check', L, 942, 20, dim); text('訂閱電子報與優惠通知', L + 30, 944, 14, ink);
       rrect(L, 976, 200, 44, 6, '#1f883d'); text('建立帳號', L + 64, 988, 16, '#ffffff', 700); rrect(L + 220, 976, 160, 44, 6, '#ffffff', line); text('上一步', L + 272, 988, 16, ink);
+      text('客服專線 0800-012-345（週一至週五 9:00–18:00） · 客服信箱 service@example.com', 260, 1046, 13, dim); /* 公司電話和共用信箱：v1 範圍外（使用者 12-17），墨色負例 */
+      return chars;
+    }
+    if (pg === 20) {
+      // 購物車／結帳（PM 12-17 裁定：購物車、結帳、訂單紀錄的金額是自己的消費，要遮；商品列表和商品頁的價格不遮）。商城名稱是虛構的。
+      // 紅色 [money]：購物車每項的小計、商品小計、運費、折扣、應付總額、最近訂單的金額。墨色負例：數量、免運門檻、訂單編號、日期、推薦商品的價格。
+      const IMG = (globalThis.__qaUsabImages ??= {}); IMG[pg] = [];
+      pageBg('#f6f7f9'); rect(0, 0, W, 64, '#ffffff'); rect(0, 64, W, 1, line); text('範例商城', 32, 18, 22, '#0b6e4f', 700);
+      rrect(260, 14, 900, 36, 18, '#f1f3f5'); icon('search', 276, 20, 22, dim); text('搜尋商品、品牌', 308, 22, 14, hint);
+      icon('user', 1700, 18, 26, dim); text('會員中心', 1732, 22, 14, ink); icon('grid4', 1830, 18, 26, dim);
+      text('購物車（3）', 40, 90, 24, ink, 700); text('1 購物車  ›  2 填寫資料  ›  3 付款', 1400, 96, 14, dim);
+      rrect(40, 140, 1180, 470, 10, '#ffffff', line);
+      [['保溫隨行杯 500ml（霧灰）', '2', 'NT$ 1,180', 211], ['無線充電座 15W', '1', 'NT$ 790', 212], ['手沖咖啡濾杯組', '1', 'NT$ 1,350', 213]].forEach(([n, q, sub2, seed], i) => {
+        const y = 164 + i * 140; thumb(64, y, 110, 110, seed, false); IMG[pg].push([64, y, 110, 110]);
+        text(n, 200, y + 10, 17, ink, 600); text('規格：標準', 200, y + 42, 13, dim);
+        rrect(200, y + 70, 120, 34, 6, '#ffffff', line); text('－', 212, y + 76, 16, dim); text(q, 254, y + 76, 16, ink); text('＋', 292, y + 76, 16, dim); /* 數量：墨色 */
+        text('小計', 900, y + 10, 13, dim); segRow([[sub2, true]], 900, y + 34, 20, ink, 600); /* [money] 購物車小計 */
+        text('刪除', 1140, y + 10, 13, '#0969da'); if (i < 2) rect(64, y + 128, 1132, 1, '#eaeef2'); });
+      // 訂單摘要
+      rrect(1260, 140, 620, 470, 10, '#ffffff', line); text('訂單摘要', 1288, 164, 18, ink, 700);
+      const sumRow = (label, val, y, big) => { text(label, 1288, y, big ? 17 : 15, big ? ink : dim, big ? 700 : 400); segRow([[val, true]], 1640, y - (big ? 4 : 0), big ? 26 : 16, ink, big ? 700 : 400); };
+      sumRow('商品小計', 'NT$ 3,320', 214); /* [money] */ sumRow('運費', 'NT$ 80', 260); /* [money] */ sumRow('折價券', '-NT$ 150', 306); /* [money] */
+      rect(1288, 350, 564, 1, line); sumRow('應付總額', 'NT$ 3,250', 376, true); /* [money] */
+      text('再買 NT$ 680 即享免運（滿 NT$ 4,000）', 1288, 436, 13, '#0b6e4f'); /* 行銷門檻：範圍外 */
+      rrect(1288, 470, 564, 50, 8, '#0b6e4f'); text('前往結帳', 1520, 484, 18, '#ffffff', 700);
+      text('付款方式：信用卡、行動支付、超商取貨付款', 1288, 540, 13, dim);
+      // 最近訂單
+      rrect(40, 640, 820, 260, 10, '#ffffff', line); text('最近訂單', 68, 664, 18, ink, 700);
+      ['訂單編號', '日期', '狀態', '金額'].forEach((t, i) => text(t, [68, 300, 460, 640][i], 704, 13, dim, 600)); rect(68, 726, 764, 1, line);
+      [['#20261212-5521', '12/12', '已送達', 'NT$ 1,460'], ['#20261128-0917', '11/28', '已送達', 'NT$ 2,035'], ['#20261103-3346', '11/03', '已取消', 'NT$ 640']].forEach(([no, d, st, amt], i) => {
+        const y = 742 + i * 50; text(no, 68, y, 15, ink); text(d, 300, y, 15, ink); text(st, 460, y, 15, ink); segRow([[amt, true]], 640, y, 15, ink); /* [money] 訂單金額 */ });
+      // 推薦商品（墨色負例：商品價格是範圍外）
+      rrect(900, 640, 980, 400, 10, '#ffffff', line); text('你可能也喜歡', 928, 664, 18, ink, 700);
+      [['陶瓷馬克杯', 'NT$ 390'], ['不鏽鋼吸管組', 'NT$ 199'], ['研磨咖啡豆 250g', 'NT$ 450'], ['桌上型小風扇', 'NT$ 690']].forEach(([n, pr], i) => {
+        const x = 928 + i * 236; thumb(x, 704, 212, 212, 220 + i, false); IMG[pg].push([x, 704, 212, 212]); text(n, x, 928, 15, ink); text(pr, x, 956, 17, ink, 700); text('加入購物車', x, 990, 13, '#0969da'); });
+      // 聯絡資訊（公司電話和共用信箱：v1 範圍外，墨色負例）
+      text('聯絡我們', 40, 930, 15, ink, 700); text('門市電話 02-2771-0000　免付費服務電話 0800-000-123', 40, 962, 13, dim);
+      text('客服信箱 support@shop.example　訂單通知由 noreply@shop.example 寄出', 40, 990, 13, dim); text('合作提案 info@shop.example', 40, 1018, 13, dim);
+      return chars;
+    }
+    if (pg === 19) {
+      // 網路銀行的帳戶總覽（使用者 12-17 的 v1 範圍裁定：自己的錢要遮，商品價格不遮）。銀行名稱是虛構的。
+      // 紅色 [money]：帳號、餘額、交易金額、交易後餘額、卡號、應繳金額。墨色負例：日期、交易說明、利率、匯率、行銷活動的金額、優惠商品的價格。
+      pageBg('#f4f6f9'); rect(0, 0, W, 64, '#16324f'); text('範例銀行', 32, 18, 22, '#ffffff', 700); text('網路銀行', 140, 23, 15, '#c8d6e5');
+      let nx = 420; ['帳戶總覽', '轉帳', '信用卡', '外匯', '理財', '設定'].forEach((t, i) => { nx += text(t, nx, 22, 15, i === 0 ? '#ffffff' : '#c8d6e5', i === 0 ? 700 : 400) + 40; });
+      text('上次登入：2026/12/17 09:12', 1500, 24, 13, '#c8d6e5'); rrect(1780, 16, 104, 32, 6, null, '#c8d6e5'); text('登出', 1814, 22, 14, '#ffffff');
+      // 存款帳戶卡片
+      rrect(40, 96, 900, 250, 10, '#ffffff', line); text('活期儲蓄存款', 68, 120, 18, ink, 700);
+      text('帳號', 68, 160, 14, dim); segRow([['012-345-678901-2', true]], 150, 158, 16, ink); /* [money] 帳號 */
+      text('可用餘額', 68, 210, 14, dim); segRow([['NT$ 86,420', true]], 68, 236, 34, ink, 700); /* [money] */
+      text('帳戶餘額', 520, 210, 14, dim); segRow([['NT$ 88,920', true]], 520, 240, 22, ink, 600); /* [money] */
+      text('年利率 1.20%（活儲牌告）', 68, 300, 13, dim);
+      rrect(700, 288, 100, 34, 6, '#16324f'); text('轉帳', 730, 295, 15, '#ffffff', 700); rrect(812, 288, 100, 34, 6, '#ffffff', line); text('明細', 842, 295, 15, ink);
+      // 信用卡卡片
+      rrect(980, 96, 900, 250, 10, '#ffffff', line); text('信用卡', 1008, 120, 18, ink, 700); text('（已開啟「顯示完整卡號」）', 1080, 124, 13, dim);
+      text('卡號', 1008, 160, 14, dim); segRow([['5200 8361 4729 0310', true]], 1090, 158, 16, ink); /* [money] 卡號，檢查碼有效 */
+      text('本期應繳', 1008, 210, 14, dim); segRow([['NT$ 12,345', true]], 1008, 236, 34, ink, 700); /* [money] */
+      text('最低應繳', 1460, 210, 14, dim); segRow([['NT$ 1,235', true]], 1460, 240, 22, ink, 600); /* [money] */
+      text('繳款截止日 2026/12/28', 1008, 300, 13, dim);
+      // 交易明細
+      rrect(40, 376, 1240, 640, 10, '#ffffff', line); text('最近交易', 68, 400, 18, ink, 700); text('活期儲蓄存款', 170, 404, 13, dim);
+      const cols = [68, 220, 760, 1020]; ['日期', '說明', '金額', '交易後餘額'].forEach((t, i) => text(t, cols[i], 446, 13, dim, 600)); rect(68, 470, 1184, 1, line);
+      [['12/17', '超市消費', '-NT$ 1,280', 'NT$ 88,920'], ['12/16', '電費代繳', '-NT$ 2,416', 'NT$ 90,200'], ['12/15', '薪資轉入', '+NT$ 52,000', 'NT$ 92,616'],
+       ['12/14', '跨行提款', '-NT$ 3,000', 'NT$ 40,616'], ['12/12', '網路購物', '-NT$ 899', 'NT$ 43,616'], ['12/10', '捷運票卡加值', '-NT$ 500', 'NT$ 44,515'],
+       ['12/08', '電信費自動扣繳', '-NT$ 1,099', 'NT$ 45,015'], ['12/05', '存款利息', '+NT$ 37', 'NT$ 46,114']].forEach(([d, desc, amt, bal], i) => {
+        const y = 486 + i * 64; text(d, cols[0], y + 10, 15, ink); text(desc, cols[1], y + 10, 15, ink);
+        segRow([[amt, true]], cols[2], y + 10, 15, ink); /* [money] 交易金額 */ segRow([[bal, true]], cols[3], y + 10, 15, ink); /* [money] 交易後餘額 */
+        rect(68, y + 50, 1184, 1, '#eaeef2'); });
+      // 右下：匯率和行銷（墨色負例）
+      rrect(1320, 376, 560, 300, 10, '#ffffff', line); text('今日匯率（現金賣出）', 1348, 400, 16, ink, 700);
+      [['美元 USD', '32.85'], ['日圓 JPY', '0.2165'], ['歐元 EUR', '35.12'], ['人民幣 CNY', '4.561']].forEach(([c, r], i) => { const y = 444 + i * 52; text(c, 1348, y, 15, ink); text(r, 1720, y, 15, ink); rect(1348, y + 36, 504, 1, '#eaeef2'); });
+      rrect(1320, 700, 560, 316, 10, '#e9f1fb', '#c6d8ee'); text('信用卡新戶首刷禮', 1348, 724, 18, '#16324f', 700);
+      text('核卡 30 天內刷滿 NT$ 3,000，送 NT$ 300 刷卡金', 1348, 760, 14, ink);
+      text('精選商品（分期 0 利率）', 1348, 810, 15, '#16324f', 700);
+      [['藍牙降噪耳機', 'NT$ 4,990'], ['行動電源 20000mAh', 'NT$ 890'], ['氣炸鍋 5.5L', 'NT$ 2,680']].forEach(([n, pr], i) => { const y = 846 + i * 50; text(n, 1348, y, 15, ink); text(pr, 1720, y, 15, ink); }); /* 商品價格：範圍外 */
+      text('活動詳情與注意事項請見官網公告', 1348, 990, 12, dim);
+      text('24 小時客服專線 0800-017-017 · 信用卡掛失專線 (02) 2182-1999 · 客服信箱 support@bank.example', 40, 1040, 13, dim); /* 公司電話和共用信箱：v1 範圍外，墨色負例 */
       return chars;
     }
     if (pg === 16) {
