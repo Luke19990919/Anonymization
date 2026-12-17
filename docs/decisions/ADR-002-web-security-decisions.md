@@ -28,5 +28,10 @@
     2. session 變成 used 或到期時，用 Cloudflare 的 revoke API 撤銷這個 session 發出的所有憑證。
   - 用量告警照舊。
 - **使用條件**（QA 核准 threat-model 修改時附的兩個條件）：
-  1. 在 B1 的每個 session 發放上限和結束時撤銷上線之前，11400 秒的 TTL 只能用在有 Cloudflare Access 保護的 staging，不能開放給公開或外部受測者。理由：目前 `/turn-credentials` 只檢查 roomId 格式，任何人自己編一個 32 碼 hex 的 roomId，就能拿到 3 小時的中繼憑證。
+  1. 在 B1 的每個 session 發放上限和結束時撤銷上線之前，11400 秒的 TTL 只能用在有 Cloudflare Access 保護的 staging，不能開放給公開或外部受測者。理由：B1 之前 `/turn-credentials` 只檢查 roomId 格式，任何人自己編一個 32 碼 hex 的 roomId，就能拿到 3 小時的中繼憑證。
+     - **狀態（2026-12-17）**：B1 已經實作這兩項（feat/host-session 0d57028）。**B1 部署以後，這個條件就成立。**
+       - 憑證只發給存在的工作階段：viewer 要帶正確的 hostKey；sender 只在 checked、joined 時發，sharing 時要帶 resumeSecret；created、used 一律 403。
+       - 每個工作階段 sender 最多 10 張、viewer 最多 20 張，超過回 429。
+       - 工作階段變成 used 或到期時，撤銷它發出的所有憑證；撤銷失敗每 60 秒重試，最多 3 次。
+     - 部署前（staging 現在跑的還是 B1 之前的 Worker），這個條件照舊。
   2. B1 開放給外部受測者之前，**如果使用者核准一把測試用的 TURN key 或 Access service token**，就做一次 25 分鐘的純中繼實測。600 秒如果不會斷，就改回短的 TTL，加上通話中換憑證的機制。沒有核准的話，照 Cloudflare 的建議維持長 TTL，搭配撤銷。
