@@ -57,7 +57,7 @@ import {
 } from './lexicon.js';
 import * as LEXICON from './lexicon.js';
 import { KEEP_REASONS, REASON_CODES } from './reasons.js';
-import { urlSensitive, standaloneUsername, urlOneTimeOnly, vinRunValue, vinRunLoose, vinStandalone, memberIdValue, withNormCache, NO_LABEL_RULES, unitShape, UNIT_STRONG_IN, UNIT_LEAD, pickupCodeValue, userToken, logUserAccount, gluedPieces, shortDigitsValue, isLabelOnlyWithH, compact, containsEmbeddedName, containsSecret, detectPattern, detectPatternWide, looksLikeAddress, looksLikeName, surnameNameShape, findTerm, PLATE_RE, fuzzyFindTerm, isNumericLike, lower, parseAmount, type AmountParse, type PatternHit } from './text.js';
+import { urlSensitive, standaloneUsername, urlOneTimeOnly, vinRunValue, vinRunLoose, vinStandalone, memberIdValue, withNormCache, NO_LABEL_RULES, unitShape, UNIT_STRONG_IN, UNIT_LEAD, pickupCodeValue, userToken, logUserAccount, gluedPieces, shortDigitsValue, isLabelOnlyWithH, compact, containsEmbeddedName, containsSecret, detectPattern, detectPatternWide, looksLikeAddress, looksLikeName, sfFold, surnameNameShape, findTerm, PLATE_RE, fuzzyFindTerm, isNumericLike, lower, parseAmount, type AmountParse, type PatternHit } from './text.js';
 
 export type AmountSemantic = 'balance' | 'other_amount' | 'unknown';
 
@@ -505,6 +505,47 @@ const LV_TERM_RE: RegExp = (() => {
 const LV_SURNAME_SRC = new Set([...'陈吴黄张刘杨赵郑谢许邓冯韩叶罗苏卢蒋贾钟骆龙顾孙马韦庄严欧']);
 const LV_ADDR_SRC = new Set([...'区县乡镇号楼层门']);
 /**
+ * v8e hotfix Ls：簡體 → 繁體的常用字（不含姓氏），用來判斷頁面或框是不是繁體上下文。
+ * 簡繁同形的字、繁體也常用的字（公里的「里」）、OCR 異體字（别、户）不算；姓氏另外處理（rec 誤讀的就是姓氏，不能拿來判上下文）。
+ */
+const LS_SCRIPT_PAIRS = '们們这這个個说說时時来來对對会會为為发發与與从從国國学學实實点點让讓还還进進过過开開关關问問题題长長门門见見记記带帶资資约約' +
+  '诊診读讀贤賢达達责責转轉帐帳请請确確认認钱錢买買卖賣东東书書业業电電话話号號码碼间間后後样樣办辦当當应應该該么麼谁誰预預览覽' +
+  '线線经經订訂单單货貨务務项項设設网網页頁续續际際级級图圖历歷视視频頻节節试試验驗证證联聯络絡车車员員层層区區楼樓总總数數';
+const LS_SIMP = new Set([...LS_SCRIPT_PAIRS].filter((_, k) => k % 2 === 0));
+const LS_TRAD = new Set([...LS_SCRIPT_PAIRS].filter((_, k) => k % 2 === 1));
+/** 簡體姓氏 → 繁體姓氏（只換姓氏）。 */
+const LS_SURNAME_FOLD: ReadonlyMap<string, string> = new Map([...'陈陳吴吳黄黃张張刘劉杨楊赵趙郑鄭谢謝许許邓鄧冯馮韩韓叶葉罗羅苏蘇卢盧蒋蔣贾賈钟鍾骆駱龙龍顾顧孙孫马馬韦韋庄莊严嚴欧歐']
+  .flatMap((ch, k, a) => (k % 2 === 0 ? [[ch, a[k + 1] as string] as [string, string]] : [])));
+/** 框裡的繁體字數、簡體字數（LS_SCRIPT_PAIRS 裡的字）。 */
+function lsScript(text: string): [number, number] {
+  let tr = 0, si = 0;
+  for (const ch of text) { if (LS_TRAD.has(ch)) tr++; else if (LS_SIMP.has(ch)) si++; }
+  return [tr, si];
+}
+function lsFoldSurname(text: string): string {
+  let out = '';
+  for (const ch of text) out += LS_SURNAME_FOLD.get(ch) ?? ch;
+  return out;
+}
+/**
+ * v8e hotfix Ls（PM 12-17）：rec 把繁體姓氏讀成簡體（黃雅怡→黄雅怡、吳宗佳→吴宗佳、鍾→钟）。繁體上下文裡，判定前先把框裡的簡體姓氏字換回繁體，
+ * 整頁照 OCR 讀對的樣子判一次（不重判，成本只有掃一遍文字）。繁體上下文＝整頁的繁體字 ≥ 3、而且 ≥ 簡體字的 3 倍，
+ * 或這一框自己有 ≥ 2 個繁體字、沒有簡體字；簡中頁不換。換字是一對一、同長度，span 的位置不變；輸出只用 boxId，不帶文字。
+ */
+const LS_SIMP_SURNAME_RE = new RegExp(`[${[...LS_SURNAME_FOLD.keys()].join('')}]`);
+function lsFoldInput(boxes: readonly TextBox[]): readonly TextBox[] {
+  if (!boxes.some((b) => LS_SIMP_SURNAME_RE.test(b.text))) return boxes;
+  let tr = 0, si = 0;
+  for (const b of boxes) { const [a, s] = lsScript(b.text); tr += a; si += s; }
+  const pageTrad = tr >= 3 && tr >= 3 * si;
+  return boxes.map((b) => {
+    const f = lsFoldSurname(b.text);
+    if (f === b.text) return b;
+    if (!pageTrad) { const [a, s] = lsScript(b.text); if (a < 2 || s > 0) return b; }
+    return { ...b, text: f };
+  });
+}
+/**
  * 便宜的篩選（核心審查 12-16 22:5x：簡中頁每個框都呼叫 explain 會 +105 ms）。號碼形狀和換字無關，原文已經判過。
  * 回傳 'explain'（換字後才出現規則詞表裡的詞，而且框裡不只是那個詞：單獨的標籤框本來就不會遮）、'name'（換到簡體姓氏後才像人名，直接判，不呼叫 explain）、或 undefined。
  */
@@ -793,8 +834,9 @@ function nameTokenNh(tok: string): boolean {
   if (!looksLikeName(t)) return false;
   if (!/^[\u4e00-\u9fff○〇Ｏ*＊]+$/.test(t)) return true;
   const n = [...t].length;
-  if (NH_COMMON_EXTRA.has(t)) return false;
-  return (n === 2 && !NH_COMMON_2.has(t)) || n === 3 || (NH_COMPOUND_SURNAME_RE.test(t) && n >= 3 && n <= 4);
+  const f = sfFold(t); // Sf：簡體寫法也查繁體的詞表
+  if (NH_COMMON_EXTRA.has(t) || NH_COMMON_EXTRA.has(f)) return false;
+  return (n === 2 && !NH_COMMON_2.has(t) && !NH_COMMON_2.has(f)) || n === 3 || (NH_COMPOUND_SURNAME_RE.test(t) && n >= 3 && n <= 4);
 }
 const nhApp = (t: string): boolean => NOTIF_APP_NAMES.includes(compact(t)) || (!/^[\d.]+$/.test(t) && isDomain(t.toLowerCase()));
 function hasAppNh(i: Info): boolean {
@@ -1019,15 +1061,34 @@ function detectNotificationsNu(all: Info[], ctx: PageContext, done: (id: string)
   const zone = (i: Info): boolean => i.r.y >= 0.03 * H && (i.r.x >= 0.7 * W || i.r.x <= 0.12 * W);
   const memo = new Map<Info, boolean>();
   const metaNu = (i: Info): boolean => { let v = memo.get(i); if (v === undefined) { v = isNotifMeta(i) || isMergedHeaderNh(i) || unknownHeaderNu(i); memo.set(i, v); } return v; };
+  // 效能（核心 12-17，逐框結果不變）：依 r.y 排序的索引。near(y0, y1) 回傳 r.y 在 [y0, y1] 內的框，照 all 原本的順序，
+  // 所以 filter／some／sort（穩定排序）的結果和掃整個 all 相同。下面每個呼叫的範圍都放寬到「條件可能成立的框一定在裡面」：
+  // maxH 是全頁最大的 |框高|，o.r.y = o.cy − o.r.h/2 ∈ [o.cy − maxH/2, o.cy + maxH/2]。座標有非有限值時退回整頁掃描。
+  const finite = all.every((o) => Number.isFinite(o.r.y) && Number.isFinite(o.r.h) && Number.isFinite(o.cy));
+  const ord = new Map<Info, number>(all.map((o, k) => [o, k] as const));
+  const byY = finite ? [...all].sort((p, q) => p.r.y - q.r.y) : all;
+  const maxH = all.reduce((m, o) => Math.max(m, Math.abs(o.r.h)), 0);
+  const near = (y0: number, y1: number): Info[] => {
+    if (!finite) return all;
+    let lo = 0, hi = byY.length;
+    while (lo < hi) { const mid = (lo + hi) >> 1; if ((byY[mid] as Info).r.y < y0) lo = mid + 1; else hi = mid; }
+    const out: Info[] = [];
+    for (let k = lo; k < byY.length && (byY[k] as Info).r.y <= y1; k++) out.push(byY[k] as Info);
+    return out.length > 1 ? out.sort((p, q) => (ord.get(p) as number) - (ord.get(q) as number)) : out;
+  };
+  // sameRow(a, o) ⇒ |a.cy − o.cy| ≤ 0.5·maxH ⇒ o.r.y ∈ [a.cy − maxH, a.cy + maxH]（±1 是浮點餘裕）
+  const rowNear = (a: Info): Info[] => near(a.cy - maxH - 1, a.cy + maxH + 1);
   for (const seed of all) {
     if (done(seed.box.id) || extra.has(seed.box.id) || seed.compact.length > 24 || !zone(seed) || !unknownHeaderNu(seed)) continue;
     const lh = seed.r.h; // 行高
     const tolX = Math.max(14, 0.7 * lh);
     // X7：左緣的種子上下 4 行內還有左緣對齊的標頭形狀的框（「阿明 · 10:32」「Kevin · 09:15」…）→ 清單；
     // 拆開的標頭（「ExampleChat」｜「剛剛」：同列右邊 12 行高內是只有時間的框）也算
-    const splitHdr = (o: Info): boolean => all.some((t) => t !== o && sameRow(o, t) && t.r.x >= o.r.x + o.r.w && t.r.x - (o.r.x + o.r.w) <= 12 * lh && NOTIF_TIME_RE.test(t.compact));
-    if (seed.r.x <= 0.12 * W && all.some((o) => o !== seed && Math.abs(o.r.x - seed.r.x) <= tolX && Math.abs(o.r.y - seed.r.y) <= 4 * lh && o.compact.length <= 24 && (metaNu(o) || splitHdr(o)))) continue;
-    const card = notifCard(all, seed, metaNu, 2.5);
+    const splitHdr = (o: Info): boolean => rowNear(o).some((t) => t !== o && sameRow(o, t) && t.r.x >= o.r.x + o.r.w && t.r.x - (o.r.x + o.r.w) <= 12 * lh && NOTIF_TIME_RE.test(t.compact));
+    if (seed.r.x <= 0.12 * W && near(seed.r.y - 4 * lh - 1, seed.r.y + 4 * lh + 1).some((o) => o !== seed && Math.abs(o.r.x - seed.r.x) <= tolX && Math.abs(o.r.y - seed.r.y) <= 4 * lh && o.compact.length <= 24 && (metaNu(o) || splitHdr(o)))) continue;
+    // notifCard 會看的框：標頭（和種子同列）、時間欄（|Δcy| < 2.5·種子框高）、往下最多 4 行內文（每行往下最多 step）
+    const step = Math.max(1.6 * maxH, 14) + 2 * maxH + 4;
+    const card = notifCard(near(seed.cy - 3.5 * maxH - 4, seed.cy + 2.5 * maxH + 4 * step + 4), seed, metaNu, 2.5);
     if (!card) continue;
     const { header } = card;
     if (header.length !== 1) continue; // X6：標頭那一列只有種子自己（看板、表格列不是通知標頭）
@@ -1038,7 +1099,7 @@ function detectNotificationsNu(all: Info[], ctx: PageContext, done: (id: string)
     const x0 = Math.min(...header.map((o) => o.r.x));
     const bottom = Math.max(...[...header, ...body].map((o) => o.r.y + o.r.h));
     // X2：下一行不是下一張卡片的標頭，而且還接著左緣對齊的行
-    if (!next && all.some((o) => !header.includes(o) && !body.includes(o) && Math.abs(o.r.x - x0) <= tolX && o.r.y >= bottom - Math.max(2, 0.1 * lh) && o.r.y - bottom <= Math.max(1.6 * o.r.h, 14))) continue;
+    if (!next && near(bottom - Math.max(2, 0.1 * lh) - 1, bottom + Math.max(1.6 * maxH, 14) + 1).some((o) => !header.includes(o) && !body.includes(o) && Math.abs(o.r.x - x0) <= tolX && o.r.y >= bottom - Math.max(2, 0.1 * lh) && o.r.y - bottom <= Math.max(1.6 * o.r.h, 14))) continue;
     if (body.some((o) => navWordNu(o.box.text))) continue; // X3
     if (body.some((o) => o.formLabel || o.piiLabel !== undefined)) continue; // X5：內文有欄位標籤（「Phone」「收件人」）是表單或明細，不是通知
     // X6 紀錄：內文沒有只有時間的框、沒有「X · 時間」的列（紀錄、語音信箱、成員清單），而且至少一行是文字
@@ -1051,7 +1112,7 @@ function detectNotificationsNu(all: Info[], ctx: PageContext, done: (id: string)
     if (body.some(timeRow)) continue;
     if (!body.some((o) => /[\u4e00-\u9fff].*[\u4e00-\u9fff]|[A-Za-z]{3}/.test(o.box.text))) continue;
     // X4：內文那幾列（同列、卡片寬度內）有狀態詞
-    if (body.some((b) => all.some((o) => sameRow(b, o) && o.r.x >= x0 - Math.max(4, 0.2 * lh) && o.r.x <= x0 + Math.max(560, 28 * lh) && NU_STATUS_RE.test(o.box.text.normalize('NFKC').trim())))) continue;
+    if (body.some((b) => rowNear(b).some((o) => sameRow(b, o) && o.r.x >= x0 - Math.max(4, 0.2 * lh) && o.r.x <= x0 + Math.max(560, 28 * lh) && NU_STATUS_RE.test(o.box.text.normalize('NFKC').trim())))) continue;
     for (const m of header) if (!metaNu(m) || hasAccountToken(m) || looseAccountNu(m)) extra.add(m.box.id);
     for (const m of body) extra.add(m.box.id);
     if (headersOut) for (const m of header) headersOut.add(m.box.id);
@@ -1330,7 +1391,9 @@ export function explain(rawBoxes: readonly TextBox[], rawCtx: PageContext): { de
 }
 
 function explainPage(rawBoxes: readonly TextBox[], rawCtx: PageContext): { decisions: Decision[]; page: PageAnalysis } {
-  const { boxes, ctx } = normalizeGeometry(rawBoxes, rawCtx);
+  const geo = normalizeGeometry(rawBoxes, rawCtx);
+  const ctx = geo.ctx;
+  const boxes = NO_LABEL_RULES.Ls ? lsFoldInput(geo.boxes) : geo.boxes;
   const all = boxes.map(buildInfo);
   const byId = new Map(all.map((i) => [i.box.id, i]));
   const decided = new Map<string, RawDecision>();
@@ -2099,6 +2162,14 @@ function explainPage(rawBoxes: readonly TextBox[], rawCtx: PageContext): { decis
       if (decided.get(i.box.id)?.action !== 'keep' || !relaxed(headOf(i) as string)) continue;
       // 原本：≥ 2 個標頭，而且 (a) 另一個是明確人名，或 (c) 這一個下面接的是文字內文
       if (otherClearHd(i) || (textBody(bodyOf(i)) && otherHead(i))) ns2(i);
+    }
+  }
+  // v8e hotfix Lb（PM 12-17，只加遮）：框裡有人名標籤（2b 會跳過標籤框），但人名黏在標籤後面、後面又接著句子
+  //（「已轉帳給劉佩君，請確認是否收到」：標籤：值的切法拿不到乾淨的值）→ 句中人名（containsEmbeddedName）成立就整框遮。已遮的框不動
+  if (NO_LABEL_RULES.Lb) {
+    for (const i of all) {
+      if (decided.get(i.box.id)?.action !== 'keep' || !i.piiLabel || i.amount || i.placeholder) continue;
+      if (containsEmbeddedName(i.box.text)) decided.set(i.box.id, { boxId: i.box.id, action: 'mask', category: 'personal_info', reason: REASON_CODES.NAME_EMBEDDED, confidence: 0.6 });
     }
   }
   // 第八輪 boxRole（PM 2026-12-16，ADR-015 B）：保守地分出「標籤」與「欄頭」，其餘都是 content。
