@@ -1623,6 +1623,11 @@ function detectNotificationsNu(all: Info[], ctx: PageContext, done: (id: string)
   const zone = (i: Info): boolean => i.r.y >= 0.03 * H && (i.r.x >= 0.7 * W || i.r.x <= 0.12 * W);
   const memo = new Map<Info, boolean>();
   const metaNu = (i: Info): boolean => { let v = memo.get(i); if (v === undefined) { v = isNotifMeta(i) || isMergedHeaderNh(i) || unknownHeaderNu(i); memo.set(i, v); } return v; };
+  // 效能（核心 12-17，逐框結果不變）：notifCard、X2 只看 y 視窗內的框。topCands(all, lo, hi) 回傳框頂在 [lo, hi] 的框、照 all 的順序
+  // （沒有索引時回傳 all），所以 filter／some／sort（穩定排序）的結果和掃整個 all 相同。範圍放寬到「條件可能成立的框一定在裡面」：
+  // maxH 是全頁最大的 |框高|，o.r.y = o.cy − o.r.h/2 ∈ [o.cy − maxH/2, o.cy + maxH/2]。
+  const maxH = all.reduce((m, o) => Math.max(m, Math.abs(o.r.h)), 0);
+  const near = (y0: number, y1: number): Info[] => topCands(all, y0, y1);
   for (const seed of all) {
     if (done(seed.box.id) || extra.has(seed.box.id) || seed.compact.length > 24 || !zone(seed) || !unknownHeaderNu(seed)) continue;
     const lh = seed.r.h; // 行高
@@ -1631,7 +1636,9 @@ function detectNotificationsNu(all: Info[], ctx: PageContext, done: (id: string)
     // 拆開的標頭（「ExampleChat」｜「剛剛」：同列右邊 12 行高內是只有時間的框）也算
     const splitHdr = (o: Info): boolean => rowCands(all, o).some((t) => t !== o && sameRow(o, t) && t.r.x >= o.r.x + o.r.w && t.r.x - (o.r.x + o.r.w) <= 12 * lh && NOTIF_TIME_RE.test(t.compact));
     if (seed.r.x <= 0.12 * W && topCands(all, seed.r.y - 4 * lh, seed.r.y + 4 * lh).some((o) => o !== seed && Math.abs(o.r.x - seed.r.x) <= tolX && Math.abs(o.r.y - seed.r.y) <= 4 * lh && o.compact.length <= 24 && (metaNu(o) || splitHdr(o)))) continue;
-    const card = notifCard(all, seed, metaNu, 2.5);
+    // notifCard 會看的框：標頭（和種子同列）、時間欄（|Δcy| < 2.5·種子框高）、往下最多 4 行內文（每行往下最多 step）
+    const step = Math.max(1.6 * maxH, 14) + 2 * maxH + 4;
+    const card = notifCard(near(seed.cy - 3.5 * maxH - 4, seed.cy + 2.5 * maxH + 4 * step + 4), seed, metaNu, 2.5);
     if (!card) continue;
     const { header } = card;
     if (header.length !== 1) continue; // X6：標頭那一列只有種子自己（看板、表格列不是通知標頭）
@@ -1642,7 +1649,7 @@ function detectNotificationsNu(all: Info[], ctx: PageContext, done: (id: string)
     const x0 = Math.min(...header.map((o) => o.r.x));
     const bottom = Math.max(...[...header, ...body].map((o) => o.r.y + o.r.h));
     // X2：下一行不是下一張卡片的標頭，而且還接著左緣對齊的行
-    if (!next && all.some((o) => !header.includes(o) && !body.includes(o) && Math.abs(o.r.x - x0) <= tolX && o.r.y >= bottom - Math.max(2, 0.1 * lh) && o.r.y - bottom <= Math.max(1.6 * o.r.h, 14))) continue;
+    if (!next && near(bottom - Math.max(2, 0.1 * lh) - 1, bottom + Math.max(1.6 * maxH, 14) + 1).some((o) => !header.includes(o) && !body.includes(o) && Math.abs(o.r.x - x0) <= tolX && o.r.y >= bottom - Math.max(2, 0.1 * lh) && o.r.y - bottom <= Math.max(1.6 * o.r.h, 14))) continue;
     if (body.some((o) => navWordNu(o.box.text))) continue; // X3
     if (body.some((o) => o.formLabel || o.piiLabel !== undefined)) continue; // X5：內文有欄位標籤（「Phone」「收件人」）是表單或明細，不是通知
     // X6 紀錄：內文沒有只有時間的框、沒有「X · 時間」的列（紀錄、語音信箱、成員清單），而且至少一行是文字
