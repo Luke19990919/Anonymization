@@ -272,3 +272,58 @@ describe('v821h：表格欄不是疊放的通知卡片', () => {
     for (const x of f.filter((x) => x.keep)) expect(d.get(x.box.id)?.action, x.box.text).toBe('keep');
   });
 });
+
+// v8.2.1 Nit（核心簽名條件 1，PM 12-17）：畫面頂端 3% 帶（1080 高時 y < 32.4）裡的通知卡片。原本的路徑和 Nh 只在 y ≥ 0.03H 找種子，
+// 全螢幕 App 的橫幅、分頁擷取的網頁 toast 貼著頂端時整張卡片不成立（QA 第 7 頁最上面那張）。種子要在右側（x ≥ 0.55W）、
+// 同時有 App 名稱和時間，下面要有對齊的內文；選單列、分頁列、網頁狀態列不算。Nit='any' 不要求圖示，'icon' 要求標頭左邊有圖示框。值都是合成的。
+const tb = (text: string, x: number, y: number, w: number, h = 22, c = 0.97): TextBox => ({ id: `nit-${n++}`, text, rect: { x, y, w, h }, confidence: c, fontPx: Math.round(h / 1.5) });
+const pg1080 = (): TextBox[] => [tb('專案進度週報', 78, 120, 100, 20), tb('本週完成：登入頁改版', 78, 160, 200, 20)];
+const sig1080 = (bs: TextBox[]) => { const d = run1080(bs); return bs.map((b) => `${d.get(b.id)?.action}:${d.get(b.id)?.reason}`).join(' '); };
+const withNit = <T>(v: false | 'icon' | 'any', f: () => T): T => { const was = NO_LABEL_RULES.Nit; NO_LABEL_RULES.Nit = v; try { return f(); } finally { NO_LABEL_RULES.Nit = was; } };
+// [名稱, 方框, 要遮的框, 有沒有圖示框]
+const topPos = (): Array<[string, TextBox[], TextBox[], boolean]> => {
+  const c1 = [tb('E', 1444, 14, 16, 18, 0.94), tb('LINE·剛剛', 1471, 11, 88, 24), tb('明天的會議改到下午三點', 1472, 41, 180, 20)];
+  const c2 = [tb('Slack · 剛剛', 1500, 14, 110), tb('晚上記得帶鑰匙回家', 1500, 42, 150)];
+  const c3 = [tb('', 1470, 10, 22, 22, 0), tb('LINE · 下午 3:12', 1500, 10, 130), tb('志明', 1500, 38, 40), tb('我已經到餐廳門口了', 1500, 64, 150)];
+  return [
+    ['有圖示的 toast，標頭 y=11（QA 第 7 頁第一張）', [...pg1080(), ...c1], [c1[2]!], true],
+    ['分頁擷取的網頁 toast，標頭 y=14，沒有圖示', [...pg1080(), ...c2], [c2[1]!], false],
+    ['全螢幕橫幅 y=10，空白圖示框，寄件人＋內文', [...pg1080(), ...c3], [c3[2]!, c3[3]!], true],
+  ];
+};
+const topNeg = (): Array<[string, TextBox[]]> => [
+  ['macOS 選單列：狀態圖示＋時鐘，下面是對齊的頁面欄', [...pg1080(), tb('', 1600, 4, 18, 18, 0), tb('', 1630, 4, 18, 18, 0), tb('週四 下午7:35', 1700, 4, 120, 20), tb('帳號設定', 1700, 40, 80), tb('個人資料', 1700, 70, 80)]],
+  ['選單列只有時鐘＋圖示', [...pg1080(), tb('', 1650, 4, 18, 18, 0), tb('19:35', 1680, 4, 50, 20), tb('下載', 1680, 40, 40), tb('歷史紀錄', 1680, 70, 80)]],
+  ['瀏覽器分頁列：favicon＋分頁標題，下面是資料夾清單', [...pg1080(), tb('', 1100, 8, 16, 16, 0), tb('Gmail · 3 封新郵件', 1124, 6, 150, 20), tb('收件匣', 1124, 40, 60), tb('寄件備份', 1124, 66, 70)]],
+  ['網頁 App 的狀態列（沒有時間）＋頻道清單', [...pg1080(), tb('', 1460, 8, 20, 20, 0), tb('Slack · 已連線', 1490, 8, 110), tb('# general', 1490, 40, 90), tb('# random', 1490, 66, 90)]],
+];
+
+describe('v8.2.1 Nit：畫面頂端 3% 帶的通知卡片', () => {
+  it('頂端的卡片內文遮成通知內文（預設 Nit=any），圖示本身不遮', () => {
+    for (const [name, bs, want] of topPos()) {
+      const d = run1080(bs);
+      for (const b of want) expect(`${d.get(b.id)?.action}:${d.get(b.id)?.reason}`, `${name} / ${b.text}`).toBe('mask:NOTIF_TEXT');
+      for (const b of bs.filter((x) => x.text === '' || x.text === 'E')) expect(d.get(b.id)?.action, `${name} / icon`).toBe('keep');
+    }
+  });
+  it('關掉 Nit 時這些內文不遮（頂端帶在 v8.2 的行為）；打開只加遮', () => {
+    for (const [name, bs, want] of topPos()) {
+      const off = withNit(false, () => run1080(bs)), on = run1080(bs);
+      for (const b of want) expect(off.get(b.id)?.action, `${name} / ${b.text}`).toBe('keep');
+      for (const b of bs) if (off.get(b.id)?.action === 'mask') expect(on.get(b.id)?.action, `${name} / ${b.text}`).toBe('mask');
+    }
+  });
+  it("Nit='icon' 只收有圖示框的卡片：沒有圖示的網頁 toast 不遮", () => {
+    for (const [name, bs, want, hasIcon] of topPos()) {
+      const d = withNit('icon', () => run1080(bs));
+      for (const b of want) expect(d.get(b.id)?.action, `${name} / ${b.text}`).toBe(hasIcon ? 'mask' : 'keep');
+    }
+  });
+  it('選單列、只有時鐘、分頁列、狀態列：打開 Nit 結果完全不變', () => {
+    for (const [name, bs] of topNeg()) {
+      expect(sig1080(bs), name).toBe(withNit(false, () => sig1080(bs)));
+      const d = run1080(bs);
+      for (const b of bs) if (b.rect.y < 32) expect(d.get(b.id)?.action, `${name} / ${b.text}`).toBe('keep');
+    }
+  });
+});
