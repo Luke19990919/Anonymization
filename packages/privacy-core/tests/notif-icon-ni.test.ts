@@ -382,3 +382,69 @@ describe('v8.2.2 Ncx：並排的 toast、被 Nh 卡片吸進去的下一張卡�
     }
   });
 });
+
+// v8.2.2 Ncx2（QA 12-18 第 10 頁 topstack）：通知疊沒有圖示時，toast 內文那一列只有 2 框（內文＋那疊的標頭），Ncx 的例外（> 2 框）跑不到。
+// 第三輪才套：2 框的列，遠端標頭下面緊接它自己的內文（真的是另一張卡片）才不算。兩欄表格右欄是標頭形狀的照舊（核心／PM 12-18 的負例）。值都是合成的。
+const withNcx2 = <T>(on: boolean, f: () => T): T => { const was = NO_LABEL_RULES.Ncx2; NO_LABEL_RULES.Ncx2 = on; try { return f(); } finally { NO_LABEL_RULES.Ncx2 = was; } };
+const p10 = (dy: number): [TextBox[], TextBox] => {
+  const body = tb('倉庫鑰匙在櫃台', 1097, 53, 118, 23);
+  return [[...pg1080(), tb('Slack·剛剛', 1097, 24, 91, 24), body, tb('LINE·2分鐘前', 1436, 45 + dy, 117, 24), tb('晚點打電話給我', 1436, 74 + dy, 119, 23), tb('Slack·5 分鐘前', 1437, 134, 120, 23), tb('簡報檔已經上傳', 1437, 162, 118, 23)], body];
+};
+const kvTables = (): Array<[string, TextBox[]]> => {
+  const T: Array<[string, Array<[string, string]>]> = [
+    ['整合服務「Slack｜已連線 · 2 分鐘前」', [['Slack', '已連線 · 2 分鐘前'], ['Dropbox', '已連線 · 昨天'], ['LINE', '已連線 · 10:32'], ['Gmail', '未連線']]],
+    ['活動紀錄「登入｜Chrome · 10:32」', [['登入', 'Chrome · 10:32'], ['登出', 'Safari · 昨天'], ['變更密碼', 'Chrome · 10:40'], ['登入', 'Edge · 剛剛']]],
+    ['明細表，右欄是「App · 時間」', [['最後同步', 'Dropbox · 剛剛'], ['通知來源', 'LINE · 5 分鐘前'], ['建立者', 'Slack · 10:31'], ['上次備份', 'Google Drive · 昨天']]],
+  ];
+  const out: Array<[string, TextBox[]]> = [];
+  for (const [name, rows] of T) for (const [where, x, y0, seed] of [['頂端帶', 1100, 6, 'Slack · 剛剛'], ['右側區', 1400, 300, 'Gmail · 剛剛']] as const) {
+    const bs: TextBox[] = [...pg1080(), tb(seed, x, y0, 110)];
+    rows.forEach(([k, v], i) => bs.push(tb(k, x, y0 + 26 * (i + 1), 60), tb(v, x + 200, y0 + 26 * (i + 1), 130)));
+    out.push([`${name}／${where}`, bs]);
+  }
+  return out;
+};
+
+describe('v8.2.2 Ncx2：沒有圖示的通知疊旁邊的 toast（2 框的列）', () => {
+  it('toast 內文遮成通知內文；關掉 Ncx2 就是 v822c 的行為（不遮）', () => {
+    for (const dy of [0, 8]) {
+      const [bs, body] = p10(dy);
+      expect(`${run1080(bs).get(body.id)?.action}:${run1080(bs).get(body.id)?.reason}`, `Δ${dy}`).toBe('mask:NOTIF_TEXT');
+      expect(withNcx2(false, () => run1080(bs)).get(body.id)?.action, `Δ${dy}（Ncx2 關）`).toBe('keep');
+    }
+  });
+  it('只加遮：打開 Ncx2，v822c 遮的框照樣遮', () => {
+    for (const dy of [0, 8]) {
+      const [bs] = p10(dy);
+      const off = withNcx2(false, () => run1080(bs)), on = run1080(bs);
+      for (const b of bs) if (off.get(b.id)?.action === 'mask') expect(on.get(b.id)?.action, b.text).toBe('mask');
+    }
+  });
+  it('兩欄表格（右欄是標頭形狀）不變成卡片：打開 Ncx2 結果完全不變', () => {
+    for (const [name, bs] of kvTables()) expect(sig1080(bs), name).toBe(withNcx2(false, () => sig1080(bs)));
+  });
+  // 頂端帶的表格：v822c 完全不遮；沒有「下面緊接內文」的卡片檢查時，明細表的左欄會整欄被遮（naive 版本的反向控制）。
+  // 右側區的表格在 v8.2 以來的原本通知路徑就已經當成卡片（活動紀錄整張遮），是既有的多遮，不在這裡檢查。
+  // 核心 12-18（攻擊 v822e）：混合欄的設定頁，右欄只有第一格是「App · 時間」，下面是一般值（「狀態｜已連線」）。「已連線」緊接在那格下面，
+  // 但同一列左邊還有「狀態」：是表格的一列，不是另一張卡片的內文（v822e 會把頂端帶整張表遮掉，這個案例在 v822e 上失敗）
+  it('混合欄的兩欄表格（「最後同步｜Dropbox · 剛剛」下面是「狀態｜已連線」）不變成卡片', () => {
+    const mixed: Array<[string, Array<[string, string]>]> = [
+      ['同步設定', [['最後同步', 'Dropbox · 剛剛'], ['狀態', '已連線'], ['同步資料夾', '文件／專案'], ['容量', '12.3 GB']]],
+      ['備份明細', [['上次備份', 'Google Drive · 昨天'], ['下次備份', '今晚 23:00'], ['保留版本', '30 天'], ['加密', '已啟用']]],
+    ];
+    for (const [name, rows] of mixed) {
+      const bs: TextBox[] = [...pg1080(), tb('Slack · 剛剛', 1100, 6, 110)];
+      rows.forEach(([k, v], i) => bs.push(tb(k, 1100, 6 + 26 * (i + 1), 60), tb(v, 1300, 6 + 26 * (i + 1), 130)));
+      const d = run1080(bs);
+      for (const b of bs) if (b.rect.x >= 1100) expect(d.get(b.id)?.action, `${name} / ${b.text}`).toBe('keep');
+      expect(sig1080(bs), name).toBe(withNcx2(false, () => sig1080(bs)));
+    }
+  });
+  it('頂端帶的兩欄表格，左欄（項目名稱）不遮', () => {
+    for (const [name, bs] of kvTables().filter(([n]) => n.endsWith('頂端帶'))) {
+      const d = run1080(bs);
+      const keyX = Math.min(...bs.filter((b) => b.rect.x > 1000).map((b) => b.rect.x));
+      for (const b of bs) if (b.rect.x === keyX && b.rect.y > Math.min(...bs.filter((o) => o.rect.x === keyX).map((o) => o.rect.y))) expect(d.get(b.id)?.action, `${name} / ${b.text}`).toBe('keep');
+    }
+  });
+});

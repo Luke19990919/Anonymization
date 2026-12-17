@@ -1782,6 +1782,8 @@ function detectNotifications(all: Info[], ctx: PageContext, failed?: Info[]): Ma
 let niRetry = false;
 // v8.2.2 Ncx：只在 Ni 後處理的第二輪為 true（第一輪是 hc 原樣，見下面 U）
 let ncxOn = false;
+// v8.2.2 Ncx2：只在 Ni 後處理的第三輪為 true（第一、二輪等於 v822c）
+let ncx2On = false;
 
 /** 種子所在的通知卡片：標頭列（同一列、水平 320px 內）＋下方左緣對齊的內文（最多 4 行）。不像卡片時回傳 undefined。 */
 function notifCard(all: Info[], seed: Info, isMeta: (i: Info) => boolean, colGap = 4): { header: Info[]; body: Info[]; ni?: true } | undefined {
@@ -1858,7 +1860,7 @@ function iconLikeNi(o: Info, seed: Info): boolean {
 
 /** v8.2.2 Ncx：內文列裡、從 next 往右連續（間隔 ≤ 2 行高）的框以外的遠端框，全部是另一張卡片的完整標頭（App／未知 App ＋時間）
  *  或緊貼這種標頭左邊的圖示框（≤ 6 字）、而且至少有一個標頭時，回傳去掉它們的列；否則原樣回傳（表格的其他欄 → 照樣中斷）。 */
-function dropFarCardHeadsNcx(row: Info[], next: Info): Info[] {
+function dropFarCardHeadsNcx(row: Info[], next: Info, cardOf?: Info[]): Info[] {
   const rh = next.r.h;
   const sorted = [...row].sort((p, q) => p.r.x - q.r.x);
   const chain = new Set<Info>();
@@ -1873,6 +1875,10 @@ function dropFarCardHeadsNcx(row: Info[], next: Info): Info[] {
   const headLike = (o: Info): boolean => o.compact !== '' && o.compact.length <= 24 && (unknownHeaderNu(o) || isMergedHeaderNh(o) || (isNotifMeta(o) && hasAppNh(o) && hasTimeNh(o)));
   const iconOf = (o: Info): boolean => [...o.box.text.normalize('NFKC').replace(/\s+/g, '')].length <= 6 && far.some((b) => b !== o && headLike(b) && b.r.x - (o.r.x + o.r.w) >= -2 && b.r.x - (o.r.x + o.r.w) <= Math.max(24, 1.5 * o.r.h));
   if (!far.some(headLike) || !far.every((o) => headLike(o) || iconOf(o))) return row;
+  // Ncx2（cardOf = 全部的框）：遠端每個標頭下面都要緊接一行左緣對齊（±14）、不是標頭形狀的框（它自己的內文）。
+  // 兩欄表格（「最後同步｜Dropbox · 剛剛」）右欄下一列還是標頭形狀，或下面什麼都沒有 → 不算，照 v822c。
+  // 核心 12-18：混合欄的設定頁（下一列是「狀態｜已連線」）→ 那個內文框的同一列，在 chain 左緣到遠端標頭之間不能有別的框（有就是表格的一列）
+  if (cardOf && !far.filter(headLike).every((hd) => cardOf.some((b) => b !== hd && !row.includes(b) && !headLike(b) && b.compact !== '' && Math.abs(b.r.x - hd.r.x) <= 14 && b.r.y >= hd.r.y + hd.r.h - 2 && b.r.y - (hd.r.y + hd.r.h) <= Math.max(1.6 * b.r.h, 14) && !cardOf.some((o) => o !== b && sameRow(b, o) && o.r.x >= next.r.x - 14 && o.r.x + o.r.w <= hd.r.x)))) return row;
   return row.filter((o) => chain.has(o));
 }
 
@@ -1896,6 +1902,8 @@ function notifCardFrom(all: Info[], seed: Info, isMeta: (i: Info) => boolean, co
       // v8.2.2 Ncx（只在 Ni 後處理）：並排的網頁 toast 和通知疊同高時，內文列會吃到右邊另一張卡片的圖示和標頭（QA 第 7 頁 top 格）。
       // 從這一行左邊連續（間隔 ≤ 2 行高）的框以外，遠在右邊的框都是另一張卡片的標頭或緊貼標頭的圖示時，才不算；表格的其他欄不是標頭，照樣中斷。
       if (row.length > 2 && niRetry && ncxOn) row = dropFarCardHeadsNcx(row, next);
+      // v8.2.2 Ncx2（只在第三輪）：2 框的列，遠端是另一張卡片的完整標頭（下面緊接它自己的內文）時也不算（QA 第 10 頁沒有圖示的通知疊）
+      else if (row.length === 2 && niRetry && ncx2On) row = dropFarCardHeadsNcx(row, next, all);
       if (row.length > 2) break; // 通知內文是一段文字，不是表格列
       body.push(...row);
       bottomEdge = Math.max(...row.map((o) => o.r.y + o.r.h));
@@ -3300,10 +3308,16 @@ function explainPage(rawBoxes: readonly TextBox[], rawCtx: PageContext): { decis
       if (NO_LABEL_RULES.Ncx) {
         ncxOn = true;
         niPass(ncxLate);
+        // v8.2.2 Ncx2：第三輪只多了 2 框列的例外，結果一樣寫進 ncxLate（延後套用）；第二輪照舊，所以 ncxLate ⊇ v822c 的 ncxLate
+        if (NO_LABEL_RULES.Ncx2) {
+          ncx2On = true;
+          niPass(ncxLate);
+        }
       }
     } finally {
       niRetry = false;
       ncxOn = false;
+      ncx2On = false;
     }
     for (const id of add) {
       if (decided.get(id)?.action !== 'keep') continue;
