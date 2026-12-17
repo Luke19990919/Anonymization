@@ -63,7 +63,7 @@ import {
 } from './lexicon.js';
 import * as LEXICON from './lexicon.js';
 import { KEEP_REASONS, REASON_CODES } from './reasons.js';
-import { urlSensitive, standaloneUsername, commonWordNotName, urlOneTimeOnly, fourCharSingleSurname, vinRunValue, vinRunLoose, vinStandalone, memberIdValue, withNormCache, NO_LABEL_RULES, unitShape, UNIT_STRONG_IN, UNIT_LEAD, pickupCodeValue, userToken, logUserAccount, gluedPieces, shortDigitsValue, isLabelOnlyWithH, compact, containsEmbeddedName, containsSecret, detectPattern, detectPatternWide, looksLikeAddress, looksLikeName, sfFold, surnameNameShape, findTerm, PLATE_RE, fuzzyFindTerm, isNumericLike, lower, parseAmount, type AmountParse, type PatternHit, digitFix, foldTermChars, latinFullName } from './text.js';
+import { compoundSurnameStart, urlSensitive, standaloneUsername, commonWordNotName, urlOneTimeOnly, fourCharSingleSurname, vinRunValue, vinRunLoose, vinStandalone, memberIdValue, withNormCache, NO_LABEL_RULES, unitShape, UNIT_STRONG_IN, UNIT_LEAD, pickupCodeValue, userToken, logUserAccount, gluedPieces, shortDigitsValue, isLabelOnlyWithH, compact, containsEmbeddedName, containsSecret, detectPattern, detectPatternWide, looksLikeAddress, looksLikeName, sfFold, surnameNameShape, findTerm, PLATE_RE, fuzzyFindTerm, isNumericLike, lower, parseAmount, type AmountParse, type PatternHit, digitFix, foldTermChars, latinFullName } from './text.js';
 
 export type AmountSemantic = 'balance' | 'other_amount' | 'unknown';
 
@@ -725,6 +725,8 @@ function inlineAnywhere(b: TextBox): RdHit | undefined {
   if (!field) return undefined;
   return n.length === b.text.length && (!NO_LABEL_RULES.Na || nfkcAligned(b.text)) ? { field, span: { start: s0, end: e0 }, labels: hits } : { field, labels: hits };
 }
+/** v8.2 Ea：email 標籤的值是「(us|me) @ 一般詞」的句子（「Email us @ support」「Email @ 客服」），不是 email。 */
+const EA_PROSE_RE = /^\s*(?:(?:us|me|we)\s+)?@\s+(?:(?:the|our)\s+)?(?:support|help|helpdesk|work|office|front|service|services|customer|team|sales|desk|reception|客服|服務|櫃台|總機|公司|官方)(?![A-Za-z0-9_.@-])/i;
 /** R-d：標籤 L 後面 [vs, ve) 的值通過該欄位相鄰框的判準嗎；通過回傳 span 的結尾（人名角色詞只到人名），不通過回傳 -1。 */
 function rdJudge(b: TextBox, n: string, L: RdLabel, vs: number, ve: number): number {
   {
@@ -753,6 +755,9 @@ function rdJudge(b: TextBox, n: string, L: RdLabel, vs: number, ve: number): num
       const k = rdNameAt(v);
       return k ? vs + k : -1;
     }
+    // v8.2 Ea（Email-@，policy.test R2 的 v8.1 已知誤遮）：email 標籤後面是「(us|me) @ support」這種句子，不是 email 值。
+    // 只認 @ 後面是客服、說明這類一般詞（白名單）；@ 後面是其他字（「ken @ hotmail」「amy lin @ gmail com」是 OCR 斷開的 email）照遮。
+    if (NO_LABEL_RULES.Ea && L.field === 'email' && EA_PROSE_RE.test(v)) return -1;
     if (!plausibleValue(L.field, buildInfo({ ...b, id: `${b.id}#rd`, text: v }))) return -1;
     if ((L.v33 && !/\d/.test(v)) || (L.k && !/^[\d*•●]{3,4}$/.test(v.trim())) || (L.l7 && !r7Value(L.l7, v))) return -1;
     if (L.lxOnly && (L.field === 'name' || L.field === 'address') &&
@@ -1122,13 +1127,45 @@ const LN_GLUE_EVENT_RE = new RegExp(LN_HUMAN_EVENT_RE.source.replace('^.{0,5}', 
  */
 const LN_LEAVE_RE = /^.{0,5}(?:公假|特休|輪休|調休|補休)(?!表|單|系統|流程|申請|費|規定|規則|辦法|紀錄|記錄|天數|時數|時間|管理|設定|功能|頁面|查詢|試算|統計|政策|室|處|櫃|人員|人數|名單|專線|日|旅費|津貼|補助)/;
 const LN_GLUE_LEAVE_RE = new RegExp(LN_LEAVE_RE.source.replace('^.{0,5}', '^.{0,3}'));
-const LN_GIVEN_CHARS = new Set([...'志明俊傑豪宏偉建文家冠宇翔哲銘嘉育彥承柏廷庭宗祥凱威鴻鈞政民國榮興德仁勇強成誠信正平安昌盛輝耀光進福財旺龍雄峰翰宸睿昱晨皓浩澤瀚逸軒恩宥佑祐碩毅勳達賢銓煌富貴元弘泓竣聖晉晟崇坤堯舜斌彬騰駿驊瑋煒暉琦瑞璋璟霖霆揚洋海濤源泉清淵鑫永春秋怡婷雅佳欣美君淑玲慧惠芳珍華秀麗英琪筠婉靜萱涵妤瑜蓁穎綺瑄芸薇娟蓉莉琳茹如心思詩語晴韻宜妍姿依伶珮佩慈貞素月雲鳳蘭梅珠玉寶卉蕙菁菱婕嫻嬿媛瑩璇瑤琬琇瓊鈴霞燕碧翠嵐青彤蕾盈淳純真甄儀雯敏琴娥香蓮菊桂鶯珊姍倩曉晶昕昀晏歆馨沛汝采若亭映湘郁毓予妡苡芯霓子芬均品博振萍辰潔柔']);
+// v8.2 Rl v2b（QA 12-17 第 12 頁「組長｜高志遠」）：加「遠」（志遠、明遠、致遠）。Ln、Lnj 共用這張表，核心掃描 Ln 語料 0 變化。
+const LN_GIVEN_CHARS = new Set([...'志遠明俊傑豪宏偉建文家冠宇翔哲銘嘉育彥承柏廷庭宗祥凱威鴻鈞政民國榮興德仁勇強成誠信正平安昌盛輝耀光進福財旺龍雄峰翰宸睿昱晨皓浩澤瀚逸軒恩宥佑祐碩毅勳達賢銓煌富貴元弘泓竣聖晉晟崇坤堯舜斌彬騰駿驊瑋煒暉琦瑞璋璟霖霆揚洋海濤源泉清淵鑫永春秋怡婷雅佳欣美君淑玲慧惠芳珍華秀麗英琪筠婉靜萱涵妤瑜蓁穎綺瑄芸薇娟蓉莉琳茹如心思詩語晴韻宜妍姿依伶珮佩慈貞素月雲鳳蘭梅珠玉寶卉蕙菁菱婕嫻嬿媛瑩璇瑤琬琇瓊鈴霞燕碧翠嵐青彤蕾盈淳純真甄儀雯敏琴娥香蓮菊桂鶯珊姍倩曉晶昕昀晏歆馨沛汝采若亭映湘郁毓予妡苡芯霓子芬均品博振萍辰潔柔']);
 /** Lnj：第 2、3 字合起來是常用詞（「高華麗」「高光澤」「黃金融」）就不當黏字的名字（空白分隔的 Ln 不受影響）。 */
 const LN_GIVEN_WORD_STOP = new Set('華麗 光澤 美麗 清潔 文明 安全 平安 永恆 光明 明亮 心情 詩意 春秋 真心 如意 寶貝 珍珠 月光 思念 心思 雅緻 晴朗 清淡 正宗 春節 心得 信心 安心 成功 平凡 富貴 品質 品味 品牌 均衡 優雅 溫柔 香水 玉米 金融 金牌 子女 家用 家庭 家電 宜家 秋季 春季 夏季 冬季 月份 雲端 海洋 海鮮 心理 真實 正常 正式 安裝 安排 成本 成長 成人 民宿 民眾 國際 國內 興趣 進行 進入 光線 光碟 元素 元月 源頭 泉水 清楚 清單 清理 永久 長期 英文 文青 梅子 成品 清晨 清明 清真 安靜 達成 榮耀 真正 真誠 國家 國民 國語 國文 民國 美國 英國 德國 財富 財政 興盛 昌盛 美德 美玉 秀麗 文雅 光榮 春光 誠信 正品 恩惠 仁慈 仁德 品德 珍品 珍貴 寶寶 君子 語文 清泉 淵源 鑫鑫 芳香 芬芳 薇薇 毓秀 心心 豪華 英雄 英俊 英明 英勇 俊美 平均 婷婷 建國 雄偉 慈祥 仁心 安平 昌明 光輝 輝煌 興旺 雄心 皓月 浩瀚 恩澤 逸品 安逸 賢慧 弘揚 斌斌 祥瑞 洋洋 海濤 泉源 清淵 永春 純潔 振興 柔美 博雅 博愛 辰光 柔和 潔白 萍水'.split(' '));
 /** 3 字人名的嚴格形狀：第 2、3 字都是名字用字，而且合起來不是常用詞。 */
 function lnGivenShape(nm: string): boolean {
   const g = nm.slice(1);
   return nm.length === 3 && LN_GIVEN_CHARS.has(g[0] as string) && LN_GIVEN_CHARS.has(g[1] as string) && !LN_GIVEN_WORD_STOP.has(g) && !commonWordNotName(g);
+}
+/**
+ * v8.2 Rl：「角色｜名字」「角色：名字」同一框（「櫃台｜林俊豪」「師傅：周妤翰」「By: 洪妤翰」；AI 科學家 12-17：z11 頁首 1001 個、冒號類 5,828 個敏感框，
+ * v8.1.2 規則全部不遮）。角色詞＋直線或冒號（全形半形都算，NFKC 以後是 | 和 :，前後可以有空白）＋整個值是名字形狀（rlNameShape）。
+ * By、Cc 這類短英文標籤只靠名字形狀擋（「By: 2026-12-17」「By: system」「By: Admin」都不是名字；「Sort by:」「Powered by:」不在框開頭）。整框遮、不給 span：理由同 v8.1.1 的新規則（span 要靠 chars 幾何，多段框照 span 切過會外露），
+ * 而且頁首右上角本來就是登入者區，一起遮掉角色詞只是很小的誤遮。
+ * v2b（QA 12-17 第 12 頁、PM 裁定）：加「主任」和常見職稱（課長、處長、副理、襄理、院長、校長、導師、站長、廠長、秘書）；值一樣要過嚴格的名字形狀。
+ * 右邊不是名字的（「首頁｜會員中心」「分館｜Xinyi」「Desk | Closed」「Front Desk | 2F」「店長｜副店長」）靠名字形狀擋掉。
+ * v2（QA 12-17 第 11 頁真實 OCR）：rec 會把全形直線讀成 ASCII「|」（NFKC 本來就一樣），或整個吃掉（「櫃台鄭美玲」），還會把「櫃」讀成簡體「柜」。
+ * 比對前先用 Zt 的換字表（foldTermChars，規則詞比對共用的那一張，不另做一張）把簡體字換回繁體；無分隔的版本見 RL_NOSEP_RE。
+ */
+const RL_ROLE_ZH = '櫃台|櫃檯|值班人員|值班|當班|店長|副店長|店員|門市人員|收銀員|收銀|服務人員|服務員|客服人員|客服|專員|經理|主管|主任|課長|處長|副理|襄理|院長|校長|導師|站長|廠長|秘書|組長|領班|教練|講師|授課教師|教師|老師|護理師|藥師|醫師|技師|維修師傅|師傅|報修人|報修|業務|管理員|操作員|承辦人|承辦|經辦人|經辦|負責人|接待|櫃員|理專|會計|出納|司機|登入者|使用者|助理|設計師|美容師|面試官|面試邀約|面試|承租人|租客|房客|客戶簽名|簽名|簽收人|揀貨員|理貨員|新訊息|新郵件|缺席|當事人|會員|納稅義務人|申辦人|申請人|理賠專員|通報人|核准人|指派給|交接人|職務代理人|家人';
+const RL_ROLE_EN = 'front desk|desk|reception|receptionist|cashier|manager|staff|operator|agent|clerk|coach|trainer|instructor|teller|host|supervisor|officer|advisor|nurse|doctor|driver|technician|tech|stylist|therapist|signed in as|logged in as|on duty|interviewer|interview|lnterview|renter|tenant|signed by|signed|picker|member|applicant|holder|beneficiary|reported by|ship to|deliver to|cc|(by)';
+const RL_RE = new RegExp(`^(?:${RL_ROLE_ZH}|(?:${RL_ROLE_EN})(?![a-z]))\\s*(?:\\d{1,2}\\s*)?[|丨:]\\s*(.+?)\\s*[▾▼⌄˅∨]?$`, 'i');
+/**
+ * v8.2 Rl v2 無分隔版（Rln）：OCR 吃掉直線時，角色詞後面直接接名字（「櫃台鄭美玲」「值班吳家豪」），中間也可以只剩空白。
+ * 吃掉的是分隔符號，跟角色詞無關，所以所有中文角色詞都收（PM 12-17 裁定，QA 建議）；英文角色詞不收。角色詞由長到短比對（「收銀員王小明」先試「收銀員」）。
+ * 名字只收嚴格的中文形狀（rlNameShape 的 3 字和複姓 4 字），英文名和 2 字名都不收：
+ * 「值班夜班」「客服中心」「承辦單位」的值是 2 字，「櫃台服務處」「主管會議室」「店長推薦款」的姓氏或名字用字對不上，「業務林口店」是地名結尾，都擋掉。
+ */
+const RL_NOSEP_RE = new RegExp(`^(?:${RL_ROLE_ZH.split('|').sort((a, b) => b.length - a.length).join('|')})\\s*([\\u4e00-\\u9fff]{3,4})\\s*[▾▼⌄˅∨]?$`);
+/**
+ * Rl 的名字形狀：中文 3 字（lnGivenShape，和 v8.1.2 黏字版相同），或複姓 4 字；英文「名 姓」（latinFullName）。
+ * 2 字中文名不收：「王國」「丁香」「唐揚」「洪峰」這類常用詞剛好是「姓＋名字用字」，而資料裡的名字都是 3 字（核心 12-17 掃描）。
+ * 「By」只收中文 3 字或 4 字（AI 科學家、PM 12-17：英文名的 By 誤遮風險高，而且已經有 NAME_EMBEDDED）。
+ */
+function rlNameShape(v: string, byLabel: boolean): boolean {
+  if (/^[\u4e00-\u9fff]{3}$/.test(v)) return looksLikeName(v) && lnGivenShape(v) && !LN_PLACE_TAIL_RE.test(v) && !LN_STOP_RE.test(v);
+  // 複姓 4 字：直接查複姓表（「諸葛」「端木」的第一個字不是單姓，looksLikeName 不收；AI 科學家 12-17 池外快篩）
+  if (/^[\u4e00-\u9fff]{4}$/.test(v)) return compoundSurnameStart(v) && LN_GIVEN_CHARS.has(v[2] as string) && LN_GIVEN_CHARS.has(v[3] as string) && !LN_PLACE_TAIL_RE.test(v);
+  return !byLabel && latinFullName(v);
 }
 /** 行首：同列左邊沒有別的框，或只有清單記號（「3.」「•」）。 */
 const LN_MARK_RE = /^(?:\d{1,2}[.、)）]?|[•·\-*‧●○■□]|[(（]\d{1,2}[)）])$/;
@@ -3238,6 +3275,16 @@ function explainPage(rawBoxes: readonly TextBox[], rawCtx: PageContext): { decis
       if (!keptNow(i)) continue;
       const m = IC_RE.exec(sigNorm(i.box.text));
       if (m) mask(i, m[1] === '分機' || m[1] === '倉管' ? PII_FIELD_CATEGORY.phone : PII_FIELD_CATEGORY.account, REASON_CODES.ROLE_ID_CODE, 0.7);
+    }
+  }
+  if (NO_LABEL_RULES.Rl) {
+    for (const i of all) {
+      if (!keptNow(i)) continue;
+      // v2：簡體角色詞（「柜台」）先換回繁體（Zt 的換字表，一字換一字）
+      const t = foldTermChars(sigNorm(i.box.text));
+      const m = RL_RE.exec(t);
+      const n = m || !NO_LABEL_RULES.Rln ? null : RL_NOSEP_RE.exec(t);
+      if (m ? rlNameShape(m[2] as string, m[1] !== undefined) : n !== null && rlNameShape(n[1] as string, false)) mask(i, 'personal_info', REASON_CODES.NAME_ROLE_LABEL, 0.7);
     }
   }
   if (NO_LABEL_RULES.Bc) {

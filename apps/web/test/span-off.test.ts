@@ -131,6 +131,33 @@ describe('雙標籤長框（rec 切成兩段）：整個框都要遮住', () => 
   }
 });
 
+// 不依賴規則的反向對照（核心 v8.2 第 3 項）：v8.1 以後規則對這些框不給 span，上面那個 if 分支的反向對照不會執行。
+// 這裡自己造一個只落在第二段的 span 候選：span 保留時（止血前）值所在的第一段沒被遮，stripSpans 以後整個框都被遮。
+// 這樣不管規則以後給不給 span，都能證明 stripSpans＋planMasks 這條路徑擋得住外露。
+describe('span 止血的反向對照（不依賴規則：自造只落在第二段的 span）', () => {
+  for (const text of TWO_LABEL) {
+    it(`「${text}」`, () => {
+      const { box, segs } = twoSegmentBox(text);
+      expect(box.chars).toHaveLength(2);
+      const tail = text.slice(text.search(/[:：]/) + 1).trimStart();
+      expect(box.text.endsWith(tail)).toBe(true);
+      const start = box.text.length - tail.length;
+      const forced: Candidate[] = [{ boxId: 'b', category: 'personal_info', reason: 'NAME_PATTERN', confidence: 0.9, span: { start, end: box.text.length } }];
+      const luma = lumaOf(segs);
+      // span 保留：遮罩只落在第二段（貼字形內收，所以只檢查有交集），第一段（標籤＋值）完全沒被碰到 → 反向對照抓得到外露
+      const before = planMasks([box], forced, 1, FRAME, { luma });
+      const hits = (r: Rect) => before.some((m) => m.rect.x < r.x + r.w && r.x < m.rect.x + m.rect.w && m.rect.y < r.y + r.h && r.y < m.rect.y + m.rect.h);
+      expect(hits(rectOf(segs[1]!))).toBe(true);
+      expect(hits(rectOf(segs[0]!))).toBe(false);
+      expect(rectCoveredByMasks(rectOf(segs[0]!), before)).toBe(false);
+      // 止血：拿掉 span 以後整個框都被遮
+      const after = planMasks([box], stripSpans(forced), 1, FRAME, { luma });
+      expect(rectCoveredByMasks(required(box.rect), after)).toBe(true);
+      for (const s of segs) expect(rectCoveredByMasks(rectOf(s), after)).toBe(true);
+    });
+  }
+});
+
 // det 把雙標籤列拆成四個框（不是 rec 切段）時沒有 chars，值的框靠逐框規則整框遮；行片段的 span 只決定哪些框「多」一個候選
 describe('det 拆成四個框的雙標籤列：值的框一定有候選', () => {
   it.each([
