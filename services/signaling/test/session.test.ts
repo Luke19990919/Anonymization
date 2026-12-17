@@ -21,6 +21,7 @@ import {
   sha256Hex,
   type SessionRecord,
 } from '../src/session';
+import { REVOKE_GAVE_UP_EVENT } from '../src/room';
 import { TURN_TTL_SECONDS } from '../src/turn';
 import { makeHarness, type FakeWs, type Harness } from './fakes/do';
 
@@ -426,6 +427,89 @@ describe('TURN 憑證（§2.5 B6、PM 12-17：上限、相同的 403、撤銷）
     h.clock.t += 60_000;
     await h.room.alarm();
     expect(h.state.storage.data.size).toBe(0);
+  });
+
+  it('最後一次重試也失敗 → console.error 剛好一行（事件名稱、重試次數、張數），不含 ID、username 或憑證；之前的失敗不記', async () => {
+    const lines: unknown[][] = [];
+    const orig = console.error;
+    console.error = (...a: unknown[]) => { lines.push(a); };
+    try {
+      const h = makeHarness({ revokeStatus: () => 500 });
+      await checked(h);
+      await h.room.issueTurn({ sessionId: SID, role: 'sender' });
+      await h.room.issueTurn({ sessionId: SID, role: 'viewer', hostKey: HOST_KEY });
+      const sender = await joinSender(h);
+      await h.send(sender, { type: 'terminate', reason: 'user_stop' });
+      h.clock.t += USED_DELETE_MS;
+      await h.room.alarm(); // 刪除：attempts 1
+      for (const n of [2, 3]) {
+        h.clock.t += 60_000;
+        await h.room.alarm();
+        expect(h.state.storage.data.get('revoke')).toEqual({ usernames: ['u1', 'u2'], attempts: n });
+      }
+      expect(lines).toEqual([]);
+      h.clock.t += 60_000;
+      await h.room.alarm(); // 第 3 次重試也失敗 → 放棄
+      expect(h.state.storage.data.size).toBe(0);
+      expect(lines.length).toBe(1);
+      expect(lines[0]!.length).toBe(1);
+      expect(JSON.parse(lines[0]![0] as string)).toEqual({ event: REVOKE_GAVE_UP_EVENT, retries: 3, credentials: 2 });
+      const out = String(lines[0]![0]);
+      for (const secret of [SID, HOST_KEY, 'u1', 'u2', 'kid', 'tok', 'credentials/']) expect(out.includes(secret), secret).toBe(false);
+      // 放棄之後不再有 alarm、不再呼叫 Cloudflare
+      const calls = h.fetchCalls.length;
+      h.clock.t += 60_000;
+      await h.room.alarm();
+      expect(h.fetchCalls.length).toBe(calls);
+      expect(lines.length).toBe(1);
+    } finally {
+      console.error = orig;
+    }
+  });
+
+  it('產生憑證的期間工作階段變成 used，撤銷又失敗 → 不丟掉，放回清單，刪除時再試', async () => {
+    let room: Harness['room'] | null = null;
+    let sender: FakeWs | null = null;
+    const h: Harness = makeHarness({
+      revokeStatus: () => 500,
+      generate: () => {
+        void room?.webSocketMessage(sender as unknown as WebSocket, JSON.stringify({ type: 'terminate', reason: 'user_stop' }));
+        return new Response(JSON.stringify({ iceServers: [{ urls: ['turn:x'], username: 'late', credential: 'c' }] }), { status: 201 });
+      },
+    });
+    await checked(h);
+    sender = await joinSender(h);
+    room = h.room;
+    expect(await h.room.issueTurn({ sessionId: SID, role: 'sender' })).toEqual(forbiddenBody);
+    await new Promise((res) => setTimeout(res, 0));
+    expect(rec(h)?.state).toBe('used');
+    expect(rec(h)?.turnUsernames).toEqual(['late']);
+    h.clock.t += USED_DELETE_MS;
+    await h.room.alarm();
+    expect(h.fetchCalls.filter((c) => c.url.endsWith('/credentials/late/revoke')).length).toBe(2);
+    expect(h.state.storage.data.get('revoke')).toEqual({ usernames: ['late'], attempts: 1 });
+  });
+
+  it('產生憑證的期間工作階段到期被刪除，撤銷又失敗 → 開一份待撤銷清單，60 s 後重試', async () => {
+    let room: Harness['room'] | null = null;
+    const h: Harness = makeHarness({
+      revokeStatus: () => 500,
+      generate: () => {
+        h.clock.t += SESSION_TTL_MS;
+        void room?.alarm();
+        return new Response(JSON.stringify({ iceServers: [{ urls: ['turn:x'], username: 'late', credential: 'c' }] }), { status: 201 });
+      },
+    });
+    await checked(h);
+    room = h.room;
+    expect((await h.room.issueTurn({ sessionId: SID, role: 'sender' })).status).toBe(404);
+    await new Promise((res) => setTimeout(res, 0));
+    expect(rec(h)).toBeUndefined();
+    expect(h.state.storage.data.get('revoke')).toEqual({ usernames: ['late'], attempts: 1 });
+    expect(h.state.storage.alarm).toBe(h.clock.t + 60_000);
+    h.clock.t += 60_000;
+    await h.room.alarm();
+    expect(h.state.storage.data.get('revoke')).toEqual({ usernames: ['late'], attempts: 2 });
   });
 
   it('到期刪除時也撤銷', async () => {

@@ -56,6 +56,12 @@ type RevokeRetry = { usernames: string[]; attempts: number };
 const REVOKE_KEY = 'revoke';
 const REVOKE_RETRY_MS = 60_000;
 const REVOKE_MAX_ATTEMPTS = 3;
+/**
+ * 最後一次重試也撤銷失敗時記的事件名稱（console.error 一行 JSON）。憑證要等 TTL（11400 s）到才失效。
+ * 只記事件名稱、重試次數和沒撤銷成功的張數；不記工作階段 ID（包括雜湊）、username 或憑證（ADR-002 §1）。
+ * 在 alarm 裡發生，所以即時日誌的事件沒有請求 URL。
+ */
+export const REVOKE_GAVE_UP_EVENT = 'turn_revoke_gave_up';
 
 const FORBIDDEN: TurnIssueResult = { status: 403, body: { error: 'forbidden' } };
 const NOT_FOUND: TurnIssueResult = { status: 404, body: { error: 'not_found' } };
@@ -138,13 +144,24 @@ export class Room extends DurableObject<RoomEnv> {
       this.close(v, CLOSE_USED, 'used');
     }
     const failed = await revokeTurnCredentials(this.env, users, this.deps.fetch);
-    if (failed.length) {
-      const cur = await this.load();
-      if (cur) {
-        cur.turnUsernames = [...cur.turnUsernames, ...failed];
-        await this.ctx.storage.put(SESSION_KEY, cur);
-      }
+    if (failed.length) await this.retryRevokeLater(failed);
+  }
+
+  /**
+   * 撤銷失敗的 username 留著重試，不丟掉：
+   * - 工作階段還在（used，等刪除）→ 放回 turnUsernames，刪除時再試；
+   * - 已經刪除 → 併進待撤銷清單；沒有清單時新開一份，60 s 後由 alarm 重試（已有清單時 alarm 已經排好）。
+   */
+  private async retryRevokeLater(failed: readonly string[]): Promise<void> {
+    const cur = await this.load();
+    if (cur) {
+      cur.turnUsernames = [...cur.turnUsernames, ...failed];
+      await this.ctx.storage.put(SESSION_KEY, cur);
+      return;
     }
+    const t = await this.ctx.storage.get<RevokeRetry>(REVOKE_KEY);
+    await this.ctx.storage.put(REVOKE_KEY, { usernames: [...(t?.usernames ?? []), ...failed], attempts: t?.attempts ?? 1 } satisfies RevokeRetry);
+    if (!t) await this.ctx.storage.setAlarm(this.deps.now() + REVOKE_RETRY_MS);
   }
 
   // ---------------------------------------------------------------------------------------------
@@ -210,7 +227,8 @@ export class Room extends DurableObject<RoomEnv> {
       // 呼叫 Cloudflare 的期間可能有其他事件（input gate 打開），重新讀
       const cur = await this.load();
       if (!cur || cur.state === 'used') {
-        await revokeTurnCredentials(this.env, users, this.deps.fetch);
+        const failed = await revokeTurnCredentials(this.env, users, this.deps.fetch);
+        if (failed.length) await this.retryRevokeLater(failed);
         return cur ? FORBIDDEN : NOT_FOUND;
       }
       cur.turnUsernames = [...cur.turnUsernames, ...users];
@@ -436,6 +454,7 @@ export class Room extends DurableObject<RoomEnv> {
       await this.ctx.storage.put(REVOKE_KEY, { usernames: failed, attempts: t.attempts + 1 } satisfies RevokeRetry);
       await this.ctx.storage.setAlarm(now + REVOKE_RETRY_MS);
     } else {
+      if (failed.length) console.error(JSON.stringify({ event: REVOKE_GAVE_UP_EVENT, retries: t.attempts, credentials: failed.length }));
       await this.ctx.storage.deleteAll();
     }
   }
