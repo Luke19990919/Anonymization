@@ -725,6 +725,8 @@ function inlineAnywhere(b: TextBox): RdHit | undefined {
   if (!field) return undefined;
   return n.length === b.text.length && (!NO_LABEL_RULES.Na || nfkcAligned(b.text)) ? { field, span: { start: s0, end: e0 }, labels: hits } : { field, labels: hits };
 }
+/** v8.2 Ea：email 標籤的值是「(us|me) @ 一般詞」的句子（「Email us @ support」「Email @ 客服」），不是 email。 */
+const EA_PROSE_RE = /^\s*(?:(?:us|me|we)\s+)?@\s+(?:(?:the|our)\s+)?(?:support|help|helpdesk|work|office|front|service|services|customer|team|sales|desk|reception|客服|服務|櫃台|總機|公司|官方)(?![A-Za-z0-9_.@-])/i;
 /** R-d：標籤 L 後面 [vs, ve) 的值通過該欄位相鄰框的判準嗎；通過回傳 span 的結尾（人名角色詞只到人名），不通過回傳 -1。 */
 function rdJudge(b: TextBox, n: string, L: RdLabel, vs: number, ve: number): number {
   {
@@ -753,6 +755,9 @@ function rdJudge(b: TextBox, n: string, L: RdLabel, vs: number, ve: number): num
       const k = rdNameAt(v);
       return k ? vs + k : -1;
     }
+    // v8.2 Ea（Email-@，policy.test R2 的 v8.1 已知誤遮）：email 標籤後面是「(us|me) @ support」這種句子，不是 email 值。
+    // 只認 @ 後面是客服、說明這類一般詞（白名單）；@ 後面是其他字（「ken @ hotmail」「amy lin @ gmail com」是 OCR 斷開的 email）照遮。
+    if (NO_LABEL_RULES.Ea && L.field === 'email' && EA_PROSE_RE.test(v)) return -1;
     if (!plausibleValue(L.field, buildInfo({ ...b, id: `${b.id}#rd`, text: v }))) return -1;
     if ((L.v33 && !/\d/.test(v)) || (L.k && !/^[\d*•●]{3,4}$/.test(v.trim())) || (L.l7 && !r7Value(L.l7, v))) return -1;
     if (L.lxOnly && (L.field === 'name' || L.field === 'address') &&

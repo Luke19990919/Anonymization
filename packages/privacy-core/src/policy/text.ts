@@ -877,6 +877,7 @@ export const NO_LABEL_RULES: {
   Lnj: boolean;
   Rl: boolean;
   Rln: boolean;
+  Ea: boolean;
   Cp: boolean;
   Ce: boolean;
   Dl: boolean;
@@ -1050,6 +1051,8 @@ export const NO_LABEL_RULES: {
   Rl: true,
   // v8.2 Rl v2 的無分隔版（QA 12-17 第 11 頁真實 OCR：「櫃台｜鄭美玲」讀成「櫃台鄭美玲」）：所有中文角色詞後面直接接名字，名字只收 Rl 的嚴格中文形狀（3 字、複姓 4 字）。只加遮。
   Rln: true,
+  // v8.2 Ea：email 標籤後面是「(us|me) @ support」這種句子時不當 email 值（policy.test R2 的 v8.1 已知誤遮）；@ 後面只認客服、說明這類一般詞，會減遮。
+  Ea: true,
 };
 /** 舊開關：只控制 C（連字號版本）。 */
 export function setNoLabelIdHyphen(v: boolean): void { NO_LABEL_RULES.C = v; }
