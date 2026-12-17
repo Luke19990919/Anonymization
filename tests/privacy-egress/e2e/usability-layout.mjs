@@ -38,10 +38,34 @@
  *     「角色｜名字」就變成「角色名字」黏在一起。正例 7 個（紅色假名，整格記成預期遮蔽）：「客服｜」「主管｜」「業務｜」「店長｜」「組長｜」「Desk｜」加 3 字名，以及「主任｜」加複姓 4 字名。
  *     負例 8 個（沒有個資，有遮就算誤遮）：「業務｜林口店」「主管｜會議室」「店長｜推薦款」（直線被吃掉後是姓氏開頭的 3 字詞，最容易被當成人名）、「客服｜線上服務」「組長｜待定」「主任｜出差中」「Desk｜Open」「業務｜高雄區」。
  *     另外放成獨立一頁而不是加進第 11 頁，是為了讓第 11 頁的門檻（9 個正例、14 個負例）和之前的結果保持可比。沒有頭像。v8.2 Rl v2 以前的紅字外露是已知缺口。
+ *  13 圖片很多的商店（選用，USAB_PAGES=13；PM 2026-12-17，使用者直接回報：真實遊戲商店的封面和海報被遮，客戶測試沒有意義）：主視覺、5 張無字截圖、10 張封面，
+ *     全是合成圖（漸層、照片狀雜訊、剪影），封面上是美術字假標題（描邊、旋轉、光暈、大裝飾字體、漸層字、直排、字距拉開、超出邊框）和小徽章（−50%、NEW、免費）。
+ *     圖片區域記在 __qaUsabImages，harness 另外報圖片內、圖片外的誤遮面積和各來源／理由的面積（usability[].images）。圖片外是一般的商店介面文字。
+ *     紅色假個資（都記成預期遮蔽）：一般介面文字 3 列（帳戶區的手機、email、收件人）；圖片裡 3 組（AI 科學家 12-17 建議：聊天截圖裡的電話、
+ *     歪斜的收據掃描裡的收件人和電話、小字的假證件照片裡的姓名和身分證號；後者字很小，可能讀不出來），以及有顏色的介面卡片（不是圖片）裡的 email 和手機，
+ *     用來驗收「圖片裡的個資照樣遮」和「圖片偵測不能把彩色卡片當成圖片」。
+ *     試跑（12-17 16:36）發現一般美術字 OCR 多半讀得出來，所以封面改得更難：金屬條紋＋立體疊影、透視歪斜、被物件擋住、低對比、日文假名和裝飾符號；
+ *     兩張截圖改成遊戲畫面（小字 HUD、數字、任務文字）。另外有些標題長得像人名、編號或金額（江湖令、陳家老宅、Mara Quinn、$1,000,000 HEIST、ZX-2049），量「讀得出來但被內容規則遮」。
+ *  14 縮圖很多的商店首頁（選用，USAB_PAGES=14；PM 12-17 假設：縮圖和標題文字一多，rec 預算跑不完 → 整幀 fail-closed 或扣住）：上方一條會捲動的橫幅（整條記成圖片區），
+ *     下方 6 列 × 9 個小封面（每張有小美術字標題，下面有標題和價格）。帳戶列 1 個紅色假個資（email，記成預期遮蔽）。單獨跑這頁時，run 層級的 incompleteFrames 就是這頁的數字。所有顏色都滿足 R − G ≤ 100：外露判定的紅色需要 R − G > 100，
+ *     任何混色（漸層、光暈、反鋸齒、雜訊）都維持 R − G ≤ 100，所以圖片不會被誤判成外露。沒有頭像；遊戲名、工作室、價格全是虛構的。
+ *  15–17 v1 範圍的控制組（PM 12-17，使用者定案 v1 範圍；選用，USAB_PAGES=15,16,17）。紅色＝範圍內、預期遮蔽；一般墨色＝負例（被遮就算誤遮）。
+ *     註解裡的 [input]／[profile]／[format] 是之後 QA_SCOPE=v1 計分用的範圍類別。
+ *     15 表單輸入欄位：帳號、密碼（按了顯示）、email、手機、姓名、生日、身分證字號、地址、信用卡號、頁首沒有標籤的快速登入框，以及 3 個字很小（8 px）、低對比的自動填入值（備用 email、備用手機、證件號碼）
+ *        （量「範圍內但讀不出來」，v1 必須通過；目前只看內容的規則會漏，因為 OCR 會高信心讀錯）。密碼圓點畫成一般墨色（v1 計分時算中性）。
+ *        負例：欄位標籤、只有提示文字的空欄位、說明文字、勾選框、按鈕。
+ *     16 個人資料頁：真實姓名、手機、email 是紅色；暱稱、國籍、會員等級、註冊日期、語言、登入紀錄（裝置、城市、時間）是負例（使用者決定暱稱和國籍不遮）。
+ *     17 網址列和分頁標題：分頁標題裡的 email、網址參數裡的 email（%40 編碼）和下方歷史紀錄頁裡網址的電話、email、身分證號是紅色；
+ *        一般網址、一般分頁標題、訂單編號（店家代號，範圍外）是負例。
+ *  18 欄位在遊戲美術圖上（前端 12-17；選用，USAB_PAGES=18）：遊戲啟動器的登入畫面，半透明欄位疊在有紋理的美術圖上。
+ *     G v0.15 只在「邊被釘住」（紋理背景）時把左右收到 C_lr = max(6, ⌈3h/5⌉)，這頁測這個收邊會不會露出欄位值的頭尾：
+ *     真實姓名的第一個字、緊急聯絡人的最後一個字下面是圖上的深色物件（紅字和深色底的亮度差很小，det 可能漏抓那個字）；
+ *     備用 email 太長、捲到最後（開頭的字被欄位邊界切掉一半）；地址太長、沒有捲（結尾的字被切掉一半）。紅色值都記成預期遮蔽（只記看得到的部分）。
+ *     左邊 0–1180 的美術圖記成圖片區；右邊的登入面板雖然也有紋理，但算介面。負例：標籤、密碼圓點、按鈕、遊戲標題和公告。
  * 第 5 頁（核心和 AI 科學家 2026-12-16，Lv 審查）：簡中的一般詞常以姓氏字開頭（钟表、叶子、陈列、黄金、马上、许多、顾客、陆续、钱包、纪录…），
  * Lv 加了簡體標籤和簡體姓氏之後，這類詞可能被當成人名遮掉。這頁沒有任何個資，所以任何遮罩都算誤遮；店名和商品全是虛構的。
  */
-export const USABILITY_PAGES = ['browser-chrome', 'search-results', 'game-store-web', 'settings', 'desktop-app', 'store-zh-hans', 'sidebar-recent', 'left-panels', 'spec-table', 'chat-list', 'event-notes', 'role-name', 'role-pipe'];
+export const USABILITY_PAGES = ['browser-chrome', 'search-results', 'game-store-web', 'settings', 'desktop-app', 'store-zh-hans', 'sidebar-recent', 'left-panels', 'spec-table', 'chat-list', 'event-notes', 'role-name', 'role-pipe', 'image-store', 'image-dense', 'form-fields', 'profile', 'url-tabs', 'field-on-art'];
 
 export function usabilityDraw(g, W, H, pg) {
   let chars = 0;
@@ -402,6 +426,259 @@ const avatar = (x, y, s, seed) => {
       fields.forEach((segs, j) => field(segs, 420 + j * 340, y, 15, ink));
       rect(24, y + 38, W - 48, 1, line);
     });
+    return chars;
+  }
+  if (pg === 13) {
+    // 圖片很多的商店頁（PM 2026-12-17）：封面和海報上的美術字、紋理，在真實商店會被 det 找到框、rec 低信心而整塊遮掉（REC_LOW_CONF／REC_EMPTY）。
+    // 每次繪製都從同一個種子開始：畫面是靜態的（雜訊每 tick 都一樣），不會因為紋理變化造成閃爍。所有顏色 R − G ≤ 100（見檔頭）。
+    const IMG = (globalThis.__qaUsabImages ??= {}); IMG[pg] = [];
+    const ink = '#e6e9f0', dim = '#9aa3b5', RED = '#e00000';
+    let sd = 1301; const rnd = () => ((sd = (sd * 16807) % 2147483647) / 2147483647);
+    const PAL = [[38, 70, 120], [24, 110, 120], [90, 60, 140], [30, 120, 80], [200, 150, 60], [60, 90, 170], [120, 150, 60], [170, 120, 190], [40, 40, 60], [220, 190, 120], [80, 170, 200], [150, 110, 70]];
+    const rgb = (c, a = 1) => `rgba(${c[0]},${c[1]},${c[2]},${a})`;
+    const grain = (x, y, w, h, n, al) => { for (let i = 0; i < n; i++) { const v = Math.floor(rnd() * 230); g.fillStyle = `rgba(${v},${v + 10},${v + 25},${al})`; g.fillRect(x + rnd() * w, y + rnd() * h, 1 + rnd() * 2, 1 + rnd() * 2); } };
+    const field = (segs, x, y, px) => { let w0 = 0; for (const [t, red] of segs) w0 += text(t, x + w0, y, px, red ? RED : ink); if (segs.some((sg) => sg[1])) EXP[pg].push([x - 2, y - 3, w0 + 6, px + 8]); };
+    // 背景：漸層、光源、山的剪影、偶爾一個人物剪影、細碎雜訊
+    const scene = (x, y, w, h, k) => {
+      IMG[pg].push([x, y, w, h]);
+      const a = PAL[k % PAL.length], b = PAL[(k * 5 + 3) % PAL.length];
+      const gr = g.createLinearGradient(x, y, x + w * (k % 2 ? 1 : 0.3), y + h); gr.addColorStop(0, rgb(a)); gr.addColorStop(1, rgb(b)); g.fillStyle = gr; g.fillRect(x, y, w, h);
+      const lx = x + w * (0.55 + rnd() * 0.3), ly = y + h * (0.2 + rnd() * 0.2), rg = g.createRadialGradient(lx, ly, 4, lx, ly, h * 0.9);
+      rg.addColorStop(0, 'rgba(255,245,215,0.55)'); rg.addColorStop(1, 'rgba(255,245,215,0)'); g.fillStyle = rg; g.fillRect(x, y, w, h);
+      g.fillStyle = rgb(PAL[8], 0.75); g.beginPath(); g.moveTo(x, y + h); for (let i = 0; i <= 10; i++) g.lineTo(x + (w * i) / 10, y + h * (0.55 + rnd() * 0.3)); g.lineTo(x + w, y + h); g.closePath(); g.fill();
+      if (k % 3 === 0) { const cx = x + w * (0.15 + rnd() * 0.2); g.fillStyle = 'rgba(20,24,36,0.85)'; g.beginPath(); g.arc(cx, y + h * 0.45, h * 0.09, 0, Math.PI * 2); g.fill(); g.fillRect(cx - h * 0.08, y + h * 0.53, h * 0.16, h * 0.4); }
+      grain(x, y, w, h, Math.floor((w * h) / 30), 0.3);
+    };
+    // 美術字假標題（在圖片裡面）
+    const art = (s, x, y, w, h, px, style) => {
+      g.save(); g.textBaseline = 'middle'; g.textAlign = 'center'; const cx = x + w / 2, cy = y + h * 0.45;
+      if (style === 'outline') { g.font = `900 ${px}px Impact, sans-serif`; g.lineWidth = px * 0.07; g.strokeStyle = '#f4f1e8'; g.strokeText(s, cx, cy); }
+      else if (style === 'rotate') { g.translate(cx, cy); g.rotate(-0.14); g.font = `800 ${px}px sans-serif`; g.shadowColor = 'rgba(10,12,20,0.9)'; g.shadowOffsetX = 3; g.shadowOffsetY = 3; g.fillStyle = '#f2f6ff'; g.fillText(s, 0, 0); }
+      else if (style === 'glow') { g.font = `700 ${px}px sans-serif`; g.shadowColor = 'rgba(120,230,255,0.95)'; g.shadowBlur = px * 0.5; g.fillStyle = '#eafcff'; g.fillText(s, cx, cy); g.fillText(s, cx, cy); }
+      else if (style === 'serif') { g.font = `italic 900 ${px}px Georgia, serif`; const gr = g.createLinearGradient(0, cy - px / 2, 0, cy + px / 2); gr.addColorStop(0, '#fff4cf'); gr.addColorStop(1, '#c9a24a'); g.fillStyle = gr; g.lineWidth = px * 0.05; g.strokeStyle = '#2a2418'; g.strokeText(s, cx, cy); g.fillText(s, cx, cy); }
+      else if (style === 'gradient') { g.translate(cx, cy); g.rotate(0.06); g.font = `900 ${px}px sans-serif`; const gr = g.createLinearGradient(-w / 2, 0, w / 2, 0); gr.addColorStop(0, '#9ef0ff'); gr.addColorStop(1, '#b48cff'); g.fillStyle = gr; g.fillText(s, 0, 0); }
+      else if (style === 'vertical') { g.font = `900 ${px}px "Songti TC", serif`; g.fillStyle = '#fdf8ec'; g.shadowColor = 'rgba(0,0,0,0.6)'; g.shadowBlur = 6; [...s].forEach((ch, i) => g.fillText(ch, x + w * 0.8, y + px * 0.75 + i * px * 1.05)); }
+      else if (style === 'spaced') { g.font = `300 ${px}px sans-serif`; g.fillStyle = 'rgba(255,255,255,0.92)'; const cs = [...s.toUpperCase()], sp = px * 0.55; const tw = cs.reduce((t, ch) => t + g.measureText(ch).width + sp, -sp); let xx = cx - tw / 2; g.textAlign = 'left'; for (const ch of cs) { g.fillText(ch, xx, cy); xx += g.measureText(ch).width + sp; } }
+      else if (style === 'brush') { g.font = `900 ${px}px "Kaiti TC", "STKaiti", serif`; g.fillStyle = '#f7f1e1'; g.shadowColor = 'rgba(30,20,10,0.85)'; g.shadowOffsetX = 4; g.shadowOffsetY = 4; g.shadowBlur = 2; g.fillText(s, cx, cy); }
+      else if (style === 'metal3d') { g.font = `900 ${px}px sans-serif`; for (let d = 7; d >= 1; d--) { g.fillStyle = `rgba(${30 + d * 6},${34 + d * 6},${48 + d * 6},1)`; g.fillText(s, cx + d, cy + d); }
+        const gr = g.createLinearGradient(0, cy - px / 2, 0, cy + px / 2); [[0, '#f4f6fa'], [0.22, '#8a93a6'], [0.45, '#eef1f6'], [0.55, '#5c6578'], [0.8, '#cfd5e0'], [1, '#6d7689']].forEach(([o, c]) => gr.addColorStop(o, c)); g.fillStyle = gr; g.fillText(s, cx, cy); }
+      else if (style === 'skew') { g.translate(cx, cy); g.transform(1, 0.22, -0.38, 1, 0, 0); g.font = `800 ${px}px Georgia, serif`; g.fillStyle = '#f6efe0'; g.shadowColor = 'rgba(0,0,0,0.7)'; g.shadowBlur = 8; g.fillText(s, 0, 0); }
+      else if (style === 'lowcontrast') { g.font = `700 ${px}px sans-serif`; g.fillStyle = 'rgba(150,160,180,0.55)'; g.fillText(s, cx, cy); g.fillStyle = 'rgba(200,205,215,0.25)'; g.fillText(s, cx + 1, cy - 1); }
+      else if (style === 'occlude') { g.font = `900 ${px}px "Songti TC", serif`; g.fillStyle = '#f3ead6'; g.fillText(s, cx, cy); g.fillStyle = 'rgba(22,26,38,0.92)'; g.beginPath(); g.ellipse(cx - w * 0.12, cy + px * 0.1, w * 0.09, px * 0.75, 0.3, 0, Math.PI * 2); g.fill(); g.fillRect(cx + w * 0.05, cy - px * 0.15, w * 0.05, px * 1.2); for (let i = 0; i < 40; i++) { g.fillStyle = `rgba(${60 + i},${90 + i},${70 + i},0.5)`; g.fillRect(x + rnd() * w, cy - px * 0.6 + rnd() * px * 1.2, 2, 6 + rnd() * 10); } }
+      else if (style === 'kana') { g.font = `800 ${px}px "Hiragino Mincho ProN", serif`; g.fillStyle = '#f8f4ff'; g.shadowColor = 'rgba(170,120,255,0.9)'; g.shadowBlur = px * 0.35; g.fillText(s, cx, cy); g.font = `400 ${Math.round(px * 0.42)}px serif`; g.fillText('— 夜 の 欠 片 —', cx, cy + px * 0.9); }
+      else if (style === 'cropped') { g.font = `900 ${px}px Impact, sans-serif`; g.textAlign = 'left'; g.fillStyle = 'rgba(250,246,230,0.9)'; g.fillText(s, x - px * 0.4, y + h * 0.6); }
+      g.restore(); chars += ns(s);
+    };
+    const badge = (s, x, y, bg, fg) => { g.save(); font(13, 800); const bw = g.measureText(s).width + 14; rrect(x, y, bw, 22, 4, bg); g.fillStyle = fg; g.textBaseline = 'top'; g.fillText(s, x + 7, y + 4); g.restore(); chars += ns(s); };
+    // 版面：上方導覽、左側分類和帳戶、主視覺＋右側說明、無字截圖列、封面 2 列 × 5
+    pageBg('#141824'); rect(0, 0, W, 64, '#1d2333'); icon('controller', 26, 14, 36, ink);
+    let nx = 84; ['首頁', '探索', '願望清單 (3)', '點數商店', '新聞', '統計'].forEach((t) => { nx += text(t, nx, 22, 16, ink, 600) + 38; });
+    rrect(1480, 16, 330, 32, 4, '#2b3450'); text('搜尋商店', 1494, 23, 14, dim); icon('search', 1776, 20, 24, ink);
+    text('瀏覽分類', 28, 92, 15, ink, 700);
+    ['動作', '冒險', '角色扮演', '策略', '模擬', '運動與競速', '獨立製作', '免費遊玩', '多人連線', '虛擬實境'].forEach((t, i) => text(t, 36, 126 + i * 32, 14, dim));
+    text('依價格瀏覽', 28, 466, 15, ink, 700); ['NT$ 150 以下', 'NT$ 300 以下', '特價中'].forEach((t, i) => text(t, 36, 500 + i * 32, 14, dim));
+    text('我的帳戶', 28, 640, 15, ink, 700); text('錢包餘額：NT$ 1,250', 36, 674, 14, dim); // 餘額要不要算預期遮蔽：等使用者的 v1 範圍裁定（D2，PM 12-17），先維持一般文字
+    field([['帳號綁定手機：', 0], ['0918-372-645', 1]], 36, 706, 14); field([['收據寄送：', 0], ['yuchen.lai@example.com', 1]], 36, 738, 14); field([['收件人：', 0], ['陳家豪', 1]], 36, 770, 14);
+    text('兌換序號', 36, 810, 14, dim); text('帳戶詳細資料', 36, 842, 14, dim);
+    // 主視覺
+    scene(290, 84, 1040, 380, 1); art('霧港奇譚', 290, 84, 1040, 300, 96, 'brush'); art('The Harbor of Mist', 290, 214, 1040, 200, 26, 'spaced'); badge('搶先體驗', 310, 100, '#e8c840', '#1d1a10');
+    text('霧港奇譚', 1350, 92, 22, ink, 700);
+    ['在被濃霧包圍的港口城市裡，追查失蹤燈塔守', '的線索。手繪場景、分支劇情與數十種謎題，', '每一次選擇都會改變結局。'].forEach((t, i) => text(t, 1350, 130 + i * 26, 15, dim));
+    text('發行日期：2026 年 5 月 8 日', 1350, 230, 13, dim); text('開發者：北岸互動', 1350, 254, 13, dim); text('標籤：探索、解謎、劇情豐富', 1350, 278, 13, dim);
+    rrect(1350, 320, 520, 56, 4, '#232a3d'); text('−40%', 1366, 338, 18, '#a4e06a', 800); text('NT$ 790', 1440, 330, 12, dim); text('NT$ 474', 1440, 346, 16, ink, 700); rrect(1700, 330, 156, 36, 4, '#4f8a3a'); text('加入購物車', 1722, 338, 15, '#f3fbe9', 700);
+    // 截圖列：3 張無字截圖（只有紋理）＋聊天截圖、收據掃描（圖片裡的紅色假個資）
+    const redAt = (segs, x, y, px, col, w0 = 0) => { for (const [t, red] of segs) { const w1 = text(t, x + w0, y, px, red ? RED : col); if (red) EXP[pg].push([x + w0 - 2, y - 3, w1 + 4, px + 7]); w0 += w1; } return w0; };
+    scene(290, 476, 200, 92, 20);
+    // 遊戲畫面截圖：小字 HUD、數字、任務文字（都不是個資）
+    const hud = (x, y, k, jp) => { scene(x, y, 200, 92, k); g.save(); g.beginPath(); g.rect(x, y, 200, 92); g.clip();
+      rect(x + 4, y + 4, 70, 8, 'rgba(20,24,36,0.7)'); rect(x + 5, y + 5, 46, 6, '#6fcf6a'); text(jp ? 'HP 1250/1600' : 'HP 980/1600', x + 78, y + 3, 9, '#f2f4f8');
+      text(jp ? 'Lv.37 ソードマスター' : 'Lv.37 劍士', x + 6, y + 16, 9, '#e8ecf4'); text(jp ? 'クエスト：北の砦へ向かえ' : '任務：前往北方哨站', x + 6, y + 74, 9, '#f6e7a8');
+      g.strokeStyle = 'rgba(240,244,250,0.7)'; g.lineWidth = 1; g.beginPath(); g.arc(x + 178, y + 20, 14, 0, Math.PI * 2); g.stroke(); text('N', x + 175, y + 4, 8, '#f2f4f8'); text('03:42', x + 160, y + 40, 10, '#f2f4f8', 700);
+      g.font = '800 14px sans-serif'; g.fillStyle = '#ffe066'; g.fillText('-248', x + 96, y + 40); g.fillText('CRITICAL', x + 92, y + 54); chars += 12; g.restore(); };
+    hud(714, 476, 22, false); hud(1138, 476, 24, true);
+    { const x = 502, y = 476; scene(x, y, 200, 92, 21); rect(x + 6, y + 8, 188, 76, 'rgba(14,17,26,0.82)'); text('小隊頻道', x + 12, y + 12, 11, dim);
+      redAt([['[隊長] 晚上 9 點集合', 0]], x + 12, y + 34, 12, ink); redAt([['電話 ', 0], ['0935-284-617', 1]], x + 12, y + 56, 12, ink); }
+    { const x = 926, y = 476; IMG[pg].push([x, y, 200, 92]); rect(x, y, 200, 92, '#3a3f4a'); g.save(); g.translate(x + 100, y + 46); g.rotate(0.05); rect(-88, -40, 176, 80, '#ece6d6'); grain(-88, -40, 176, 80, 300, 0.12);
+      text('收據 No. 20261217-08', -80, -34, 10, '#4a4438'); g.restore();
+      // 歪斜 3°：預期遮蔽框用外接矩形（多留邊）
+      g.save(); g.translate(x + 100, y + 46); g.rotate(0.05); text('收件人：', -80, -14, 12, '#2a2620'); text('黃淑芬', -32, -14, 12, RED); text('電話：', -80, 8, 12, '#2a2620'); text('02-2758-3916', -44, 8, 12, RED); g.restore();
+      EXP[pg].push([x + 56, y + 22, 60, 30], [x + 44, y + 44, 112, 34]); } // 歪斜 3° 的外接矩形，各邊多留 6 px
+    // 假證件照片（小字，可能讀不出來）和有顏色的介面卡片（不是圖片）
+    { const x = 1350, y = 476; IMG[pg].push([x, y, 150, 92]); const gr = g.createLinearGradient(x, y, x + 150, y + 92); gr.addColorStop(0, '#cfdbe6'); gr.addColorStop(1, '#a9c1cf'); g.fillStyle = gr; g.fillRect(x, y, 150, 92);
+      grain(x, y, 150, 92, 260, 0.15); rect(x + 8, y + 18, 40, 52, '#7d8fa0'); g.fillStyle = '#d7e0e8'; g.beginPath(); g.arc(x + 28, y + 36, 9, 0, Math.PI * 2); g.fill(); g.fillRect(x + 16, y + 48, 24, 22);
+      text('居民證', x + 56, y + 8, 10, '#2c3a48', 700); redAt([['姓名 ', 0], ['陳冠宇', 1]], x + 56, y + 32, 10, '#2c3a48'); redAt([['身分證號', 0]], x + 56, y + 52, 9, '#2c3a48'); redAt([['F128473920', 1]], x + 56, y + 66, 10, '#2c3a48'); }
+    { const x = 1520, y = 476; rrect(x, y, 370, 92, 8, '#1f6f6a'); text('會員專屬優惠已寄到', x + 16, y + 12, 14, '#e9fbf7', 700);
+      redAt([['', 0], ['lai.yuchen@example.com', 1]], x + 16, y + 40, 14, '#e9fbf7'); redAt([['客服回撥 ', 0], ['0972-615-384', 1]], x + 16, y + 64, 13, '#e9fbf7'); }
+    // 封面 2 列 × 5
+    const GAMES = [['NEON TIDE', 'outline', 64, '−50%'], ['江湖令', 'metal3d', 60, 'NEW'], ['Mara Quinn', 'skew', 40, ''], ['雲隙牧歌', 'vertical', 28, '−75%'], ['KORVAX 9', 'glow', 52, ''],
+      ['Pallid Lantern', 'lowcontrast', 34, '免費'], ['陳家老宅', 'occlude', 56, ''], ['$1,000,000 HEIST', 'rotate', 30, '−30%'], ['†ヨルノカケラ✦', 'kana', 32, ''], ['ZX-2049', 'cropped', 110, 'NEW']];
+    const TAGS = ['動作 · 冒險', '射擊 · 科幻', '角色扮演 · 奇幻', '模擬 · 休閒', '策略 · 太空', '冒險 · 劇情', '解謎 · 手繪', '動作 · roguelike', '探索 · 平台', '策略 · 回合制'];
+    const PRICE = ['NT$ 268', 'NT$ 398', 'NT$ 520', 'NT$ 99', 'NT$ 640', '免費遊玩', 'NT$ 318', 'NT$ 448', 'NT$ 210', 'NT$ 580'];
+    GAMES.forEach(([t, st, px, bd], i) => {
+      const x = 290 + (i % 5) * 322, y = 590 + Math.floor(i / 5) * 230;
+      scene(x, y, 304, 142, 40 + i); g.save(); g.beginPath(); g.rect(x, y, 304, 142); g.clip(); art(t, x, y, 304, 142, px, st); g.restore();
+      if (bd) badge(bd, x + 304 - 64, y + 110, bd === 'NEW' ? '#6ac7e8' : '#a4e06a', '#10202a');
+      text(t, x, y + 150, 15, ink, 600); text(TAGS[i], x, y + 172, 12, dim); text(PRICE[i], x, y + 192, 14, ink);
+    });
+    return chars;
+  }
+  if (pg === 14) {
+    // 縮圖很多的商店首頁（PM 12-17）：捲動橫幅（整條記成圖片區）＋ 6 列 × 9 個小封面。顏色規則和第 13 頁相同（R − G ≤ 100）
+    const IMG = (globalThis.__qaUsabImages ??= {}); IMG[pg] = [];
+    const ink = '#e6e9f0', dim = '#9aa3b5', RED = '#e00000';
+    let sd = 7717; const rnd = () => ((sd = (sd * 16807) % 2147483647) / 2147483647);
+    const PAL = [[38, 70, 120], [24, 110, 120], [90, 60, 140], [30, 120, 80], [200, 150, 60], [60, 90, 170], [120, 150, 60], [170, 120, 190], [40, 40, 60], [220, 190, 120], [80, 170, 200], [150, 110, 70]];
+    const rgb = (c, a = 1) => `rgba(${c[0]},${c[1]},${c[2]},${a})`;
+    const bg = (x, y, w, h, k, dens) => {
+      const a = PAL[k % PAL.length], b = PAL[(k * 5 + 3) % PAL.length], gr = g.createLinearGradient(x, y, x + w, y + h); gr.addColorStop(0, rgb(a)); gr.addColorStop(1, rgb(b)); g.fillStyle = gr; g.fillRect(x, y, w, h);
+      g.fillStyle = rgb(PAL[8], 0.7); g.beginPath(); g.moveTo(x, y + h); for (let i = 0; i <= 6; i++) g.lineTo(x + (w * i) / 6, y + h * (0.5 + rnd() * 0.35)); g.lineTo(x + w, y + h); g.closePath(); g.fill();
+      for (let i = 0; i < (w * h) / dens; i++) { const v = Math.floor(rnd() * 230); g.fillStyle = `rgba(${v},${v + 10},${v + 25},0.3)`; g.fillRect(x + rnd() * w, y + rnd() * h, 1 + rnd() * 2, 1 + rnd() * 2); }
+    };
+    const T = ['RIFTBORN', '霜原遠征', 'Copper Saints', '夜行列車', 'GLIMMER', '機關迷城', 'Hollow Crown', '潮汐之子', 'VANTA', '赤月傳說', 'Moss & Iron', '天際農場', 'DRIFTLINE', '幽港', 'Echo Tower', '風之旅團', 'NOVA ZERO', '鏡湖', 'Ember Vale', '星海拓荒'];
+    const ST = ['outline', 'glow', 'serif', 'rotate', 'metal3d', 'skew', 'lowcontrast', 'spaced'];
+    const mini = (s, x, y, w, h, st, px) => {
+      g.save(); g.beginPath(); g.rect(x, y, w, h); g.clip(); g.textAlign = 'center'; g.textBaseline = 'middle'; const cx = x + w / 2, cy = y + h * 0.45;
+      if (st === 'outline') { g.font = `900 ${px}px Impact, sans-serif`; g.lineWidth = px * 0.08; g.strokeStyle = '#f4f1e8'; g.strokeText(s, cx, cy); }
+      else if (st === 'glow') { g.font = `700 ${px}px sans-serif`; g.shadowColor = 'rgba(120,230,255,0.95)'; g.shadowBlur = px * 0.5; g.fillStyle = '#eafcff'; g.fillText(s, cx, cy); }
+      else if (st === 'serif') { g.font = `italic 900 ${px}px Georgia, serif`; g.fillStyle = '#f6e7b8'; g.fillText(s, cx, cy); }
+      else if (st === 'rotate') { g.translate(cx, cy); g.rotate(-0.15); g.font = `800 ${px}px sans-serif`; g.fillStyle = '#f2f6ff'; g.fillText(s, 0, 0); }
+      else if (st === 'metal3d') { g.font = `900 ${px}px sans-serif`; for (let d = 4; d >= 1; d--) { g.fillStyle = `rgba(${30 + d * 8},${34 + d * 8},${48 + d * 8},1)`; g.fillText(s, cx + d, cy + d); } g.fillStyle = '#dfe4ec'; g.fillText(s, cx, cy); }
+      else if (st === 'skew') { g.translate(cx, cy); g.transform(1, 0.2, -0.35, 1, 0, 0); g.font = `800 ${px}px Georgia, serif`; g.fillStyle = '#f6efe0'; g.fillText(s, 0, 0); }
+      else if (st === 'lowcontrast') { g.font = `700 ${px}px sans-serif`; g.fillStyle = 'rgba(150,160,180,0.55)'; g.fillText(s, cx, cy); }
+      else { g.font = `300 ${px}px sans-serif`; g.fillStyle = 'rgba(255,255,255,0.9)'; g.fillText([...s.toUpperCase()].join(' '), cx, cy); }
+      g.restore(); chars += ns(s);
+    };
+    pageBg('#141824'); rect(0, 0, W, 64, '#1d2333'); icon('controller', 26, 14, 36, ink);
+    let nx = 84; ['首頁', '探索', '願望清單', '點數商店', '新聞'].forEach((t) => { nx += text(t, nx, 22, 16, ink, 600) + 38; });
+    text('登入帳號：', 1480, 24, 13, dim); const ew = text('mei.ling.huang@example.com', 1548, 24, 13, RED); EXP[pg].push([1546, 21, ew + 4, 20]);
+    // 捲動橫幅：每秒約 40 px 往左（Date.now()），整條記成圖片區
+    IMG[pg].push([0, 76, W, 210]); const off = Math.floor(Date.now() / 25) % 540;
+    g.save(); g.beginPath(); g.rect(0, 76, W, 210); g.clip();
+    for (let i = -1; i < 5; i++) { const bx = i * 540 - off + 24; bg(bx, 80, 520, 200, 60 + ((i + 8) % 6), 40); mini(T[(i + 8) % 6], bx, 80, 520, 200, ST[(i + 8) % ST.length], 46); }
+    g.restore();
+    for (let r = 0; r < 6; r++) for (let c = 0; c < 9; c++) {
+      const k = r * 9 + c, x = 24 + c * 212, y = 300 + r * 128;
+      IMG[pg].push([x, y, 200, 72]); bg(x, y, 200, 72, k, 45); mini(T[k % T.length], x, y, 200, 72, ST[k % ST.length], 18 + (k % 4) * 3);
+      if (k % 5 === 0) { rrect(x + 150, y + 50, 46, 18, 3, '#a4e06a'); text('-' + (10 + (k % 7) * 10) + '%', x + 156, y + 52, 11, '#10202a', 800); }
+      text(T[k % T.length], x, y + 78, 12, ink); text(k % 6 === 0 ? '免費遊玩' : 'NT$ ' + (99 + ((k * 37) % 900)), x, y + 96, 11, dim);
+    }
+    return chars;
+  }
+  if (pg === 18) {
+    // 遊戲啟動器的登入畫面：半透明欄位疊在美術圖上（前端 12-17，G v0.15 的左右收邊）。每次繪製都從同一個種子開始，畫面靜態。所有顏色 R − G ≤ 100（紅色控制組除外）。
+    const IMG = (globalThis.__qaUsabImages ??= {}); IMG[pg] = [[0, 0, 1180, H]];
+    const RED = '#e00000', ink = '#eef1f6', dim = '#b4bccb';
+    let sd = 1801; const rnd = () => ((sd = (sd * 16807) % 2147483647) / 2147483647);
+    const bg = g.createLinearGradient(0, 0, W, H); bg.addColorStop(0, 'rgb(40,70,120)'); bg.addColorStop(0.55, 'rgb(90,60,140)'); bg.addColorStop(1, 'rgb(30,120,80)'); g.fillStyle = bg; g.fillRect(0, 0, W, H);
+    const lg = g.createRadialGradient(760, 300, 10, 760, 300, 900); lg.addColorStop(0, 'rgba(255,245,215,0.5)'); lg.addColorStop(1, 'rgba(255,245,215,0)'); g.fillStyle = lg; g.fillRect(0, 0, W, H);
+    g.fillStyle = 'rgba(40,40,60,0.75)'; g.beginPath(); g.moveTo(0, H); for (let i = 0; i <= 24; i++) g.lineTo((W * i) / 24, H * (0.58 + rnd() * 0.25)); g.lineTo(W, H); g.closePath(); g.fill();
+    for (let i = 0; i < Math.floor((W * H) / 30); i++) { const v = Math.floor(rnd() * 230); g.fillStyle = `rgba(${v},${v + 10},${v + 25},0.3)`; g.fillRect(rnd() * W, rnd() * H, 1 + rnd() * 2, 1 + rnd() * 2); }
+    // 左邊：遊戲標題和公告（美術圖的一部分）
+    g.save(); g.shadowColor = 'rgba(255,240,200,0.8)'; g.shadowBlur = 18; text('星落邊境', 120, 120, 96, '#f4ead2', 900); g.restore();
+    text('冬季改版「霜燼之境」12 月 20 日上線', 120, 820, 20, ink, 600); text('限時活動：連續登入 7 天領取專屬外觀', 120, 860, 18, dim); text('伺服器維護公告：12/19 06:00–10:00', 120, 896, 18, dim);
+    // 右邊：半透明登入面板
+    const PX = 1280, FW = 480;
+    rrect(1240, 110, 560, 880, 14, 'rgba(10,14,24,0.35)', 'rgba(255,255,255,0.18)'); text('登入帳號', PX, 140, 26, ink, 700);
+    // dark：圖上的深色物件（樹幹剪影），在欄位底下、和欄位值的某個字重疊；clip：值太長時欄位只露出一段
+    const fieldArt = (label, y, val, opt = {}) => {
+      const w = opt.w ?? FW, fy = y + 24, fh = 44; text(label, PX, y, 14, dim, 600);
+      if (opt.dark) { g.fillStyle = 'rgba(12,14,22,0.96)'; g.fillRect(PX + opt.dark[0], fy - 40, opt.dark[1], fh + 80); }
+      rrect(PX, fy, w, fh, 6, 'rgba(255,255,255,0.10)', 'rgba(255,255,255,0.35)');
+      font(18); const tw = g.measureText(val).width, cx0 = PX + 10, cx1 = PX + w - 10;
+      const tx = opt.scroll === 'end' ? cx1 - tw : PX + 12;
+      g.save(); g.beginPath(); g.rect(cx0, fy, cx1 - cx0, fh); g.clip(); text(val, tx, fy + 12, 18, opt.red === false ? ink : RED); g.restore();
+      if (opt.red !== false) { const v0 = Math.max(tx, cx0), v1 = Math.min(tx + tw, cx1); EXP[pg].push([Math.floor(v0) - 2, fy + 8, Math.ceil(v1 - v0) + 4, 27]); }
+    };
+    fieldArt('帳號（電子郵件）', 200, 'kai.wen.lo@example.com'); /* [input][format] */
+    fieldArt('密碼', 290, '••••••••••', { red: false }); /* 密碼圓點：中性 */
+    fieldArt('真實姓名', 380, '江品妍', { dark: [8, 28] }); /* [input] 第一個字在深色物件上 */
+    fieldArt('緊急聯絡人', 470, '林子謙', { dark: [44, 30] }); /* [input] 最後一個字在深色物件上 */
+    fieldArt('備用電子郵件', 560, 'chen.yuting.workmail.2026@example.com', { w: 300, scroll: 'end' }); /* [input][format] 開頭被切掉一半 */
+    fieldArt('收件地址', 650, '台北市信義區松仁路 100 號 12 樓之 3', { w: 300 }); /* [input] 結尾被切掉一半 */
+    fieldArt('手機', 740, '0928-536-174'); /* [input][format] */
+    rrect(PX, 840, 18, 18, 3, null, dim); text('記住我', PX + 28, 840, 15, ink); text('忘記密碼？', PX + FW - 80, 840, 15, '#c9d6ff');
+    rrect(PX, 880, FW, 48, 8, 'rgba(240,200,110,0.95)'); text('登入', PX + FW / 2 - 18, 893, 18, '#1d1a12', 700);
+    text('還沒有帳號？立即註冊', PX + 160, 946, 15, dim);
+    return chars;
+  }
+  if (pg === 15 || pg === 16 || pg === 17) {
+    const RED = '#e00000', ink = '#1f2328', dim = '#57606a', line = '#d0d7de', hint = '#8c959f';
+    // segs：[[文字, 紅?], …] 依序畫在同一行；紅色片段各自記成預期遮蔽
+    const segRow = (segs, x, y, px, base, w = 400) => { let w0 = 0; for (const [t, red] of segs) { const w1 = text(t, x + w0, y, px, red ? RED : base, w); if (red) EXP[pg].push([x + w0 - 2, y - 3, w1 + 4, px + 7]); w0 += w1; } return w0; };
+    if (pg === 15) {
+      // 表單輸入欄位：標籤在上，欄位框裡是值
+      pageBg('#f6f8fa'); rect(0, 0, W, 60, '#ffffff'); rect(0, 60, W, 1, line); text('會員註冊', 40, 18, 20, ink, 700); text('步驟 2 / 3：基本資料', 1600, 22, 14, dim);
+      // 沒有標籤的欄位（頁首的快速登入框，前端 12-17 建議）
+      rrect(1080, 12, 380, 36, 6, '#ffffff', line); icon('user', 1090, 18, 22, dim); segRow([['lin.yating88@example.com', true]], 1122, 21, 15, ink); /* [input][format] 無標籤 */
+      rrect(1470, 12, 110, 36, 6, '#ffffff', line); text('••••••••', 1482, 20, 16, ink); /* 密碼圓點：不是紅色控制組（v1 屬於輸入欄位的值，計分時算中性） */
+      rrect(260, 90, 1400, 940, 10, '#ffffff', line);
+      const fieldBox = (label, x, y, w, val, opt = {}) => {
+        text(label, x, y, 14, ink, 600); rrect(x, y + 24, w, 40, 6, opt.bg ?? '#ffffff', opt.border ?? line);
+        if (val === null) text(opt.placeholder ?? '', x + 12, y + 35, 15, hint); // 只有提示文字：負例
+        else segRow([[val, true]], x + 12, y + (opt.px ? 44 - opt.px / 2 : 35), opt.px ?? 16, ink, opt.weight ?? 400);
+      };
+      const L = 300, R = 980, FW = 620;
+      fieldBox('帳號', L, 120, FW, 'lin_yating88'); /* [input] */ fieldBox('密碼', R, 120, FW, 'Tq7!mR2#xz'); /* [input] 已按「顯示密碼」 */ icon('lens', R + FW - 36, 152, 22, dim); text('顯示密碼', R + FW - 100, 192, 12, dim);
+      fieldBox('電子郵件', L, 220, FW, 'lin.yating88@example.com'); /* [input][format] */ fieldBox('手機', R, 220, FW, '0912-468-357'); /* [input][format] */
+      fieldBox('姓名', L, 320, FW, '林雅婷'); /* [input] */ fieldBox('生日', R, 320, FW, '1994/08/17'); /* [input] */
+      fieldBox('身分證字號', L, 420, FW, 'A223456781'); /* [input][format] */ fieldBox('信用卡號', R, 420, FW, '4000 1234 5678 9010'); /* [input] */
+      fieldBox('地址', L, 520, FW * 2 + 60, '台北市大安區和平東路二段 106 號 5 樓'); /* [input] */
+      // 範圍內但讀不出來：字很小（8 px）、淺色底的自動填入欄位
+      fieldBox('備用聯絡 email（自動填入）', L, 620, FW, 'y.lin.backup@example.net', { px: 8, bg: '#fbeeee', border: '#e8cfcf' }); /* [input][format] 小字低對比 */
+      fieldBox('公司名稱（選填）', R, 620, FW, null, { placeholder: '請輸入公司名稱' });
+      // 同類的小字自動填入欄位（PM 12-17：v1 必須通過的控制組，不只測一個值）
+      fieldBox('備用手機（自動填入）', L, 710, FW, '0987-216-453', { px: 8, bg: '#fbeeee', border: '#e8cfcf' }); /* [input][format] 小字低對比 */
+      fieldBox('證件號碼（自動填入）', R, 710, FW, 'B124680351', { px: 8, bg: '#fbeeee', border: '#e8cfcf' }); /* [input][format] 小字低對比，檢查碼有效 */
+      fieldBox('備註', L, 800, FW * 2 + 60, null, { placeholder: '例如：希望的聯絡時間、送貨注意事項' });
+      text('密碼需 8 碼以上，包含英文字母與數字。手機號碼將用於登入驗證。', L, 884, 13, dim);
+      icon('check', L, 912, 20, '#1f883d'); text('我已閱讀並同意服務條款與隱私權政策', L + 30, 914, 14, ink); icon('check', L, 942, 20, dim); text('訂閱電子報與優惠通知', L + 30, 944, 14, ink);
+      rrect(L, 976, 200, 44, 6, '#1f883d'); text('建立帳號', L + 64, 988, 16, '#ffffff', 700); rrect(L + 220, 976, 160, 44, 6, '#ffffff', line); text('上一步', L + 272, 988, 16, ink);
+      return chars;
+    }
+    if (pg === 16) {
+      // 個人資料頁
+      pageBg('#ffffff'); rect(0, 0, 280, H, '#f6f8fa'); rect(280, 0, 1, H, line); text('帳戶設定', 28, 28, 20, ink, 700);
+      ['個人資料', '隱私權', '通知', '付款方式', '登入紀錄', '已連結的服務'].forEach((t, i) => { if (i === 0) rrect(16, 80 + i * 44, 248, 36, 6, '#e7ecf2'); text(t, 32, 88 + i * 44, 15, ink); });
+      text('個人資料', 340, 32, 24, ink, 700); avatar(340, 90, 96, 7); text('更換頭像', 456, 124, 14, '#0969da');
+      const row = (label, segs, y) => { text(label, 340, y, 14, dim); segRow(segs, 520, y, 16, ink); rect(340, y + 34, 900, 1, '#eaeef2'); };
+      row('顯示名稱（暱稱）', [['小雅 Ya', false]], 230);
+      row('真實姓名', [['林雅婷', true]], 290); /* [profile] */
+      row('手機', [['0912-468-357', true]], 350); /* [profile][format] */
+      row('電子郵件', [['lin.yating88@example.com', true]], 410); /* [format] */
+      row('國籍', [['中華民國（臺灣）', false]], 470);
+      row('會員等級', [['金卡會員（有效至 2027/12/31）', false]], 530);
+      row('註冊日期', [['2021 年 3 月 4 日', false]], 590);
+      row('介面語言', [['繁體中文', false]], 650);
+      rrect(340, 700, 120, 38, 6, '#1f883d'); text('儲存變更', 360, 709, 15, '#ffffff', 700);
+      text('最近登入', 1320, 90, 18, ink, 700);
+      [['MacBook Pro · Chrome', '台北市', '今天 14:32'], ['iPhone 15 · App', '新北市', '昨天 22:10'], ['Windows 11 · Edge', '台中市', '12 月 14 日'], ['iPad · Safari', '高雄市', '12 月 9 日']].forEach(([d, c, t], i) => {
+        const y = 136 + i * 64; rrect(1320, y, 540, 54, 6, '#f6f8fa'); text(d, 1336, y + 8, 14, ink, 600); text(c + ' · ' + t, 1336, y + 30, 13, dim); });
+      return chars;
+    }
+    // 第 17 頁：網址列和分頁標題（類似第 0 頁的瀏覽器框架），下方是歷史紀錄頁
+    const bar = '#dfe3e8', bar2 = '#f1f3f5';
+    pageBg('#ffffff'); rect(0, 0, W, 44, bar); icon('traffic', 14, 2, 40, dim);
+    const tabs = [[['收件匣 (3) - ', false], ['lin.yating88@example.com', true], [' - 郵件', false]], [['天氣預報 - 台北市', false]], [['訂單明細 #20261217-8841', false]], [['歷史紀錄', false]]];
+    let tx = 90; tabs.forEach((segs, i) => { font(13); const tw = segs.reduce((a, [t]) => a + g.measureText(t).width, 0), w = tw + 56; rrect(tx, 6, w, 38, 8, i === 3 ? bar2 : null); favicon(tx + 10, 15, 18, i % 4); segRow(segs, tx + 34, 17, 13, ink); tx += w + 4; }); /* [format] 分頁標題 */
+    rect(0, 44, W, 48, bar2); ['back', 'fwd', 'reload', 'home'].forEach((k, i) => icon(k, 14 + i * 40, 56, 24, dim));
+    rrect(180, 51, 1360, 34, 17, '#e8eaed'); icon('shield', 194, 58, 20, dim);
+    segRow([['mail.example/u/0/#inbox?account=', false], ['lin.yating88%40example.com', true], ['&view=list', false]], 224, 60, 14, ink); /* [format] 網址參數（%40 編碼） */
+    icon('star', 1560, 56, 24, dim); icon('kebab', 1830, 56, 24, dim);
+    text('歷史紀錄', 60, 120, 22, ink, 700); rrect(1300, 116, 520, 36, 18, '#f1f3f4'); icon('search', 1314, 122, 22, dim); text('搜尋歷史紀錄', 1346, 125, 14, hint);
+    text('今天 - 2026 年 12 月 17 日', 60, 176, 15, dim, 600);
+    const HIST = [
+      ['17:02', '郵件 - 收件匣', [['mail.example/inbox?user=', false], ['lin.yating88@example.com', true]]], /* [format] */
+      ['16:48', '新聞 - 寒流來襲 週末低溫', [['news.example/2026/12/17/weather-cold-front', false]]],
+      ['16:31', '包裹追蹤', [['shop.example/track?phone=', false], ['0912468357', true], ['&carrier=home', false]]], /* [format] */
+      ['16:05', '搜尋：聖誕節 活動', [['search.example/results?q=%E8%81%96%E8%AA%95%E7%AF%80+%E6%B4%BB%E5%8B%95', false]]],
+      ['15:40', '線上申辦 - 第 2 步', [['gov.example/apply/step2?id=', false], ['A223456781', true]]], /* [format] */
+      ['15:12', '會議紀錄草稿 - 線上文件', [['docs.example/document/d/meeting-notes-draft/edit', false]]],
+      ['14:55', '訂單明細 #20261217-8841', [['shop.example/order/20261217-8841', false]]],
+      ['14:20', '影片 - 十分鐘學會手沖咖啡', [['video.example/watch?v=k3J9xQ2a', false]]],
+      ['13:47', '地圖 - 台北 101', [['maps.example/place/taipei-101/@25.0339,121.5645,17z', false]]],
+      ['11:30', '天氣預報 - 台北市', [['weather.example/tw/taipei?unit=c', false]]],
+    ];
+    HIST.forEach(([t, title, segs], i) => { const y = 216 + i * 72; rect(60, y + 60, 1800, 1, '#eaeef2'); text(t, 60, y + 8, 13, dim); favicon(130, y + 6, 20, i % 4); text(title, 166, y + 4, 15, ink); segRow(segs, 166, y + 30, 13, dim); });
     return chars;
   }
   // 第 4 頁：原生桌面程式（沒有瀏覽器框）：自訂標題列、左側欄、大張主視覺加疊字
