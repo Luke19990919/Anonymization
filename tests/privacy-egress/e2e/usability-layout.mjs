@@ -29,10 +29,15 @@
  *     中欄：房源摘要（「高樓層、近公園、採光佳」這類描述句），以及「地點或物品＋編號」（會議室 #302、停車場 B2-15 區、倉庫 #2…）。這兩欄沒有個資，任何遮罩都算誤遮。
  *     **右欄有 4 列個資對照**（假資料）：「林俊豪 上午值班時扭傷腳踝，已送醫」「王志明 請假兩天」「停車證 P-0518」「倉管 #318」。
  *     人名和個人編號用紅色畫，沒遮會被 viewer 抓成外露；整列記成預期遮蔽（看 avatarMaskedPct）。v8.1 和 main 沒有 Ln-n、Ic，在這頁的外露是已知缺口，只有 v8.1.1 適用門檻 0。
+ *  11 工單看板「角色＋名字」（選用，USAB_PAGES=11）：PM 2026-12-17，v8.2 第一項（「角色｜名字」「角色：名字」在同一框，v8.1.2 只靠規則時不遮；staging 沒有模型）的漏遮和誤遮檢查。
+ *     正例 9 個（紅色假名，整格記成預期遮蔽）：右上登入區「值班｜〈名〉」（全形直線、無空白）；工單欄位「師傅：」「面試：」「承租人：」「負責人：」「承辦人：」「櫃台｜」（全形、無空白）、
+ *     「Tech: 」「Assignee: 」（半形冒號加空白，英文 2 詞假名）。
+ *     負例 14 個（沒有個資，有遮就算誤遮）：「師傅：待指派」「面試：已完成」「Tech: TBD」「By: system」「Sort by: Name」「Front Desk | 2F」「櫃台｜3 號窗口」「值班｜夜班」「負責單位：資訊組」「狀態：處理中」「類別｜網路」「Status: Open」等。
+ *     沒有頭像。v8.1.2 以前（含目前的 staging）在這頁的紅字外露是已知缺口，只有 v8.2 以後適用門檻 0。
  * 第 5 頁（核心和 AI 科學家 2026-12-16，Lv 審查）：簡中的一般詞常以姓氏字開頭（钟表、叶子、陈列、黄金、马上、许多、顾客、陆续、钱包、纪录…），
  * Lv 加了簡體標籤和簡體姓氏之後，這類詞可能被當成人名遮掉。這頁沒有任何個資，所以任何遮罩都算誤遮；店名和商品全是虛構的。
  */
-export const USABILITY_PAGES = ['browser-chrome', 'search-results', 'game-store-web', 'settings', 'desktop-app', 'store-zh-hans', 'sidebar-recent', 'left-panels', 'spec-table', 'chat-list', 'event-notes'];
+export const USABILITY_PAGES = ['browser-chrome', 'search-results', 'game-store-web', 'settings', 'desktop-app', 'store-zh-hans', 'sidebar-recent', 'left-panels', 'spec-table', 'chat-list', 'event-notes', 'role-name'];
 
 export function usabilityDraw(g, W, H, pg) {
   let chars = 0;
@@ -347,6 +352,30 @@ const avatar = (x, y, s, seed) => {
       const y = 120 + i * 56; let x = 1340, w0 = 0;
       for (const [t, red] of segs) { const w = text(t, x, y, 16, red ? RED : ink); x += w; w0 += w; }
       EXP[pg].push([1338, y - 3, w0 + 6, 24]);
+    });
+    return chars;
+  }
+  if (pg === 11) {
+    // 工單看板：「角色＋分隔符號＋名字」在同一格（v8.2 第一項）。紅色假名＝正例（預期遮蔽），其他格＝負例（有遮就算誤遮）。沒有頭像
+    const ink = '#1f2328', dim = '#57606a', line = '#d0d7de', RED = '#e00000';
+    const field = (segs, x, y, px, base) => { let w0 = 0; for (const [t, red] of segs) w0 += text(t, x + w0, y, px, red ? RED : base); if (segs.some((sg) => sg[1])) EXP[pg].push([x - 2, y - 3, w0 + 6, px + 8]); };
+    pageBg('#ffffff'); rect(0, 0, W, 60, '#f6f8fa'); rect(0, 60, W, 1, line);
+    text('維修工單看板', 24, 18, 20, ink, 700);
+    field([['Sort by: Name', 0]], 640, 22, 13, dim); field([['By: system', 0]], 860, 22, 13, dim);
+    field([['值班｜夜班', 0]], 1460, 22, 14, ink); field([['值班｜', 0], ['吳家豪', 1]], 1680, 22, 14, ink);
+    const ROWS = [
+      ['#1042 冷氣不冷', [[['師傅：', 0], ['林建宏', 1]], [['狀態：處理中', 0]], [['Front Desk | 2F', 0]]]],
+      ['#1043 網路斷線', [[['師傅：待指派', 0]], [['類別｜網路', 0]], [['負責單位：資訊組', 0]]]],
+      ['#1044 新進人員面試', [[['面試：', 0], ['張雅婷', 1]], [['面試：已完成', 0]], [['櫃台｜3 號窗口', 0]]]],
+      ['#1045 套房租約到期', [[['承租人：', 0], ['陳冠宇', 1]], [['Status: Open', 0]]]],
+      ['#1046 門禁卡補發', [[['負責人：', 0], ['王淑芬', 1]], [['櫃台｜', 0], ['鄭美玲', 1]]]],
+      ['#1047 公文會簽', [[['承辦人：', 0], ['黃志明', 1]], [['狀態：待簽核', 0]]]],
+      ['Ticket #1048 Printer jam', [[['Tech: ', 0], ['Kevin Lin', 1]], [['Tech: TBD', 0]]]],
+      ['Ticket #1049 VPN access', [[['Assignee: ', 0], ['Amy Chen', 1]], [['Status: Closed', 0]]]]];
+    ROWS.forEach(([title, fields], i) => {
+      const y = 96 + i * 56; text(title, 40, y, 15, ink, 600);
+      fields.forEach((segs, j) => field(segs, 420 + j * 340, y, 15, ink));
+      rect(24, y + 38, W - 48, 1, line);
     });
     return chars;
   }
