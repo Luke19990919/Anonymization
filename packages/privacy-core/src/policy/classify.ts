@@ -57,7 +57,7 @@ import {
 } from './lexicon.js';
 import * as LEXICON from './lexicon.js';
 import { KEEP_REASONS, REASON_CODES } from './reasons.js';
-import { urlSensitive, standaloneUsername, urlOneTimeOnly, vinRunValue, vinRunLoose, vinStandalone, memberIdValue, withNormCache, NO_LABEL_RULES, unitShape, UNIT_STRONG_IN, UNIT_LEAD, pickupCodeValue, userToken, logUserAccount, gluedPieces, shortDigitsValue, isLabelOnlyWithH, compact, containsEmbeddedName, containsSecret, detectPattern, detectPatternWide, looksLikeAddress, looksLikeName, surnameNameShape, findTerm, PLATE_RE, fuzzyFindTerm, isNumericLike, lower, parseAmount, type AmountParse, type PatternHit } from './text.js';
+import { urlSensitive, standaloneUsername, urlOneTimeOnly, vinRunValue, vinRunLoose, vinStandalone, memberIdValue, withNormCache, NO_LABEL_RULES, unitShape, UNIT_STRONG_IN, UNIT_LEAD, pickupCodeValue, userToken, logUserAccount, gluedPieces, shortDigitsValue, isLabelOnlyWithH, compact, containsEmbeddedName, containsSecret, detectPattern, detectPatternWide, looksLikeAddress, looksLikeName, sfFold, surnameNameShape, findTerm, PLATE_RE, fuzzyFindTerm, isNumericLike, lower, parseAmount, type AmountParse, type PatternHit } from './text.js';
 
 export type AmountSemantic = 'balance' | 'other_amount' | 'unknown';
 
@@ -834,8 +834,9 @@ function nameTokenNh(tok: string): boolean {
   if (!looksLikeName(t)) return false;
   if (!/^[\u4e00-\u9fff○〇Ｏ*＊]+$/.test(t)) return true;
   const n = [...t].length;
-  if (NH_COMMON_EXTRA.has(t)) return false;
-  return (n === 2 && !NH_COMMON_2.has(t)) || n === 3 || (NH_COMPOUND_SURNAME_RE.test(t) && n >= 3 && n <= 4);
+  const f = sfFold(t); // Sf：簡體寫法也查繁體的詞表
+  if (NH_COMMON_EXTRA.has(t) || NH_COMMON_EXTRA.has(f)) return false;
+  return (n === 2 && !NH_COMMON_2.has(t) && !NH_COMMON_2.has(f)) || n === 3 || (NH_COMPOUND_SURNAME_RE.test(t) && n >= 3 && n <= 4);
 }
 const nhApp = (t: string): boolean => NOTIF_APP_NAMES.includes(compact(t)) || (!/^[\d.]+$/.test(t) && isDomain(t.toLowerCase()));
 function hasAppNh(i: Info): boolean {

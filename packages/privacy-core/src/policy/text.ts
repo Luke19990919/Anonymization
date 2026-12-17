@@ -850,6 +850,7 @@ export const NO_LABEL_RULES: {
   Ns2: boolean;
   Lb: boolean;
   Ls: boolean;
+  Sf: boolean;
 } = {
   A: true, C: true, D: true,
   // 第四輪候選（§K）：P 句中保單代號、E 多一個空白的號碼、F 使用者代號、Bn 窄化版形狀 B（旁邊有人名才遮，在 classify.ts）
@@ -931,6 +932,8 @@ export const NO_LABEL_RULES: {
   Lb: true,
   // v8e hotfix Ls（PM 12-17）：繁體上下文裡，rec 把繁體姓氏讀成簡體（黃→黄、吳→吴）的框，判定前先把姓氏換回繁體（每頁只判一次，在 classify.ts）
   Ls: true,
+  // v8e hotfix Sf（PM 12-17，keep 方向）：查常用詞表前先把簡體字換成繁體（「温度：規格值42」不當人名）
+  Sf: true,
 };
 /** 舊開關：只控制 C（連字號版本）。 */
 export function setNoLabelIdHyphen(v: boolean): void { NO_LABEL_RULES.C = v; }
@@ -1089,11 +1092,32 @@ const ROMAN_SURNAMES = new Set(
 );
 const CJK_STOP = new Set(['高雄', '高鐵', '高級', '方案', '方式', '周末', '周年', '林口', '張數', '許可', '曾經', '何時', '江湖', '游戲', '朱紅', '黃金', '白金', '石油', '田園', '馬上', '康健', '溫度', '程式', '連結', '歐元', '唐朝', '丁字', '杜絕', '范例', '鄭重', '董事', '董事會', '施工', '蘇打', '黎明', '藍色', '白色', '紀錄', '紀念', '湯匙', '馮', '石', '康']);
 
+/**
+ * v8e hotfix Sf（PM 12-17 第 8 頁，keep 方向）：常用詞表（CJK_STOP、Nh 的常用詞、CP_COMMON）只列繁體，簡體寫法（rec 讀成簡體或簡中介面）的
+ * 「温度」「周边」「张数」查不到，就被當成人名（「温度：規格值42」被 Cp 遮）。查表前先把下面這些簡體字換成繁體，原文和換字後的任一個在表裡就算常用詞。
+ * 字表只收詞表裡出現的字；只用在查表，不改框的文字，也不改人名形狀的判斷（姓氏表本來就繁簡都有）。
+ */
+const SF_PAIRS = '铁鐵级級张張数數许許经經时時戏戲红紅黄黃园園马馬温溫连連结結欧歐绝絕郑鄭会會苏蘇蓝藍纪紀录錄汤湯冯馮杨楊云雲铃鈴尔爾开開兰蘭叶葉庆慶' +
+  '面麵码碼陈陳设設旧舊业業荫蔭贴貼刘劉愿願谢謝赖賴边邊围圍庄莊严嚴处處萧蕭条條罗羅盘盤价價简簡单單讯訊体體报報约約称稱历歷块塊针針颜顏说說头頭' +
+  '银銀钟鍾爱愛孙孫达達续續线線锁鎖';
+const SF_MAP: ReadonlyMap<string, string> = new Map([...SF_PAIRS].flatMap((ch, k, a) => (k % 2 === 0 ? [[ch, a[k + 1] as string] as [string, string]] : [])));
+const SF_RE = new RegExp(`[${[...SF_MAP.keys()].join('')}]`, 'g');
+/** 查常用詞表用：簡體字換成繁體（Sf 關掉時原樣回傳）。 */
+export function sfFold(t: string): string {
+  if (!NO_LABEL_RULES.Sf) return t;
+  SF_RE.lastIndex = 0;
+  return SF_RE.test(t) ? t.replace(SF_RE, (ch) => SF_MAP.get(ch) as string) : t;
+}
+
 /** 單獨一個方框是人名（2–4 個中文字且姓氏常見，或「名 姓」英文樣式），或含有遮蔽過的人名（陳○明）。 */
 export function looksLikeName(raw: string): boolean {
   const t = raw.normalize('NFKC').trim();
   if (/^[\u4e00-\u9fff][○〇Ｏ*＊Oxｘ][\u4e00-\u9fff]?$/.test(t) || /^[\u4e00-\u9fff][○〇Ｏ*＊]{1,2}$/.test(t)) return CJK_SURNAMES.includes(t[0] as string);
-  if (/^[\u4e00-\u9fff]{2,4}$/.test(t)) return CJK_SURNAMES.includes(t[0] as string) && !CJK_STOP.has(t) && !CJK_STOP.has(t.slice(0, 2));
+  if (/^[\u4e00-\u9fff]{2,4}$/.test(t)) {
+    if (!CJK_SURNAMES.includes(t[0] as string) || CJK_STOP.has(t) || CJK_STOP.has(t.slice(0, 2))) return false;
+    const f = sfFold(t); // Sf
+    return f === t || (!CJK_STOP.has(f) && !CJK_STOP.has(f.slice(0, 2)));
+  }
   const m = /^([A-Z][a-z]+|[A-Z]+)(?:[ -]([A-Z][a-z]+|[A-Z]+))?\s+([A-Z][a-z]+|[A-Z]+)$/.exec(t);
   if (m) return ROMAN_SURNAMES.has((m[3] as string).toLowerCase()) || ROMAN_SURNAMES.has((m[1] as string).toLowerCase());
   return false;
