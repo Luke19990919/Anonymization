@@ -1,11 +1,11 @@
-// ADR-002 §4：/turn-credentials 發的 TURN 憑證 TTL 不得超過 600 秒。
+// ADR-002 §4 與補充 A：/turn-credentials 發的 TURN 憑證 TTL 不得超過 11400 秒（3 小時分享上限 ＋ 10 分鐘）。
 import { describe, expect, it } from 'vitest';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { REPO_ROOT } from './helpers.ts';
 
 const TURN = join(REPO_ROOT, 'services/signaling/src/turn.ts');
-const MAX_TTL_SECONDS = 600;
+const MAX_TTL_SECONDS = 11_400;
 type GetIceServers = (env: Record<string, string>, fetchImpl: typeof fetch) => Promise<unknown>;
 const mod = existsSync(TURN)
   ? ((await import(TURN)) as { TURN_TTL_SECONDS?: number; getIceServers?: GetIceServers })

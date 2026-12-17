@@ -75,7 +75,7 @@
 
 - 事實：WebRTC 媒體一律 DTLS-SRTP 加密，TURN 只轉送密文，**看不到畫面**。但 TURN 不等於端對端：如果未來改用 SFU 或錄影服務，加密就在那裡終止（架構 §2）。
 - 威脅：TURN 憑證被拿去當免費中繼（費用）；長效憑證外洩。
-- 對策（ADR-002 §4）：`/turn-credentials` 只對格式正確的 roomId 發放，TTL **600 秒**，依 IP 限速；Cloudflare TURN key 只放 Worker secret；設定用量告警。`turn-credentials.test.ts` 檢查 TTL ≤ 600。
+- 對策（ADR-002 §4）：`/turn-credentials` 只對格式正確的 roomId 發放，依 IP 限速；Cloudflare TURN key 只放 Worker secret；設定用量告警。TTL 原為 600 秒，2026-12-17 改為 **11400 秒**（3 小時分享上限加 10 分鐘，ADR-002 補充 A），因為通話中沒辦法換憑證。`services/signaling/test/turn.test.ts` 檢查 TTL = 11400 且大於 3 小時。B1（網頁版 v1）加上每個 session 10 次的發放上限，並在 session 結束時撤銷憑證。
 - **目前發現（2026-12-14）**：`services/signaling/src/turn.ts` 的 `TURN_TTL_SECONDS` 是 900，超過 ADR-002 的 600 秒。
 - 建議驗證：觀看端用 `RTCPeerConnection.getStats()` 確認 `dtlsState: connected`、SRTP cipher 不是 null。
 
@@ -117,7 +117,7 @@
 | 1 | Room ID 放 URL fragment | W6 `room-id-in-fragment`：禁讀 `location.search` | 通過 |
 | 2 | OCR 資產同源自架於 `/ocr/`，CSP 不允許 CDN | W7 `ocr-self-hosted`（onnxruntime-web 的 `env.wasm.wasmPaths` 必須在同一檔案明確設成同源；原始碼不可有 CDN／模型託管網址）；`check-dist-cdn.mjs` 掃描建置產物（含 .wasm、.map）；CSP `script-src` 只允許 `'self'` `'wasm-unsafe-eval'`；`worker-src` 只允許 `'self'` `blob:`；HTML 不載入外部 script | 通過（2026-12-14 最終重跑） |
 | 3 | 首頁提示使用無擴充視窗 | 無（文案，PM 驗收） | 待前端 |
-| 4 | `/turn-credentials`：roomId 格式檢查、TTL 600 秒、依 IP 限速 | `turn-credentials.test.ts`：TTL ≤ 600、POST JSON body、格式錯誤 400、限速 429（contracts v0.4） | 通過 |
+| 4 | `/turn-credentials`：roomId 格式檢查、TTL 11400 秒（補充 A）、依 IP 限速 | `turn.test.ts`：TTL = 11400（> 3 小時）、POST JSON body、格式錯誤 400、限速 429（contracts v0.4） | 通過 |
 | 5 | `connect-src` 只允許固定信令網域 | CSP 測試：`connect-src` 不可有任何 `*` | 通過 |
 | 6 | 只有 `pipeline.output` 能進 RTCPeerConnection；擷取與傳輸分模組 | W1／W2／W3 | 通過 |
 | 7 | 不使用 RTCDataChannel | W4：`createDataChannel`、`ondatachannel`、`datachannel` 事件 | 通過 |

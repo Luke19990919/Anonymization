@@ -71,7 +71,7 @@ type FrameState = 'CAPTURED'|'TRIAGED'|'FULL_ANALYSIS'|'MASK_READY'|'SANITIZED'|
 
 1. 信令白名單新增 sender 專用訊息 `{ "type": "heartbeat", "seq": number, "lastReleaseAgeMs": number }`，由信令重新序列化並驗證欄位，不轉送多餘欄位。依 ADR-002 §7，心跳與 terminate 不使用 DataChannel。
 2. 同一房間第二位觀看者由信令以 WebSocket close code `4409` 拒絕。
-3. `/turn-credentials` 改為 **`POST`，roomId 放在 JSON body `{ "room": "<32 hex>" }`**，不放 query string（ADR-002 §1：roomId 不進 URL 日誌）。格式錯誤回 400、超過限速回 429、TTL 600 秒。
+3. `/turn-credentials` 改為 **`POST`，roomId 放在 JSON body `{ "room": "<32 hex>" }`**，不放 query string（ADR-002 §1：roomId 不進 URL 日誌）。格式錯誤回 400、超過限速回 429、TTL 600 秒（2026-12-17 改為 11400 秒，見 ADR-002 補充 A；回應格式不變）。
 
 ### v0.5（2026-12-14，PM 核准，提案者：AI 科學家）
 

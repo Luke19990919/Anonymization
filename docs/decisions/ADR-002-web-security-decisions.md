@@ -5,7 +5,28 @@
 1. **Room ID 放在 URL fragment**（`view.html#room=...`）：fragment 不會送到伺服器，也不進 Referer，所以不會出現在日誌裡。信令 WebSocket 連線才帶 roomId。
 2. **OCR 的 WASM、worker 和語言模型一律同源自架**（放在 `apps/web/public/ocr/`，由建置腳本從 node_modules 複製）。CSP 的 script-src 不允許 CDN。`.traineddata` 在建置時複製，不提交進 repo。
 3. **首頁提示**：建議使用無擴充功能的視窗（無痕或另開設定檔），因為瀏覽器擴充可以讀取分頁內容。
-4. **/turn-credentials**：只對格式正確的 roomId 發放，TTL 600 秒，依 IP 限速。
+4. **/turn-credentials**：只對格式正確的 roomId 發放，依 IP 限速。TTL 原為 600 秒，2026-12-17 改為 11400 秒（見補充 A）。
 5. **CSP connect-src** 只允許固定的信令網域（同源或指定的 Worker 自訂網域），不可用 `*.workers.dev` 萬用字元。
 6. **媒體出口**：只有 `pipeline.output`（遮蔽後 canvas 的 captureStream）能進 RTCPeerConnection。擷取和傳輸分成兩個模組，由 privacy-egress 靜態規則強制檢查。
 7. **不使用 RTCDataChannel**：控制訊息（停止、終止、心跳）一律走信令 WebSocket，避免出現任意位元組通道。
+
+## 補充 A：TURN 憑證有效期改為 11400 秒（PM，2026-12-17）
+
+- **問題**：
+  - 一次分享最長 3 小時，但 TURN 憑證只有 600 秒。
+  - 瀏覽器在通話中更新 TURN allocation（約每 10 分鐘）時，用的是建立連線時拿到的那組憑證。現在沒有中途換憑證的機制（renegotiation 時 `setConfiguration`）。
+  - 所以走中繼的連線（受測者或管理者在對稱型 NAT、公司網路後面）大約在 10–20 分鐘後會斷掉。這是前端 12-17 從程式和文件推論的，還沒實測，前端已提議做 25 分鐘的純中繼實測。
+- **依據**：Cloudflare Realtime TURN 的文件建議 ttl 大於預期最長的通話。
+- **決定**：
+  - `TURN_TTL_SECONDS` 改為 11400，也就是 3 小時分享上限加 10 分鐘餘裕。
+  - roomId 格式檢查、POST JSON body、依 IP 限速都不變。
+- **風險和對策**：
+  - 拿到憑證的人可以把它當免費中繼使用，時間比原本長。媒體本來就是 DTLS-SRTP 加密，所以影響的是費用，不是畫面內容。
+  - 現在的 staging 只有擁有者能用（Cloudflare Access）。
+  - host session（B1，網頁版 v1）會加上兩項：
+    1. 每個 session 最多發 10 次 sender 憑證；
+    2. session 變成 used 或到期時，用 Cloudflare 的 revoke API 撤銷這個 session 發出的所有憑證。
+  - 用量告警照舊。
+- **使用條件**（QA 核准 threat-model 修改時附的兩個條件）：
+  1. 在 B1 的每個 session 發放上限和結束時撤銷上線之前，11400 秒的 TTL 只能用在有 Cloudflare Access 保護的 staging，不能開放給公開或外部受測者。理由：目前 `/turn-credentials` 只檢查 roomId 格式，任何人自己編一個 32 碼 hex 的 roomId，就能拿到 3 小時的中繼憑證。
+  2. B1 開放給外部受測者之前，**如果使用者核准一把測試用的 TURN key 或 Access service token**，就做一次 25 分鐘的純中繼實測。600 秒如果不會斷，就改回短的 TTL，加上通話中換憑證的機制。沒有核准的話，照 Cloudflare 的建議維持長 TTL，搭配撤銷。
