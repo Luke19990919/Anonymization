@@ -34,10 +34,14 @@
  *     「Tech: 」「Assignee: 」（半形冒號加空白，英文 2 詞假名）。
  *     負例 14 個（沒有個資，有遮就算誤遮）：「師傅：待指派」「面試：已完成」「Tech: TBD」「By: system」「Sort by: Name」「Front Desk | 2F」「櫃台｜3 號窗口」「值班｜夜班」「負責單位：資訊組」「狀態：處理中」「類別｜網路」「Status: Open」等。
  *     沒有頭像。v8.1.2 以前（含目前的 staging）在這頁的紅字外露是已知缺口，只有 v8.2 以後適用門檻 0。
+ *  12 第 11 頁的延伸：「其他角色詞＋全形直線」（選用，USAB_PAGES=12）：PM 2026-12-17，Rl v2 把「沒有分隔符號」放寬到全部中文角色詞。真實 OCR 會把全形「｜」讀成「|」或整個吃掉，
+ *     「角色｜名字」就變成「角色名字」黏在一起。正例 7 個（紅色假名，整格記成預期遮蔽）：「客服｜」「主管｜」「業務｜」「店長｜」「組長｜」「Desk｜」加 3 字名，以及「主任｜」加複姓 4 字名。
+ *     負例 8 個（沒有個資，有遮就算誤遮）：「業務｜林口店」「主管｜會議室」「店長｜推薦款」（直線被吃掉後是姓氏開頭的 3 字詞，最容易被當成人名）、「客服｜線上服務」「組長｜待定」「主任｜出差中」「Desk｜Open」「業務｜高雄區」。
+ *     另外放成獨立一頁而不是加進第 11 頁，是為了讓第 11 頁的門檻（9 個正例、14 個負例）和之前的結果保持可比。沒有頭像。v8.2 Rl v2 以前的紅字外露是已知缺口。
  * 第 5 頁（核心和 AI 科學家 2026-12-16，Lv 審查）：簡中的一般詞常以姓氏字開頭（钟表、叶子、陈列、黄金、马上、许多、顾客、陆续、钱包、纪录…），
  * Lv 加了簡體標籤和簡體姓氏之後，這類詞可能被當成人名遮掉。這頁沒有任何個資，所以任何遮罩都算誤遮；店名和商品全是虛構的。
  */
-export const USABILITY_PAGES = ['browser-chrome', 'search-results', 'game-store-web', 'settings', 'desktop-app', 'store-zh-hans', 'sidebar-recent', 'left-panels', 'spec-table', 'chat-list', 'event-notes', 'role-name'];
+export const USABILITY_PAGES = ['browser-chrome', 'search-results', 'game-store-web', 'settings', 'desktop-app', 'store-zh-hans', 'sidebar-recent', 'left-panels', 'spec-table', 'chat-list', 'event-notes', 'role-name', 'role-pipe'];
 
 export function usabilityDraw(g, W, H, pg) {
   let chars = 0;
@@ -372,6 +376,27 @@ const avatar = (x, y, s, seed) => {
       ['#1047 公文會簽', [[['承辦人：', 0], ['黃志明', 1]], [['狀態：待簽核', 0]]]],
       ['Ticket #1048 Printer jam', [[['Tech: ', 0], ['Kevin Lin', 1]], [['Tech: TBD', 0]]]],
       ['Ticket #1049 VPN access', [[['Assignee: ', 0], ['Amy Chen', 1]], [['Status: Closed', 0]]]]];
+    ROWS.forEach(([title, fields], i) => {
+      const y = 96 + i * 56; text(title, 40, y, 15, ink, 600);
+      fields.forEach((segs, j) => field(segs, 420 + j * 340, y, 15, ink));
+      rect(24, y + 38, W - 48, 1, line);
+    });
+    return chars;
+  }
+  if (pg === 12) {
+    // 第 11 頁的延伸：其他角色詞＋全形直線（中文用全形「｜」、不加空白）。紅色假名＝正例（預期遮蔽），其他格＝負例（有遮就算誤遮）。沒有頭像
+    const ink = '#1f2328', dim = '#57606a', line = '#d0d7de', RED = '#e00000';
+    const field = (segs, x, y, px, base) => { let w0 = 0; for (const [t, red] of segs) w0 += text(t, x + w0, y, px, red ? RED : base); if (segs.some((sg) => sg[1])) EXP[pg].push([x - 2, y - 3, w0 + 6, px + 8]); };
+    pageBg('#ffffff'); rect(0, 0, W, 60, '#f6f8fa'); rect(0, 60, W, 1, line);
+    text('門市排班與聯絡窗口', 24, 18, 20, ink, 700);
+    field([['業務｜高雄區', 0]], 1300, 22, 14, ink); field([['客服｜', 0], ['周雅琪', 1]], 1660, 22, 14, ink);
+    const ROWS = [
+      ['今日早班', [[['主管｜', 0], ['蔡明哲', 1]], [['主管｜會議室', 0]], [['客服｜線上服務', 0]]]],
+      ['今日晚班', [[['業務｜', 0], ['許家瑋', 1]], [['業務｜林口店', 0]], [['組長｜待定', 0]]]],
+      ['門市公告', [[['店長｜', 0], ['江美惠', 1]], [['店長｜推薦款', 0]]]],
+      ['倉儲支援', [[['組長｜', 0], ['高志遠', 1]], [['主任｜出差中', 0]]]],
+      ['總部聯絡', [[['主任｜', 0], ['歐陽志明', 1]]]],
+      ['Front office', [[['Desk｜', 0], ['林佩珊', 1]], [['Desk｜Open', 0]]]]];
     ROWS.forEach(([title, fields], i) => {
       const y = 96 + i * 56; text(title, 40, y, 15, ink, 600);
       fields.forEach((segs, j) => field(segs, 420 + j * 340, y, 15, ink));
