@@ -327,3 +327,58 @@ describe('v8.2.1 Nit：畫面頂端 3% 帶的通知卡片', () => {
     }
   });
 });
+
+// v8.2.2 Ncx（PM 12-18，只加遮，都在 Ni 後處理裡）：QA 第 7 頁新版面的兩個缺口。值都是合成的。
+// (1) 上一張卡片在第一輪就由 Nh 成立、把下一張卡片的標頭吸進 4 行內文 → 疊放續接的種子也從 Nh／Nu 卡片裡找，標頭列緊貼的圖示「K」當 skip。
+// (2) 並排的網頁 toast 和通知疊同高：toast 內文那一列吃到右邊那疊的圖示和標頭（> 2 框）→ 遠在右邊、是另一張卡片完整標頭或其圖示的框不算。
+const withNcx = <T>(on: boolean, f: () => T): T => { const was = NO_LABEL_RULES.Ncx; NO_LABEL_RULES.Ncx = on; try { return f(); } finally { NO_LABEL_RULES.Ncx = was; } };
+const sbsPos = (): Array<[string, TextBox[], TextBox[], TextBox[]]> => {
+  const out: Array<[string, TextBox[], TextBox[], TextBox[]]> = [];
+  for (const dy of [0, 7]) {
+    const body = tb('樣品明早寄到公司', 1097, 52, 134, 24), ic = tb('E', 1444, 48 + dy, 19, 17, 0.83), sh = tb('LINE·剛剛', 1469, 45 + dy, 90, 24);
+    out.push([`頂端 toast 和右側通知疊並排（Δy ${dy}）`, [...pg1080(), tb('Slack·剛剛', 1096, 24, 92, 24), body, ic, sh, tb('明天的會議改到下午三點', 1471, 74 + dy, 182, 23)], [body], [ic, sh]]);
+  }
+  const k = tb('K', 1454, 457, 13, 14, 0.95), last = tb('報告我放在共用資料夾了', 1487, 505, 177, 20);
+  out.push(['Nh 卡片吸進下一張的標頭，下一張的最後一行', [...pg1080(), tb('LINE·下午 3:12', 1485, 350, 130, 23), tb('志明', 1485, 376, 40, 23), tb('我已經到餐廳門口了', 1487, 402, 147, 23), k, tb('範例通訊·下午3:12', 1485, 452, 154, 23), tb('雅婷', 1485, 476, 42, 26), last], [last], [k]]);
+  return out;
+};
+const sbsNeg = (): Array<[string, TextBox[]]> => {
+  const inbox: TextBox[] = [tb('收件匣', 1100, 300, 60), tb('', 1070, 300, 20, 20, 0), tb('Gmail · 剛剛', 1100, 330, 110)];
+  ['王小明', '陳美玲', '林志豪', '張雅婷', '李建宏', '黃淑芬'].forEach((s, i) => inbox.push(tb(s, 1100, 370 + 32 * i, 60), tb('週會資料已更新，請查看', 1170, 370 + 32 * i, 170), tb(`${9 + i}:${10 + i}`, 1760, 370 + 32 * i, 40)));
+  const sync: TextBox[] = [tb('Slack · 剛剛', 1100, 10, 100, 20)];
+  ['設計稿', '會議紀錄', '合約草稿', '報價單'].forEach((s, i) => sync.push(tb(s, 1100, 40 + 30 * i, 60, 20), tb('12 MB', 1300, 40 + 30 * i, 50, 20), tb('', 1580, 40 + 30 * i, 18, 18, 0), tb('Dropbox · 剛剛', 1600, 40 + 30 * i, 120, 20)));
+  const orders: TextBox[] = [tb('LINE · 剛剛', 1500, 300, 100)];
+  ['訂單 1042', '訂單 1043', '訂單 1044', '訂單 1045'].forEach((s, i) => orders.push(tb(s, 1500, 330 + 30 * i, 80), tb('已出貨', 1590, 330 + 30 * i, 50), tb(`Slack · 10:3${i}`, 1800, 330 + 30 * i, 100)));
+  return [['收件匣清單：寄件人｜主旨｜最右邊的時間欄', [...pg1080(), ...inbox]], ['頂端帶的同步表：名稱｜大小｜最右邊的圖示＋App·時間欄', [...pg1080(), ...sync]], ['訂單表：編號｜狀態｜最右邊的 App·時間欄', [...pg1080(), ...orders]]];
+};
+
+describe('v8.2.2 Ncx：並排的 toast、被 Nh 卡片吸進去的下一張卡片', () => {
+  it('toast 內文、下一張卡片的最後一行都遮成通知內文；圖示和右側那疊的標頭不遮', () => {
+    for (const [name, bs, want, keep] of sbsPos()) {
+      const d = run1080(bs);
+      for (const b of want) expect(`${d.get(b.id)?.action}:${d.get(b.id)?.reason}`, `${name} / ${b.text}`).toBe('mask:NOTIF_TEXT');
+      for (const b of keep) expect(d.get(b.id)?.action, `${name} / ${b.text}`).toBe('keep');
+    }
+  });
+  it('關掉 Ncx 就是 v8.2.1 的行為（這些框不遮）；打開只加遮', () => {
+    for (const [name, bs, want] of sbsPos()) {
+      const off = withNcx(false, () => run1080(bs)), on = run1080(bs);
+      for (const b of want) expect(off.get(b.id)?.action, `${name} / ${b.text}`).toBe('keep');
+      for (const b of bs) if (off.get(b.id)?.action === 'mask') expect(on.get(b.id)?.action, `${name} / ${b.text}`).toBe('mask');
+    }
+  });
+  it('表格、清單的最右欄是時間或 App·時間時照樣中斷：打開 Ncx 結果完全不變', () => {
+    for (const [name, bs] of sbsNeg()) expect(sig1080(bs), name).toBe(withNcx(false, () => sig1080(bs)));
+  });
+  // 核心 12-17 審查（U）：Ncx 放寬內文列以後卡片會多讀幾行，第 3 行是導覽詞或很寬的行時整張卡片被拒。
+  // 後處理先跑一輪 Ncx 關（等於 v8.2.1）、再跑一輪 Ncx 開、取聯集，所以 v8.2.1 遮的第 1 行照樣遮（沒有聯集時這個案例會失敗）。
+  it('Ncx 讓卡片多讀到導覽詞或很寬的行而整張被拒時，v8.2.1 原本遮的內文照樣遮（兩輪聯集）', () => {
+    const line3: Array<[string, () => TextBox]> = [['導覽詞', () => tb('總覽', 1097, 108, 40, 24)], ['寬度 > 560', () => tb('請在週五前把報告和簡報檔案一起上傳到共用資料夾並通知所有相關同事確認內容', 1097, 108, 620, 24)]];
+    for (const [name, l3] of line3) {
+      const l1 = tb('樣品明早寄到公司', 1097, 52, 134, 24);
+      const bs = [...pg1080(), tb('Slack·剛剛', 1096, 24, 92, 24), l1, tb('週五前請回覆', 1097, 80, 110, 24), tb('E', 1444, 83, 19, 17, 0.83), tb('LINE·剛剛', 1469, 80, 90, 24), l3()];
+      expect(withNcx(false, () => run1080(bs)).get(l1.id)?.action, `${name}（Ncx 關）`).toBe('mask');
+      expect(run1080(bs).get(l1.id)?.action, `${name}（Ncx 開）`).toBe('mask');
+    }
+  });
+});
