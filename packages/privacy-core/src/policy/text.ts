@@ -848,6 +848,7 @@ export const NO_LABEL_RULES: {
   Cp: boolean;
   Nu: boolean;
   Ns2: boolean;
+  Lb: boolean;
 } = {
   A: true, C: true, D: true,
   // 第四輪候選（§K）：P 句中保單代號、E 多一個空白的號碼、F 使用者代號、Bn 窄化版形狀 B（旁邊有人名才遮，在 classify.ts）
@@ -925,6 +926,8 @@ export const NO_LABEL_RULES: {
   // v8e hotfix Ns2（PM 12-17）：結構上確定是人的清單或通知（聊天清單、動態標頭、通知卡片標頭）時，2–3 字姓氏開頭的人名形狀不套常用詞表
   //（「田野：報告寄給你了」「鍾情 · 剛剛」）；單獨一行的「方向：…」「楊柳 · 昨天」照舊不遮
   Ns2: true,
+  // v8e hotfix Lb（PM 12-17）：框裡有人名標籤，人名黏在標籤後面又接著句子（「已轉帳給劉佩君，請確認是否收到」）時，照句中人名遮（在 classify.ts）
+  Lb: true,
 };
 /** 舊開關：只控制 C（連字號版本）。 */
 export function setNoLabelIdHyphen(v: boolean): void { NO_LABEL_RULES.C = v; }

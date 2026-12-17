@@ -2101,6 +2101,14 @@ function explainPage(rawBoxes: readonly TextBox[], rawCtx: PageContext): { decis
       if (otherClearHd(i) || (textBody(bodyOf(i)) && otherHead(i))) ns2(i);
     }
   }
+  // v8e hotfix Lb（PM 12-17，只加遮）：框裡有人名標籤（2b 會跳過標籤框），但人名黏在標籤後面、後面又接著句子
+  //（「已轉帳給劉佩君，請確認是否收到」：標籤：值的切法拿不到乾淨的值）→ 句中人名（containsEmbeddedName）成立就整框遮。已遮的框不動
+  if (NO_LABEL_RULES.Lb) {
+    for (const i of all) {
+      if (decided.get(i.box.id)?.action !== 'keep' || !i.piiLabel || i.amount || i.placeholder) continue;
+      if (containsEmbeddedName(i.box.text)) decided.set(i.box.id, { boxId: i.box.id, action: 'mask', category: 'personal_info', reason: REASON_CODES.NAME_EMBEDDED, confidence: 0.6 });
+    }
+  }
   // 第八輪 boxRole（PM 2026-12-16，ADR-015 B）：保守地分出「標籤」與「欄頭」，其餘都是 content。
   const headerCells = new Set(headerRowsEarly.flatMap((r) => r.cells));
   const valueLike = (i: Info): boolean => {
