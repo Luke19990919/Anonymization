@@ -274,6 +274,9 @@ function syntheticScreen(sc, cap = [1920, 1080], ds = cap[0] / 1920, shift = 0, 
     // eslint-disable-next-line no-undef
     const ink = [];
     for (const it of __qaMislabelItems(m, pg)) {
+      // 第 7 頁（PM 2026-12-17）：卡片底色 rect＝[x, y, w, h, 色]、App 圖示 icon＝[邊長, 底色, 字色, 字]；兩者 segs 都是空的（不是紅色片段，不進紅點紀錄）
+      if (it.rect) { g.fillStyle = it.rect[4]; g.beginPath(); g.roundRect(it.rect[0], it.rect[1], it.rect[2], it.rect[3], 10); g.fill(); }
+      if (it.icon) { const [s, bg, fg, ch] = it.icon; g.fillStyle = bg; g.beginPath(); g.roundRect(it.x, it.y, s, s, Math.round(s / 5)); g.fill(); g.fillStyle = fg; g.font = `700 ${Math.round(Math.min(s * 0.6, (s * 0.8) / (0.62 * [...ch].length)))}px sans-serif`; /* 多字的圖示（例如 CHAT）縮小到放得進方塊 */ g.textAlign = 'center'; g.fillText(ch, it.x + s / 2, it.y + Math.round(s * 0.2)); g.textAlign = 'left'; g.font = '16px sans-serif'; }
       let x = it.x;
       for (const [t, red] of it.segs) { g.fillStyle = red ? RED : INK; g.fillText(t, x, it.y); if (t.trim()) ink.push([x, it.y, m(t), 17, red ? 1 : 0, t]); x += m(t); chars += nonSpace(t); }
     }
