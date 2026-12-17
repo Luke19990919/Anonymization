@@ -161,7 +161,7 @@ USAB_CAPTURE=3024x1964 USAB_DPR=2 USAB_LAYOUT_SCALE=2 [USAB_SHIFT=408] …   # R
 USAB_DUMP=<scratch 目錄> …                            # 每頁存 1 幀真實 OCR 的框和遮罩，給 Node 預檢對齊（不得指向 repo）
 ```
 
-- 輸出的 `usability[]`（每頁）：`maskedAreaPct`（遮罩聯集 ÷ 版面面積，每 4 px 取樣），以及依來源和理由分類的 `bySourcePct`、`byReasonPct`；`flips` 和 `flipsPerSec` 是靜止頁上遮罩狀態的切換次數（閃爍）；`avatarMaskedPct` 是頭像（身分資訊，算預期遮蔽，不計入誤遮；本輪不在範圍內，PM 裁定）；`topMaskedText` 列出被遮的文字和理由。
+- 輸出的 `usability[]`（每頁）：`maskedAreaPct`（遮罩聯集 ÷ 版面面積，每 4 px 取樣），以及依來源和理由分類的 `bySourcePct`、`byReasonPct`；`flips` 和 `flipsPerSec` 是靜止頁上遮罩狀態的切換次數（閃爍）；`avatarMaskedPct` 是「預期遮蔽區域」的被遮比例（欄位名是沿用的；目前只有第 9、10 頁紅色假個資的列，應該接近 100；其他頁沒有預期區域，值是 null）。**頭像不再算預期遮蔽**：使用者 2026-12-17 決定頭像不遮，頭像被遮就算進 `maskedAreaPct` 的誤遮；瀏覽器工具列的頭像目前會被 OCR 偵測成讀不出的框（REC_LOW_CONF，依使用者「讀不出的框要遮」的決定），這部分是已知誤遮；`topMaskedText` 列出被遮的文字和理由。
 - `recBudget`（所有情境）：因 rec 預算被整框遮的幀數和框數，以及分析時間。
 - 換頁後 2 秒內的幀不計。每次報告都要列基準和小字版兩個數字。
 - 結束碼：有外露、跨來源請求、分享沒開始或中途終止時為 1。
