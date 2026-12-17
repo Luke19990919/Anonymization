@@ -36,9 +36,9 @@ struct VOpts {
     min_gap_px: Option<u32>,
 }
 
-impl From<VOpts> for InkOptions {
+impl From<VOpts> for InkOptions<'static> {
     fn from(o: VOpts) -> Self {
-        Self { threshold: o.threshold, max_expand_px: o.max_expand_px, min_gap_px: o.min_gap_px }
+        Self { threshold: o.threshold, max_expand_px: o.max_expand_px, min_gap_px: o.min_gap_px, neighbors: None }
     }
 }
 

@@ -204,3 +204,33 @@ type FrameState = 'CAPTURED'|'TRIAGED'|'FULL_ANALYSIS'|'MASK_READY'|'SANITIZED'|
      - inset 把某一軸縮到沒有寬度時，改成那一軸中央、寬 1 px 的一條，不會因為縮成空的而自動通過。
    - 測試（`packages/privacy-core/tests/coverage.test.ts`）：L 形（舊寫法 false、新寫法 true）、梳子形、上下接縫、差 1 px 和多 3 px 的反例、重疊遮罩加空隙（交集面積加總會誤判）、inset、不合法輸入；另外和像素 oracle 比對 2000 組隨機矩形；planMasks 的 7 個 union 向量和 500 組隨機頁上，每個 draft 都被完整覆蓋。
    - 只有 TS 版。Rust 沒有使用端（release-gate 不判覆蓋）。
+### v0.11（2026-12-17，PM 核准；提案者：前端工程師；審查：核心工程師）：refineToInk 的鄰框與上下邊內收
+
+1. **`InkOptions.neighbors?: readonly Rect[]`**（TS）／`neighbors: Option<&[Rect]>`（Rust，名稱和型別由核心決定）。
+   - 內容：同一幀的其他 OCR 框，分析影格座標。
+   - 可以直接傳整幀的框：只有「中心嚴格在上方或下方、x 重疊 > 0 且 ≥ 50%」的框才算鄰框。框自己、中心同高的框都會被排除。
+   - 不合法的鄰框（不是有限數、寬或高 < 0）→ `InkError('INVALID_OPTIONS')`，不能默默略過。
+   - 沒有傳，或傳空陣列 → 和 v0.10 完全相同。
+2. **`valleyClipMarginPx(h)`**（TS 匯出）= max(6, ⌈2h/5⌉)，先吸附 SNAP_EPSILON 再取整。
+   - 這是第 8 點的裁切容忍 C，h 是框高。h 和 C 都在分析影格的像素空間，不乘 dpiScale：字和框會跟著解析度一起放大。
+   - Rust 照同一個式子。
+3. **planMasks**：有 ink 時，每框只把和它 x 重疊 > 0 的框傳給 refineToInk（64 px 分桶，只為效能）。
+   - 結果和傳整幀相同：第 8 點只看 x 重疊 > 0 的鄰框；planMasks 開頭的 assertRect 已經擋掉不合法的框。
+   - Rust 可以照做，也可以直接傳整幀。
+4. **演算法**：見 ink.ts 檔頭第 8 點和 ADR-010 補充 C（V3）。
+   - 被釘住的上下邊收到「第一段背景的中點、鄰框邊緣、整數框 ± C」三者中最保守的一個。
+   - 不重新收斂。左右邊和 status 都等於 v0.10。
+5. **TextBox.inkStatus 的前提**：「rect 必須是 refineToInk 回傳的 rect」。v0.11 起，這句話的意思是「用同一幀全部的框當 neighbors 呼叫 refineToInk 的結果」。
+   目前沒有任何產生端預先填 inkStatus（analysis.worker 不填，planMasks 自己算），所以這只是把前提寫清楚。
+6. **mask-probe.ts 的 spanOutcomes**（只在量測建置）：傳整幀的框，和 planMasks 的結果相同。
+7. **向量**：新檔 `test-vectors/geometry/ink-valley.json`，影格 200×200。
+   - `refine` 有 21 題，每題帶這些欄位：
+     - `expectV010`：沒有 neighbors 時的結果；
+     - `expect`：V3 的結果，和 `expectV010` 都必須成立；
+     - `C`：參考用；
+     - `check`（選用）：`ownInk` 是自己的字的筆畫；`exposedPx` 是落在 expectV010 內、但落在 expect 外的自己的墨水像素數。`mustCover` 為 true 時（裁切 ≤ C）exposedPx 必須是 0；false 的那一題是已知限制，只記錄。
+   - `plan` 有 4 題：planMasks（候選類別 personal_info）的輸出必須等於 `expectMasks`。每個 `mustCover` 區域、每個候選框外擴 1pt，都必須被遮罩覆蓋。
+   - 新檔 `test-vectors/geometry/ink-valley-random.json`（核心產生，影格 240×240，種子 20261217）：400 題隨機對齊向量，欄位是 `scene`、`rect`、`opts.neighbors`、`expectV010`、`expect`。
+     TS 和 Rust 都要逐題相同，任一邊改了 refineToInk 就會分岔失敗。TS 另外每題對獨立 oracle。
+   - 原有的向量檔期望值全部不變。
+   - 新的向量和 Rust 的 neighbors 支援要同時進來：Rust 的 serde 會略過不認得的欄位，向量先進來的話 Rust 會用 v0.10 算，測試就會失敗。

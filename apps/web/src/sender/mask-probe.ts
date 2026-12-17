@@ -129,6 +129,8 @@ export function charClasses(text: string): { len: number; digit: number; latin: 
  */
 export function spanOutcomes(boxes: readonly TextBox[], cands: readonly Candidate[], luma: Uint8Array, frame: FrameSize): Map<string, string[]> {
   const byId = new Map(boxes.map((b) => [b.id, b]));
+  // 和 planMasks 相同：整幀的框都當鄰框（contracts v0.11 草案，被釘住的上下邊停在行間谷底）
+  const neighbors = boxes.map((b) => b.rect);
   const refined = new Map<string, ReturnType<typeof refineToInk> | { rect: TextBox['rect']; status: TextBox['inkStatus'] }>();
   const out = new Map<string, Set<string>>();
   for (const c of cands) {
@@ -136,7 +138,7 @@ export function spanOutcomes(boxes: readonly TextBox[], cands: readonly Candidat
     const b = byId.get(c.boxId);
     if (!b) continue;
     let r = refined.get(b.id);
-    if (!r) refined.set(b.id, (r = b.inkStatus === undefined ? refineToInk(b.rect, luma, frame) : { rect: b.rect, status: b.inkStatus }));
+    if (!r) refined.set(b.id, (r = b.inkStatus === undefined ? refineToInk(b.rect, luma, frame, { neighbors }) : { rect: b.rect, status: b.inkStatus }));
     const reg = resolveInkSourceRegion(b, r, c.span, { luma }, frame);
     const v = reg.mode === 'span' ? 'SPAN' : (reg.fallback ?? 'FULL_RANGE');
     let set = out.get(b.id);

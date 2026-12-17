@@ -24,7 +24,7 @@ use frame_contracts::{Candidate, Category, FrameSize, InkStatus, MaskRect, Rect,
 
 pub use ink::{
     INK_THRESHOLD_DEFAULT, InkError, InkOptions, InkResult, SpanCut, SpanCutOptions, SpanCutSide,
-    default_max_expand_px, default_min_gap_px, refine_to_ink, resolve_span_cut,
+    default_max_expand_px, default_min_gap_px, refine_to_ink, resolve_span_cut, valley_clip_margin_px,
 };
 pub use luma::{LumaError, PixelFormat, to_luma};
 
@@ -467,6 +467,9 @@ pub fn plan_masks_with_ink(
     // 依（box, 來源區域）首次出現的順序保存（對應 TS Map 的插入順序）；
     // 同一 box、同一字元範圍（或整框）的候選合成一個 draft，類別取聯集。
     let mut refined_by_id: HashMap<&str, RefinedBox> = HashMap::new();
+    // contracts v0.11 草案（ADR-010 補充 C）：整幀的框都是 refine_to_ink 的鄰框（框自己會被排除；與 TS planMasks 相同，
+    // TS 為了效能只傳 x 重疊 > 0 的子集合，結果相同）
+    let neighbors: Vec<Rect> = if ink.is_some() { boxes.iter().map(|b| b.rect).collect() } else { Vec::new() };
     let mut drafts: Vec<Draft> = Vec::new();
     let mut draft_index: HashMap<DraftKey<'_>, Option<usize>> = HashMap::new();
     for c in cands {
@@ -478,7 +481,8 @@ pub fn plan_masks_with_ink(
             None => {
                 let r = match (&ink, b.ink_status) {
                     (Some(i), None) => {
-                        let opts = InkOptions { threshold: i.threshold, ..InkOptions::default() };
+                        let opts =
+                            InkOptions { threshold: i.threshold, neighbors: Some(&neighbors), ..InkOptions::default() };
                         // 輸入已驗證（rect、luma、門檻），不會失敗；保險起見失敗就保守用原框並標為未解決
                         refine_to_ink(&b.rect, i.luma, frame, opts)
                             .map_or(RefinedBox { rect: b.rect, status: Some(InkStatus::InkUnresolved) }, |res| {

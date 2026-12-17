@@ -361,6 +361,38 @@ const catOrder = (c: Category): number => CATEGORIES.indexOf(c);
  * 與 contracts §2 的差異：多一個必要參數 frame，用來把遮罩夾在影格邊界內；
  * 可選參數 ink（v0.8）帶灰階影像，用於墨水校正與 span 切點驗證（見檔頭第 8 點）。
  */
+/**
+ * x 重疊索引（只為效能，不改結果）：回傳的函式給出 rects 中和 r 的 x 重疊 xo > 0 的全部框（xo 的算式和 ink.ts 第 8 點相同）。
+ * 64px 分桶；桶號夾在 [-1, ⌈影格寬/64⌉]（單調，所以重疊的兩段一定共用某一桶），影格外很寬的框也不會讓迴圈變長。
+ */
+function xOverlapIndex(rects: readonly Rect[], frameWidth: number): (r: Rect) => Rect[] {
+  const BIN = 64;
+  const maxBin = Math.ceil(frameWidth / BIN);
+  const binOf = (x: number): number => Math.min(maxBin, Math.max(-1, Math.floor(x / BIN)));
+  const bins = new Map<number, number[]>();
+  rects.forEach((q, i) => {
+    for (let b = binOf(q.x), e = binOf(q.x + q.w); b <= e; b++) {
+      let a = bins.get(b);
+      if (!a) bins.set(b, (a = []));
+      a.push(i);
+    }
+  });
+  const seen = new Int32Array(rects.length);
+  let gen = 0;
+  return (r) => {
+    gen++;
+    const out: Rect[] = [];
+    for (let b = binOf(r.x), e = binOf(r.x + r.w); b <= e; b++)
+      for (const i of bins.get(b) ?? []) {
+        if (seen[i] === gen) continue;
+        seen[i] = gen;
+        const q = rects[i]!;
+        if (Math.min(r.x + r.w, q.x + q.w) - Math.max(r.x, q.x) > 0) out.push(q);
+      }
+    return out;
+  };
+}
+
 export function planMasks(
   boxes: readonly TextBox[],
   cands: readonly Candidate[],
@@ -388,11 +420,16 @@ export function planMasks(
 
   // 同一個 box、同一個來源區域（整框或同一字元範圍）的多個候選合成一個 draft，類別取聯集。
   const refinedById = new Map<string, RefinedBox>();
+  // contracts v0.11 草案（ADR-010 補充 C）：整幀的框都是 refineToInk 的鄰框（框自己會被排除）。第 8 點只看 x 重疊 > 0 的鄰框，
+  // 所以每框只傳 x 重疊的那些（分桶找；結果和傳整幀相同，省掉每框 O(N) 的驗證與掃描）。
+  let neighborsOf: ((r: Rect) => Rect[]) | undefined;
   const refinedOf = (box: TextBox): RefinedBox => {
     let r = refinedById.get(box.id);
     if (!r) {
       if (ink && box.inkStatus === undefined) {
-        const opts = ink.threshold === undefined ? {} : { threshold: ink.threshold };
+        neighborsOf ??= xOverlapIndex(boxes.map((b) => b.rect), frame.width);
+        const neighbors = neighborsOf(box.rect);
+        const opts = ink.threshold === undefined ? { neighbors } : { threshold: ink.threshold, neighbors };
         r = refineToInk(box.rect, ink.luma, frame, opts);
       } else {
         r = { rect: box.rect, status: box.inkStatus };

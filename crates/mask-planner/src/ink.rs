@@ -10,6 +10,13 @@
 //!    把那一邊**釘在視窗的邊界**、不再檢查，其他邊照常推到一輪沒有變化（contracts v0.10、ADR-010 補充 B）。
 //!    有任何一邊被釘住 → `InkUnresolved`，rect 是收斂後的矩形（⊆ 視窗）；沒有 → `Ok`，rect 是包含整數框、
 //!    四邊外側各有連續 G 條背景的最小矩形。兩種情況的結果都與檢查順序無關。
+//! 7. **被釘住的上下邊往內收**（contracts v0.11 草案、ADR-010 補充 C；只在 `neighbors` 是 `Some` 時，與 TS `ink.ts` 檔頭第 8 點相同）：
+//!    第 6 點得到 R1。R1 的上邊（下邊）被釘住、有同欄鄰框（x 重疊 xo > 0 且 xo ≥ 0.5·min(兩寬)、中心 y = y + h/2 嚴格在上方（下方），
+//!    取中心最近；同樣近時上方取下緣最小、下方取上緣最大），而且從 ⌊鄰框中心⌋ 往 ⌊自己中心⌋ 掃（以 R1 的 x 範圍）找得到第一段
+//!    連續背景列 [s, e) 時：上邊 T* = max(R1.y0, min(⌊(s+e)/2⌋, ⌊鄰框下緣⌋, Y0 − C))；下邊 B* = min(R1.y1, max(⌈(s+e)/2⌉, ⌈鄰框上緣⌉, Y1 + C))。
+//!    C = [`valley_clip_margin_px`]`(h)` = max(6, ⌈2h/5⌉)（分析影格像素）。結果 = [R1.x0, R1.x1) × [T*, B*)：不重新收斂，左右與 status 同 R1。
+//!    不變量：R1 ⊇ 整數框（debug_assert）；結果 ⊆ R1、⊇ R1 ∩（整數框 ± C 的列）。OCR 框上下被裁 ≤ C 時自己的墨水不會比 R1 多露。
+//!    行為以整個 `neighbors` 集合定義（傳整幀或只傳 x 重疊 > 0 的子集合結果相同，[`crate::plan_masks_with_ink`] 用後者）。
 
 use std::fmt;
 
@@ -20,14 +27,16 @@ use crate::SNAP_EPSILON;
 /// 背景門檻預設值（灰階差 0–255）。**暫定**，由 AI 科學家以像素外露指標校準（ADR-010 §5）。
 pub const INK_THRESHOLD_DEFAULT: u8 = 24;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub struct InkOptions {
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct InkOptions<'a> {
     /// |luma − bg| ≤ threshold 為背景；0–254。
     pub threshold: Option<u8>,
     /// 擴張上限（px，≥ 1）。預設 max(1, ceil(rect.h))。
     pub max_expand_px: Option<u32>,
     /// 停止縫隙（px，≥ 1）。預設 [`default_min_gap_px`]`(ceil(rect.h))`。
     pub min_gap_px: Option<u32>,
+    /// 同一幀的其他 OCR 框（分析影格座標，框自己會被排除）。`Some` 時被釘住的上下邊改停在行間谷底（檔頭第 7 點）；`None` 和 v0.10 相同。
+    pub neighbors: Option<&'a [Rect]>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -121,6 +130,95 @@ fn resolve_px(v: Option<u32>, default: i64) -> Result<i64, InkError> {
     }
 }
 
+fn floor_s(v: f64) -> i64 {
+    int(snap(v).floor())
+}
+fn ceil_s(v: f64) -> i64 {
+    int(snap(v).ceil())
+}
+
+/// 第 7 點的裁切容忍 C（px）= max(6, ⌈2h/5⌉)，h = OCR 框高（分析影格像素；與 TS `valleyClipMarginPx` 相同的算式，先 snap 再 ceil）。
+pub fn valley_clip_margin_px(h: f64) -> i64 {
+    ceil_s((2.0 * h) / 5.0).max(6)
+}
+
+/// 同欄、中心在上方（`up`）或下方最近的鄰框；中心同樣近時取保守的（上方：下緣最小；下方：上緣最大）。
+fn nearest_column_neighbor<'n>(rect: &Rect, ns: &'n [Rect], up: bool) -> Option<&'n Rect> {
+    let cy = rect.y + rect.h / 2.0;
+    let mut best: Option<&Rect> = None;
+    let mut best_c = 0.0f64;
+    for q in ns {
+        let xo = (rect.x + rect.w).min(q.x + q.w) - rect.x.max(q.x);
+        // 座標都已驗證為有限值，所以下面的比較和 TS 的 !(xo > 0 && …)、!(qy < cy) 相同
+        if xo <= 0.0 || xo < 0.5 * rect.w.min(q.w) {
+            continue;
+        }
+        let qy = q.y + q.h / 2.0;
+        let on_side = if up { qy < cy } else { qy > cy };
+        if !on_side {
+            continue;
+        }
+        let closer = match best {
+            None => true,
+            Some(_) => {
+                if up {
+                    qy > best_c
+                } else {
+                    qy < best_c
+                }
+            }
+        };
+        #[allow(clippy::float_cmp)]
+        let tie_safer = match best {
+            Some(b) if qy == best_c => {
+                if up {
+                    q.y + q.h < b.y + b.h
+                } else {
+                    q.y > b.y
+                }
+            }
+            _ => false,
+        };
+        if closer || tie_safer {
+            best = Some(q);
+            best_c = qy;
+        }
+    }
+    best
+}
+
+/// 第一段連續背景列 [s, e)：上邊（`up`）從 `lo` 往下掃到 `hi`，下邊從 `hi` 往上掃到 `lo`；以 [x0, x1) 判斷。沒有 → None。
+fn first_background_run(ink: &Ink<'_>, lo: i64, hi: i64, x0: i64, x1: i64, up: bool) -> Option<(i64, i64)> {
+    let bg = |y: i64| !ink.row(y, x0, x1);
+    if up {
+        let mut y = lo;
+        while y <= hi && !bg(y) {
+            y += 1;
+        }
+        if y > hi {
+            return None;
+        }
+        let s = y;
+        while y <= hi && bg(y) {
+            y += 1;
+        }
+        Some((s, y))
+    } else {
+        let mut y = hi;
+        while y >= lo && !bg(y) {
+            y -= 1;
+        }
+        if y < lo {
+            return None;
+        }
+        let e = y + 1;
+        while y >= lo && bg(y) {
+            y -= 1;
+        }
+        Some((y + 1, e))
+    }
+}
+
 fn outward_int(r: &Rect) -> IBox {
     IBox {
         x0: int(snap(r.x).floor()),
@@ -203,10 +301,15 @@ fn nearest_ink(has_ink: impl Fn(i64) -> bool, from: i64, step: i64, g: i64, limi
 }
 
 /// 校正 OCR 框到墨水邊界（與 TS `refineToInk` 相同）。
-pub fn refine_to_ink(rect: &Rect, luma: &[u8], frame: FrameSize, opts: InkOptions) -> Result<InkResult, InkError> {
+pub fn refine_to_ink(rect: &Rect, luma: &[u8], frame: FrameSize, opts: InkOptions<'_>) -> Result<InkResult, InkError> {
     validate_luma(luma, frame)?;
     if !rect.is_valid() {
         return Err(InkError::InvalidRect);
+    }
+    if let Some(ns) = opts.neighbors
+        && ns.iter().any(|q| !q.is_valid())
+    {
+        return Err(InkError::InvalidOptions);
     }
     let threshold = resolve_threshold(opts.threshold)?;
     let line_h = default_max_expand_px(rect);
@@ -214,7 +317,8 @@ pub fn refine_to_ink(rect: &Rect, luma: &[u8], frame: FrameSize, opts: InkOption
     let g = resolve_px(opts.min_gap_px, default_min_gap_px(line_h))?;
 
     let raw = outward_int(rect);
-    let mut b = clamp_box(raw, frame);
+    let b0 = clamp_box(raw, frame);
+    let mut b = b0;
     if b.x1 <= b.x0 || b.y1 <= b.y0 {
         return Ok(InkResult { rect: *rect, status: InkStatus::Ok });
     }
@@ -277,7 +381,30 @@ pub fn refine_to_ink(rect: &Rect, luma: &[u8], frame: FrameSize, opts: InkOption
         }
     }
     let status = if pin_l || pin_r || pin_t || pin_b { InkStatus::InkUnresolved } else { InkStatus::Ok };
-    Ok(InkResult { rect: b.to_rect(), status })
+    debug_assert!(b.x0 <= b0.x0 && b.y0 <= b0.y0 && b.x1 >= b0.x1 && b.y1 >= b0.y1, "R1 ⊇ integer box");
+    let Some(ns) = opts.neighbors else { return Ok(InkResult { rect: b.to_rect(), status }) };
+    if !(pin_t || pin_b) {
+        return Ok(InkResult { rect: b.to_rect(), status });
+    }
+    // 第 7 點：被釘住的上下邊往內收（不重新收斂；左右沿用 R1），但不收進「整數框 ± C」
+    let cy = floor_s(rect.y + rect.h / 2.0);
+    let c = valley_clip_margin_px(rect.h);
+    let (mut top, mut bottom) = (b.y0, b.y1);
+    if pin_t
+        && let Some(n) = nearest_column_neighbor(rect, ns, true)
+        && let Some((s, e)) =
+            first_background_run(&ink, win.y0.max(floor_s(n.y + n.h / 2.0)), (height - 1).min(cy), b.x0, b.x1, true)
+    {
+        top = b.y0.max((s + e).div_euclid(2).min(floor_s(n.y + n.h)).min(b0.y0 - c));
+    }
+    if pin_b
+        && let Some(n) = nearest_column_neighbor(rect, ns, false)
+        && let Some((s, e)) =
+            first_background_run(&ink, cy.max(0), (win.y1 - 1).min(floor_s(n.y + n.h / 2.0)), b.x0, b.x1, false)
+    {
+        bottom = b.y1.min((s + e + 1).div_euclid(2).max(ceil_s(n.y)).max(b0.y1 + c));
+    }
+    Ok(InkResult { rect: IBox { x0: b.x0, y0: top, x1: b.x1, y1: bottom }.to_rect(), status })
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

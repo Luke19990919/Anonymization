@@ -25,6 +25,21 @@ import { SNAP_EPSILON } from './constants.js';
  * 7. 只往外擴，不往內縮，結果一定 ⊆ W。有任何一邊被釘住 → status INK_UNRESOLVED，rect 是收斂後的整數矩形：
  *    被釘住的邊外擴 L（和 v0.8 的 W 相同），沒被釘住的邊外側有連續 G 條背景（範圍是另一軸的整個 rect，
  *    包含被釘住的那段）。v0.8 在這種情況回傳整個 W（四邊都外擴 L）。
+ * 8. **被釘住的上下邊往內收**（contracts v0.11 草案、ADR-010 補充 C 草案；只在有傳 `neighbors` 時）：
+ *    第 6–7 點收斂得到 R1 = R_min(W)。R1 的上邊（或下邊）被釘住時，若下列條件都成立就往內收，否則那一邊照 v0.10：
+ *    - 同欄鄰框：neighbors 中 x 重疊 xo > 0 而且 xo ≥ 0.5 × min(自己寬, 鄰框寬)、中心 y 嚴格在自己中心 y 之上（之下）的框，
+ *      取中心最近的；同樣近時取保守的（上方取下緣最小、下方取上緣最大）。中心 y = y + h/2（f64），框自己和同高的框不算。
+ *    - 第一段背景：從 ⌊鄰框中心⌋ 往 ⌊自己中心⌋ 逐列掃（上邊：列 max(W.y0, ⌊鄰框中心⌋) 往下到 min(H − 1, ⌊自己中心⌋)；
+ *      下邊：列 min(W.y1 − 1, ⌊鄰框中心⌋) 往上到 max(0, ⌊自己中心⌋)），以 R1 的 x 範圍、第 4 點的 bg 與門檻判斷，
+ *      遇到的第一段連續背景列 [s, e)。掃不到 → 那一邊照 v0.10（不能確定是行間就不收）。
+ *    - 新邊界（三者取保守，再夾回 W）：上邊 T* = max(W.y0, min(⌊(s + e)/2⌋, ⌊鄰框下緣⌋, Y0 − C))；
+ *      下邊 B* = min(W.y1, max(⌈(s + e)/2⌉, ⌈鄰框上緣⌉, Y1 + C))。C = 裁切容忍 valleyClipMarginPx(h) = max(6, ⌈2h/5⌉)（h = 框高）。
+ *    - 結果 = [R1.x0, R1.x1) × [T*, B*)：**不重新收斂**，左右邊與 status 都和 v0.10 相同（左右被裁的保護照舊）。
+ *    - 性質：R1 ⊇ 整數框（v0.10 的不變量，Rust 照樣斷言）；結果 ⊆ R1，⊇ R1 ∩（整數框 ± C 的列），所以也 ⊇ 整數框；結果唯一、和鄰框順序無關。
+ *      OCR 框上下被裁 ≤ C 時，自己的墨水都在 [Y0 − C, Y1 + C)，所以 v0.10 蓋到的自己的墨水一個像素都不會露
+ *      （ADR-010 補充 C 的硬性不變式；只靠 C，谷底與鄰框兩項只會讓結果變大）；被裁 > C 是已知限制。
+ *    - 相鄰候選之間沒有縫：A 在 B 上方、B 的上邊往內收時，T*_B ≤ ⌊A 下緣⌋；A 的遮罩下緣 ≥ ⌈A 下緣⌉（A 的下邊沒收時靠 R1 ⊇ 整數框，
+ *      有收時 B*_A ≥ ⌈B 上緣⌉ > T*_B）。B 選到更近的 E 時一樣（向量 seam_*）。
  */
 
 /** 背景門檻預設值（灰階差，0–255）。**暫定**，由 AI 科學家以像素外露指標校準（ADR-010 §5）。 */
@@ -39,6 +54,11 @@ export type InkOptions = {
   maxExpandPx?: number;
   /** 停止縫隙（px，正整數）：連續這麼多條背景才算找到背景。預設 defaultMinGapPx(ceil(rect.h))。 */
   minGapPx?: number;
+  /**
+   * 同一幀的其他 OCR 框（分析影格座標；可以直接傳整幀的框，框自己會被排除）。有傳時，被釘住的上下邊改停在行間谷底（檔頭第 8 點）。
+   * 沒傳 → 和 contracts v0.10 完全相同。
+   */
+  neighbors?: readonly Rect[];
 };
 
 export type InkResult = { rect: Rect; status: InkStatus };
@@ -57,6 +77,9 @@ function snap(v: number): number {
   const r = Math.round(v);
   return Math.abs(v - r) <= SNAP_EPSILON ? r : v;
 }
+
+const floorS = (v: number): number => Math.floor(snap(v));
+const ceilS = (v: number): number => Math.ceil(snap(v));
 
 type IBox = { x0: number; y0: number; x1: number; y1: number };
 
@@ -167,6 +190,123 @@ function nearestInk(hasInk: (line: number) => boolean, from: number, step: 1 | -
   return 0;
 }
 
+type Pins = { l: boolean; r: boolean; t: boolean; b: boolean };
+
+/** 第 6 點的逐邊推進（v0.10 逐邊釘住），就地修改 b；回傳被釘住的邊。 */
+function converge(isInk: InkTest, b: IBox, win: IBox, G: number, W: number, H: number): Pins {
+  const col = (x: number): boolean => colHasInk(isInk, x, b.y0, b.y1);
+  const row = (y: number): boolean => rowHasInk(isInk, y, b.x0, b.x1);
+  // ADR-010 補充 B：推過視窗的那一邊釘在視窗的邊界、不再檢查；其他邊照常收斂
+  const pin: Pins = { l: false, r: false, t: false, b: false };
+  let changed = true;
+  while (changed) {
+    changed = false;
+    if (!pin.l) {
+      const k = nearestInk(col, b.x0 - 1, -1, G, W);
+      if (k) {
+        if (b.x0 - k < win.x0) {
+          b.x0 = win.x0;
+          pin.l = true;
+        } else b.x0 -= k;
+        changed = true;
+      }
+    }
+    if (!pin.r) {
+      const k = nearestInk(col, b.x1, 1, G, W);
+      if (k) {
+        if (b.x1 + k > win.x1) {
+          b.x1 = win.x1;
+          pin.r = true;
+        } else b.x1 += k;
+        changed = true;
+      }
+    }
+    if (!pin.t) {
+      const k = nearestInk(row, b.y0 - 1, -1, G, H);
+      if (k) {
+        if (b.y0 - k < win.y0) {
+          b.y0 = win.y0;
+          pin.t = true;
+        } else b.y0 -= k;
+        changed = true;
+      }
+    }
+    if (!pin.b) {
+      const k = nearestInk(row, b.y1, 1, G, H);
+      if (k) {
+        if (b.y1 + k > win.y1) {
+          b.y1 = win.y1;
+          pin.b = true;
+        } else b.y1 += k;
+        changed = true;
+      }
+    }
+  }
+  return pin;
+}
+
+function checkNeighbors(ns: readonly Rect[]): void {
+  if (!Array.isArray(ns)) throw new InkError('INVALID_OPTIONS', 'neighbors must be an array of rects');
+  for (const q of ns) {
+    const ok =
+      q !== null && typeof q === 'object' &&
+      Number.isFinite(q.x) && Number.isFinite(q.y) && Number.isFinite(q.w) && Number.isFinite(q.h) && q.w >= 0 && q.h >= 0;
+    if (!ok) throw new InkError('INVALID_OPTIONS', `invalid neighbor rect: ${JSON.stringify(q)}`);
+  }
+}
+
+/**
+ * 第 8 點：同一欄、中心在上方（dir = -1）或下方（dir = 1）最近的鄰框；沒有 → null。
+ * 中心同樣近的不只一個 → 取保守的：上方取下緣最小的、下方取上緣最大的（夾限放掉的列最少）。
+ */
+function nearestColumnNeighbor(rect: Rect, ns: readonly Rect[], dir: -1 | 1): Rect | null {
+  const cy = rect.y + rect.h / 2;
+  let best: Rect | null = null;
+  let bestC = 0;
+  for (const q of ns) {
+    const xo = Math.min(rect.x + rect.w, q.x + q.w) - Math.max(rect.x, q.x);
+    if (!(xo > 0 && xo >= 0.5 * Math.min(rect.w, q.w))) continue;
+    const qy = q.y + q.h / 2;
+    if (dir < 0 ? !(qy < cy) : !(qy > cy)) continue;
+    const closer = best === null || (dir < 0 ? qy > bestC : qy < bestC);
+    const tieSafer = best !== null && qy === bestC && (dir < 0 ? q.y + q.h < best.y + best.h : q.y > best.y);
+    if (closer || tieSafer) {
+      best = q;
+      bestC = qy;
+    }
+  }
+  return best;
+}
+
+/**
+ * 第 8 點：從鄰框那一側往自己中心掃（上邊：y = lo 往下；下邊：y = hi 往上），第一段連續背景列 [s, e)（以 [x0, x1) 判斷）。沒有 → null。
+ */
+function firstBackgroundRun(isInk: InkTest, lo: number, hi: number, x0: number, x1: number, dir: -1 | 1): [number, number] | null {
+  const bgRow = (y: number): boolean => !rowHasInk(isInk, y, x0, x1);
+  if (dir < 0) {
+    let y = lo;
+    while (y <= hi && !bgRow(y)) y++;
+    if (y > hi) return null;
+    const s = y;
+    while (y <= hi && bgRow(y)) y++;
+    return [s, y];
+  }
+  let y = hi;
+  while (y >= lo && !bgRow(y)) y--;
+  if (y < lo) return null;
+  const e = y + 1;
+  while (y >= lo && bgRow(y)) y--;
+  return [y + 1, e];
+}
+
+/**
+ * 第 8 點的裁切容忍 C（px）= max(6, ⌈2h/5⌉)，h = OCR 框高（ADR-010 補充 C，PM 2026-12-17：真實 det 框上下裁切最大 0.18h，0.4h 留約 2.2 倍）。
+ * 寫成 2h/5：h 是整數時 2h 精確、除以 5 只捨入一次，整除時結果精確（0.4 不是精確的二進位小數；實測 h ≤ 400 兩種寫法相同，但規格不依賴這點）。先 snap 再 ceil。Rust 照同一個式子。
+ */
+export function valleyClipMarginPx(h: number): number {
+  return Math.max(6, ceilS((2 * h) / 5));
+}
+
 /** 校正 OCR 框到墨水邊界。見檔頭規格。 */
 export function refineToInk(rect: Rect, luma: Uint8Array, frame: FrameSize, opts: InkOptions = {}): InkResult {
   validateLuma(luma, frame);
@@ -174,69 +314,40 @@ export function refineToInk(rect: Rect, luma: Uint8Array, frame: FrameSize, opts
   const threshold = resolveThreshold(opts.threshold);
   const L = resolveLimit(rect, opts.maxExpandPx);
   const G = resolveGap(opts.minGapPx, defaultMaxExpandPx(rect));
+  if (opts.neighbors !== undefined) checkNeighbors(opts.neighbors);
 
   const raw = outwardInt(rect);
-  const b = clampBox(raw, frame);
-  if (b.x1 <= b.x0 || b.y1 <= b.y0) return { rect, status: 'OK' };
+  const b0 = clampBox(raw, frame);
+  if (b0.x1 <= b0.x0 || b0.y1 <= b0.y0) return { rect, status: 'OK' };
   const win = clampBox({ x0: raw.x0 - L, y0: raw.y0 - L, x1: raw.x1 + L, y1: raw.y1 + L }, frame);
 
-  const bg = estimateBackground(luma, frame.width, b, win);
+  const bg = estimateBackground(luma, frame.width, b0, win);
   const isInk = inkTester(luma, frame.width, bg, threshold);
-
   const W = frame.width;
   const H = frame.height;
-  const col = (x: number): boolean => colHasInk(isInk, x, b.y0, b.y1);
-  const row = (y: number): boolean => rowHasInk(isInk, y, b.x0, b.x1);
-  // ADR-010 補充 B：推過 W 的那一邊釘在 W 的邊界、不再檢查；其他邊照常收斂
-  let pinL = false;
-  let pinR = false;
-  let pinT = false;
-  let pinB = false;
-  let changed = true;
-  while (changed) {
-    changed = false;
-    if (!pinL) {
-      const k = nearestInk(col, b.x0 - 1, -1, G, W);
-      if (k) {
-        if (b.x0 - k < win.x0) {
-          b.x0 = win.x0;
-          pinL = true;
-        } else b.x0 -= k;
-        changed = true;
-      }
-    }
-    if (!pinR) {
-      const k = nearestInk(col, b.x1, 1, G, W);
-      if (k) {
-        if (b.x1 + k > win.x1) {
-          b.x1 = win.x1;
-          pinR = true;
-        } else b.x1 += k;
-        changed = true;
-      }
-    }
-    if (!pinT) {
-      const k = nearestInk(row, b.y0 - 1, -1, G, H);
-      if (k) {
-        if (b.y0 - k < win.y0) {
-          b.y0 = win.y0;
-          pinT = true;
-        } else b.y0 -= k;
-        changed = true;
-      }
-    }
-    if (!pinB) {
-      const k = nearestInk(row, b.y1, 1, G, H);
-      if (k) {
-        if (b.y1 + k > win.y1) {
-          b.y1 = win.y1;
-          pinB = true;
-        } else b.y1 += k;
-        changed = true;
-      }
-    }
+
+  const b = { ...b0 };
+  const pin = converge(isInk, b, win, G, W, H);
+  const status = (p: Pins): InkStatus => (p.l || p.r || p.t || p.b ? 'INK_UNRESOLVED' : 'OK');
+  const ns = opts.neighbors;
+  if (!ns || !(pin.t || pin.b)) return { rect: toRect(b), status: status(pin) };
+
+  // 第 8 點：被釘住的上下邊往內收（不重新收斂；左右邊沿用 R1），但不收進「整數框 ± C」
+  const cy = floorS(rect.y + rect.h / 2);
+  const C = valleyClipMarginPx(rect.h);
+  let top = b.y0;
+  let bottom = b.y1;
+  if (pin.t) {
+    const n = nearestColumnNeighbor(rect, ns, -1);
+    const run = n === null ? null : firstBackgroundRun(isInk, Math.max(win.y0, floorS(n.y + n.h / 2)), Math.min(H - 1, cy), b.x0, b.x1, -1);
+    if (n !== null && run) top = Math.max(b.y0, Math.min(Math.floor((run[0] + run[1]) / 2), floorS(n.y + n.h), b0.y0 - C));
   }
-  return { rect: toRect(b), status: pinL || pinR || pinT || pinB ? 'INK_UNRESOLVED' : 'OK' };
+  if (pin.b) {
+    const n = nearestColumnNeighbor(rect, ns, 1);
+    const run = n === null ? null : firstBackgroundRun(isInk, Math.max(0, cy), Math.min(win.y1 - 1, floorS(n.y + n.h / 2)), b.x0, b.x1, 1);
+    if (n !== null && run) bottom = Math.min(b.y1, Math.max(Math.ceil((run[0] + run[1]) / 2), ceilS(n.y), b0.y1 + C));
+  }
+  return { rect: toRect({ x0: b.x0, y0: top, x1: b.x1, y1: bottom }), status: status(pin) };
 }
 
 export type SpanCutSide = 'start' | 'end';
