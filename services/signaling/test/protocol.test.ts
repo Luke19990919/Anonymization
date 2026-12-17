@@ -4,21 +4,37 @@ import {
   RateLimiter,
   isOriginAllowed,
   isValidRoomId,
+  parseJoinCredentials,
   validateClientMessage,
 } from '../src/protocol';
 
 const j = (o: unknown) => JSON.stringify(o);
 
 describe('validateClientMessage', () => {
-  it('accepts join only with matching role', () => {
-    expect(validateClientMessage(j({ type: 'join', role: 'sender' }), 'sender')).toEqual({
-      ok: true,
-      msg: { type: 'join', role: 'sender' },
-    });
-    expect(validateClientMessage(j({ type: 'join', role: 'viewer' }), 'sender')).toMatchObject({
-      ok: false,
-      error: 'role_mismatch',
-    });
+  it('accepts join only with matching role; the validated join never carries credentials (host-session v2 §2.5)', () => {
+    const rh = 'a'.repeat(64), hostKey = 'c'.repeat(32);
+    expect(validateClientMessage(j({ type: 'join', role: 'sender', resumeHash: rh, resumeSecret: 'b'.repeat(32) }), 'sender')).toEqual({ ok: true, msg: { type: 'join', role: 'sender' } });
+    expect(validateClientMessage(j({ type: 'join', role: 'viewer', hostKey }), 'viewer')).toEqual({ ok: true, msg: { type: 'join', role: 'viewer' } });
+    expect(validateClientMessage(j({ type: 'join', role: 'viewer', hostKey }), 'sender')).toMatchObject({ ok: false, error: 'role_mismatch' });
+  });
+
+  it('parseJoinCredentials: well-formed credentials only', () => {
+    const rh = 'a'.repeat(64), secret = 'b'.repeat(32), hostKey = 'c'.repeat(32);
+    expect(parseJoinCredentials(j({ type: 'join', role: 'sender', resumeHash: rh }), 'sender')).toEqual({ role: 'sender', resumeHash: rh });
+    expect(parseJoinCredentials(j({ type: 'join', role: 'sender', resumeHash: rh, resumeSecret: secret, extra: 1 }), 'sender')).toEqual({ role: 'sender', resumeHash: rh, resumeSecret: secret });
+    expect(parseJoinCredentials(j({ type: 'join', role: 'viewer', hostKey }), 'viewer')).toEqual({ role: 'viewer', hostKey });
+    for (const [bad, role] of [
+      [{ type: 'join', role: 'sender' }, 'sender'],
+      [{ type: 'join', role: 'sender', resumeHash: rh.toUpperCase() }, 'sender'],
+      [{ type: 'join', role: 'sender', resumeHash: rh, resumeSecret: 'xyz' }, 'sender'],
+      [{ type: 'join', role: 'sender', resumeHash: rh, resumeSecret: null }, 'sender'],
+      [{ type: 'join', role: 'viewer' }, 'viewer'],
+      [{ type: 'join', role: 'viewer', hostKey: 'c'.repeat(31) }, 'viewer'],
+      [{ type: 'join', role: 'viewer', hostKey: 123 }, 'viewer'],
+      [{ type: 'join', role: 'viewer', hostKey }, 'sender'],
+      [{ type: 'offer', role: 'viewer', hostKey }, 'viewer'],
+    ] as const) expect(parseJoinCredentials(j(bad), role), JSON.stringify(bad)).toBeNull();
+    expect(parseJoinCredentials('{x', 'viewer')).toBeNull();
   });
 
   it('restricts offer to sender and answer to viewer', () => {

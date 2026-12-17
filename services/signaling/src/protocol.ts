@@ -4,7 +4,13 @@
 export type Role = 'sender' | 'viewer';
 export type TerminateReason = 'privacy_failure' | 'user_stop' | 'performance_insufficient';
 
+/** join 的白名單形狀：validateClientMessage 的結果、轉送給對方的都是這個，憑證永遠不在裡面（host-session-contract v2 §2.5）。 */
 export type JoinMsg = { type: 'join'; role: Role };
+/**
+ * 第一則 join 帶的憑證（§2.5），由 {@link parseJoinCredentials} 另外取出：viewer 帶 hostKey（32 hex）；sender 帶 resumeHash（64 hex），
+ * 重連時再帶 resumeSecret（32 hex）。DO 只拿來比對（只存雜湊），不轉送、不記錄。
+ */
+export type JoinCredentials = { role: 'viewer'; hostKey: string } | { role: 'sender'; resumeHash: string; resumeSecret?: string };
 export type OfferMsg = { type: 'offer'; sdp: string };
 export type AnswerMsg = { type: 'answer'; sdp: string };
 export type IceMsg = { type: 'ice'; candidate: IceCandidate | null };
@@ -28,11 +34,13 @@ export const MAX_MESSAGE_BYTES = 32 * 1024;
 export const MAX_SDP_CHARS = 30 * 1024;
 export const MAX_CANDIDATE_CHARS = 1024;
 
-/** 角色已被占用時的 WebSocket 關閉碼（瀏覽器拿不到 HTTP 狀態碼，所以改用關閉碼告知）。 */
+/** 角色已被占用時的 WebSocket 關閉碼（瀏覽器拿不到 HTTP 狀態碼，所以改用關閉碼告知）。v2：joined 時沒帶或帶錯 resumeSecret 的第二個 sender。 */
 export const CLOSE_ROLE_TAKEN = 4409;
 
-/** 128-bit 房間 ID：32 個小寫十六進位字元。 */
+/** 128-bit 房間 ID（= sessionId）：32 個小寫十六進位字元。 */
 export const ROOM_ID_RE = /^[0-9a-f]{32}$/;
+const HEX32 = /^[0-9a-f]{32}$/;
+const HEX64 = /^[0-9a-f]{64}$/;
 
 /** 各角色可送出的訊息型別。peer-left 只由伺服器產生。 */
 const ALLOWED_BY_ROLE: Record<Role, ReadonlySet<ClientMsg['type']>> = {
@@ -154,6 +162,28 @@ export function validateClientMessage(raw: string | ArrayBuffer, role: Role): Va
     default:
       return { ok: false, error: 'type_not_allowed' };
   }
+}
+
+/**
+ * 第一則 join 的憑證（§2.5）。只在 validateClientMessage 通過、type 是 join 之後呼叫。格式錯 → null（DO 以 1008 斷線）；
+ * 格式對但比對失敗由 DO 依狀態回 4403／4409／4410。
+ */
+export function parseJoinCredentials(raw: string, role: Role): JoinCredentials | null {
+  let data: unknown;
+  try {
+    data = JSON.parse(raw);
+  } catch {
+    return null;
+  }
+  if (!isPlainObject(data) || data.type !== 'join' || data.role !== role) return null;
+  if (role === 'viewer') {
+    const { hostKey } = data;
+    return typeof hostKey === 'string' && HEX32.test(hostKey) ? { role, hostKey } : null;
+  }
+  const { resumeHash, resumeSecret } = data;
+  if (typeof resumeHash !== 'string' || !HEX64.test(resumeHash)) return null;
+  if (resumeSecret === undefined) return { role, resumeHash };
+  return typeof resumeSecret === 'string' && HEX32.test(resumeSecret) ? { role, resumeHash, resumeSecret } : null;
 }
 
 /** 簡單固定視窗速率限制。 */
