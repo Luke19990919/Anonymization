@@ -882,6 +882,7 @@ export const NO_LABEL_RULES: {
   /** v8.2.2 候選：頂端 3% 帶的通知卡片（'icon'：要有緊貼的圖示；'any'：不要求）。false＝不收（v8.2.1）。 */
   Nit: false | 'icon' | 'any';
   Ncx: boolean;
+  Ncx2: boolean;
   Cp: boolean;
   Ce: boolean;
   Dl: boolean;
@@ -1065,6 +1066,10 @@ export const NO_LABEL_RULES: {
   // v8.2.2 Ncx（PM 12-18 範圍 1、2，只加遮，都在 Ni 後處理裡）：疊放續接的種子也從 Nh／Nu 卡片和後處理加遮的框裡找，標頭列緊貼的圖示當 skip；
   // 內文列因為 > 2 框而中斷時，遠在右邊、而且是另一張卡片標頭或圖示的框不算（並排的網頁 toast 和通知疊）。
   Ncx: true,
+  // v8.2.2 Ncx2（QA 12-18 第 10 頁 topstack）：通知疊沒有圖示時，toast 內文那一列只有 2 框（內文＋那疊的標頭），Ncx 的例外（> 2 框）跑不到。
+  // 2 框的列也套同樣的例外，但遠端標頭下面要緊接一行左緣對齊、不是標頭形狀的內文（真的是另一張卡片）；兩欄表格右欄是標頭形狀的不算。
+  // 只在 Ni 後處理的第三輪，結果和 Ncx 一樣延後套用，所以第一、二輪逐框等於 v8.2.2（v822c）。
+  Ncx2: true,
 };
 /** 舊開關：只控制 C（連字號版本）。 */
 export function setNoLabelIdHyphen(v: boolean): void { NO_LABEL_RULES.C = v; }
