@@ -864,6 +864,16 @@ export const NO_LABEL_RULES: {
   Lg: boolean;
   Lv: boolean;
   Nh: boolean;
+  Sig: boolean;
+  SigCore: boolean;
+  SigBare: boolean;
+  Bc: boolean;
+  Nsp: boolean;
+  Csx: boolean;
+  Dlx: boolean;
+  Ax: boolean;
+  Ln: boolean;
+  Ic: boolean;
   Cp: boolean;
   Ce: boolean;
   Dl: boolean;
@@ -1021,6 +1031,16 @@ export const NO_LABEL_RULES: {
   // 同框「標籤 值」：冒號是時刻（「行動電話 · 09:41」）不當標籤；值明顯不是個資（「手機 128GB 黑色」「電話費 350 元」「與地址距離：12 m」
   //「密碼強度：弱」「你的密碼已於 2026/12/04 變更」）不算標籤的值
   Hv: false,
+  // ===== v8.1.1（PM 12-17；AI 科學家原型 6e23d5bd，核心審查改寫；全部只加遮：只把 keep 改成 mask，整框、不給 span）=====
+  // v8.1 Ns（只有標點的框不能當通知種子）讓 v8e 靠 NOTIF_TEXT 碰巧遮到的 72 個敏感框沒有規則了；下面各項把它們補回來（gate：對 v8e 和 main 4299ae0
+  // 敏感框遮→不遮 = 0，或逐框列出）。
+  // Sig：email 簽名區塊的人名（NAME_SIGNATURE）和區塊裡沒被認出的電話行（SIGNATURE_PHONE）。SigCore＝只用核心接受條件（比較用，預設關）；
+  //   SigBare：獨立分隔線下面只有嚴格人名（最多再一行職稱）。名稱避開 v8.1 以前的 span 旗標 Sg（已由 Sw 取代）。
+  // Bc：麵包屑「集合名 > 人名」的人名（NAME_BREADCRUMB）；拉丁名要有名字訊號（latinFullName）。
+  // Nsp：「(」「+」開頭、一字一框的電話鏈（PHONE_CHAR_CHAIN），鏈只收電話字元；不改 Ns 的通知種子。
+  // Csx：Cs 的「商店」不算「超商店號」「便利商店」「商店代號」。Dlx：Dl 補償接受 OCR 把 $ 讀成 D／S。Ax：「Store credit」「Linked card」左鄰的金額。
+  // Ln：行首 3 字人名＋只有人會發生的事（窄版，NAME_LINE_START）。Ic：角色或證件詞＋個人短編號（ROLE_ID_CODE）。
+  Sig: true, SigCore: false, SigBare: true, Bc: true, Nsp: true, Csx: true, Dlx: true, Ax: true, Ln: true, Ic: true,
 };
 /** 舊開關：只控制 C（連字號版本）。 */
 export function setNoLabelIdHyphen(v: boolean): void { NO_LABEL_RULES.C = v; }
@@ -1244,6 +1264,60 @@ export function sfFold(t: string): string {
   if (!NO_LABEL_RULES.Sf) return t;
   SF_RE.lastIndex = 0;
   return SF_RE.test(t) ? t.replace(SF_RE, (ch) => SF_MAP.get(ch) as string) : t;
+}
+
+/**
+ * v8.1.1 latinFullName 用的常見英文名字和姓氏（一般常用名表，加上台灣常見的英文名；不是資料生成器的名字池）。
+ * 和介面詞同形的名字（Mark、Will、Bill、Max、Page）不收。只用來辨識畫面上的人名樣式，不含任何個人資料。
+ */
+const EN_GIVEN_NAMES = new Set(
+  ('james john robert michael william david richard joseph thomas charles christopher daniel matthew anthony donald steven paul andrew joshua kenneth kevin brian ' +
+    'george timothy ronald edward jason jeffrey ryan jacob gary nicholas eric jonathan stephen larry justin scott brandon benjamin samuel gregory alexander frank ' +
+    'patrick raymond jack dennis jerry tyler aaron jose adam nathan henry douglas zachary peter kyle ethan walter noah jeremy christian keith roger terry gerald ' +
+    'harold sean austin carl arthur lawrence dylan jesse jordan bryan billy joe bruce gabriel logan albert willie alan juan wayne elijah randy roy vincent ralph ' +
+    'eugene russell bobby mason philip louis liam oliver lucas leo owen luke oscar victor tony ken alex sam ben tom tim dan jim mike nick chris steve andy eddie ' +
+    'hugo ivan jake leon marcus martin neil simon toby ian evan colin derek allen jimmy johnny willy howard calvin dean harry jeff ' +
+    'mary patricia jennifer linda elizabeth barbara susan jessica sarah karen lisa nancy betty margaret sandra ashley kimberly emily donna michelle carol amanda ' +
+    'dorothy melissa deborah stephanie rebecca sharon laura cynthia kathleen amy angela shirley anna brenda pamela emma nicole helen samantha katherine christine ' +
+    'debra rachel carolyn janet catherine maria heather diane ruth julie olivia joyce virginia victoria kelly lauren christina joan evelyn judith megan andrea ' +
+    'cheryl hannah jacqueline martha gloria teresa ann sara madison frances kathryn janice jean abigail alice judy sophia grace denise doris marilyn danielle ' +
+    'beverly isabella theresa diana natalie brittany charlotte marie kayla alexis lori chloe clara wendy lucy nina paula iris mia ava ella zoe ruby lily jane ' +
+    'amelia leah stella violet hazel claire eva fiona irene julia kate kathy vivian peggy tina ivy cindy sandy vicky annie penny sherry winnie yvonne sophie ' +
+    'jenny joanna monica sabrina tiffany connie eileen elaine esther gina jasmine lydia nora rita sylvia vera').split(/\s+/),
+);
+const EN_SURNAMES = new Set(
+  ('smith johnson williams jones garcia miller davis rodriguez martinez hernandez lopez gonzalez wilson anderson thomas taylor moore jackson martin thompson ' +
+    'harris sanchez clark ramirez lewis robinson walker allen wright scott torres nguyen flores adams nelson baker rivera campbell mitchell carter roberts gomez ' +
+    'phillips evans turner diaz parker cruz edwards collins reyes stewart morris morales murphy rogers gutierrez ortiz morgan cooper peterson bailey kelly howard ' +
+    'ramos kim cox richardson watson brooks chavez james bennett mendoza ruiz hughes alvarez castillo sanders patel myers ross foster jimenez powell jenkins ' +
+    'perry russell sullivan coleman butler henderson barnes gonzales fisher vasquez simmons romero patterson hamilton graham reynolds griffin wallace moreno ' +
+    'hayes bryant herrera gibson ellis tran medina aguilar stevens murray castro marshall owens harrison fernandez mcdonald washington kennedy wells vargas ' +
+    'tanaka suzuki sato watanabe yamamoto nakamura kobayashi park choi jung kang yoon').split(/\s+/),
+);
+/** 介面常用詞：「名 姓」的任何一個字是這些詞，就不是人名（Access Control、Payment Methods、Gold Plan、Lab Results、Grace Period）。 */
+const LATIN_UI_WORDS = new Set(
+  ('access control method methods payment payments plan plans gold silver bronze platinum premium basic pro plus result results request requests new add edit ' +
+    'view list lists profile profiles account accounts history overview summary report reports order orders status tracking period call calls read unread ' +
+    'alert alerts pay settings setting details detail info information general advanced security privacy notification notifications billing invoice invoices ' +
+    'document documents file files note notes task tasks activity activities message messages inbox sent draft drafts archive trash search help support ' +
+    'feedback home dashboard admin login logout sign signup register single data export import upload download share shared sharing member members group ' +
+    'groups team teams role roles permission permissions user users customer customers client clients contact contacts patient patients employee employees ' +
+    'staff student students lab labs test tests visit visits appointment appointments record records chart charts care corp inc ltd llc company studio store ' +
+    'shop center centre service services product products item items cart checkout shipping delivery address addresses phone email mobile web website app ' +
+    'apps light dark mode theme color colour red blue green yellow orange purple pink black white gray grey brown level tier points rewards gift card cards ' +
+    'credit debit bank transfer transfers transaction transactions balance statement statements subscription subscriptions renewal').split(/\s+/),
+);
+/**
+ * v8.1.1（Bc、SigBare）：英文「名 姓」，2–3 個大寫開頭的字，而且有名字訊號：第一個字是常見英文名字，或最後一個字是 ROMAN_SURNAMES／常見姓氏；
+ * 任何一個字是介面常用詞就不算。核心審查 12-17：只靠「兩個大寫字」會把麵包屑的子頁標題（Access Control、Payment Methods）當成人名整框遮。
+ */
+export function latinFullName(raw: string): boolean {
+  const toks = raw.normalize('NFKC').trim().split(/\s+/).filter(Boolean);
+  if (toks.length < 2 || toks.length > 3 || !toks.every((k) => /^[A-Z][a-zà-öø-ÿ'’-]+$/.test(k))) return false;
+  const low = toks.map((k) => k.toLowerCase());
+  if (low.some((k) => LATIN_UI_WORDS.has(k))) return false;
+  const last = low[low.length - 1] as string;
+  return EN_GIVEN_NAMES.has(low[0] as string) || ROMAN_SURNAMES.has(last) || EN_SURNAMES.has(last);
 }
 
 /** 單獨一個方框是人名（2–4 個中文字且姓氏常見，或「名 姓」英文樣式），或含有遮蔽過的人名（陳○明）。 */

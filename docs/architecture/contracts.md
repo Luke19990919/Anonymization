@@ -234,3 +234,23 @@ type FrameState = 'CAPTURED'|'TRIAGED'|'FULL_ANALYSIS'|'MASK_READY'|'SANITIZED'|
      TS 和 Rust 都要逐題相同，任一邊改了 refineToInk 就會分岔失敗。TS 另外每題對獨立 oracle。
    - 原有的向量檔期望值全部不變。
    - 新的向量和 Rust 的 neighbors 支援要同時進來：Rust 的 serde 會略過不認得的欄位，向量先進來的話 Rust 會用 v0.10 算，測試就會失敗。
+
+### v0.12（2026-12-17，PM 核准；提案者：AI 科學家；正式版與審查：核心工程師）：v8.1.1 規則的新理由代碼
+
+背景：v8.1 的 Ns（只有標點的框不能當通知種子）讓 v8e 靠 NOTIF_TEXT 碰巧遮到的 72 個敏感框沒有規則了（email 簽名的人名、麵包屑裡的人名、表格裡一字一框的電話、交接頁的人名和個人編號、商務頁的金額）。v8.1.1 把它們補回來。
+
+1. **只加遮**：新規則只把原本 keep 的框改成 mask，整框、不給 `span`。已遮的框、它的理由和 span 都不變。`Category` 沒有新增值。
+2. `Candidate.reason` 新增 6 個代碼（`policy/reasons.ts` 的 `REASON_CODES`）：
+
+   | 代碼 | category | 意思 |
+   |---|---|---|
+   | `NAME_SIGNATURE` | personal_info | email 簽名區塊的人名：獨立的分隔線（「--」）或結尾敬語（「Best regards,」「敬祝 商祺」）下一行，再往下有聯絡線索 |
+   | `SIGNATURE_PHONE` | phone | 簽名區塊裡電話規則沒認出的電話行（OCR 雜訊） |
+   | `NAME_BREADCRUMB` | personal_info | 麵包屑「集合名 > 人名」的人名；人名和麵包屑在同一框時整框遮 |
+   | `PHONE_CHAR_CHAIN` | phone | 「(」「+」開頭、一字一框的電話鏈（表格電話欄被 OCR 讀成單一字元） |
+   | `NAME_LINE_START` | personal_info | 行首 3 字人名，後面的敘述是只有人會發生的事（受傷、請假、值班…） |
+   | `ROLE_ID_CODE` | account（倉管、分機是 phone） | 角色或證件詞後面的個人短編號（停車證 P-0342、倉管 #257） |
+
+3. 既有代碼多兩處會遮（代碼不變）：`BALANCE_LABEL_ADJ`（「Store credit」「購物金」左鄰的金額）；`UNKNOWN_AMOUNT_DEFAULT_MASK`（「Linked card」左鄰的金額，以及 Dl 補償接受 OCR 把 $ 讀成 D／S 的「D 510」）。另外 Cs 的「商店」不再算「超商店號」「便利商店」「商店代號」，所以這些頁的金額不會因為被當成購物頁而保留。
+4. **語意模型**：`requiredReasonCodes()` 會自動包含新代碼，規則指紋也跟著改變。所以 v8.1.1 規則只能搭配用 v8.1.1 匯出重新訓練的模型（PM 12-17 裁定，維持 12-16「規則改了必須重訓」）。v8.1 的模型（規則指紋 ba8cd032）在這版規則上會被 `verifyModelBinding` 擋下（RULES_FINGERPRINT_MISMATCH），走 fail-closed（ADR-015）。
+5. Rust 端沒有 policy，不受影響。網頁端只轉送 `reason` 字串，不需要改。

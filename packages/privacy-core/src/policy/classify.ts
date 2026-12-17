@@ -63,7 +63,7 @@ import {
 } from './lexicon.js';
 import * as LEXICON from './lexicon.js';
 import { KEEP_REASONS, REASON_CODES } from './reasons.js';
-import { urlSensitive, standaloneUsername, commonWordNotName, urlOneTimeOnly, fourCharSingleSurname, vinRunValue, vinRunLoose, vinStandalone, memberIdValue, withNormCache, NO_LABEL_RULES, unitShape, UNIT_STRONG_IN, UNIT_LEAD, pickupCodeValue, userToken, logUserAccount, gluedPieces, shortDigitsValue, isLabelOnlyWithH, compact, containsEmbeddedName, containsSecret, detectPattern, detectPatternWide, looksLikeAddress, looksLikeName, sfFold, surnameNameShape, findTerm, PLATE_RE, fuzzyFindTerm, isNumericLike, lower, parseAmount, type AmountParse, type PatternHit, digitFix, foldTermChars } from './text.js';
+import { urlSensitive, standaloneUsername, commonWordNotName, urlOneTimeOnly, fourCharSingleSurname, vinRunValue, vinRunLoose, vinStandalone, memberIdValue, withNormCache, NO_LABEL_RULES, unitShape, UNIT_STRONG_IN, UNIT_LEAD, pickupCodeValue, userToken, logUserAccount, gluedPieces, shortDigitsValue, isLabelOnlyWithH, compact, containsEmbeddedName, containsSecret, detectPattern, detectPatternWide, looksLikeAddress, looksLikeName, sfFold, surnameNameShape, findTerm, PLATE_RE, fuzzyFindTerm, isNumericLike, lower, parseAmount, type AmountParse, type PatternHit, digitFix, foldTermChars, latinFullName } from './text.js';
 
 export type AmountSemantic = 'balance' | 'other_amount' | 'unknown';
 
@@ -1057,6 +1057,242 @@ function above(all: Info[], a: Info, maxGap: number): Info[] {
   return aboveCands(all, a, maxGap)
     .filter((o) => o !== a && vGapBelow(o.r, a.r) >= -4 && vGapBelow(o.r, a.r) <= maxGap && (xOverlap(a.r, o.r) > 0 || Math.abs(o.r.x - a.r.x) <= 40))
     .sort((p, q) => q.r.y - p.r.y);
+}
+
+// ===================== v8.1.1：簽名區塊人名、麵包屑人名、一字一框的電話鏈（PM 12-17；AI 科學家原型 6e23d5bd，核心審查改寫） =====================
+// v8.1 Ns（只有標點的框不能當通知種子）之後，v8e 靠 NOTIF_TEXT 碰巧遮到的人名和電話片段沒有規則了（匯出統計 72 框，main 4299ae0 都有遮）。
+// 這裡的規則全部只加遮：只把 keep 改成 mask，整框、不給 span；已遮的框不動，也不改已遮框的理由。旗標見 text.ts 的 Sig、Bc、Nsp。
+const SIG_SEP_RE = /^(?:-{2,3}|—{1,2}|–{1,2}|- -|_{2,3}|一一)$/;
+const SIG_CLOSE_RE = /^(?:best regards|kind regards|warm regards|warmest regards|regards|best wishes|thanks|thank you|many thanks|thanks again|cheers|sincerely|yours sincerely|sincerely yours|yours truly|br|敬祝\s*(?:商祺|順利|平安|安好)|順頌\s*(?:時祺|商祺)|此致(?:\s*敬禮)?|祝好|祝\s*順利|謝謝|感謝)[\s,，.。!！~]*$/i;
+const SIG_ORG_RE = /(客服|團隊|小組|部門|中心|公司|集團|工作室|事務所|服務|同仁|全體|敬上|謹上|附件|謝謝|感謝|祝好|此致|敬禮|大家|各位|您好)/;
+const SIG_TITLE_ZH = /(經理|專員|主任|工程師|設計師|總監|主管|助理|業務|顧問|協理|副理|襄理|處長|董事|總經理|執行長|秘書|行政|會計|人資|組長|課長|部長|店長|專案|分析師|律師|醫師|講師|教授|研究員|代表|負責人|創辦人|部$)/;
+const SIG_TITLE_EN = /\b(?:manager|engineer|specialist|analyst|designer|director|lead|officer|consultant|coordinator|assistant|executive|president|vp|ceo|cto|cfo|coo|founder|head|representative|associate|intern|developer|architect|administrator|supervisor|accountant|recruiter|advisor|partner|agent|producer|editor|writer|scientist|researcher|technician|owner)\b/i;
+/** 拉丁名不收的字：團隊、部門、介面詞，以及電子報頁尾和郵件程式的字（核心審查：「-- / Unsubscribe / 公司 / 網址 / email」被當成簽名人名）。 */
+const SIG_LATIN_STOP = new Set(['team', 'support', 'service', 'services', 'customer', 'customers', 'sales', 'marketing', 'office', 'department', 'dept', 'inc', 'co', 'ltd', 'llc', 'group', 'company', 'admin', 'billing', 'account', 'accounts', 'help', 'desk', 'center', 'centre', 'staff', 'hr', 'the', 'best', 'regards', 'thanks', 'thank', 'sincerely', 'cheers', 'hello', 'hi', 'dear', 'all', 'everyone', 'home', 'details', 'history', 'edit', 'orders', 'patients', 'dashboard', 'workspace', 'settings', 'profile', 'overview', 'reply', 'send', 'sent', 'draft', 'inbox', 'members', 'contacts', 'users', 'clients', 'notes', 'note', 'address', 'email', 'phone', 'mobile', 'web', 'website',
+  'unsubscribe', 'subscribe', 'newsletter', 'confidential', 'confidentiality', 'disclaimer', 'notice', 'legal', 'privacy', 'policy', 'terms', 'copyright', 'view', 'online', 'browser', 'click', 'here', 'read', 'more', 'from', 'mail', 'iphone', 'ipad', 'android', 'outlook', 'gmail', 'forwarded', 'original', 'message', 'subject', 'date', 'attachment', 'attachments', 'manage', 'preferences', 'follow', 'contact']);
+/**
+ * 時段：「9:00–18:00」「09：00～18：00」「9:00〜18:00」「10:00 to 14:00」「9am–6pm」「9:00 a.m. – 6:00 p.m.」。
+ * 排除條件先拿掉時段才看尾端的時刻，所以上班時間不會被當成通知或清單的時間（PM 12-17）。
+ */
+const SIG_HOURS_RANGE_RE = /\d{1,2}\s*[:：]\s*\d{2}\s*(?:[ap]\.?m\.?\s*)?(?:[-–—~～〜‐‑‒−至到]|to)\s*\d{1,2}\s*[:：]\s*\d{2}(?:\s*[ap]\.?m\.?)?|\d{1,2}\s*[ap]\.?m\.?\s*(?:[-–—~～〜‐‑‒−至到]|to)\s*\d{1,2}\s*[ap]\.?m\.?/gi;
+/** 接受條件 (b) 的「上班時間」行。 */
+const SIG_HOURS_RE = /(?:週|周|星期)[一二三四五六日].{0,3}[至~～\-–—到].{0,3}(?:週|周|星期)?[一二三四五六日]|\bmon\w*\s*[-–—~]\s*fri\w*|服務時間|上班時間|營業時間|辦公時間|office hours|business hours/i;
+/**
+ * 排除條件用：看起來是營業、上班時間的行，裡面的時刻（「週六 10:00」「Office hours · 10:00」「Open daily from 10:00」）不是通知或清單的時間。
+ * 核心審查 12-17：原型只拿掉時段，「|」「·」分隔、單一時刻、逗號後接星期幾的寫法都會讓整個簽名不遮。
+ */
+const SIG_HOURS_HINT_RE = /\b(?:open(?:s|ing)?|close[sd]?|closing|daily|from|until|till|hours?|weekdays?|weekends?)\b|起|開始|開門|打烊|午休|休息|營業|服務|上班|下班|辦公|門市|假日|平日/i;
+const sigHoursLine = (s: string): boolean => SIG_HOURS_RE.test(s) || SIG_HOURS_HINT_RE.test(s);
+const SIG_NOTIF_TIME_RE = /\d+\s*(?:分鐘|小時|天)前|\d+\s*(?:min|mins|minutes|hr|hrs|hours|h|d|days)\s+ago|剛剛|just now|昨天|yesterday/i;
+/** 聊天、動態清單的「名字 · 時間」列。時間單位只認小寫（「Engineer | 3D Design」的 3D 不是時間）。 */
+const SIG_CHAT_ROW_RE = /^.{1,24}?\s*[·•|]\s*(?:\d{1,2}[:：]\d{2}|剛剛|\d+\s*分鐘前|昨天|[Nn]ow\b|\d+\s*(?:m|min|h|d)\b)/;
+const SIG_PHONE_LABEL_RE = /^(?:tel|t|m|p|ph|phone|mobile|mob|cell|office|direct|fax|f|o|電話|手機|行動|行動電話|分機|辦公室|公司電話|專線|傳真)\s*[:：.]?\s*/i;
+const SIG_COMPANY_RE = /(股份有限公司|有限公司|公司|工作室|事務所|集團|企業社|商行|\b(?:inc|co|ltd|llc|corp|corporation|gmbh|group|studio|studios|labs?|company|limited|plc)\b\.?)/i;
+const BC_SEP_RE = /^[>›»\/]$/;
+/** Csx：「商店」前面不是「超」「便利」、後面不是「號」「代號」「編號」。 */
+const CSX_STORE_RE = /(?<!超|便利)商店(?!號|代號|編號)/;
+const BC_UI_RE = /^(?:明細|帳單|編輯|紀錄|記錄|設定|總覽|首頁|詳情|歷史|列表|清單|管理|報表|檔案|資料|概覽|主控台|工作區|新增|刪除|搜尋|訊息|通知|付款|發票|訂購|退貨|評價|收藏|幫助|說明)$/;
+const BC_COLLECTION_RE = /^(?:customers?|clients?|accounts?|orders?|patients?|members?|contacts?|users?|students?|employees?|staff|客戶(?:管理|清單|列表)?|會員(?:列表|管理)?|聯絡人|帳戶|訂單|病患|使用者|用戶|員工|學生)$/i;
+/** BC_COLLECTION_RE 不錨定的版本：頁面上沒有任何框含這些字，就不可能有麵包屑人名（只用來提早結束，結果不變）。 */
+const BC_COLLECTION_ANY_RE = /customers?|clients?|accounts?|orders?|patients?|members?|contacts?|users?|students?|employees?|staff|客戶|會員|聯絡人|帳戶|訂單|病患|使用者|用戶|員工|學生/i;
+/**
+ * Ln：清單或段落行首的完整中文人名（3 字、姓氏開頭、不是常用詞）＋一句敘述（AI 科學家 v4；z5 交接頁「陳宇宗 搬貨時扭傷手腕，已送醫」）。
+ * 核心審查 12-17：姓氏字開頭的 3 字常用詞太多（「高品質，限時特價中」「石墨烯 散熱效果更好」「曾購買 此商品的顧客也買了」「周一起，全台氣溫回升」，
+ * 108 句真實畫面的行首句有 47 句誤遮，清單、編號版型也一樣），逐詞排除追不完。v8.1.1 只收窄版：敘述的前 6 個字內要有只有人會發生的事
+ * （受傷、送醫、請假、遲到、值班…），而且是事件、不是功能名稱（PM 12-17：「值班表」「請假系統」「加班費試算」「出差申請單」不算）。
+ * 完整版（稱呼句「邱雅君，您的會籍…」等）留到 v8.1.2。
+ */
+const LN_RE = /^(?:\d{1,2}[.、)）]\s*)?([\u4e00-\u9fff]{3})(?:\s+|[，,、]\s*)([\u4e00-\u9fff].{3,})$/;
+const LN_HUMAN_EVENT_RE = /^.{0,5}(?:受傷|扭傷|挫傷|跌倒|摔倒|送醫|就醫|住院|確診|發燒|請假|病假|事假|喪假|遲到|早退|曠職|離職|到職|報到|值班|代班|調班|加班|出差|休假|未打卡|忘記打卡)(?!表|單|系統|流程|申請|費|規定|規則|辦法|紀錄|記錄|天數|時數|時間|管理|設定|功能|頁面|查詢|試算|統計|政策|室|處|櫃|人員|人數|名單|專線|日|旅費|津貼|補助)/;
+/** Ln 的名字不能是地點或建築（「高雄站 值班人員…」「林口店 請假…」）：最後一個字是這些字尾就不算人名。 */
+const LN_PLACE_TAIL_RE = /[站區市縣鄉鎮路街巷館店廠室院所處場港局課系校層樓]$/;
+const LN_STOP_RE = /^(?:許多人|許多年|許多事|許多次|高雄市|林口區|方便性|方向盤|萬一要|余額為|王牌級|丁字路|宋體字|黃金價|金額為|於是我|何時能|何不先|武器庫|史上最|曾經是|施工中|關於此|向下滑|白色款|紅色款|藍色款|黃色款|黑色款)$/;
+/** 行首：同列左邊沒有別的框，或只有清單記號（「3.」「•」）。 */
+const LN_MARK_RE = /^(?:\d{1,2}[.、)）]?|[•·\-*‧●○■□]|[(（]\d{1,2}[)）])$/;
+/**
+ * Ic：角色或證件詞＋個人短編號（停車證 P-0342、倉管 #257；AI 科學家 v4，main 4299ae0 的交接頁有遮，不能退步）。
+ * 詞前面是行首、空白、標點或「找、洽、聯絡、打、撥、的、之」（不吃「施工號誌」的「工號」）；編號是字母＋數字、#＋數字、或 3–8 位數字（可有一個 -）。
+ * 核心審查 12-17：詞和編號之間只收「號碼／編號／號」（原型允許任意 ≤ 4 字的 token：「停車證 申請費 500」「門禁卡 型號 EM-125」）；
+ * 編號後面接單位就不是編號（「停車證 2024 年版」「識別證 套 100 入」「停車證 每月 1500 元」）。
+ */
+const IC_RE = /(?<=^|[\s,，。.;；：:、（(「]|找|洽|聯絡|打|撥|的|之)(停車證|識別證|員工證|門禁卡|員編|職編|工號|員工編號|會員編號|證號|倉管|分機)\s*[:：]?\s*(?:(?:號碼|編號|號)\s*[:：]?\s*)?(#\s?\d{2,6}|[A-Za-z]{1,3}-?\d{2,7}|\d{2,4}-?\d{1,5})(?![\d:：/.])(?!\s*(?:元|塊|圓|入|張|個|份|年|月|日|天|次|件|組|台|臺|支|盒|包|款|型|樓|折|%|％|(?:kg|cm|mm|ml|g)\b))/;
+/** 電話鏈裡允許的字（「×」「=」、字母、漢字就停；核心審查 12-17：「( 1 + 2 ) × 3 4」不是電話）。 */
+const NSP_CHAIN_CH_RE = /^[0-9*＊+＋()（）\-.]$/;
+
+const sigNorm = (t: string): string => t.normalize('NFKC').trim();
+function sigLatinName(t: string, strict: boolean): boolean {
+  const toks = t.split(/\s+/).filter(Boolean);
+  if (toks.length < (strict ? 2 : 1) || toks.length > 3) return false;
+  let full = 0;
+  for (const k of toks) {
+    if (/^[A-Z]\.$/.test(k)) { if (strict) return false; continue; }
+    if (!/^[A-Z][a-zà-öø-ÿ'’-]+$/.test(k) || SIG_LATIN_STOP.has(k.toLowerCase()) || SIG_TITLE_EN.test(k)) return false;
+    full++;
+  }
+  return full >= 1;
+}
+function sigHanName(t: string): boolean {
+  const c = t.replace(/\s/g, '');
+  return /^[一-鿿]{2,4}$/.test(c) && (t.match(/\s/g)?.length ?? 0) <= 1 && !SIG_ORG_RE.test(c) && !SIG_TITLE_ZH.test(c);
+}
+/** 簽名區塊的名字行（寬鬆：只有名字、縮寫、逗號倒裝、空格、混英文名、名字＋職稱）。不是名字行回傳 undefined；是的話回傳同框的職稱部分（可能是空字串）。 */
+function sigNameLine(raw: string): string | undefined {
+  const t = sigNorm(raw);
+  if (!t || /[:：@\d]/.test(t) || t.length > 40) return undefined;
+  if (/^[A-Z][a-z'’-]+,\s*[A-Z][a-z'’-]+(?:\s+[A-Z]\.?)?$/.test(t)) return '';
+  const parts = t.split(/\s*[|｜/／·•]\s*|\s+[-–—]\s+/).filter(Boolean);
+  if (parts.length > 2) return undefined;
+  const head = parts[0] as string, rest = parts[1] ?? '';
+  if (sigLatinName(head, false) || sigHanName(head)) return rest;
+  if (/^[一-鿿]{2,4}\s+[A-Z][a-z]+$/.test(head) && sigHanName(head.split(/\s+/)[0] as string)) return rest;
+  const m = head.match(/^([一-鿿]{2,4})\s+(\S.*)$/);
+  if (m && sigHanName(m[1] as string) && (SIG_TITLE_ZH.test(m[2] as string) || SIG_TITLE_EN.test(m[2] as string))) return m[2] as string;
+  return undefined;
+}
+/** 簽名裡的電話行（OCR 雜訊讓電話規則沒認出：「(049)16~2093」）。時刻、上班時間、日期（「2026/12/17」）不算。 */
+function sigPhone(raw: string): boolean {
+  let t = sigNorm(raw);
+  if (SIG_HOURS_RE.test(t) || /\d{1,2}\s*[:：]\s*\d{2}/.test(t) || /^\d{4}\s*[/.\-]\s*\d{1,2}\s*[/.\-]\s*\d{1,2}$/.test(t)) return false;
+  t = t.replace(SIG_PHONE_LABEL_RE, '').replace(/\s*(?:ext\.?|x|分機|#)\s*\d+\s*$/i, '');
+  const digits = (t.match(/\d/g) ?? []).length, chars = t.replace(/\s/g, '').length;
+  return digits >= 7 && digits / Math.max(1, chars) >= 0.5 && /^[\d\s()+\-.~/]+$/.test(t);
+}
+const sigEmail = (t: string): boolean => /[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+/.test(t);
+const sigUrl = (t: string): boolean => /(?:https?:\/\/|www\.)\S+/i.test(t) || /^(?:w(?:eb)?\s*[:：]\s*)?[a-z0-9-]+(?:\.[a-z0-9-]+)*\.(?:com|net|org|io|co|tw|jp|cn|hk|edu|gov|biz|info)(?:\.[a-z]{2})?(?:\/\S*)?$/i.test(sigNorm(t));
+const sigTitle = (t: string): boolean => SIG_TITLE_ZH.test(t) || SIG_TITLE_EN.test(t);
+/** 區塊裡的通知、清單時間：相對時間一定算；營業、上班時間的行不算；其他行拿掉時段以後，尾端單獨的時刻才算。 */
+function sigNotifTime(t: string): boolean {
+  const s = sigNorm(t);
+  if (SIG_NOTIF_TIME_RE.test(s)) return true;
+  if (sigHoursLine(s)) return false;
+  return /(?:^|[\s·•|])\d{1,2}\s*[:：]\s*\d{2}\s*$/.test(s.replace(SIG_HOURS_RANGE_RE, ''));
+}
+/** 名字行附近的「名字 · 時間」列（聊天、動態清單）。營業、上班時間的行不算，時段先拿掉。 */
+function sigChatRow(t: string): boolean {
+  const s = sigNorm(t);
+  return !sigHoursLine(s) && SIG_CHAT_ROW_RE.test(s.replace(SIG_HOURS_RANGE_RE, ''));
+}
+/** 同欄（左緣 ±max(14, 0.7 行高)）緊接的下一行；行距不超過 max(1.2 行高, 12)。 */
+function sigNextLine(all: Info[], a: Info): Info | undefined {
+  const tol = Math.max(14, 0.7 * a.r.h);
+  let best: Info | undefined;
+  for (const o of all) {
+    if (o === a || Math.abs(o.r.x - a.r.x) > tol || o.r.y < a.r.y + 0.5 * a.r.h) continue;
+    const gap = o.r.y - (a.r.y + a.r.h);
+    if (gap < -0.3 * a.r.h || gap > Math.max(1.2 * Math.min(a.r.h, o.r.h), 12)) continue;
+    if (!best || o.r.y < best.r.y) best = o;
+  }
+  return best;
+}
+type SigBlock = { name: Info; lines: Info[] };
+/**
+ * 簽名區塊：錨點（獨立的分隔線「--」，或結尾敬語「Best regards,」「敬祝 商祺」）下一行（中間可以再隔一條分隔線）是名字行，
+ * 再往下最多 4 行要有聯絡線索。接受條件（coreOnly＝只用第一項）：
+ *   核心：強線索（電話、email、網址、公司）≥ 1，而且有職稱，或公司和電話都有；
+ *   (a) 兩種以上的聯絡方式（電話、email、網址）；(b) 職稱＋上班時間；
+ *   SigBare：錨點是分隔線、名字是嚴格人名，下面沒有別的行或只有一行職稱。
+ * 排除：區塊裡有通知或清單的時間（上班時間不算）；名字行上下 6 行內有「名字 · 時間」的列。
+ * 核心審查 12-17：拿掉原型的「同欄 ≥ 3 個區塊就排除」：信件串裡每封回信都有簽名，整串會一起不遮；通訊錄沒有錨點，本來就不會觸發。
+ */
+function signatureBlocks(all: Info[], coreOnly: boolean): SigBlock[] {
+  const out: SigBlock[] = [];
+  for (const a of all) {
+    const at = sigNorm(a.box.text);
+    if (!SIG_SEP_RE.test(at) && !SIG_CLOSE_RE.test(at)) continue;
+    let n = sigNextLine(all, a);
+    if (n && SIG_SEP_RE.test(sigNorm(n.box.text))) n = sigNextLine(all, n);
+    if (!n) continue;
+    const rest = sigNameLine(n.box.text);
+    if (rest === undefined) continue;
+    const lines: Info[] = [];
+    let cur: Info = n;
+    for (let k = 0; k < 4; k++) { const nx = sigNextLine(all, cur); if (!nx) break; lines.push(nx); cur = nx; }
+    const bareOk = NO_LABEL_RULES.SigBare && SIG_SEP_RE.test(at) && rest === '' && bcStrictName(n.box.text) && (lines.length === 0 || (lines.length === 1 && sigTitle((lines[0] as Info).box.text)));
+    if (!lines.length && !bareOk) continue;
+    const txt = lines.map((l) => l.box.text);
+    const phone = txt.filter(sigPhone).length, email = txt.filter(sigEmail).length, url = txt.filter(sigUrl).length;
+    const company = txt.filter((t) => SIG_COMPANY_RE.test(t)).length, hours = txt.filter((t) => SIG_HOURS_RE.test(t)).length;
+    const title = txt.filter(sigTitle).length + (rest && sigTitle(rest) ? 1 : 0);
+    const strong = txt.filter((t) => sigPhone(t) || sigEmail(t) || sigUrl(t) || SIG_COMPANY_RE.test(t)).length;
+    const types = (phone ? 1 : 0) + (email ? 1 : 0) + (url ? 1 : 0);
+    const okCore = strong >= 1 && (title >= 1 || (company >= 1 && phone >= 1));
+    if (!bareOk && !(okCore || (!coreOnly && (types >= 2 || (title >= 1 && hours >= 1))))) continue;
+    if ([a, n, ...lines].some((l) => sigNotifTime(l.box.text))) continue;
+    const lh = n.r.h;
+    if (all.some((o) => o !== n && Math.abs(o.cy - n.cy) <= 6 * lh && Math.abs(o.r.x - n.r.x) <= Math.max(40, 3 * lh) && sigChatRow(o.box.text))) continue;
+    out.push({ name: n, lines });
+  }
+  return out;
+}
+/**
+ * 麵包屑和 SigBare 用的嚴格人名：中文是姓氏開頭的 2–4 字、不是介面詞或常用詞；
+ * 拉丁字母要「名 姓」而且有名字訊號（latinFullName：核心審查 12-17，只靠兩個大寫字會把 Access Control、Payment Methods、Gold Plan 當成人名）。
+ */
+function bcStrictName(t: string): boolean {
+  const s = sigNorm(t);
+  if (/^[一-鿿]{2,4}$/.test(s)) return (surnameNameShape(s) || looksLikeName(s)) && !BC_UI_RE.test(s) && !commonWordNotName(s) && !SIG_ORG_RE.test(s) && !SIG_TITLE_ZH.test(s);
+  return sigLatinName(s, true) && latinFullName(s);
+}
+function bcReadingPrev(all: Info[], n: Info): Info | undefined {
+  const h = n.r.h;
+  let best: Info | undefined;
+  for (const o of all) {
+    if (o === n || Math.abs(o.cy - n.cy) > 0.5 * h) continue;
+    const gap = n.r.x - (o.r.x + o.r.w);
+    if (gap < -2 || gap > 3 * h) continue;
+    if (!best || o.r.x > best.r.x) best = o;
+  }
+  if (best) return best;
+  for (const o of all) {
+    const vg = n.r.y - (o.r.y + o.r.h);
+    if (o === n || o.cy >= n.cy || vg < -0.3 * h || vg > 1.6 * h || o.r.x < n.r.x - h || o.r.x > n.r.x + 20 * h) continue;
+    if (!best || o.r.x > best.r.x) best = o;
+  }
+  return best;
+}
+/** 麵包屑：集合名（客戶、病患…）後面的人名。分開的框（「Customers」「>」「Ryan Novak」，可能換行）或同一框（「Home > Customers > Ryan Novak > Billing」）。 */
+function breadcrumbNameIds(all: Info[]): Set<string> {
+  const ids = new Set<string>();
+  if (!all.some((i) => BC_COLLECTION_ANY_RE.test(sigNorm(i.box.text)))) return ids;
+  for (const n of all) {
+    const t = sigNorm(n.box.text);
+    const sepIn = t.match(/\s([>›»\/])\s/);
+    if (sepIn) {
+      const parts = t.split(new RegExp(`\\s*\\${sepIn[1]}\\s*`)).map((p) => p.trim());
+      if (parts.length >= 3 && parts.some((p, k) => k > 0 && BC_COLLECTION_RE.test(parts[k - 1] as string) && bcStrictName(p))) ids.add(n.box.id);
+      continue;
+    }
+    if (!bcStrictName(t)) continue;
+    const p = bcReadingPrev(all, n);
+    if (!p) continue;
+    const pt = sigNorm(p.box.text);
+    if (BC_SEP_RE.test(pt)) { const pp = bcReadingPrev(all, p); if (pp && BC_COLLECTION_RE.test(sigNorm(pp.box.text))) ids.add(n.box.id); }
+    else if (/[>›»\/]$/.test(pt) && BC_COLLECTION_RE.test(pt.replace(/\s*[>›»\/]$/, ''))) ids.add(n.box.id);
+  }
+  return ids;
+}
+/**
+ * Nsp：「(」「+」開頭、往下（或往右）接著單字元框的電話鏈（表格電話欄被 OCR 讀成一字一框），鏈裡至少 4 個數字或星號 → 回傳整條鏈。
+ * 鏈只收電話字元（NSP_CHAIN_CH_RE），遇到別的字就停。不改 Ns 的通知種子，只加遮。
+ */
+function nsPhoneChain(all: Info[], i: Info): Info[] {
+  if (!/^[(（+＋]$/.test(i.box.text.trim())) return [];
+  let cnt = 0;
+  const chain: Info[] = [i];
+  for (const dir of ['down', 'right'] as const) {
+    let cur = i;
+    for (let k = 0; k < 14; k++) {
+      const h = cur.r.h;
+      const nx = all.find((o) => o !== cur && o.box.text.trim().length === 1 && (dir === 'down'
+        ? Math.abs(o.r.x - cur.r.x) <= 0.6 * h && o.r.y > cur.r.y && o.r.y - (cur.r.y + cur.r.h) <= 1.0 * h
+        : Math.abs(o.cy - cur.cy) <= 0.4 * h && o.r.x > cur.r.x && o.r.x - (cur.r.x + cur.r.w) <= 0.6 * h));
+      if (!nx || !NSP_CHAIN_CH_RE.test(nx.box.text.trim())) break;
+      if (/[0-9*＊]/.test(nx.box.text)) cnt++;
+      chain.push(nx);
+      cur = nx;
+    }
+  }
+  return cnt >= 4 ? chain : [];
 }
 
 // ---------------- v8.1 效能：同列／上下的候選索引（PM 12-17，0 差異） ----------------
@@ -2569,7 +2805,8 @@ function explainPage(rawBoxes: readonly TextBox[], rawCtx: PageContext): { decis
   const medianFont = median(all.map((i) => i.box.fontPx));
   const headerRows = detectHeaderRows(all, medianFont);
   const assetPage = all.some((i) => i.compact.length <= 30 && findTerm(i.box.text, ASSET_PAGE_CUES) !== undefined);
-  const commercePage = all.filter((i) => i.compact.length <= 40 && (findTerm(i.box.text, COMMERCE_PAGE_CUES) !== undefined || (NO_LABEL_RULES.Cs && i.compact.includes('商店')))).length >= 2;
+  // v8.1.1 Csx：Cs 的「商店」不算「超商店號」「便利商店」「商店代號／編號」（超商繳費、取貨頁不是購物頁）。只會讓更少頁算商務頁，金額更少保留
+  const commercePage = all.filter((i) => i.compact.length <= 40 && (findTerm(i.box.text, COMMERCE_PAGE_CUES) !== undefined || (NO_LABEL_RULES.Cs && (NO_LABEL_RULES.Csx ? CSX_STORE_RE.test(i.compact) : i.compact.includes('商店'))))).length >= 2;
   // 第六輪 O（PM 2026-12-15，fail-open 外露）：金額分支要把框判成「不遮」時，框裡其他 token 若是明確的帳號、證號、電話或 email，改成遮。
   // 例：OCR 把相鄰的欄合成一框（「8517.62.00 wang_yt」「NT$1,200 tsai.jh」）。只增加遮蔽；只看 token 本身：帳號形狀（U 的 logUserAccount）、
   // 手機、email、證號。
@@ -2933,12 +3170,56 @@ function explainPage(rawBoxes: readonly TextBox[], rawCtx: PageContext): { decis
       return d?.action === 'mask' && (d.category === 'balance' || d.category === 'unknown_sensitive') && d.reason !== REASON_CODES.UNLABELED_ACCOUNT_CARD && /\d/.test(o.box.text);
     };
     for (const i of all) {
-      // 純數字：最多一個小數點（「289」「1,280.50」）；「8471.50.00」這類多段號碼不是金額
-      if (!oldIds.has(i.box.id) || notif.has(i.box.id) || decided.get(i.box.id)?.action !== 'keep' || !/^\s*\d[\d,，]*(?:\.\d+)?\s*$/.test(i.box.text.normalize('NFKC'))) continue;
+      // 純數字：最多一個小數點（「289」「1,280.50」）；「8471.50.00」這類多段號碼不是金額。v8.1.1 Dlx：前面可以有 OCR 把 $ 讀成的 D／S（「D 510」）
+      if (!oldIds.has(i.box.id) || notif.has(i.box.id) || decided.get(i.box.id)?.action !== 'keep' || !(NO_LABEL_RULES.Dlx ? /^\s*(?:[DS$]\s?)?\d[\d,，]*(?:\.\d+)?\s*$/ : /^\s*\d[\d,，]*(?:\.\d+)?\s*$/).test(i.box.text.normalize('NFKC'))) continue;
       const h = i.r.h;
       const col = all.filter((o) => o !== i && Math.abs(o.cy - i.cy) <= 8 * h &&
         (Math.abs(o.r.x - i.r.x) <= 0.5 * h || Math.abs(o.r.x + o.r.w - (i.r.x + i.r.w)) <= 0.5 * h) && amountMasked(o));
       if (col.length >= 2) mask(i, 'unknown_sensitive', REASON_CODES.UNKNOWN_AMOUNT_DEFAULT_MASK, 0.3, 'unknown');
+    }
+  }
+  // ===== v8.1.1（PM 12-17；只把 keep 改成 mask，整框、不給 span；已遮的框不動，先到先贏）=====
+  const keptNow = (i: Info): boolean => decided.get(i.box.id)?.action === 'keep';
+  if (NO_LABEL_RULES.Sig) {
+    for (const b of signatureBlocks(all, NO_LABEL_RULES.SigCore)) {
+      if (keptNow(b.name)) mask(b.name, 'personal_info', REASON_CODES.NAME_SIGNATURE, 0.8);
+      for (const l of b.lines) if (keptNow(l) && sigPhone(l.box.text)) mask(l, PII_FIELD_CATEGORY.phone, REASON_CODES.SIGNATURE_PHONE, 0.75);
+    }
+  }
+  if (NO_LABEL_RULES.Nsp) {
+    for (const i of all) for (const c of nsPhoneChain(all, i)) if (keptNow(c)) mask(c, PII_FIELD_CATEGORY.phone, REASON_CODES.PHONE_CHAR_CHAIN, 0.7);
+  }
+  if (NO_LABEL_RULES.Ln) {
+    for (const i of all) {
+      if (!keptNow(i)) continue;
+      const m = LN_RE.exec(sigNorm(i.box.text));
+      if (!m) continue;
+      const nm = m[1] as string;
+      if (!LN_HUMAN_EVENT_RE.test(m[2] as string) || LN_PLACE_TAIL_RE.test(nm) || !looksLikeName(nm) || commonWordNotName(nm) || LN_STOP_RE.test(nm) || BC_UI_RE.test(nm) || SIG_ORG_RE.test(nm) || SIG_TITLE_ZH.test(nm)) continue;
+      if (leftOf(all, i, 4 * i.r.h).some((o) => sameRow(i, o) && !LN_MARK_RE.test(sigNorm(o.box.text)))) continue;
+      mask(i, 'personal_info', REASON_CODES.NAME_LINE_START, 0.7);
+    }
+  }
+  if (NO_LABEL_RULES.Ic) {
+    for (const i of all) {
+      if (!keptNow(i)) continue;
+      const m = IC_RE.exec(sigNorm(i.box.text));
+      if (m) mask(i, m[1] === '分機' || m[1] === '倉管' ? PII_FIELD_CATEGORY.phone : PII_FIELD_CATEGORY.account, REASON_CODES.ROLE_ID_CODE, 0.7);
+    }
+  }
+  if (NO_LABEL_RULES.Bc) {
+    for (const id of breadcrumbNameIds(all)) { const i = byId.get(id); if (i && keptNow(i)) mask(i, 'personal_info', REASON_CODES.NAME_BREADCRUMB, 0.75); }
+  }
+  // Ax：「Store credit」「購物金」左鄰的金額是餘額；「Linked card」左鄰的金額語意不明，預設遮蔽（同 Dl 補償）
+  if (NO_LABEL_RULES.Ax) {
+    for (const i of all) {
+      const d = decided.get(i.box.id);
+      if (d?.action !== 'keep' || !i.amount) continue;
+      const left = leftOf(all, i, 800)[0];
+      if (!left || !sameRow(i, left)) continue;
+      const lab = sigNorm(left.box.text).replace(/[\s:：]+$/, '');
+      if (d.reason === KEEP_REASONS.OTHER_AMOUNT_PRICE_CONTEXT && /^(?:store credit|credit balance|購物金(?:餘額)?|儲值金(?:餘額)?)$/i.test(lab)) mask(i, 'balance', REASON_CODES.BALANCE_LABEL_ADJ, 0.7, 'balance');
+      else if (d.reason === KEEP_REASONS.OTHER_AMOUNT_NONBALANCE_LABEL && /^(?:linked card|linked account|綁定的?(?:卡|帳戶)|已連結的?(?:卡|帳戶))$/i.test(lab)) mask(i, 'unknown_sensitive', REASON_CODES.UNKNOWN_AMOUNT_DEFAULT_MASK, 0.3, 'unknown');
     }
   }
   // v8.1 Sw（span 白名單，PM 12-16 22:3x 裁定 B，取代 Sg；只會拿掉 span）：span 外面不全是標籤詞、連接詞、標點時，整框遮。
