@@ -448,3 +448,16 @@ describe('v8.2.2 Ncx2：沒有圖示的通知疊旁邊的 toast（2 框的列）
     }
   });
 });
+
+// v8.2.3（PM 12-18 範圍、核心 12-18 簽 NiLate）：NiLate。值都是合成的。
+const withRule = <K extends 'NiLate', T>(k: K, v: boolean, f: () => T): T => { const was = NO_LABEL_RULES[k]; NO_LABEL_RULES[k] = v; try { return f(); } finally { NO_LABEL_RULES[k] = was; } };
+const masked = (d: Map<string, { action: string }>) => new Set([...d].filter(([, x]) => x.action === 'mask').map(([id]) => id));
+
+describe('v8.2.3 NiLate：Ni 後處理第一輪的加遮也延到最後才套', () => {
+  it('只加遮：打開 NiLate，關掉時遮的框照樣遮（第 7 頁、第 10 頁的版面）', () => {
+    for (const bs of [p10(0)[0], p10(8)[0], ...sbsPos().map((x) => x[1])]) {
+      const off = masked(withRule('NiLate', false, () => run1080(bs))), on = masked(run1080(bs));
+      for (const id of off) expect(on.has(id), id).toBe(true);
+    }
+  });
+});
