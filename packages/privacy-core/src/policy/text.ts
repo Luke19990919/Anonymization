@@ -881,6 +881,7 @@ export const NO_LABEL_RULES: {
   Ni: boolean;
   /** v8.2.2 候選：頂端 3% 帶的通知卡片（'icon'：要有緊貼的圖示；'any'：不要求）。false＝不收（v8.2.1）。 */
   Nit: false | 'icon' | 'any';
+  Ncx: boolean;
   Cp: boolean;
   Ce: boolean;
   Dl: boolean;
@@ -1061,6 +1062,9 @@ export const NO_LABEL_RULES: {
   Ni: true,
   // v8.2.2 候選 Nit（PM 12-17 (b')）：頂端帶的卡片，量測用變體
   Nit: 'any',
+  // v8.2.2 Ncx（PM 12-18 範圍 1、2，只加遮，都在 Ni 後處理裡）：疊放續接的種子也從 Nh／Nu 卡片和後處理加遮的框裡找，標頭列緊貼的圖示當 skip；
+  // 內文列因為 > 2 框而中斷時，遠在右邊、而且是另一張卡片標頭或圖示的框不算（並排的網頁 toast 和通知疊）。
+  Ncx: true,
 };
 /** 舊開關：只控制 C（連字號版本）。 */
 export function setNoLabelIdHyphen(v: boolean): void { NO_LABEL_RULES.C = v; }
