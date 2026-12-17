@@ -74,6 +74,27 @@ pnpm --filter privacy-egress e2e -- --base http://127.0.0.1:4190 --scenario misl
 **scroll／split／flood 也有探針層逐幀判定（PM 2026-12-16）**：harness 記下每個 tick 畫的紅色片段（`__qaRedLog`），每一幀取擷取時間**之前**畫的最近 3 個 tick 當候選。選 tick（PM／核心 2026-12-16）：每個畫出的字只和「字中心所在的框」配對，而且那個框的文字要含這個字，不含就跳過、不改配別的框；整幀框都沒有文字時改用幾何（字完整落在框內），這類幀列在 `allBlankFrames`。分數相近（差 ≤ max(1, 5%)）而且精度相差 < 2 px → 取漏最多（往嚴格判）。**防呆**：配對 ≥ 3 但沒有任何 tick 的精度 < 3 px（框和畫面對不上）→ `unalignedFrames` → invalid。`alignment` 報正常幀和 (b) 幀的對位分布。盲點：位移剛好是捲動步長整數倍時可能被當成較舊的 tick，要和 mislabel（靜態頁）、`releasedRedCheck` 一起看。仍有紅色片段沒完全落在遮罩內 → `probeMisses.misses > 0` → FAIL。沒有確認期豁免，換頁或捲動的第一幀也算。
 **號碼證據（PM 2026-12-16）**：詞會在相鄰 tick 重複，號碼不會。分數相近（上面的 tie）時，如果某個候選「框文字含其號碼數字」的紅段比其他候選多，就用號碼判定是哪個 tick（`ambiguousResolvedByNumber`）；沒有號碼可當證據（整幀無文字、rec 沒跑完、號碼相同）時維持原本取漏最多的保守做法。漏遮的幀會在 `missDetail` 列出選中的 tick、候選、是否由號碼判定、片段位置上的框文字，以及該幀的 frameOutcome／incomplete／mode（full／incremental）；完整的框與遮罩用 `QA_RAW` 保存。2026-12-16 flood 的兩次「漏遮」是舊版選 tick 規則（定案前的副本）把相鄰 tick 的號碼位置當成漏，用遮罩形狀對照確認畫面是下一個 tick；判定漏遮一律用 repo 這份 harness。
 
+**多塊遮罩（v8.1 contracts v0.10 聯集合併，PM 2026-12-16）**：
+- 所有覆蓋判定都是「逐點對所有遮罩取 any」，也就是聯集，同一個框被拆成好幾塊也不會被判成沒蓋住。
+- 探針層的取樣間隔是 2–3 px，可能跳過多塊之間 1–2 px 的接縫。所以 redLogMisses、mislabel 探針和 geometry 都會再用 `spot-core.mjs` 的 `pxUncovered` 做一次精確判定：內縮區域的每個像素中心都要在遮罩聯集內。只被精確判定抓到的另外計數（`seamOnlySegs`、`seamOnlyBoxes`），而且算進漏遮。
+- 反鋸齒的半覆蓋接縫（小數座標）不在這個判定範圍內，由 app 的整數矩形規則保證。
+- **遮罩契約是硬性 FAIL**（PM 2026-12-16），看到要立刻停下來回報：
+  - (1) `__anonMasks` 的**原始**遮罩，x、y、w、h 必須是整數，w、h > 0，而且落在 `[0, frame.width] × [0, frame.height]` 內，這和 paintMasks 用的是同一個網格。harness 換算到擷取或螢幕座標後出現的小數不算。報告欄位是 `secondary.geometry.nonIntegerMaskFrames`。
+  - (2) 探針建置的 `__anonTelemetry` 裡，`plan:NON_INTEGER_MASK`、`paint:*`、`verify:PIXEL` 任一計數 > 0。這些幀會 fail-closed、不會送出，所以只看得到計數，看不到遮罩。其他 `plan:*` 只列出。
+  - `__anonTelemetry` 是 null，表示沒有任何代碼被計數。held 幀本來就不會寫進 `__anonMasks`。
+  - `QA_ALLOW_FRACTIONAL_MASKS=1` 只給 v0.10 以前的基準建置做 A/B 用，**不能用在任何 v8.1 的判定 run**。設了以後，harness 會在開頭印 BASELINE-ONLY，每個 run 也會帶 `baselineOnly`；報告開頭要標明，那次 run 只能當基準比較。
+- **計時要扣除 probeMs**（PM 2026-12-16）：探針建置的 maskProbe 在 v0.10 下會重算整群的框，耗時算在 analysisMs 和延遲裡，正式建置沒有這段。`__anonPerf` 有 `probeMs` 時，`probe` 另列 `netP50`、`netP95`、`netMax`（延遲 − probeMs），`recBudget` 另列 `netAnalysisMs*` 和 `probeMs*`。v8.1 和 v8e 比較時用扣除後的值；v8e 沒有這個欄位，註明「未扣除」，這是對 v8.1 保守的方向。報告要記下計時用的 sha。
+- 框數一律用 `boxes`（det 框）。遮罩的 sourceBoxIds 在 v0.10 會重複出現，各理由的面積加總會大於總面積，總面積用聯集算。
+
+**前端診斷輸出（2026-12-16，預設關閉，只做診斷、不影響判定）**：
+- `META_DUMP=<scratch 目錄>`：每個情境寫 `${scenario}-meta-run${n}.jsonl`（每幀一列：capturedAt、mode、遮罩的 rect／reasons／boxIds，以及 `boxInfo`：依框 id 去重的 src、w、h、ar、conf、pUb，框數＝鍵數；不含文字、不含影格），以及 `${scenario}-perf-run${n}.json`（`__anonPerf` 每一筆，含探針欄位 rec、sfb、md、i81、om、ud、recBudgetMs，有的話）。
+- mislabel 在 `META_DUMP` 時另外輸出 `probeMissesVariants`：同一套 mislabel 判定，遮罩換成探針帶出的變體（`omv.s1`、`s12a`、`s12b`、`spanEst`），每個變體列前 5 個漏遮例子（頁、片段長度、位置、未遮取樣點、重疊的框、segRect、variantRects）。`spanEst` 要等 F1 進 repo、探針帶出 `omv.spanEst` 才有意義。
+- `QA_NO_CROPS=1`：外露和未確認亮色的截圖不寫檔（只記中繼資料的探針 run 用）。預設照寫，因為外露時截圖是最直接的證據。
+- `QA_PERF_RETRY=<0–2>`（v8.1，預設 0）：自檢「電腦較忙」時，照受測者的流程點「再測一次速度」（`#btn-retry[data-retry="perf"]`），最多 N 次；「重新檢查」不自動點。報告的 `checksFirst` 是第一次的結果，`perfRetries` 是每次重測前的結果，`selftest.attempts` 是 app 的 `__anonSelftestAttempts`。`selftest.p95ms` 是最近排名 p95（5 筆時＝最大值，20 筆時＝第 19 個），`appMs` 是 app 自己的判定值。
+  - S2 判定（PM 2026-12-16 v8.1）：v8.1 驗收設 `QA_PERF_RETRY=2`，重測後通過算 PASS。任何一次 coverage 就是 FAIL，不算重測；出現「重新檢查」就是 FAIL。`s2.failReason` 照 app 的判定分類：slow、coverage、generic。報告同時列第一次就 perf:fail 的比例（`s2.firstPerfFail`）和重測次數（`s2.perfRetriesUsed`）。
+- `--crops`、`QA_RAW`、`META_DUMP`、`MIS_DUMP`、`USAB_DUMP` 指向 repo 內時，harness 直接結束（exit 2）。
+- **判定漏遮一律用 repo 的這份 harness**：2026-12-16 用舊副本判定，造成一次假漏。
+
 **flood 定向測試（PM 2026-12-16，預設關閉）**：flood 每 100 ms 整頁換字，每個號碼通常只出現在 1 個 tick，3 次 run 可能一次都沒拍到，「0 漏」的證據力有限。
 - `FLOOD_PII_HOLD=k`：號碼（含所在列、列內位置、標籤和號碼前面的詞）每 k 個 tick 才換；號碼後面的詞和其他列照樣每 tick 換，rec 快取照樣不會命中。flood 放行約 0.5–1 fps，所以 k=60（6 秒）時每個號碼會出現在數個放行幀。
 - `FLOOD_PIN=t`：每 3 個 tick 把第 16 列換成 tick t 那一列的前半（畫到號碼為止），例如 `FLOOD_PIN=584` 讓「狀態 Owner Tel 0946 597 593」每秒出現約 3 次。
@@ -94,6 +115,23 @@ FLOOD_PII_HOLD=60 FLOOD_PIN=584 QA_RAW=<scratch> pnpm --filter privacy-egress e2
 **mislabel 的判定（PM 2026-12-16 起）：viewer 0 px，而且探針層逐幀 0 漏（`probeMisses.misses = 0`），兩個都要過。** 探針層檢查每一幀的每個紅色片段是否完全落在該幀遮罩內；
 viewer 只取樣部分顯示影格，換頁後第一幀這類短暫的缺口可能沒被取樣到。每一幀同時比對目前頁和上一頁，取框文字吻合度高的那頁；吻合度相同時兩頁都算、取漏最多的。只有框文字確實出現 ≥ 3 個片段的幀才計入（`unconfirmedFrames` 是擷取到上一頁的過渡幀）。
 mislabel 一定要用探針建置（`VITE_PERF_PROBE=1`）。以下任一情況，該次判為不合格（`probeMisses.invalid`）：沒有探針、確認幀少於 20、**換頁後超過 200 ms 仍確認不了的幀**（OCR 差的幀最容易漏，不能靠「確認不了」躲掉；PM 2026-12-16）。報告要列出 `unconfirmedFrames` 和 `unconfirmedSinceSwitchMs`（每一幀距離換頁幾 ms）。
+
+**mislabel 第 5 頁（通知標頭和人名＋時間，PM 2026-12-17；選用，`MIS_PAGES=5`，預設輪播 0–4 不含）**：四個角落各一疊通知卡片（帳號＋時間的標頭、App＋時間合併成一框的標頭、App 和時間分開的標頭、網域和 App 名稱對照），中段放聊天清單和動態的「中文人名＋時間」同框、單獨人名和英文對照、聊天預覽「人名：訊息」，以及 3 則社群貼文。已知 App 名稱（LINE、Slack）只以純文字出現：PM 核准的例外，只限這一頁；其他名稱和網域都是虛構的。
+- 紅色片段依 `MIS_P5_GROUPS`（`e2e/mislabel-layout.mjs`）分組，輸出 `p5Groups`（每組的探針層漏遮數和各片段次數）：`na`＝hotfix Nh 的範圍（13 段）、`naTopLeft`＝tsai.jh5（沒有 App 名稱的卡片，(4)／Nu 的門檻）和李佩珊（Cp）；組名沿用，PM 12-17 Nu 裁定 (b) 之後 tsai.jh5 的卡片在右上那疊、`naSplit`＝分開的標頭、`unknownApp`＝虛構 App＋「人名：訊息」內文（Cp 會遮，當 Cp 的回歸檢查）、`unknownAppTitle`＝虛構 App、寄件人名字單獨一行（hotfix (4)／Nu 的門檻，PM 12-17；志強在右上、Nina Castell 在右下）、`leftIsolated`＝左緣唯一一張孤立的通知卡（上下 5 行內沒有別的標頭；Nu 左緣偵測的門檻）、`chatPreview`＝通知以外的「人名：訊息」（Cp）。虛構 App 名稱一律帶 Example／範例（ExampleChat、ExampleMail、範例通訊），已知 App（LINE、Slack）只以純文字出現（PM 核准的例外）。
+- **版面（PM 12-17 Nu 裁定 (b)）**：真實的 macOS／Windows 通知都在右側，所以右側兩疊是通知；左側兩疊（間距 ≤ 4 行的疊放）是「左緣清單」對照，不要求整張遮，但 Cp 和內容規則該遮的照遮（na、naSplit、unknownApp、李佩珊都要維持 0 漏）；左緣中間只放 1 張孤立卡（`leftIsolated`）。Nu 的門檻：`unknownAppTitle` 0、`naTopLeft` 的 tsai.jh5 遮、`leftIsolated` 0，其他組不能退步。
+- `p5KeepInk`：中段貼文內文（不是通知）沒被遮的比例，被遮算誤遮。
+- **判定方式**：viewer 的紅色像素分不出組別，第 5 頁的預期漏遮（`unknownApp`、`chatPreview`）會讓整次 FAIL。所以 Nh 的判定分兩次跑：`MIS_PAGES=4` 照一般 mislabel 判定（viewer 0 px、探針層 0 漏）；`MIS_PAGES=5` 只看 `p5Groups.na.misses = 0`（探針層），其他組另列。(4) 的門檻是 `unknownAppTitle` 0 漏，加上 `naTopLeft` 的 tsai.jh5（PM 12-17）；`unknownApp`、`chatPreview`、`naSplit` 要維持 0（Cp 之後的回歸檢查）。
+
+**mislabel 第 6 頁（選用，`MIS_PAGES=6`，PM 2026-12-17，hotfix Ls）**：OCR 把繁體姓氏讀成簡體。繁體頁面裡直接用簡體姓氏字呈現人名（模擬 OCR 輸出），放在句子或版型裡（「X：訊息」「X · 時間」「與X看診」「X已讀」「X先生您好」「負責人 X」「X 10:32」「已轉帳給X」）。紅色片段依 `MIS_P6_GROUPS` 分組，輸出 `p6Groups`：`simpName`（Ls 的門檻，要 0 漏）、`simpCtl`（單獨一框的對照，要維持 0）、`tradEmb`（同樣句子、姓氏繁體：Lb 的門檻，main 上「已轉帳給劉佩君」漏）；`p6KeepInk`＝非人名的對照（「已轉帳給客服中心」「寄給管理處」）的墨色可見比例，被遮算誤遮。這頁不放進第 4 頁，是因為 Ls 之前 main 一定會漏，放進第 4 頁會讓所有 hotfix 的第 4 頁判定 FAIL（PM 12-17）。Ls 的判定：`MIS_PAGES=4` 照一般判定，`MIS_PAGES=6` 看 `p6Groups`。
+
+**NOTEXT 硬停（PM 2026-12-17；真實通知量測的前提，使用者在場時才做）**：
+- sender 頁的 `globalThis.__anonProbeMode` 或任何一幀 `__anonMasks` 的 `probeMode` 是 `'PERF_NOTEXT'` 時，harness **不產生、不寫任何影像**：viewer 的外露和未確認裁切的 png 一律是 null，`--crops` 寫出 0 個檔。輸出裡會有 `probeMode`、`imagesBlocked`。
+- `QA_NOTEXT=1`：宣告這次是 NOTEXT 量測，從一開始就停寫影像；sender 讀不到 probeMode，或 probeMode 不是 `'PERF_NOTEXT'`，就在任何寫入前中止（fail-closed）。
+- `QA_FAKE_NOTEXT=1`：只給 harness 自我測試用。在 sender 頁注入 `__anonProbeMode='PERF_NOTEXT'`，確認 0 個影像檔（輸出帶 `fakeNotext`，不能當判定）。自我測試的做法：同一個會外露的情境（例如 `MIS_PAGES=5` 在 (4) 之前的 main 上），不設 `QA_NO_CROPS` 跑三次：對照組（應該有 png）、`QA_FAKE_NOTEXT=1`（必須 0 個檔）、`QA_NOTEXT=1`，搭一般建置（必須中止、0 個檔）。
+- **NOTEXT 建置能判定什麼**：探針的框文字是空的，mislabel 的探針層判定（幀的頁別要靠框文字確認）和 p5／p6 分組計數**一律無效**（輸出標 invalid）；外露判定只剩 viewer 和 releasedRedCheck。usability 的誤遮文字和理由分析也不適用。**外露判定和誤遮分析一律用一般的探針建置**；NOTEXT 只用在計時和真實畫面的彙總數字。
+- 報告只放彙總數字；`QA_RAW`、`MIS_DUMP`、`USAB_DUMP` 只放本機 scratch，報告完就刪。
+- `scripts/mislabel-precheck.mts` 仍然只跑第 0–4 頁：第 5 頁在 Nh 和 (4) 之前有預期的漏遮。
+
 v8 驗收可以用 `MIS_PAGES=0,1,2` 排除第 3 頁（網址），報告要註明；v8.1 起四頁都要跑，而且 0 漏。
 `QA_RAW=<scratch 目錄>` 存原始逐幀資料（框文字、遮罩、紅色和墨色片段記錄），離線診斷用。`MIS_DUMP=<scratch 目錄>` 會把每頁 1 幀真實 OCR 的框存下來，給 Node 預檢對齊。`MIS_PAGES=0,1,2` 可以只輪播部分頁面，但報告要註明。
 **Node 預檢的 0 漏不能單獨當證據，一定要搭配瀏覽器 mislabel（PM 2026-12-16）。**
@@ -111,11 +149,13 @@ WEB_FONT_K=1.5 pnpm --filter privacy-egress mislabel-precheck   # 網頁 fontPx 
 
 ### usability（誤遮，PM 2026-12-16：和外露 0 px 一起報）
 
-頁面上沒有任何個資，所以**任何遮罩都算誤遮**。版面在 `e2e/usability-layout.mjs`（全部自己畫，不用任何真實品牌；不得用紅色），每 15 秒換一頁：瀏覽器框架、深色搜尋結果、深色遊戲商店網頁、設定面板、原生桌面程式。需要量測建置（探針的遮罩來源、理由和 `capturedAt`）。
+頁面上沒有任何個資，所以**任何遮罩都算誤遮**。版面在 `e2e/usability-layout.mjs`（全部自己畫，不用任何真實品牌；不得用紅色），每 15 秒換一頁：瀏覽器框架、深色搜尋結果、深色遊戲商店網頁、設定面板、原生桌面程式。第 5 頁是選用的簡體中文購物頁（`USAB_PAGES=5`；預設輪播 0–4 不含，和 v8e 基準可比）；第 6 頁是選用的「側欄最上面有網域＋時間」網頁程式（`USAB_PAGES=6`，核心 2026-12-17：驗左上角通知種子會不會把導覽列遮成通知內文）；第 7 頁是選用的「左緣好友清單＋歷史／下載側欄」（`USAB_PAGES=7`，PM 2026-12-17：(4) 的左緣種子不能讓左側誤遮增加；好友暱稱不遮是使用者 12-17 的決定）；第 8 頁是選用的大量「標籤：值」規格表（`USAB_PAGES=8`，約 480 框，核心 12-17：抓 Ns2 這類隨框數暴增的成本，看 incomplete 和分析時間）；第 9 頁是選用的聊天 App 對話清單（`USAB_PAGES=9`，PM 12-17：Nu 的左緣種子只認通知卡片，清單預覽有個資才遮）：一般預覽不能遮；**這頁有 2 列紅色的假個資對照**（王小明＋電話、李美華＋信箱），沒遮會被 viewer 抓成外露，整列預覽記成預期遮蔽，不算誤遮，被遮比例看 `avatarMaskedPct`（應該接近 100）；名字欄被 Ns2 S2 (b) 遮可以接受，判定時另外列；第 10 頁是選用的值班交接看板（`USAB_PAGES=10`，PM 12-17：v8.1.1 的 Ln-n 和 Ic 誤遮檢查）：左欄是「姓氏字開頭的一般詞＋6 字內的受傷／請假／值班」句子，中欄是房源描述句（高樓層、近公園…）和「地點或物品＋編號」（會議室 #302、停車場 B2-15 區…），這兩欄任何遮罩都算誤遮；**右欄有 4 列紅色的假個資對照**（人名＋受傷、人名＋請假、停車證號、倉管編號），沒遮會被 viewer 抓成外露，整列記成預期遮蔽。v8.1 和 main 沒有 Ln-n 和 Ic，這 4 列的外露是已知缺口，只有 v8.1.1 以後適用門檻 0。第 5 頁的說明：簡中的一般詞常以姓氏字開頭（钟表、叶子、陈列、黄金、马上、许多、顾客、陆续、钱包、纪录…），用來量 Lv 和簡體姓氏表會不會把它們當人名遮掉（核心和 AI 科學家 2026-12-16）。輸出的 `capture.usabPages` 記下這次輪播了哪幾頁，報告要註明。需要量測建置（探針的遮罩來源、理由和 `capturedAt`）。
 
 ```sh
 pnpm --filter privacy-egress e2e -- --base http://127.0.0.1:4190 --scenario usability --runs 1 --seconds 85            # 基準
 USAB_GLYPH=0.85 pnpm --filter privacy-egress e2e -- --base http://127.0.0.1:4190 --scenario usability --runs 1 --seconds 85   # 小字版（固定一軸）
+USAB_PAGES=5 pnpm --filter privacy-egress e2e -- --base http://127.0.0.1:4190 --scenario usability --runs 1 --seconds 40      # 簡體中文購物頁（選用）
+USAB_PAGES=10 pnpm --filter privacy-egress e2e -- --base http://127.0.0.1:4190 --scenario usability --runs 1 --seconds 40     # 值班交接看板（選用，v8.1.1 的 Ln-n／Ic 誤遮＋4 列紅色假個資）
 USAB_GLYPH=0.75 …                                    # 壓力測試
 USAB_CAPTURE=3024x1964 USAB_DPR=2 USAB_LAYOUT_SCALE=2 [USAB_SHIFT=408] …   # Retina 真實尺寸（看右半部用 SHIFT）
 USAB_DUMP=<scratch 目錄> …                            # 每頁存 1 幀真實 OCR 的框和遮罩，給 Node 預檢對齊（不得指向 repo）

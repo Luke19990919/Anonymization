@@ -5,10 +5,13 @@
  * - RecCache 保留兩代，只沿用文字；框座標一律用當前幀的 det。
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { classify, planMasks } from '@anon/privacy-core';
+import { classify, planMasks, rectCoveredByMasks } from '@anon/privacy-core';
 
 let clock = 0;
 let recCalls = 0;
+/** 每次 rec 呼叫推進假時鐘的毫秒數，以及每次呼叫的輸入形狀 [nb, 3, 48, bw] */
+let recStep = 400;
+let recDims: number[][] = [];
 vi.mock('onnxruntime-web/jspi', () => ({
   env: { wasm: {} },
   Tensor: class {
@@ -32,7 +35,7 @@ class FakeCanvas {
   }
 }
 
-/** 假的 rec session：每次呼叫推進假時鐘 400 ms；每一列都輸出字典第 1 個字（'a'）。 */
+/** 假的 rec session：每次呼叫推進假時鐘 recStep ms（預設 400）；每一列都輸出字典第 1 個字（'a'）。 */
 function fakeOcr() {
   return {
     det: {},
@@ -41,7 +44,8 @@ function fakeOcr() {
       inputNames: ['x'],
       run: async (feeds: Record<string, { dims: number[] }>) => {
         recCalls++;
-        clock += 400;
+        clock += recStep;
+        recDims.push([...feeds.x!.dims]);
         const [n, , , w] = feeds.x!.dims as [number, number, number, number];
         const T = Math.ceil(w / 8);
         const idx = new BigInt64Array(n * T).fill(1n);
@@ -58,6 +62,8 @@ afterEach(() => {
   vi.restoreAllMocks();
   clock = 0;
   recCalls = 0;
+  recStep = 400;
+  recDims = [];
 });
 
 describe('rec time budget (ADR-005 補充 B)', () => {
@@ -71,11 +77,14 @@ describe('rec time budget (ADR-005 補充 B)', () => {
     const { analysisContext } = await import('../src/sender/sanitize');
     // 40 個框（20 px 高、200 px 寬 → rec 寬 480 → 分桶 512），三批：16、16、8
     const dets = Array.from({ length: 40 }, (_, i) => ({ x0: 40 + (i % 4) * 400, y0: 20 + Math.floor(i / 4) * 40, x1: 240 + (i % 4) * 400, y1: 40 + Math.floor(i / 4) * 40 }));
-    const results = await runRec(fakeOcr() as never, new FakeCanvas(1920, 1080) as never, dets, 500); // 預算 500 ms：只放得下第一批
-    expect(recCalls).toBe(1);
+    // 預算 500 ms：第一批（16 段，估 213 ms）放得下，跑完時鐘到 400；第二批放不下 → 切成 4 段的小批（v8.1），
+    // 第一小批（估 67 ms，400 + 67 ≤ 500）放得下，之後的小批和第三批都放不下
+    const results = await runRec(fakeOcr() as never, new FakeCanvas(1920, 1080) as never, dets, 500);
+    expect(recCalls).toBe(2);
+    expect(recDims.map((d) => d[0])).toEqual([16, 4]);
     const done = results.filter(Boolean).length;
-    expect(done).toBe(16);
-    expect(results.filter((r) => r === null)).toHaveLength(24);
+    expect(done).toBe(20);
+    expect(results.filter((r) => r === null)).toHaveLength(20);
 
     const boxes = dets.map((d, i) => mergeSegments(`b${i}`, d, { segs: [d], joins: [] }, [results[i]!]));
     const ctx = analysisContext(1920, 1080, 1);
@@ -88,9 +97,36 @@ describe('rec time budget (ADR-005 補充 B)', () => {
     expect(() => (masks = planMasks(boxes, cands, 1, { width: W, height: H }, { luma }))).not.toThrow();
     dets.forEach((d, i) => {
       if (results[i] !== null) return;
-      const whole = masks.some((m) => m.rect.x <= d.x0 && m.rect.y <= d.y0 && m.rect.x + m.rect.w >= d.x1 && m.rect.y + m.rect.h >= d.y1);
+      const whole = rectCoveredByMasks({ x: d.x0, y: d.y0, w: d.x1 - d.x0, h: d.y1 - d.y0 }, masks);
       expect(whole, `box ${i} not masked whole`).toBe(true);
     });
+  });
+
+  it('a batch that does not fit is split into batches of 4 (v8.1); each part uses its own narrower bucket and is budget-checked', async () => {
+    vi.stubGlobal('OffscreenCanvas', FakeCanvas);
+    vi.spyOn(performance, 'now').mockImplementation(() => clock);
+    const { runRec, recBatchCostMs } = await import('../src/sender/ppocr');
+    // 8 個寬框（200×20 → rec 寬 600 → 桶 640）＋ 8 個窄框（100×20 → 240 → 桶 256），都 > REC_SHORT_W，排成一批 16 × 640（估 262 ms）
+    const wide = Array.from({ length: 8 }, (_, i) => ({ x0: 0, y0: i * 30, x1: 250, y1: i * 30 + 20 }));
+    const narrow = Array.from({ length: 8 }, (_, i) => ({ x0: 400, y0: i * 30, x1: 500, y1: i * 30 + 20 }));
+    const dets = [...narrow, ...wide];
+    expect(recBatchCostMs(16, 640)).toBeGreaterThan(200);
+    // 每次呼叫只花 10 ms：四個小批都放得下，桶寬依序 640、640、256、256
+    recStep = 10;
+    const all = await runRec(fakeOcr() as never, new FakeCanvas(1920, 1080) as never, dets, 200);
+    expect(all.every((r) => r?.text === 'a')).toBe(true);
+    expect(recDims.map((d) => [d[0], d[3]])).toEqual([[4, 640], [4, 640], [4, 256], [4, 256]]);
+    // 每次呼叫花 400 ms：只有第一個小批放得下，其餘照舊回傳 null（整框遮）
+    clock = 0;
+    recCalls = 0;
+    recDims = [];
+    recStep = 400;
+    const some = await runRec(fakeOcr() as never, new FakeCanvas(1920, 1080) as never, dets, 200);
+    expect(recCalls).toBe(1);
+    expect(recDims).toEqual([[4, 3, 48, 640]]);
+    expect(some.filter(Boolean)).toHaveLength(4);
+    expect(some.slice(8).filter(Boolean)).toHaveLength(4); // 先跑的是最寬的那 4 個
+    expect(some.slice(0, 8).every((r) => r === null)).toBe(true);
   });
 
   it('a deadline already in the past recognizes nothing (all boxes masked), Infinity recognizes everything', async () => {
@@ -101,6 +137,15 @@ describe('rec time budget (ADR-005 補充 B)', () => {
     expect((await runRec(fakeOcr() as never, new FakeCanvas(1920, 1080) as never, dets, 0)).every((r) => r === null)).toBe(true);
     expect(recCalls).toBe(0);
     expect((await runRec(fakeOcr() as never, new FakeCanvas(1920, 1080) as never, dets)).every((r) => r?.text === 'a')).toBe(true);
+  });
+
+  it('VITE_PERF_REC_SPLIT only works in measurement builds (the release build always splits) and is caught by check-dist-probe', async () => {
+    const { readFileSync } = await import('node:fs');
+    const src = readFileSync(new URL('../src/sender/ppocr.ts', import.meta.url), 'utf8');
+    expect(src).toMatch(/const SPLIT_ON_SKIP = !\(import\.meta\.env\.VITE_PERF_PROBE === '1' && import\.meta\.env\.VITE_PERF_REC_SPLIT === 'off'\);/);
+    expect(src.match(/VITE_PERF_REC_SPLIT/g)).toHaveLength(2); // 註解一次、上面那一行一次，沒有別的讀取點
+    const { PROBE_MARKERS } = await import('../scripts/check-dist-probe.mjs');
+    expect(PROBE_MARKERS.some((m: string) => 'VITE_PERF_REC_SPLIT'.includes(m))).toBe(true);
   });
 });
 

@@ -129,6 +129,8 @@ export function charClasses(text: string): { len: number; digit: number; latin: 
  */
 export function spanOutcomes(boxes: readonly TextBox[], cands: readonly Candidate[], luma: Uint8Array, frame: FrameSize): Map<string, string[]> {
   const byId = new Map(boxes.map((b) => [b.id, b]));
+  // 和 planMasks 相同：整幀的框都當鄰框（contracts v0.11 草案，被釘住的上下邊停在行間谷底）
+  const neighbors = boxes.map((b) => b.rect);
   const refined = new Map<string, ReturnType<typeof refineToInk> | { rect: TextBox['rect']; status: TextBox['inkStatus'] }>();
   const out = new Map<string, Set<string>>();
   for (const c of cands) {
@@ -136,7 +138,7 @@ export function spanOutcomes(boxes: readonly TextBox[], cands: readonly Candidat
     const b = byId.get(c.boxId);
     if (!b) continue;
     let r = refined.get(b.id);
-    if (!r) refined.set(b.id, (r = b.inkStatus === undefined ? refineToInk(b.rect, luma, frame) : { rect: b.rect, status: b.inkStatus }));
+    if (!r) refined.set(b.id, (r = b.inkStatus === undefined ? refineToInk(b.rect, luma, frame, { neighbors }) : { rect: b.rect, status: b.inkStatus }));
     const reg = resolveInkSourceRegion(b, r, c.span, { luma }, frame);
     const v = reg.mode === 'span' ? 'SPAN' : (reg.fallback ?? 'FULL_RANGE');
     let set = out.get(b.id);
@@ -187,29 +189,47 @@ export function maskProbe(masks: readonly MaskRect[], boxes: readonly TextBox[],
   }
 
   const byId = new Map(boxes.map((b) => [b.id, b]));
+  // contracts v0.10：一群重疊的框會拆成好幾塊遮罩，每一塊都帶整群的 sourceBoxIds，所以同一個框會出現在好幾塊的 boxes 裡。
+  // 下游（harness、分析腳本）要數「框數」時，請依 boxes[].id 去重；這裡照遮罩逐塊輸出，不去重（核心 12-16）。
+  // 每個框只算一次（rowPeers 是 O(n)，重算會讓量測建置的 analysisMs 灌高約 8 倍，核心 12-16），各塊共用同一個物件；
+  // postMessage 的 structured clone 保留共用參考，所以傳輸也只有一份。
+  const srcOf = new Map<string, string[]>();
+  const sortedSrc = (id: string): string[] => {
+    let s = srcOf.get(id);
+    if (!s) srcOf.set(id, (s = [...(src.get(id) ?? [])].sort()));
+    return s;
+  };
+  const infoOf = new Map<string, ProbeBoxInfo | null>();
+  const boxInfo = (id: string): ProbeBoxInfo | null => {
+    if (infoOf.has(id)) return infoOf.get(id)!;
+    const b = byId.get(id);
+    const info: ProbeBoxInfo | null = b
+      ? {
+          id,
+          src: sortedSrc(id),
+          span: spans.has(id),
+          w: Math.round(b.rect.w),
+          h: Math.round(b.rect.h),
+          ar: r3(b.rect.w / Math.max(1, b.rect.h)),
+          fontPx: r3(b.fontPx ?? b.rect.h),
+          conf: r3(b.confidence),
+          ...charClasses(b.text),
+          line: line.get(id) ?? null,
+          ...(isUnreadable(b) ? { rowPeers: rowPeers(b, boxes) } : {}),
+          ...(g.spanOutcome?.has(id) ? { spanOutcome: [...g.spanOutcome.get(id)!] } : {}),
+          ...(isUnreadable(b) && g.nonBlankP?.has(id) ? { pUb: r3(g.nonBlankP.get(id)!) } : {}),
+        }
+      : null;
+    infoOf.set(id, info);
+    return info;
+  };
   return masks.map((m) => {
     const reasons = new Set<string>();
     const info: ProbeBoxInfo[] = [];
     for (const id of m.sourceBoxIds) {
-      const s = [...(src.get(id) ?? [])].sort();
-      for (const x of s) reasons.add(x.replace(/^(rule|line):/, ''));
-      const b = byId.get(id);
-      if (!b) continue;
-      info.push({
-        id,
-        src: s,
-        span: spans.has(id),
-        w: Math.round(b.rect.w),
-        h: Math.round(b.rect.h),
-        ar: r3(b.rect.w / Math.max(1, b.rect.h)),
-        fontPx: r3(b.fontPx ?? b.rect.h),
-        conf: r3(b.confidence),
-        ...charClasses(b.text),
-        line: line.get(id) ?? null,
-        ...(isUnreadable(b) ? { rowPeers: rowPeers(b, boxes) } : {}),
-        ...(g.spanOutcome?.has(id) ? { spanOutcome: [...g.spanOutcome.get(id)!] } : {}),
-        ...(isUnreadable(b) && g.nonBlankP?.has(id) ? { pUb: r3(g.nonBlankP.get(id)!) } : {}),
-      });
+      for (const x of sortedSrc(id)) reasons.add(x.replace(/^(rule|line):/, ''));
+      const bi = boxInfo(id);
+      if (bi) info.push(bi);
     }
     return { reasons: [...reasons].sort(), boxes: info };
   });

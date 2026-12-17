@@ -11,7 +11,13 @@ import { type InkStatus, refineToInk, resolveSpanCut, resolveThreshold, validate
  *    浮點誤差：與整數相差 ≤ SNAP_EPSILON 的值先吸附到該整數，避免 99.9999999 被 floor 成 99。
  * 3. 不得變成每側 2pt：要求 pad ≥ 1px（即 dpiScale ≥ MIN_DPI_SCALE），此時 pad + 1 ≤ 2·pad。
  * 4. 每個遮罩先夾在影格 [0,width)×[0,height) 內，面積為 0 者丟棄（完全在影格外）。
- * 5. 正面積重疊（只碰邊不算）的遮罩反覆合併為外接矩形，直到沒有重疊。
+ * 5. 合併（contracts v0.10）：draft 依正面積重疊（只碰邊不算）的連通關係分群，每群輸出「群內矩形的聯集」，
+ *    拆成互不重疊的帶狀矩形（依 y 邊界切帶，帶內 x 區間取聯集、碰邊接起來；上下相鄰、區間相同的帶合成一塊）。
+ *    每塊的 sourceBoxIds、categories 都是整群的值。某群的塊數 > MERGE_PIECE_CAP × 群內項目數 → 那一群換成
+ *    一個外接矩形，再和其他項目**重新分群**，重複到沒有任何一群退回（每次項目數至少少 1，一定會停）。
+ *    停下時各群兩兩不重疊，所以輸出互不重疊；覆蓋的像素 ⊇ 所有 draft 的聯集。
+ *    所有 draft 都是整數矩形（第 2 點、clamp 在整數影格內），帶的切線取自 draft 的邊，所以輸出也都是整數；
+ *    輸出前再檢查一次，不是整數就丟出 NON_INTEGER_MASK（不取整放行）。
  * 6. 輸出依 (y, x, sourceBoxId) 排序；sourceBoxIds 依字典序，categories 依 CATEGORIES 順序。
  * 7. span（contracts v0.5）：候選帶 span 且文字框有完整覆蓋該範圍的字元幾何時，來源矩形改為
  *    「與 span 有交集的字元框」的外接矩形（跨邊界的字素叢集整個納入）；否則退回整個文字框。
@@ -38,6 +44,7 @@ export class MaskPlanningError extends Error {
       | 'INVALID_FRAME'
       | 'INVALID_RECT'
       | 'INVALID_INK'
+      | 'NON_INTEGER_MASK'
       | 'DUPLICATE_BOX_ID'
       | 'UNLOCATABLE_CANDIDATE',
     message: string,
@@ -245,27 +252,103 @@ export function unionRect(a: Rect, b: Rect): Rect {
 
 type Draft = { rect: Rect; ids: Set<string>; cats: Set<Category> };
 
-function mergeDrafts(input: Draft[]): Draft[] {
-  const out = input.slice();
-  let merged = true;
-  while (merged) {
-    merged = false;
-    outer: for (let i = 0; i < out.length; i++) {
-      for (let j = i + 1; j < out.length; j++) {
-        const a = out[i]!;
-        const b = out[j]!;
-        if (overlaps(a.rect, b.rect)) {
-          out[i] = {
-            rect: unionRect(a.rect, b.rect),
-            ids: new Set([...a.ids, ...b.ids]),
-            cats: new Set([...a.cats, ...b.cats]),
-          };
-          out.splice(j, 1);
-          merged = true;
-          break outer;
-        }
-      }
+/** 合併上限：某群拆出的塊數 > 這個倍數 × 群內項目數時，那一群退回外接矩形（contracts v0.10，暫定）。 */
+export const MERGE_PIECE_CAP = 4;
+
+/** 矩形聯集拆成互不重疊的帶狀矩形（contracts v0.10 第 1 點）。輸入是整數矩形時，輸出也是。 */
+export function unionPieces(rects: readonly Rect[]): Rect[] {
+  const ys = [...new Set(rects.flatMap((r) => [r.y, r.y + r.h]))].sort((a, b) => a - b);
+  // 掃描線：依 y 排序，每個帶只看跨過它的矩形（輸出和逐帶 filter 全部矩形完全相同）
+  const byY = rects.slice().sort((a, b) => a.y - b.y);
+  let nextIn = 0;
+  let active: Rect[] = [];
+  const out: Rect[] = [];
+  let open = new Map<string, Rect>();
+  for (let i = 0; i + 1 < ys.length; i++) {
+    const y0 = ys[i]!;
+    const y1 = ys[i + 1]!;
+    while (nextIn < byY.length && byY[nextIn]!.y < y1) active.push(byY[nextIn++]!);
+    active = active.filter((r) => r.y + r.h > y0);
+    const iv = active.map((r): [number, number] => [r.x, r.x + r.w]).sort((p, q) => p[0] - q[0]);
+    const runs: Array<[number, number]> = [];
+    for (const [x0, x1] of iv) {
+      const last = runs[runs.length - 1];
+      if (last && x0 <= last[1]) last[1] = Math.max(last[1], x1);
+      else runs.push([x0, x1]);
     }
+    const next = new Map<string, Rect>();
+    for (const [x0, x1] of runs) {
+      const key = `${x0},${x1}`;
+      const prev = open.get(key);
+      if (prev && prev.y + prev.h === y0) {
+        prev.h = y1 - prev.y;
+        next.set(key, prev);
+        open.delete(key);
+      } else next.set(key, { x: x0, y: y0, w: x1 - x0, h: y1 - y0 });
+    }
+    for (const r of open.values()) out.push(r);
+    open = next;
+  }
+  for (const r of open.values()) out.push(r);
+  return out;
+}
+
+/** 依正面積重疊的連通關係分群（union-find；群的順序 = 各群第一個項目的順序）。 */
+function overlapGroups<T extends { rect: Rect }>(items: readonly T[]): T[][] {
+  const parent = items.map((_, i) => i);
+  const find = (i: number): number => {
+    while (parent[i] !== i) i = parent[i] = parent[parent[i]!]!;
+    return i;
+  };
+  // 依 x 排序的掃描：只和 x 範圍還沒結束的項目比（連通關係和兩兩比對相同；群的內容與順序只取決於連通關係）
+  const order = items.map((_, i) => i).sort((a, b) => items[a]!.rect.x - items[b]!.rect.x);
+  let active: number[] = [];
+  for (const j of order) {
+    const r = items[j]!.rect;
+    active = active.filter((i) => items[i]!.rect.x + items[i]!.rect.w > r.x);
+    for (const i of active) if (overlaps(items[i]!.rect, r)) parent[find(j)] = find(i);
+    active.push(j);
+  }
+  const groups = new Map<number, T[]>();
+  items.forEach((d, i) => {
+    const g = find(i);
+    const list = groups.get(g);
+    if (list) list.push(d);
+    else groups.set(g, [d]);
+  });
+  return [...groups.values()];
+}
+
+/** 群的 ids／cats 只建一次，同一群的各塊共用（Draft 的 Set 建好之後只讀）。 */
+const groupSets = (g: readonly Draft[]): Pick<Draft, 'ids' | 'cats'> => ({
+  ids: new Set(g.flatMap((d) => [...d.ids])),
+  cats: new Set(g.flatMap((d) => [...d.cats])),
+});
+const groupDraft = (g: readonly Draft[], rect: Rect): Draft => ({ rect, ...groupSets(g) });
+
+/** 見檔頭第 5 點。 */
+function mergeDrafts(input: Draft[]): Draft[] {
+  let items = input;
+  for (;;) {
+    let changed = false;
+    const next: Draft[] = [];
+    for (const g of overlapGroups(items)) {
+      if (g.length > 1 && unionPieces(g.map((d) => d.rect)).length > MERGE_PIECE_CAP * g.length) {
+        next.push(groupDraft(g, g.map((d) => d.rect).reduce(unionRect)));
+        changed = true;
+      } else next.push(...g);
+    }
+    items = next;
+    if (!changed) break;
+  }
+  const out: Draft[] = [];
+  for (const g of overlapGroups(items)) {
+    if (g.length === 1) {
+      out.push(g[0]!);
+      continue;
+    }
+    const sets = groupSets(g);
+    for (const r of unionPieces(g.map((d) => d.rect))) out.push({ rect: r, ...sets });
   }
   return out;
 }
@@ -278,6 +361,38 @@ const catOrder = (c: Category): number => CATEGORIES.indexOf(c);
  * 與 contracts §2 的差異：多一個必要參數 frame，用來把遮罩夾在影格邊界內；
  * 可選參數 ink（v0.8）帶灰階影像，用於墨水校正與 span 切點驗證（見檔頭第 8 點）。
  */
+/**
+ * x 重疊索引（只為效能，不改結果）：回傳的函式給出 rects 中和 r 的 x 重疊 xo > 0 的全部框（xo 的算式和 ink.ts 第 8 點相同）。
+ * 64px 分桶；桶號夾在 [-1, ⌈影格寬/64⌉]（單調，所以重疊的兩段一定共用某一桶），影格外很寬的框也不會讓迴圈變長。
+ */
+function xOverlapIndex(rects: readonly Rect[], frameWidth: number): (r: Rect) => Rect[] {
+  const BIN = 64;
+  const maxBin = Math.ceil(frameWidth / BIN);
+  const binOf = (x: number): number => Math.min(maxBin, Math.max(-1, Math.floor(x / BIN)));
+  const bins = new Map<number, number[]>();
+  rects.forEach((q, i) => {
+    for (let b = binOf(q.x), e = binOf(q.x + q.w); b <= e; b++) {
+      let a = bins.get(b);
+      if (!a) bins.set(b, (a = []));
+      a.push(i);
+    }
+  });
+  const seen = new Int32Array(rects.length);
+  let gen = 0;
+  return (r) => {
+    gen++;
+    const out: Rect[] = [];
+    for (let b = binOf(r.x), e = binOf(r.x + r.w); b <= e; b++)
+      for (const i of bins.get(b) ?? []) {
+        if (seen[i] === gen) continue;
+        seen[i] = gen;
+        const q = rects[i]!;
+        if (Math.min(r.x + r.w, q.x + q.w) - Math.max(r.x, q.x) > 0) out.push(q);
+      }
+    return out;
+  };
+}
+
 export function planMasks(
   boxes: readonly TextBox[],
   cands: readonly Candidate[],
@@ -305,11 +420,16 @@ export function planMasks(
 
   // 同一個 box、同一個來源區域（整框或同一字元範圍）的多個候選合成一個 draft，類別取聯集。
   const refinedById = new Map<string, RefinedBox>();
+  // contracts v0.11 草案（ADR-010 補充 C）：整幀的框都是 refineToInk 的鄰框（框自己會被排除）。第 8 點只看 x 重疊 > 0 的鄰框，
+  // 所以每框只傳 x 重疊的那些（分桶找；結果和傳整幀相同，省掉每框 O(N) 的驗證與掃描）。
+  let neighborsOf: ((r: Rect) => Rect[]) | undefined;
   const refinedOf = (box: TextBox): RefinedBox => {
     let r = refinedById.get(box.id);
     if (!r) {
       if (ink && box.inkStatus === undefined) {
-        const opts = ink.threshold === undefined ? {} : { threshold: ink.threshold };
+        neighborsOf ??= xOverlapIndex(boxes.map((b) => b.rect), frame.width);
+        const neighbors = neighborsOf(box.rect);
+        const opts = ink.threshold === undefined ? { neighbors } : { threshold: ink.threshold, neighbors };
         r = refineToInk(box.rect, ink.luma, frame, opts);
       } else {
         r = { rect: box.rect, status: box.inkStatus };
@@ -337,9 +457,21 @@ export function planMasks(
 
   const merged = mergeDrafts([...drafts.values()].filter((d): d is Draft => d !== null));
 
+  for (const d of merged) {
+    const { x, y, w, h } = d.rect;
+    if (![x, y, w, h].every(Number.isInteger)) throw new MaskPlanningError('NON_INTEGER_MASK', `non-integer mask ${JSON.stringify(d.rect)}`);
+  }
+
+  // 同一群的各塊共用同一個 Set：排序只做一次，每塊各拿一份複本（輸出的陣列互不共用）
+  const sortedIds = new Map<Set<string>, string[]>();
+  const sortedCats = new Map<Set<Category>, Category[]>();
   const masks: MaskRect[] = merged.map((d) => {
-    const sourceBoxIds = [...d.ids].sort();
-    const categories = [...d.cats].sort((a, b) => catOrder(a) - catOrder(b));
+    let ids = sortedIds.get(d.ids);
+    if (!ids) sortedIds.set(d.ids, (ids = [...d.ids].sort()));
+    let cs = sortedCats.get(d.cats);
+    if (!cs) sortedCats.set(d.cats, (cs = [...d.cats].sort((a, b) => catOrder(a) - catOrder(b))));
+    const sourceBoxIds = ids.slice();
+    const categories = cs.slice();
     return {
       rect: d.rect,
       category: categories[0]!,

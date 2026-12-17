@@ -71,10 +71,23 @@ function termRe(term: string): RegExp | null {
   return re;
 }
 
+/** v8.1 Zt：簡體／日文字形 → 繁體（只給中文詞比對用，見 NO_LABEL_RULES.Zt）。字表：tune OCR 有出現、而且繁體字在規則詞裡。 */
+const ST_PAIRS = '缴繳黄黃额額内內页頁柜櫃吴吳统統别別编編费費参參题題装裝领領结結数數级級给給辑輯暦曆资資损損组組络絡删刪网網败敗専專頼賴陈陳电電国國项項储儲约約预預圆圓紧緊频頻刚剛细細红紅楼樓税稅来來裏裡';
+const ST_FOLD: ReadonlyMap<string, string> = new Map([...ST_PAIRS].flatMap((c, i, a) => (i % 2 === 0 ? [[c, a[i + 1] as string] as [string, string]] : [])));
+const ST_RE = new RegExp(`[${[...ST_FOLD.keys()].join('')}]`, 'g');
+/** 只在 Zt 開著、而且字串裡有表上的字時才換；其餘原樣回傳（同一個字串物件）。 */
+export function foldTermChars(s: string): string {
+  if (!NO_LABEL_RULES.Zt) return s;
+  ST_RE.lastIndex = 0;
+  if (!ST_RE.test(s)) return s;
+  ST_RE.lastIndex = 0;
+  return s.replace(ST_RE, (c) => ST_FOLD.get(c) ?? c);
+}
+
 /** 詞彙比對：中文用子字串；英文詞彙要求詞邊界（避免 'tel' 命中 'hotel'），詞內可有空白／連字號。 */
 export function hasTerm(text: string, term: string): boolean {
   const re = termRe(term);
-  return re ? re.test(lower(text)) : compact(text).includes(term);
+  return re ? re.test(lower(text)) : foldTermChars(compact(text)).includes(term);
 }
 
 /** 第八輪：和逐詞呼叫 hasTerm 相同（regex 沒有 g／y 旗標，test 不帶狀態），只是 lower、compact 每次呼叫最多各算一次。 */
@@ -83,7 +96,7 @@ export function findTerm(text: string, terms: readonly string[]): string | undef
   let co: string | undefined;
   for (const t of terms) {
     const re = termRe(t);
-    if (re ? re.test((lo ??= lower(text))) : (co ??= compact(text)).includes(t)) return t;
+    if (re ? re.test((lo ??= lower(text))) : (co ??= foldTermChars(compact(text))).includes(t)) return t;
   }
   return undefined;
 }
@@ -165,11 +178,13 @@ const ID_RE = /(?<![A-Za-z0-9])[A-Z][0-9A-D]\d{8}(?!\d)/;
 const ID_PARTIAL_RE = /(?<![A-Za-z0-9])[A-Z][0-9*]{9}(?![0-9*])/;
 const CARD_MASKED_RE = /(\*{4}[\s-]?){2,3}\d{4}|\d{4}[\s-]?\*{4}[\s-]?\*{4}[\s-]?\d{4}|\d{4}[\s-]?\*{2,}[\s-]?\d{4}/;
 const MOBILE_RE = /(?<![\d*])(?:\+?886[\s-]?|0)9\d{2}[\s-]?\d{3}[\s-]?\d{3}(?![\d*])/;
+/** v8.1 R-a：OCR 讀壞的手機號碼（「0946  597 593」「0946_597_593」「(0946) 597 593」「0946 - 597 - 593」）。 */
+const MOBILE_RA_RE = /(?<![\d*])(?:\+?886[\s._-]{0,3}|\(\s?0|0)9\d{2}\s?\)?[\s._-]{0,3}\d{3}[\s._-]{0,3}\d{3}(?![\d*])/;
 const LANDLINE_RE = /(?<![\d*])(?:\(0\d{1,3}\)\s?|0\d{1,3}[\s-]|\+?886[\s-]?\(?\d{1,3}\)?[\s-])\d{2,4}[\s-]?\d{4}(?![\d*])/;
 const PHONE_MASKED_RE = /(?<![\d*])(?:\+?886[\s-]?|0)9\d{1,2}[\s-]?[\d*]{3}[\s-]?[\d*]{3}(?![\d*])|(?<!\d)09\d{2}[\s-]?\*{3}[\s-]?\d{3}/;
 const DIGIT_GROUP_RE = /(?<![\d.,])\d+(?:[\s-]\d+)*(?![\d.,])/g;
 const DOTS_RE = /^[•●·∙⚫○◦*＊]{3,}$/;
-const MASKED_ACCOUNT_RE = /(?<![\d*])\*{1,}[\s-]?\d(?:\s?\d){2,4}(?!\d)|(?<!\d)\d{2,6}[\s-]?\*{3,}[\s-]?\*{0,6}\d{2,5}(?!\d)|(尾號|末四碼|末4碼|末五碼|尾碼|ending(?:\s?in)?|last\s?4)\s*:?\s*\d(?:\s?\d){2,4}(?!\d)/i;
+const MASKED_ACCOUNT_RE = /(?<![\d*])\*{1,}[\s-]?\d(?:\s?\d){2,4}(?!\d)|(?<!\d)\d{2,6}[\s-]?\*{3,}[\s-]?\*{0,6}\d{2,5}(?!\d)|(尾號|末四碼|末4碼|末五碼|尾碼|ending(?:\s?in)?|last\s?4|後四碼|後4碼|末四位|後四位|尾數|last\s?four(?:\s?digits)?|last\s?4\s?digits)\s*[:：]?\s*\d(?:\s?\d){2,4}(?!\d)/i; // v8.1：後四碼、後4碼、末四位、後四位、尾數、last four（PM 2026-12-16）
 const EMAIL_OCR_RE = /[a-z0-9._%+*-]+\s?@\s?[a-z0-9-]+(?:[.,]\s?[a-z0-9-]+)*[.,]\s?[a-z]{2,}/i;
 const ACCOUNT_OCR_RE = /(?<![\d.,])\d{2,6}(?:[-.]\d{1,8}){2,4}(?![\d.,])/g;
 const SSN_RE = /(?<![\d*])(?:\d{3}|\*{3})-(?:\d{2}|\*{2})-\d{4}(?!\d)/;
@@ -227,6 +242,7 @@ export function detectPatternWide(raw: string, opts: { noLabelIds?: boolean } = 
   if (NO_LABEL_RULES.X && EXT_INLINE_RE.test(fixed)) return { kind: 'phone', reason: 'PHONE_EXTENSION' };
   // 第八輪 Xg：「Ext:#675」（冒號後再接 #）、「Ext.2231Front desk」（OCR 把後面大寫開頭的英文字黏上來）
   if (NO_LABEL_RULES.Xg && EXT_INLINE_R8.test(fixed)) return { kind: 'phone', reason: 'PHONE_EXTENSION' };
+  if (NO_LABEL_RULES.Ec && EXT_CONN_RE.test(fixed)) return { kind: 'phone', reason: 'PHONE_EXTENSION' };
   // 第八輪 Vn（指引 v3.5 第 1 條）：VIN、車身／車架號碼、引擎號碼＋值（同框、冒號黏字、OCR 吃掉空白的 VIN1HGCM82633A004352）
   if (NO_LABEL_RULES.Vn && vinInline(t)) return { kind: 'account', reason: 'ACCOUNT_SHAPE' };
   // 第八輪 Vs 不在這裡：它在 classify 的最後一步，只把 keep 改成 mask（PM 2026-12-16：結構上只加遮，不改變任何推導）
@@ -496,6 +512,8 @@ const EXT_INLINE_RE = /(?:分機|\bext\b\.?|\bextension\b|(?<=\d)\s*轉)\s*(?:no
  * 第八輪 Xg：同上，另外接受冒號後再接 #（Ext:#675），以及值後面黏著「大寫開頭、接小寫」的英文字（Ext.2231Front desk）。
  * 不用 /i：值後面的字要分大小寫（2231Front 算，2231F、2231x、x30 不算）；標籤部分自己列出大小寫。
  */
+/** v8.1 Ec：分機＋連接詞（請撥、請轉、請打、撥、轉、是、為）＋號碼。號碼的條件和 EXT_INLINE_R8 相同。 */
+const EXT_CONN_RE = /分機\s*(?:請撥|請轉|請打|撥打|撥|轉|是|為)\s*[:：]?\s*#?\s*(?=(?:[OolISBZ]*\d){2})[\dOolISBZ]{2,6}(?![\dA-Za-z]|[/.-]\d)/;
 const EXT_INLINE_R8 = /(?:分機|(?<![A-Za-z])(?:[Ee]xt|EXT|[Ee]xtension|EXTENSION)(?![A-Za-z])\.?)\s*(?:[Nn]o\.?|NO\.?|號碼)?\s*[:：]?\s*#?\s*(?=(?:[OolISBZ]*\d){2})[\dOolISBZ]{2,6}(?![\da-z]|[A-Z](?![a-z])|[/.-]\d)/;
 
 /**
@@ -595,7 +613,7 @@ const URL_PARAM_FIELD: ReadonlyMap<string, PiiField> = new Map(
 /** 路徑裡「指向一個人」的段落；下一段是編號或帳號時算敏感（/user/12345678、/u/wang_yt）。 */
 const URL_PERSON_SEGMENTS = new Set(['user', 'users', 'u', 'member', 'members', 'account', 'accounts', 'customer', 'customers', 'profile', 'profiles', 'people', 'person', 'client', 'clients', 'uid',
   'staff', 'employee', 'employees', 'emp', 'student', 'students', 'patient', 'patients']);
-const URL_FIELD_RANK: Record<PiiField, number> = { card: 9, id: 8, password: 7, email: 6, phone: 5, account: 4, name: 3, address: 2, birthday: 1, pii_other: 0 };
+const URL_FIELD_RANK: Record<PiiField, number> = { card: 9, id: 8, password: 7, email: 6, phone: 5, account: 4, name: 3, address: 2, birthday: 1, pii_other: 0, health_finding: 0, health_narrative: 0, body_measure: 0 };
 /** whole：span 以外的文字還有個資樣式、人名或密碼 → 不能只遮片段，要遮整框。 */
 export type UrlHit = { field: PiiField; reason?: PatternHit['reason'] | undefined; start: number; end: number; whole?: boolean };
 const urlDecode = (v: string): string => { try { return decodeURIComponent(v.replace(/\+/g, ' ')); } catch { return v; } };
@@ -770,7 +788,7 @@ export function shortDigitsValue(raw: string, kind: 'ext' | 'last4'): boolean {
   const t = raw.normalize('NFKC').trim().replace(/^(#?\s?[\dOolIS|BZ]{1,4}) ([\dOolIS|BZ]{1,4})$/, '$1$2');
   const body = kind === 'ext'
     ? t.replace(/^(?:#|ext\.?|分機|x)\s*/i, '')
-    : t.replace(new RegExp(`^${CARD_BRANDS}\\s*`, 'i'), '').replace(/^(?:[•●*·xX]{1,8}|ending(?:\s?in)?|末四碼|尾號)\s*/i, '');
+    : t.replace(new RegExp(`^${CARD_BRANDS}\\s*`, 'i'), '').replace(/^(?:[•●*·xX]{1,8}|ending(?:\s?in)?|last\s?(?:4|four)(?:\s?digits)?|(?:卡號)?(?:末四碼|末4碼|後四碼|後4碼|末四位|後四位|尾號|尾碼|尾數|結尾))\s*[:：]?\s*/i, '');
   const n = kind === 'ext' ? /^[\dOolIS|BZ]{2,6}$/.test(body) : /^[\dOolIS|BZ]{4}$/.test(body);
   if (!n) return false;
   const digits = (body.match(/\d/g) ?? []).length;
@@ -841,11 +859,25 @@ function isPlausibleDate(s: string): boolean {
 export const NO_LABEL_RULES: {
   A: boolean; C: boolean; D: boolean; P: boolean; E: boolean; F: boolean; Bn: boolean; X: boolean; L: boolean; V: boolean; N: boolean; H: boolean; U: boolean; I: boolean; G: boolean; T: boolean; K: boolean; M: boolean; Q: boolean; W: boolean; O: boolean; J: boolean;
   R: boolean; Rn: boolean; Y: boolean; S: boolean; Sn: boolean; Ac: boolean; Wc: boolean; Um: boolean; Pc: boolean; Cu: boolean; Vb: boolean; Sr: boolean;
-  Vn: boolean; Mb: boolean; Xg: boolean; Ug: boolean; Qi: boolean; Ka: boolean; Fp: boolean; Ul: boolean; Cd: boolean; Lf: boolean; Pn: boolean; Ur: boolean; Uo: boolean; Vs: boolean; Vh: boolean; Uf: boolean;
+  Vn: boolean; Mb: boolean; Xg: boolean; Ug: boolean; Qi: boolean; Ka: boolean; Fp: boolean; Ul: boolean; Cd: boolean; Lf: boolean; Pn: boolean; Ur: boolean; Uo: boolean; Vs: boolean; Vh: boolean; Uf: boolean; Nf: boolean; Pd: boolean; Cs: boolean; Ns: boolean; Tl: boolean; Du: boolean; Zt: boolean; Lx: boolean;
+  Ra: boolean; Rc: boolean; Rd: boolean; Hv: boolean; Rp: boolean; Rg: boolean; Rv: boolean; Lp: boolean; Sw: boolean; Rk: boolean; Rh: boolean; Ec: boolean; Nc: boolean; Nj: boolean; Nm: boolean; Na: boolean; Lw: boolean; Nw: boolean;
   Lg: boolean;
   Lv: boolean;
   Nh: boolean;
+  Sig: boolean;
+  SigCore: boolean;
+  SigBare: boolean;
+  Bc: boolean;
+  Nsp: boolean;
+  Csx: boolean;
+  Dlx: boolean;
+  Ax: boolean;
+  Ln: boolean;
+  Ic: boolean;
+  Lnj: boolean;
   Cp: boolean;
+  Ce: boolean;
+  Dl: boolean;
   Nu: boolean;
   Ns2: boolean;
   Lb: boolean;
@@ -922,6 +954,11 @@ export const NO_LABEL_RULES: {
   // v8e hotfix Cp（PM 12-17，只加遮，整框）：聊天預覽「人名：訊息」（「林志豪:報告我已經上傳到雲端了」「Kevin Wu: On my way」），
   // 冒號前面是人名形狀、最後仍是 keep 的框整框遮；冒號前面是標籤詞、常用詞的不算
   Cp: true,
+  // v8.1 Ce（PM 12-17，usability 第 6 頁誤遮「帳單與方案」；核心第二次審查後改窄版）：句中人名的人名部分是常用詞（方案、方式、高度…），
+  // 而且是「A與B」連接詞或「X已＋狀態變化」時不算
+  Ce: true,
+  // v8.1 Dl（PM 12-17）：網域形狀的 token 至少要有一個英文字母（「8542.31.00.00-1」這類稅則號不當網域，不再當通知種子）
+  Dl: true,
   // v8e hotfix Nu（(4)，PM 12-17）：未知 App 的通知卡片（「範例通訊·剛剛」下面單獨一行的「志強」和訊息）。右側 30%、左緣 12%，W ≥ 1000
   // （上方中間、下方中間不在範圍）；疊放的標頭、清單、導覽詞、「名字＋狀態」清單、明細、紀錄都不算卡片（在 classify.ts）
   Nu: true,
@@ -934,6 +971,79 @@ export const NO_LABEL_RULES: {
   Ls: true,
   // v8e hotfix Sf（PM 12-17，keep 方向）：查常用詞表前先把簡體字換成繁體（「温度：規格值42」不當人名）
   Sf: true,
+  // v8.1（PM 2026-12-16，usability 誤遮）：
+  // Nf 4 個中文字、單姓的人名樣式（「古城謎案」這類遊戲名、短標題）只在人名情境才遮：標籤相鄰（姓名、聯絡人、收件人、負責人、By、From）、
+  // 人名欄、招呼與署名（XX 您好、XX 敬上）、對話的發言者位置（PM 2026-12-16）。複姓（歐陽、范姜、張簡…）照舊
+  Nf: true,
+  // Pd 卡片附近的折扣徽章（-35%、7 折）是價格線索：商品卡上的 NT$ 448 是一般金額（附近有帳戶線索時照舊）
+  Pd: true,
+  // Cs 「商店」算整頁購物情境的線索（點數商店、你的商店、搜尋商店）
+  Cs: true,
+  // Ns 沒有內容的方框（只有標點、箭頭：下拉選單的「<」「v」）不能當通知的種子：設定頁右側的值（110%、靠右顯示）被當成通知內文
+  Ns: true,
+  // Tl 畫面左上角的 3 個圓點（macOS 視窗按鈕）不是密碼遮罩；其他位置、4 個以上照舊
+  Tl: true,
+  // Du 小數後面接時間、容量、距離、重量的單位（32.5 小時、1.5 GB、3.2 km）不是金額；有幣別（NT$、元）的照舊
+  Du: true,
+  // v8.1 Zt（PM 2026-12-16）：OCR 把標籤讀成簡體（性别、尚欠金额、今日已领取）或日文字形（暦、専）時，詞彙比對前把這些字換成繁體。
+  // 只用在 hasTerm／findTerm 的中文詞比對（值、regex、其他 compact 用途都不變）；一字換一字，長度不變。字表是 tune 的 OCR 裡實際出現、
+  // 而且繁體字出現在規則詞裡的 47 字（干、后這類本身也是繁體的字不換）。
+  Zt: true,
+  // v8.1 Lx（PM 2026-12-16）：tune OCR 詞表缺口的核准詞（lexicon.ts V81_*）：員工編號、今日剩餘轉帳額度、地址、人名、健康資料三種（指引 v3.6）
+  Lx: true,
+  // v8.1 R-a（PM 2026-12-16，flood 的電話讀壞）：手機號碼的分隔可以是 0–3 個空白、點、底線、連字號，也接受「(09xx)」
+  Ra: true,
+  // v8.1 R-c（PM 2026-12-16）：電話標籤加「聯絡方式、連絡方式、聯繫方式」（lexicon.ts V81_PHONE_LABELS；和 Lx 一樣只用來找自己的值）
+  Rc: true,
+  // v8.1 R-d（PM 2026-12-16，核心規格 R-d-inline-label-anywhere.md）：同框任何位置（第 2 個 token 起）的欄位標籤 → 遮它後面的值（classify 的 3g，只加遮）
+  Rd: true,
+  // v8.1（核心審查 12-16 第 1 點，Nf 的漏遮方向，只加遮）：
+  // Nc 人名情境再加「名單」：同一欄（左緣對齊）或同一列（字級相同）還有一個清楚的人名（不是 4 字單姓樣式）→ 好友列表、群組成員、會議參與者、側邊聯絡人
+  Nc: true,
+  // Nj 日文人名：常見的 2 字日本姓＋2 字名（田中太郎、佐藤花子）當人名，不需要人名情境
+  Nj: true,
+  // Nm 冠夫姓：前兩字都是常見姓氏（陳林美玉）當人名，不需要人名情境
+  Nm: true,
+  // Na（第 3 點）：NFKC 後總長度相同、但字的位置錯開（ﬁ→fi 加上 e＋◌́→é）時不給 span，整框遮
+  Na: true,
+  // Lw（第 4 點）：Lx 的英文標籤詞（street、deliver to、renter、cashier、traveler）要整框就是標籤（可加冒號、星號），
+  // 遊戲名、商品名裡的同一個字（Octopath Traveler II、Street Fighter 6）不算標籤（Steam 這類商店頁的誤遮）
+  Lw: true,
+  // v8.1 Ec（核心審查 12-16 補的句型）：「分機請撥 1234」「分機是 5678」「分機為 #321」：分機和號碼之間的連接詞（只加遮）
+  Ec: true,
+  // v8.1 Rp（R-d 等價性質 12-16，只加遮）：人的角色詞（收貨人、司機、召集人、Created by、Owner…）當 R-d 的人名標籤；值開頭要是人名形狀，span 只到人名
+  Rp: true,
+  // v8.1 Rg（R-d 的精確化，12-16 golden 誤遮，會減 R-d 自己加的遮）：值前的必填星號和說明括號跳過；值本身是另一個標籤（雙語標籤）、
+  // 英文狀態詞開頭（Password changed）不算值；搜尋框、輸入提示整框不做 R-d
+  Rg: true,
+  // v8.1 Rv（R-d 等價性質 12-16，只加遮）：框尾一段單獨看就會被遮的值（人名形狀、一串遮罩點），前面是短的詞（通報人、Booked by、密碼鎖）→ 遮框尾
+  Rv: true,
+  // v8.1 Lp（PM 12-16 22:2x，只加遮；golden 和 tune 乾淨才進 v8.1）：通行碼、門禁密碼、門禁碼 → 密碼標籤
+  Lp: true,
+  // v8.1 Nw：姓氏字開頭的常用詞不當人名（CJK_STOP_V81）
+  Nw: true,
+  // v8.1 Rk（核心第二次審查、PM 12-16 22:4x，只加遮）：R-d 的值後面接第二個「標籤:」時，先試切在第二個標籤前的值（「#12 Name Iris Okafor Note: none」）
+  Rk: true,
+  // v8.1 Rh（PM 12-16 22:5x，只加遮）：框開頭的標籤也由 R-d 判（開頭規則沒遮的框）；地址的值不被值裡的地址詞（Street）切斷
+  Rh: true,
+  // v8.1 Sw（span 白名單，PM 12-16 22:3x 裁定 B，只會拿掉 span → 整框遮）：span 外面只能是標籤詞、角色詞、一般欄頭詞、連接詞、說明詞與標點
+  Sw: true,
+  // v8.1 候選 Hv（R-d0 第 2 版；PM 2026-12-16：會減遮，和 R-d 分開量、分開裁定；預設關）。第 1 版的 Hb、Hv 在 golden 放掉真個資，已撤掉。
+  // 同框「標籤 值」：冒號是時刻（「行動電話 · 09:41」）不當標籤；值明顯不是個資（「手機 128GB 黑色」「電話費 350 元」「與地址距離：12 m」
+  //「密碼強度：弱」「你的密碼已於 2026/12/04 變更」）不算標籤的值
+  Hv: false,
+  // ===== v8.1.1（PM 12-17；AI 科學家原型 6e23d5bd，核心審查改寫；全部只加遮：只把 keep 改成 mask，整框、不給 span）=====
+  // v8.1 Ns（只有標點的框不能當通知種子）讓 v8e 靠 NOTIF_TEXT 碰巧遮到的 72 個敏感框沒有規則了；下面各項把它們補回來（gate：對 v8e 和 main 4299ae0
+  // 敏感框遮→不遮 = 0，或逐框列出）。
+  // Sig：email 簽名區塊的人名（NAME_SIGNATURE）和區塊裡沒被認出的電話行（SIGNATURE_PHONE）。SigCore＝只用核心接受條件（比較用，預設關）；
+  //   SigBare：獨立分隔線下面只有嚴格人名（最多再一行職稱）。名稱避開 v8.1 以前的 span 旗標 Sg（已由 Sw 取代）。
+  // Bc：麵包屑「集合名 > 人名」的人名（NAME_BREADCRUMB）；拉丁名要有名字訊號（latinFullName）。
+  // Nsp：「(」「+」開頭、一字一框的電話鏈（PHONE_CHAR_CHAIN），鏈只收電話字元；不改 Ns 的通知種子。
+  // Csx：Cs 的「商店」不算「超商店號」「便利商店」「商店代號」。Dlx：Dl 補償接受 OCR 把 $ 讀成 D／S。Ax：「Store credit」「Linked card」左鄰的金額。
+  // Ln：行首 3 字人名＋只有人會發生的事（窄版，NAME_LINE_START）。Ic：角色或證件詞＋個人短編號（ROLE_ID_CODE）。
+  Sig: true, SigCore: false, SigBare: true, Bc: true, Nsp: true, Csx: true, Dlx: true, Ax: true, Ln: true, Ic: true,
+  // v8.1.2 Lnj：Ln 的黏字版（OCR 吞掉名字後面的空白；名字的第 2、3 字都要是常見名字用字，事件詞在前 4 字內），以及休假類事件詞（輪休、補休、特休、調休、公假，名字形狀同樣要嚴格）。只加遮，理由同 Ln。
+  Lnj: true,
 };
 /** 舊開關：只控制 C（連字號版本）。 */
 export function setNoLabelIdHyphen(v: boolean): void { NO_LABEL_RULES.C = v; }
@@ -981,7 +1091,7 @@ function detectPatternCore(raw: string): PatternHit | undefined {
 
   if (CARD_MASKED_RE.test(tm)) return { kind: 'card', reason: 'CARD_MASKED' };
   if (/(?<![A-Za-z0-9])[A-Z]{1,3}\d{8,}(?!\d)/.test(up)) return { kind: 'account', reason: 'ACCOUNT_PATTERN' };
-  if (MOBILE_RE.test(t)) return { kind: 'phone', reason: 'PHONE_MOBILE' };
+  if (MOBILE_RE.test(t) || (NO_LABEL_RULES.Ra && MOBILE_RA_RE.test(t))) return { kind: 'phone', reason: 'PHONE_MOBILE' };
   if (PHONE_MASKED_RE.test(tm)) return { kind: 'phone', reason: 'PHONE_MASKED' };
   if (NO_LABEL_RULES.M && MOBILE_DOT_RE.test(tm)) return { kind: 'phone', reason: /\*/.test(tm.match(MOBILE_DOT_RE)?.[0] ?? '') ? 'PHONE_MASKED' : 'PHONE_MOBILE' };
 
@@ -1056,6 +1166,21 @@ export type AmountParse = { amountText: string; residue: string; masked: boolean
  * 判斷方框是否含金額。residue 是金額以外的文字（可能是同框標籤，例如「可用餘額」）。
  * 日期、時間、百分比不算金額。
  */
+/** v8.1 Du：數字後面的時間、容量、距離、重量、頻率、倍數單位（後面不能再接中英文字：「1.5 GB」是，「3.5 hello」不是）。 */
+const DURATION_UNIT_AFTER_RE = /^\s?(?:小時|個小時|分鐘|秒鐘?|天|週|周|個月|年|公里|公尺|公斤|公克|倍|度|hrs?|hours?|mins?|minutes?|secs?|seconds?|days?|weeks?|months?|years?|km|kg|mb|gb|tb|kb|fps|hz|khz|mhz|ghz|°c?|x)(?![a-z\u4e00-\u9fff])/i;
+/** v8.1 Du（PM 12-17 裁定）：體溫（°C、度）、體重（同框有身體線索的 kg、公斤）是健康與身體資料（GUIDE v3.6），不套用 Du（照 v8e 當金額判）；
+ *  3 公尺以下可能是身高，也不套用。里程表的欄位值（「里程」「Mileage」標籤下的 98,837 km）在 classify 的最後照 v8e 遮。 */
+function duUnitOk(num: string, rest: string, whole: string): boolean {
+  const m = DURATION_UNIT_AFTER_RE.exec(rest);
+  if (!m) return false;
+  const u = m[0].trim().toLowerCase();
+  if (/^(?:°c?|度)$/.test(u)) return false;
+  // 重量：同框有身體線索（「體重 68.5 kg」）才不套用；包裹重量（3 件 · 16.3 kg）照 Du。欄位值（「體重」標籤下的 68 kg）在 classify 最後處理
+  if (/^(?:kg|公斤|公克)$/.test(u) && /體重|体重|\bweight\b|\bbmi\b|\bbody\b/i.test(whole)) return false;
+  const v = Number(num.replace(/[^\d.]/g, ''));
+  if (u === '公尺' && v < 3) return false; // 身高（1.72 公尺）是身體資料
+  return true;
+}
 export function parseAmount(raw: string): AmountParse | undefined {
   const t = lower(digitFix(raw)).replace(/(?<=\d,?\d*)\s(?=\d{2,3}(?!\d))/g, '').replace(SEMVER_RE, (v) => ' '.repeat(v.length));
   if (MASKED_AMOUNT_RE.test(t)) return { amountText: t, residue: t.replace(MASKED_AMOUNT_RE, ''), masked: true };
@@ -1065,6 +1190,7 @@ export function parseAmount(raw: string): AmountParse | undefined {
   // 排除百分比、日期、時間
   const after = t.slice((m.index ?? 0) + s.length, (m.index ?? 0) + s.length + 1);
   if (after === '%') return undefined;
+  if (NO_LABEL_RULES.Du && !/[$元€¥£]|nt|twd|ntd|usd/.test(s) && duUnitOk(s, t.slice((m.index ?? 0) + s.length), t)) return undefined;
   if (/^\d{1,4}[\/-]\d{1,2}([\/-]\d{1,2})?$/.test(s.trim()) || /^\d{1,4}\.\d{1,2}\.\d{1,2}$/.test(s.trim())) return undefined;
   if (/\d:\d/.test(t) && !/[$元,]/.test(s)) return undefined;
   const residue = (t.slice(0, m.index) + ' ' + t.slice((m.index ?? 0) + s.length)).trim();
@@ -1093,6 +1219,40 @@ const ROMAN_SURNAMES = new Set(
 const CJK_STOP = new Set(['高雄', '高鐵', '高級', '方案', '方式', '周末', '周年', '林口', '張數', '許可', '曾經', '何時', '江湖', '游戲', '朱紅', '黃金', '白金', '石油', '田園', '馬上', '康健', '溫度', '程式', '連結', '歐元', '唐朝', '丁字', '杜絕', '范例', '鄭重', '董事', '董事會', '施工', '蘇打', '黎明', '藍色', '白色', '紀錄', '紀念', '湯匙', '馮', '石', '康']);
 
 /**
+ * v8.1 Nw（QA 12-17 00:0x 簡中 usability 第 5 頁：分類列、熱門搜尋的「葉子」「羅盤」「楊梅」「許願瓶」被當人名遮）：
+ * 姓氏字開頭的常用詞（繁體字形；簡體由 classify 的 Lv 換字後比對）。classify 只在「沒有任何人名情境的單獨一框」才用它擋 NAME_PATTERN。
+ * 不收可能是人名開頭的詞（王國、高明、江山、楊柳、卓越…）。
+ */
+const CJK_STOP_V81 = new Set(['陳列', '陳述', '陳設', '陳舊', '林業', '林地', '林蔭', '黃色', '黃昏', '黃油', '黃瓜', '黃豆', '張貼', '張開', '張力', '李子', '劉海', '楊梅', '楊桃', '許願', '許多', '許久', '謝謝', '謝絕', '謝意', '洪水', '賴床', '周邊', '周期', '周到', '周圍', '徐徐', '葉子', '葉片', '莊園', '莊嚴', '何處', '何必', '蕭條', '羅盤', '羅列', '羅馬', '高手', '高溫', '高度', '高速', '高價', '高端', '高效', '高爾夫', '高跟鞋', '高中', '簡單', '簡介', '簡訊', '簡體', '簡報', '簡約', '簡易', '簡稱', '簡歷', '方法', '方便', '方向', '方面', '方塊', '方形', '方針', '宋體', '古典', '古代', '古城', '古董', '古早', '程度', '程序', '溫馨', '溫暖', '溫柔', '溫泉', '溫和', '温馨', '温暖', '温柔', '温泉', '温和', '顏色', '顏值', '紀律', '施行', '梁柱', '沈默', '沈重', '游泳', '游客', '胡椒', '胡蘿蔔', '胡說', '石頭', '石材', '田野', '白天', '白菜', '白酒', '白銀', '白板', '白名單', '鍾愛', '鍾情', '孫子', '馬克杯', '馬桶', '馬路', '馬達', '馬拉松', '馬鈴薯', '馬卡龍', '藍牙', '藍莓', '連接', '連續', '連線', '連鎖', '連假', '連衣裙', '歐洲', '歐美', '湯圓', '湯品', '湯麵', '湯底', '許願瓶', '藍牙耳機']);
+/**
+ * v8.1 Nw：整框（NFKC、去掉前後空白）剛好是常用詞。只比完全相同，不比前綴（「方向明」「楊梅花」「葉子豪」照舊當人名）；
+ * 也不在 looksLikeName 裡用：標籤、欄頭、寄件者這些人名情境由 classify 判（nameContext），那裡照遮。
+ */
+export const commonWordNotName = (raw: string): boolean => NO_LABEL_RULES.Nw && CJK_STOP_V81.has(raw.normalize('NFKC').trim());
+
+/** v8.1 Nf：常見複姓（4 個中文字的人名樣式只認這些）。 */
+const CJK_COMPOUND_SURNAMES = new Set(['歐陽', '范姜', '張簡', '司馬', '諸葛', '上官', '東方', '司徒', '端木', '皇甫', '夏侯', '公孫', '長孫', '慕容', '令狐', '宇文', '尉遲', '軒轅', '鍾離', '西門', '南宮', '呼延', '澹臺', '左丘', '張廖']);
+/** v8.1 Nf：4 個中文字、前兩字不是複姓（單姓＋3 字：「古城謎案」這類標題，或冠夫姓的「陳林美玉」）。classify 只在人名情境才當人名遮。 */
+export function fourCharSingleSurname(raw: string): boolean {
+  const t = raw.normalize('NFKC').trim();
+  if (!/^[\u4e00-\u9fff]{4}$/.test(t) || CJK_COMPOUND_SURNAMES.has(t.slice(0, 2))) return false;
+  if (NO_LABEL_RULES.Nj && jpName4(t)) return false;
+  // Nm 的兩個姓要不同（「謝謝光臨」不是冠夫姓；12-16 golden）
+  if (NO_LABEL_RULES.Nm && t[0] !== t[1] && CJK_TOP_SURNAMES.includes(t[0] as string) && CJK_TOP_SURNAMES.includes(t[1] as string) && !MARRIED_STOP.has(t.slice(0, 2)) && !CJK_STOP.has(t.slice(0, 2))) return false;
+  return true;
+}
+/** v8.1 Nm：冠夫姓只認最常見的 30 個姓（兩字都要是）；常見詞排除。 */
+const CJK_TOP_SURNAMES = '陳林黃張李王吳劉蔡楊許鄭謝郭洪曾邱廖賴周徐蘇葉莊呂江何蕭羅高';
+const MARRIED_STOP = new Set(['張羅', '何曾', '何許', '黃金', '江湖', '高高', '林林', '周周', '王王', '許許']);
+/** v8.1 Nj：常見的 2 字日本姓（不收台灣常見地名：中山、中野、上野、宮崎、千葉、岡山、松山）。 */
+const JP_SURNAMES = new Set(['佐藤', '鈴木', '高橋', '田中', '伊藤', '渡辺', '渡邊', '山本', '中村', '小林', '加藤', '吉田', '山田', '山口', '松本', '井上', '木村', '斎藤', '齋藤', '斉藤', '清水', '山崎', '池田', '橋本', '阿部', '石川', '山下', '中島', '石井', '小川', '前田', '岡田', '藤田', '後藤', '近藤', '村上', '遠藤', '青木', '坂本', '福田', '太田', '西村', '藤井', '岡本', '藤原', '三浦', '原田', '中川', '松田', '竹内', '小野', '田村', '和田', '石田', '森田', '上田', '柴田', '酒井', '工藤', '横山', '宮本', '内田', '高木', '安藤', '島田', '谷口', '大野', '高田', '丸山', '今井', '河野', '藤本', '村田', '武田', '杉山', '増田', '大塚', '平野', '菅原', '久保', '松井', '岩崎', '桜井', '木下', '野口', '松尾', '菊地', '野村', '新井']);
+/** 2 字日本姓後面接的不是名字，而是店名、地名、機構（小林製藥、山田電器、田中商店）。 */
+const JP_NAME_STOP_TAIL = new Set(['製藥', '製薬', '電器', '電機', '商店', '商事', '書店', '醫院', '病院', '診所', '銀行', '大學', '大学', '公園', '車站', '駅前', '神社', '工業', '株式', '食品', '屋台', '料理', '拉麵', '珈琲', '咖啡', '花園', '藥局', '薬局', '物產', '物産', '酒造', '本舖', '本店', '分店']);
+function jpName4(t: string): boolean {
+  return /^[\u4e00-\u9fff]{4}$/.test(t) && JP_SURNAMES.has(t.slice(0, 2)) && !JP_NAME_STOP_TAIL.has(t.slice(2)) && !CJK_STOP.has(t);
+}
+
+/**
  * v8e hotfix Sf（PM 12-17 第 8 頁，keep 方向）：常用詞表（CJK_STOP、Nh 的常用詞、CP_COMMON）只列繁體，簡體寫法（rec 讀成簡體或簡中介面）的
  * 「温度」「周边」「张数」查不到，就被當成人名（「温度：規格值42」被 Cp 遮）。查表前先把下面這些簡體字換成繁體，原文和換字後的任一個在表裡就算常用詞。
  * 字表只收詞表裡出現的字；只用在查表，不改框的文字，也不改人名形狀的判斷（姓氏表本來就繁簡都有）。
@@ -1109,10 +1269,65 @@ export function sfFold(t: string): string {
   return SF_RE.test(t) ? t.replace(SF_RE, (ch) => SF_MAP.get(ch) as string) : t;
 }
 
+/**
+ * v8.1.1 latinFullName 用的常見英文名字和姓氏（一般常用名表，加上台灣常見的英文名；不是資料生成器的名字池）。
+ * 和介面詞同形的名字（Mark、Will、Bill、Max、Page）不收。只用來辨識畫面上的人名樣式，不含任何個人資料。
+ */
+const EN_GIVEN_NAMES = new Set(
+  ('james john robert michael william david richard joseph thomas charles christopher daniel matthew anthony donald steven paul andrew joshua kenneth kevin brian ' +
+    'george timothy ronald edward jason jeffrey ryan jacob gary nicholas eric jonathan stephen larry justin scott brandon benjamin samuel gregory alexander frank ' +
+    'patrick raymond jack dennis jerry tyler aaron jose adam nathan henry douglas zachary peter kyle ethan walter noah jeremy christian keith roger terry gerald ' +
+    'harold sean austin carl arthur lawrence dylan jesse jordan bryan billy joe bruce gabriel logan albert willie alan juan wayne elijah randy roy vincent ralph ' +
+    'eugene russell bobby mason philip louis liam oliver lucas leo owen luke oscar victor tony ken alex sam ben tom tim dan jim mike nick chris steve andy eddie ' +
+    'hugo ivan jake leon marcus martin neil simon toby ian evan colin derek allen jimmy johnny willy howard calvin dean harry jeff ' +
+    'mary patricia jennifer linda elizabeth barbara susan jessica sarah karen lisa nancy betty margaret sandra ashley kimberly emily donna michelle carol amanda ' +
+    'dorothy melissa deborah stephanie rebecca sharon laura cynthia kathleen amy angela shirley anna brenda pamela emma nicole helen samantha katherine christine ' +
+    'debra rachel carolyn janet catherine maria heather diane ruth julie olivia joyce virginia victoria kelly lauren christina joan evelyn judith megan andrea ' +
+    'cheryl hannah jacqueline martha gloria teresa ann sara madison frances kathryn janice jean abigail alice judy sophia grace denise doris marilyn danielle ' +
+    'beverly isabella theresa diana natalie brittany charlotte marie kayla alexis lori chloe clara wendy lucy nina paula iris mia ava ella zoe ruby lily jane ' +
+    'amelia leah stella violet hazel claire eva fiona irene julia kate kathy vivian peggy tina ivy cindy sandy vicky annie penny sherry winnie yvonne sophie ' +
+    'jenny joanna monica sabrina tiffany connie eileen elaine esther gina jasmine lydia nora rita sylvia vera').split(/\s+/),
+);
+const EN_SURNAMES = new Set(
+  ('smith johnson williams jones garcia miller davis rodriguez martinez hernandez lopez gonzalez wilson anderson thomas taylor moore jackson martin thompson ' +
+    'harris sanchez clark ramirez lewis robinson walker allen wright scott torres nguyen flores adams nelson baker rivera campbell mitchell carter roberts gomez ' +
+    'phillips evans turner diaz parker cruz edwards collins reyes stewart morris morales murphy rogers gutierrez ortiz morgan cooper peterson bailey kelly howard ' +
+    'ramos kim cox richardson watson brooks chavez james bennett mendoza ruiz hughes alvarez castillo sanders patel myers ross foster jimenez powell jenkins ' +
+    'perry russell sullivan coleman butler henderson barnes gonzales fisher vasquez simmons romero patterson hamilton graham reynolds griffin wallace moreno ' +
+    'hayes bryant herrera gibson ellis tran medina aguilar stevens murray castro marshall owens harrison fernandez mcdonald washington kennedy wells vargas ' +
+    'tanaka suzuki sato watanabe yamamoto nakamura kobayashi park choi jung kang yoon').split(/\s+/),
+);
+/** 介面常用詞：「名 姓」的任何一個字是這些詞，就不是人名（Access Control、Payment Methods、Gold Plan、Lab Results、Grace Period）。 */
+const LATIN_UI_WORDS = new Set(
+  ('access control method methods payment payments plan plans gold silver bronze platinum premium basic pro plus result results request requests new add edit ' +
+    'view list lists profile profiles account accounts history overview summary report reports order orders status tracking period call calls read unread ' +
+    'alert alerts pay settings setting details detail info information general advanced security privacy notification notifications billing invoice invoices ' +
+    'document documents file files note notes task tasks activity activities message messages inbox sent draft drafts archive trash search help support ' +
+    'feedback home dashboard admin login logout sign signup register single data export import upload download share shared sharing member members group ' +
+    'groups team teams role roles permission permissions user users customer customers client clients contact contacts patient patients employee employees ' +
+    'staff student students lab labs test tests visit visits appointment appointments record records chart charts care corp inc ltd llc company studio store ' +
+    'shop center centre service services product products item items cart checkout shipping delivery address addresses phone email mobile web website app ' +
+    'apps light dark mode theme color colour red blue green yellow orange purple pink black white gray grey brown level tier points rewards gift card cards ' +
+    'credit debit bank transfer transfers transaction transactions balance statement statements subscription subscriptions renewal').split(/\s+/),
+);
+/**
+ * v8.1.1（Bc、SigBare）：英文「名 姓」，2–3 個大寫開頭的字，而且有名字訊號：第一個字是常見英文名字，或最後一個字是 ROMAN_SURNAMES／常見姓氏；
+ * 任何一個字是介面常用詞就不算。核心審查 12-17：只靠「兩個大寫字」會把麵包屑的子頁標題（Access Control、Payment Methods）當成人名整框遮。
+ */
+export function latinFullName(raw: string): boolean {
+  const toks = raw.normalize('NFKC').trim().split(/\s+/).filter(Boolean);
+  if (toks.length < 2 || toks.length > 3 || !toks.every((k) => /^[A-Z][a-zà-öø-ÿ'’-]+$/.test(k))) return false;
+  const low = toks.map((k) => k.toLowerCase());
+  if (low.some((k) => LATIN_UI_WORDS.has(k))) return false;
+  const last = low[low.length - 1] as string;
+  return EN_GIVEN_NAMES.has(low[0] as string) || ROMAN_SURNAMES.has(last) || EN_SURNAMES.has(last);
+}
+
 /** 單獨一個方框是人名（2–4 個中文字且姓氏常見，或「名 姓」英文樣式），或含有遮蔽過的人名（陳○明）。 */
 export function looksLikeName(raw: string): boolean {
   const t = raw.normalize('NFKC').trim();
   if (/^[\u4e00-\u9fff][○〇Ｏ*＊Oxｘ][\u4e00-\u9fff]?$/.test(t) || /^[\u4e00-\u9fff][○〇Ｏ*＊]{1,2}$/.test(t)) return CJK_SURNAMES.includes(t[0] as string);
+  if (NO_LABEL_RULES.Nj && jpName4(t)) return true;
   if (/^[\u4e00-\u9fff]{2,4}$/.test(t)) {
     if (!CJK_SURNAMES.includes(t[0] as string) || CJK_STOP.has(t) || CJK_STOP.has(t.slice(0, 2))) return false;
     const f = sfFold(t); // Sf
@@ -1133,7 +1348,23 @@ export function surnameNameShape(raw: string): boolean {
 export function containsEmbeddedName(raw: string): boolean {
   const t = raw.normalize('NFKC');
   const cjk = new RegExp(`(給|與|致|和|跟|收件人|寄件人|付款人|收款人|from|to)\\s*[${CJK_SURNAMES}][\\u4e00-\\u9fff○〇*]{1,2}(?![\\u4e00-\\u9fff])|[${CJK_SURNAMES}][\\u4e00-\\u9fff○〇*]{1,2}\\s*(您好|你好|先生|小姐|回覆|傳送|說|邀請|已|看診|醫師)`);
-  if (cjk.test(t)) return true;
+  if (!NO_LABEL_RULES.Ce) { if (cjk.test(t)) return true; }
+  else {
+    // Ce：逐個比對，人名部分（姓氏＋1–2 字）是常用詞，而且是「A與B」連接詞或「X已＋狀態變化」時不算（「帳單與方案」「付款與方式」「高度已調整」）。
+    // 核心第二次審查（PM 12-17 裁定窄版）：常用詞也可能是真實人名（鍾情、田野、沈默、楊梅、溫柔），所以只有這兩種句型豁免；
+    // 稱謂、問候、看診、說、邀請、傳送、回覆，以及已讀、已付款這類只有人會做的事，一定是人
+    const g = new RegExp(cjk.source, 'g');
+    for (const m of t.matchAll(g)) {
+      const name = m[0].replace(/^(?:給|與|致|和|跟|收件人|寄件人|付款人|收款人|from|to)\s*/, '').replace(/\s*(?:您好|你好|先生|小姐|回覆|傳送|說|邀請|已|看診|醫師)$/, '');
+      const human = /(?:您好|你好|先生|小姐|看診|醫師|說|邀請|傳送|回覆)$/.test(m[0]);
+      const pre = /^(給|與|致|和|跟|收件人|寄件人|付款人|收款人|from|to)/.exec(m[0])?.[1];
+      // 「A與B」：與／和／跟的前面緊接中文字（「帳單與方案」）；「和 鍾情 討論」「跟楊梅說」前面不是名詞，照遮
+      const conj = (pre === '與' || pre === '和' || pre === '跟') && /[\u4e00-\u9fff]/.test(t[(m.index ?? 0) - 1] ?? '');
+      // 「X已＋狀態變化」（「高度已調整」「連線已中斷」）；後面是人的動作（已讀、已付款、已回覆…）照遮
+      const statusYi = /已$/.test(m[0]) && !/^(讀|付款|回覆|加入|接受|上傳|簽收|轉帳|傳送|邀請|確認|送出|分享|留言|查看|退出|離開|收到|請假|報到|出發|抵達)/.test(t.slice((m.index ?? 0) + m[0].length));
+      if (human || (!CJK_STOP.has(name) && !CJK_STOP_V81.has(name)) || !(conj || statusYi)) return true;
+    }
+  }
   for (const m of t.matchAll(/\b([A-Z][a-z]+)\s+([A-Z][a-z]+)\b/g)) {
     if (ROMAN_SURNAMES.has((m[2] as string).toLowerCase())) return true;
   }

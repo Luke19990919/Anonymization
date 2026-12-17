@@ -11,7 +11,7 @@ cargo clippy --workspace --all-targets
 | crate | 內容 |
 |---|---|
 | `frame-contracts` | contracts §2 型別，以及 `RawFrame`／`SanitizedFrame`／`MaskPlan`／`sanitize()` |
-| `mask-planner` | `plan_masks`、`resolve_source_region`（span，v0.5）、`expand_rect`、`coverage_bounds`、`px_per_pt` |
+| `mask-planner` | `plan_masks`（v0.10 起合併成聯集，`union_pieces`、`MERGE_PIECE_CAP`）、`refine_to_ink`（v0.10 逐邊釘住）、`resolve_source_region`（span，v0.5）、`expand_rect`、`coverage_bounds`、`px_per_pt` |
 | `release-gate` | 逐幀狀態機、`release_gate`、`release` → `ReleasedFrame`、`sweep_overdue`、終止判斷 |
 | `recording-lifecycle` | 錄影生命週期 reducer（§5.1／§5.2） |
 | `risk-router` | `triage()`（L0–L3 分流，§4.1）、`compare_tiles()`；`TriageRoute` 可轉成 `release_gate::TriageOutcome` |

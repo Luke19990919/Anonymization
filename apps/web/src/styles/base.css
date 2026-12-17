@@ -230,6 +230,11 @@ kbd {
   }
 }
 
+/* 焦點捲進畫面時，下方也留一點空間：最下方的按鈕不要貼齊視窗下緣（v8.1 S2 截圖審查） */
+html {
+  scroll-padding-bottom: var(--space-6);
+}
+
 /* ===================== Top bar ===================== */
 .topbar {
   display: flex;
@@ -353,6 +358,13 @@ kbd {
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-3);
+}
+
+/* 提示的空位（#selfcheck-alert-slot、#select-alert-slot）沒有內容時不佔版面，
+ * 否則 flex 的 gap 會在空位兩側各算一次，按鈕和上方內容之間變成兩倍間距（v8.1 S2 截圖審查）。
+ * 這兩個空位本身不是 live region（提示自帶 role），隱藏不影響朗讀。 */
+[id$="-alert-slot"]:empty {
+  display: none;
 }
 
 @media (max-width: 40rem) {
@@ -587,6 +599,30 @@ ul.alert__body {
   counter-reset: step;
 }
 
+/* §2.2：實作只放一份 .steps，在 main 底下、所有 .screen 之外（跟著畫面切換）。
+ * 給它和 .screen 一樣的欄寬與左右留白，否則會貼齊視窗左緣。 */
+main > .steps {
+  width: 100%;
+  max-width: var(--content-max);
+  margin: 0 auto;
+  padding: var(--space-6) var(--space-5) 0;
+}
+
+main > .steps:not([hidden]) ~ .screen {
+  padding-top: var(--space-6);
+}
+
+/* 窄版：和 .screen 的窄版留白一致（寫在基本規則之後，才會蓋過去） */
+@media (max-width: 40rem) {
+  main > .steps {
+    padding: var(--space-5) var(--space-4) 0;
+  }
+
+  main > .steps:not([hidden]) ~ .screen {
+    padding-top: var(--space-5);
+  }
+}
+
 .steps__item {
   display: flex;
   align-items: center;
@@ -667,8 +703,12 @@ ul.alert__body {
   animation: spin 0.8s linear infinite;
 }
 
+/* 圖示是裝飾：狀態由 .checklist__detail 和 visually-hidden 的 a11y.checkPass／checkFail 讀出，
+ * 圖示用空的替代文字（content: x / ""），避免報讀器念出「勾號」「驚嘆號」。
+ * 先寫一次不含替代文字的 content，給不支援這個語法的瀏覽器用。 */
 .checklist__item[data-state="pass"]::before {
   content: "✓";
+  content: "✓" / "";
   color: var(--color-on-primary);
   background: var(--color-success);
   border-color: var(--color-success);
@@ -686,9 +726,23 @@ ul.alert__body {
 
 .checklist__item[data-state="fail"]::before {
   content: "!";
+  content: "!" / "";
   color: var(--color-danger);
   background: var(--color-danger-soft);
   border-color: var(--color-danger);
+}
+
+/* S2 第 4 項「電腦較忙」（v8.1）：仍然是「沒有通過」，data-state 維持 fail（量測判定和報讀器讀到的狀態都不變）。
+ * 只是視覺上不當成錯誤：前端在那一列加 data-tone="warning"（§10 約定的屬性），
+ * 圖示改琥珀色（--color-warning 對 --color-warning-soft、--color-surface 都 ≥ 3:1），說明用一般文字色。 */
+.checklist__item[data-state="fail"][data-tone="warning"]::before {
+  color: var(--tone-fg);
+  background: var(--tone-soft);
+  border-color: var(--tone-fg);
+}
+
+.checklist__item[data-state="fail"][data-tone="warning"] .checklist__detail {
+  color: var(--color-text);
 }
 
 .checklist__item[data-state="pending"] {

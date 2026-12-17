@@ -47,6 +47,8 @@ export const CONFIG = {
   semanticDeadlineMs: 1350,
   /** 自檢：1080p 約 400 字合成畫面的整頁處理 p95 必須小於此值（ADR-005 §5）。 */
   selftestP95MaxMs: 1000,
+  /** 自檢速度不合格（覆蓋通過）時，「再測一次速度」最多幾次（P2，PM 12-16）；之後顯示 .perf.fail.slow。「重新檢查」會歸零。 */
+  selftestBusyRetries: 2,
   /** 心跳（走信令 WebSocket，ADR-002 §7）。 */
   heartbeatIntervalMs: 1000,
   heartbeatTimeoutMs: 5000,

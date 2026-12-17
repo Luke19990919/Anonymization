@@ -64,6 +64,12 @@ export const REASON_CODES = {
   PLATE_PATTERN: 'PLATE_PATTERN', // ADR-014：車牌（ABC-1234、2150-PX）
   CODE_CELLS: 'CODE_CELLS', // 驗證碼／備用碼的逐格數字（一格一碼、或 4-4 分組的備用碼清單）
   NAME_PATTERN: 'NAME_PATTERN', // 單獨的人名方框（常見姓氏＋1–3 字，或英文「名 姓」）
+  NAME_SIGNATURE: 'NAME_SIGNATURE', // v8.1.1：email 簽名區塊（分隔線或結尾敬語下一行）的人名
+  SIGNATURE_PHONE: 'SIGNATURE_PHONE', // v8.1.1：簽名區塊裡電話規則沒認出的電話行（OCR 雜訊）
+  NAME_BREADCRUMB: 'NAME_BREADCRUMB', // v8.1.1：麵包屑「客戶 > 名字」裡的人名（同一框時整框遮）
+  PHONE_CHAR_CHAIN: 'PHONE_CHAR_CHAIN', // v8.1.1：直排或橫排、一字一框的電話號碼（「(」「+」開頭，只收電話字元）
+  NAME_LINE_START: 'NAME_LINE_START', // v8.1.1：清單或段落行首的完整中文人名，後面的敘述是只有人會發生的事（受傷、請假、值班…）
+  ROLE_ID_CODE: 'ROLE_ID_CODE', // v8.1.1：角色或證件詞後面的個人短編號（停車證 P-0342、倉管 #257）
   NAME_EMBEDDED: 'NAME_EMBEDDED', // 句子中的人名（轉帳給 X、X 回覆了你）
   FREE_TEXT_SECRET: 'FREE_TEXT_SECRET', // 句子中的密碼／驗證碼
   WRAPPED_NUMBER: 'WRAPPED_NUMBER', // 換行拆成兩行的號碼：相鄰兩行接起來才符合格式（ADR-014 補充 B，R7）

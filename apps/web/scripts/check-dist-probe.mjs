@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 
 /** 量測建置才有的標記：探針全域、故障注入、UNBOUND。 */
 // REC_FAULT／rec_fault／halfbudget／random30：rec 跳過的故障注入（PM 12-16，量測建置限定）
-export const PROBE_MARKERS = ['UNBOUND', 'VITE_PERF', '__anon', 'probe_fault', 'PROBE_FAULT', 'semantic-missing', 'REC_FAULT', 'rec_fault', 'halfbudget', 'random30'];
+export const PROBE_MARKERS = ['UNBOUND', 'VITE_PERF', '__anon', 'probe_fault', 'PROBE_FAULT', 'semantic-missing', 'REC_FAULT', 'rec_fault', 'halfbudget', 'random30', 'REC_SWEEP', 'PERF_NOTEXT'];
 
 const walk = (d) => readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(join(d, e.name)) : [join(d, e.name)]));
 

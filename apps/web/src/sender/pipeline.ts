@@ -111,6 +111,11 @@ type PerfSample = {
 };
 const perfProbe: PerfSample[] | null = import.meta.env.VITE_PERF_PROBE === '1' ? [] : null;
 if (perfProbe) (globalThis as { __anonPerf?: PerfSample[] }).__anonPerf = perfProbe;
+/**
+ * 量測模式（PM 12-17）：'PERF_NOTEXT' = NOTEXT 子模式（VITE_PERF_NOTEXT=1）：探針只有幾何，沒有文字、信心、理由和逐框特徵。
+ * 頁面一載入就有，harness 在寫任何影像（裁切、整幀截圖、紅色檢查圖）之前先讀它，NOTEXT 時硬停（QA 12-17）。
+ */
+if (perfProbe) (globalThis as { __anonProbeMode?: string }).__anonProbeMode = import.meta.env.VITE_PERF_NOTEXT === '1' ? 'PERF_NOTEXT' : 'full';
 /** 量測建置可放寬 deadline 與逾時，只為檢查遮蔽覆蓋率（VITE_PERF_DEADLINE_MS）；正式建置一律用 CONFIG。 */
 const probeDeadline = perfProbe ? Number(import.meta.env.VITE_PERF_DEADLINE_MS) : NaN;
 const DEADLINE_MS = probeDeadline > 0 ? probeDeadline : CONFIG.frameDeadlineMs;
@@ -347,6 +352,7 @@ export class SanitizedPipeline {
         return;
       }
       if (result.type === 'rejected') {
+        if (result.detail) countLocal(result.detail);
         frame = reject(frame, result.reason);
         this.onRejected(frame, result.fatal);
         continue;
@@ -383,6 +389,7 @@ export class SanitizedPipeline {
           sinceReleaseMs: this.lastReleaseAt === null ? -1 : Math.round(holdNow - this.lastReleaseAt),
           ...(firstIncompleteSinceRelease !== undefined ? { firstIncompleteSinceRelease } : {}),
           mode: result.mode, rows: +result.ocrRowFraction.toFixed(2), analysisMs: Math.round(result.analysisMs), budgetMasked: result.budgetMaskedBoxes, boxes: result.boxes,
+          ...(result.probeMs !== undefined ? { probeMs: result.probeMs } : {}),
         });
         this.stats.held += 1;
         continue;
@@ -392,7 +399,7 @@ export class SanitizedPipeline {
           ...((globalThis as { __anonMasks?: unknown[] }).__anonMasks ?? []).slice(-3),
           // capturedAt：擷取時間的 epoch ms（QA usability：依時間分頁、丟掉換頁後的幀、算閃爍）
           // frame：分析影格的尺寸與 dpiScale（classify 的 PageContext；AI 科學家用來在 Node 重跑同一份輸入）
-          { capturedAt: Math.round(performance.timeOrigin + capturedAt), frame: { width: result.width, height: result.height, dpiScale }, mode: result.mode, masks: result.probeMasks, boxes: result.probeBoxes, ...model },
+          { capturedAt: Math.round(performance.timeOrigin + capturedAt), frame: { width: result.width, height: result.height, dpiScale }, mode: result.mode, masks: result.probeMasks, boxes: result.probeBoxes, probeMode: result.probeMode, ...model },
         ];
       this.stats.unreadableBoxes += result.unreadableBoxes;
       const probeInfo = {
@@ -405,6 +412,7 @@ export class SanitizedPipeline {
         ...(perfProbe ? model : {}),
         ...(perfProbe
           ? { cap: [vw, vh] as [number, number], ana: [aw, ah] as [number, number], scale: +this.plan.scale.toFixed(4), dpiScale: +dpiScale.toFixed(4), recBudgetMs: this.lastRecBudgetMs, ...(result.probeRec ? { rec: result.probeRec } : {}),
+              ...(result.probeMs !== undefined ? { probeMs: result.probeMs } : {}),
               incomplete: result.incomplete, skipped: result.skippedBoxes, frameOutcome: (result.incomplete ? 'fallback' : 'normal') as 'fallback' | 'normal',
               releaseGapMs: this.lastReleaseAt === null ? -1 : Math.round(holdNow - this.lastReleaseAt),
               ...(firstIncompleteSinceRelease !== undefined ? { firstIncompleteSinceRelease } : {}),

@@ -4,7 +4,7 @@
  * rec 以模擬方式產生：段內的字依序輸出，相鄰字距 ≥ 4 px 時插入空白（與真實 OCR 一樣）。
  */
 import { describe, expect, it } from 'vitest';
-import { classify, planMasks, type Rect, type TextBox } from '@anon/privacy-core';
+import { classify, planMasks, rectCoveredByMasks, type Rect, type TextBox } from '@anon/privacy-core';
 import { blankColumnFn, splitLongBox, type DetBox, type RecResult } from '../src/sender/ppocr';
 import { INK_DELTA } from '../src/sender/rec-cache';
 import { mergeSegments } from '../src/sender/segments';
@@ -58,8 +58,7 @@ function fakeRec(glyphs: Glyph[], seg: DetBox): RecResult {
   return { text: cut ? '' : text, confidence: cut ? 0 : 0.97 };
 }
 
-const covered = (g: Glyph, masks: { rect: Rect }[]) =>
-  masks.some((m) => m.rect.x <= g.x0 && m.rect.x + m.rect.w >= g.x1 && m.rect.y <= Y0 && m.rect.y + m.rect.h >= Y0 + GH);
+const covered = (g: Glyph, masks: { rect: Rect }[]) => rectCoveredByMasks({ x: g.x0, y: Y0, w: g.x1 - g.x0, h: GH }, masks); // v0.10：聯集判定
 
 /** det 框：字形外接框外擴 pad（pad 決定框高 → 決定每段最大寬度 → 決定切點位置）。 */
 function detBoxOf(glyphs: Glyph[], pad = 4, from = 0, to = glyphs.length): DetBox {
@@ -179,7 +178,7 @@ describe('split rec segments are merged before classify (QA scroll leak)', () =>
     expect(splitLongBox(det, blankColumnFn(luma, W, det), blankColumnFn(luma, W, det, INK_DELTA))).toBeNull();
     const { boxes, masks } = pipeline([det], glyphs, luma);
     expect(boxes[0]!.confidence).toBe(0);
-    expect(masks.some((m) => m.rect.x <= det.x0 && m.rect.x + m.rect.w >= det.x1)).toBe(true);
+    expect(rectCoveredByMasks({ x: det.x0, y: Y0, w: det.x1 - det.x0, h: GH }, masks)).toBe(true); // 讀不出來 → 整框（字形那幾列）都遮
   });
 
   it('segments are contiguous and never overlap; joins mark word gaps', () => {

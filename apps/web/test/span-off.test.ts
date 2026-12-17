@@ -5,7 +5,7 @@
  */
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { clampRect, classify, coverageBounds, planMasks, type Candidate, type Rect, type TextBox } from '@anon/privacy-core';
+import { clampRect, classify, coverageBounds, planMasks, rectCoveredByMasks, type Candidate, type Rect, type TextBox } from '@anon/privacy-core';
 import type { DetBox, RecResult, Split } from '../src/sender/ppocr';
 import { mergeSegments } from '../src/sender/segments';
 import { lineCandidates, unreadableNeighborCandidates } from '../src/sender/lines';
@@ -43,15 +43,6 @@ function twoSegmentBox(text: string): { box: TextBox; segs: DetBox[] } {
 function candidatesOf(boxes: readonly TextBox[]): Candidate[] {
   const ctx = analysisContext(W, H, 1);
   return [...classify(boxes, ctx), ...lineCandidates(boxes, ctx), ...unreadableCandidates(boxes), ...unreadableNeighborCandidates(boxes)];
-}
-
-/** 這個版本的 privacy-core 沒有 rectCoveredByMasks：逐像素判定，region 的每個像素都要落在某塊遮罩裡（合成畫面小，直接算）。 */
-function rectCoveredByMasks(region: Rect, masks: readonly { readonly rect: Rect }[]): boolean {
-  if (!(region.w > 0 && region.h > 0)) return false;
-  for (let y = Math.floor(region.y); y < Math.ceil(region.y + region.h); y++)
-    for (let x = Math.floor(region.x); x < Math.ceil(region.x + region.w); x++)
-      if (!masks.some(({ rect: m }) => x >= m.x && x < m.x + m.w && y >= m.y && y < m.y + m.h)) return false;
-  return true;
 }
 
 const required = (r: Rect): Rect => clampRect(coverageBounds(r, 1).required, FRAME) ?? r;
@@ -124,10 +115,11 @@ describe('雙標籤長框（rec 切成兩段）：整個框都要遮住', () => 
       const cands = candidatesOf([box]);
       expect(cands.some((c) => c.boxId === 'b')).toBe(true);
 
-      // 反向對照：span 保留時（止血前的行為），值所在的第一段沒被遮 → 這個測試抓得到外露
+      // 反向對照：span 保留時（止血前的行為），值所在的第一段沒被遮 → 這個測試抓得到外露。
+      // v8.1 規則（PM 12-17 凍結）對這些框直接整框遮、不給 span：那時沒有可對照的外露，改成直接要求整框被覆蓋。
       const before = planMasks([box], cands, 1, FRAME, { luma });
-      expect(cands.some((c) => c.span !== undefined)).toBe(true);
-      expect(rectCoveredByMasks(rectOf(segs[0]!), before)).toBe(false);
+      if (cands.some((c) => c.span !== undefined)) expect(rectCoveredByMasks(rectOf(segs[0]!), before)).toBe(false);
+      else for (const s of segs) expect(rectCoveredByMasks(rectOf(s), before)).toBe(true);
 
       // 止血：送進 planMasks 的候選都沒有 span → 整個 det 框（外擴、夾邊）都被覆蓋
       const stripped = stripSpans(cands);

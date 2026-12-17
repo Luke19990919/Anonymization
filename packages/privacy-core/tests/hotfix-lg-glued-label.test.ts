@@ -20,7 +20,8 @@ describe('Lg：開頭的標籤和值黏在一起', () => {
       '姓名林美華先生', '姓名林美華（本人）', '姓 名林美華', '性名林美華', '名字林美華', '姓名歐陽小明', '姓名王林美華', '*姓名林美華', '姓名王明', '姓名王明電話']) {
       const d = one(t);
       expect(d.action, t).toBe('mask');
-      expect(d.span, t).toBeUndefined();
+      // v8.1：R-d 也能認出的（「Full name Chidi Okonkwo」）會有 span；Sw 保證 span 外只有標籤詞
+      if (d.span) expect(t.slice(d.span.end).trim() === '' || /^[\s:A-Za-z]*$/.test(t.slice(d.span.end)), t).toBe(true);
     }
   });
   it('英文人名標籤後面接 2–3 個首字大寫的字（看形狀，不靠名單；CamelCase 黏字；後面接第二個標籤）→ 整框遮', () => {
@@ -28,7 +29,8 @@ describe('Lg：開頭的標籤和值黏在一起', () => {
       'Recipient Iris Okafor', 'CardholderMaryLee', 'Contact John Smith Phone', '姓名Iris Okafor']) {
       const d = one(t);
       expect(d.action, t).toBe('mask');
-      expect(d.span, t).toBeUndefined();
+      // v8.1：R-d 也能認出的（「Full name Chidi Okonkwo」）會有 span；Sw 保證 span 外只有標籤詞
+      if (d.span) expect(t.slice(d.span.end).trim() === '' || /^[\s:A-Za-z]*$/.test(t.slice(d.span.end)), t).toBe(true);
     }
   });
   it('地址、生日標籤黏著值（類別掃描找到的缺口）→ 整框遮', () => {
@@ -52,6 +54,7 @@ describe('Lg：開頭的標籤和值黏在一起', () => {
   });
   it('關掉 Lg 時和 v8e 相同（沒有候選）', () => {
     NO_LABEL_RULES.Lg = false;
-    for (const t of ['姓名林美華', 'NameMaryLee', 'Name Iris Okafor Note: none']) expect(one(t).action, t).toBe('keep');
+    // v8.1：「Name Iris Okafor Note: none」關掉 Lg 時由 R-d（Rk）遮，所以這裡只列 R-d 也遮不到的黏字
+    for (const t of ['姓名林美華', 'NameMaryLee']) expect(one(t).action, t).toBe('keep');
   });
 });

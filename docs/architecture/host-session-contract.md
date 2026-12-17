@@ -228,6 +228,12 @@ fingerprint = sha256_hex( UTF-8( JSON.stringify([
   - 竄改連結（C3）：改掉 `d` 和 `c` 之後，遮蔽結果逐位元組相同；
   - 用過的連結停在 `.expired`；沒有檢查過的工作階段停在 `.notReady`；指紋不同停在 `.versionChanged`；
   - 分享到期：受測者頁收到 `4411` 進 S6，導言是 `sender.stopped.lead.timeLimit`，不進 S8；主持人頁到期前 10 分鐘出現提示，到期後進 ended（`viewer.ended.timeLimit.*`），不進 lost。
+- **錄影的檢查清單**（ADR-016 草稿，r9 才實作；PM 2026-12-17 要求先寫進這裡）：
+  - 結構測試：recorder（MediaRecorder 或 WebCodecs）的來源，**就是 transport 送給 WebRTC 的那一條 track**；不能用 `clone()`，也不能另外呼叫一次 `captureStream()`。
+  - 結束的順序固定：recorder stop（等最後一次 dataavailable）→ `wipe()` → 最後一個 fragment 的時長補到 stop 時間，上傳並送 final。recorder 一定要在 `wipe()` 之前停止，不然可能錄進一張全遮色的影格；上傳用的是記憶體裡已經編碼好的資料，不用等它上傳完才 wipe。
+  - 停住的空洞在錄影端、上傳之前補：只改 trun 裡的樣本時長，大小不變；不動像素，也不重送影格。不在 canvas 上自畫，所以「只畫放行影格」的不變條件維持原樣。
+  - 發生故障時：不自畫，recorder 直接停止，記憶體裡的分段丟掉、不上傳，再送 ABORT。
+  - 受測者端在 IndexedDB、OPFS、下載資料夾都沒有影片。
 
 ## 6. PM 裁定（2026-12-16）
 

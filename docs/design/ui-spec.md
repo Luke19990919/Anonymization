@@ -121,6 +121,8 @@ QA 驗收：
 ```
 
 - `.steps` 只在 S1–S5 顯示，共 4 步：「了解處理方式」「環境檢查」「選擇螢幕」「分享」。S4 和 S5 都屬於第 4 步。
+- 實作只放一份 `ol.steps`，位置在 `main` 底下、所有 `.screen` 之外（跟著畫面切換，其他時候 `hidden`），不是像上面的結構那樣放在每個 `.screen` 裡。CSS 用 `main > .steps` 給它和 `.screen` 相同的欄寬與左右留白；`.steps` 顯示時，後面的 `.screen` 縮小上方留白。兩種放法看起來相同（v8.1 修正：原本步驟列貼齊視窗左緣）。
+- 焦點捲進畫面時，下方保留 `--space-6`（`html { scroll-padding-bottom }`），最下方的按鈕不要貼齊視窗下緣。
 
 ### 2.3 管理者頁版面
 
@@ -191,6 +193,7 @@ QA 驗收：
 **行為**：
 - 進入 S2 就自動開始，不用再按一次。
 - 每項結果都要有文字（`.checklist__detail`），不能只靠勾勾或顏色表示。
+- 報讀器（v8.1；所有 `ul.checklist` 都適用：S2、S4 本機準備、主持人端 H2）：狀態圖示是裝飾，CSS 給它空的替代文字（`content: "!" / ""`），不會被念成「驚嘆號」。`pass`、`fail` 時，在 `.checklist__label` 後面放 `span.visually-hidden.checklist__status`，文字用 `a11y.checkPass`／`a11y.checkFail`（「{label}：通過／未通過」），同時把可見的 `.checklist__label` 設成 `aria-hidden="true"`，避免重複朗讀。`pending`、`running` 時，清空 `.checklist__status`，並移除 label 的 `aria-hidden`。
 - 任一項失敗就停在該項，後面各項維持 `pending`。這時 `.screen__actions` 顯示 `sender.selfcheck.retry`，加上對應的失敗說明。
 - 全部通過後，自動把焦點移到「下一步」按鈕，但不自動跳頁，讓受測者自己確認。
 - 效能測試的門檻由核心工程師和 AI 科學家決定，UI 只顯示「通過／不足」和實測值。
@@ -207,6 +210,18 @@ QA 驗收：
   - 模型和規則版本不一致（`SEMANTIC_VERSION_MISMATCH`）→ `.checklist__detail` 用 `sender.selfcheck.semantic.fail.mismatch`，checklist 下方加一則 `.alert[data-tone="warning"]`，版面同「沒有 WebGPU」：`sender.selfcheck.semantic.fail.mismatch.title`、`.body`、`<strong>` `.fix`、`.fine-print` `.note`。**不顯示重試按鈕**。文案建議受測者重新整理頁面一次（部署更新期間，瀏覽器快取可能拿到新舊混合的檔案），還是一樣就聯絡管理者。
   - 分享中裝置遺失（`SEMANTIC_DEVICE_LOST`）：照現有規則以 `privacy_failure` 終止，進入 S7，原因用既有的 `sender.terminated.reason.gpu`（「本機運算發生錯誤」）和預設的 tip。不另外寫文案：對受測者來說，它就是 GPU 出錯。
   - **降級模式（待 ADR-015 裁定）**：如果改成「模型失敗時照常分享，沒命中規則的內容一律遮住（fail-closed）」，那麼：第 3b 項不再擋下，改成 `data-state="pass"` 加上 `sender.selfcheck.semantic.degraded`；S5 顯示 `.alert[data-tone="info"]` `sender.sharing.degraded.title`／`.text`；管理者端在 `.viewer__meta` 顯示 `viewer.degraded.notice`（需要一個訊號，例如心跳加欄位，屬於契約變更）。版本不一致是否也降級，由 ADR-015 決定；在那之前一律擋下。
+- **第 4 項（速度測試）的三種結果**（v8.1，PM 2026-12-16 核准）：速度不夠和遮蔽沒遮好是兩回事，文案必須分開。只有遮蔽確實完整時，才可以說「測試畫面都有完整遮住」。
+  - **覆蓋失敗**（測試畫面上有合成個資沒被遮住，`!r.ok`）→ `sender.selfcheck.perf.fail.coverage`，加現行的「重新檢查」（`sender.selfcheck.retry`）。**不顯示「再測一次」**：覆蓋是安全條件，只要有一次失敗就直接結束，不重試。
+  - **覆蓋通過、速度不夠**（電腦可能暫時比較忙）→ 進入「電腦較忙」：
+    - 第 4 項 `data-state="fail"`，再加 `data-tone="warning"`；`.checklist__detail` 用 `sender.selfcheck.perf.busy`（`{seconds}` 是這次量到的值）。**語意上仍然是「沒有通過」**：`data-state` 維持 `fail`，所以量測判定不變；報讀器讀到「遮蔽速度測試：未通過」（`a11y.checkFail`）。`data-tone="warning"` 只改外觀：圖示由紅色改成琥珀色（`--color-warning` 對 `--color-warning-soft` 和 `--color-surface` 都 ≥ 3:1），說明文字改用一般文字色，不用紅字。因為這不是錯誤，紅色會讓受測者以為遮蔽出了問題。`setCheck` 每次都刪掉 `data-tone`，重測或改成其他狀態時就恢復。
+    - checklist 下方加 `.alert[data-tone="info"][role="status"]`，放在 `#selfcheck-alert-slot`，版面同「沒有 WebGPU」：title `.perf.busy.title`、body `.perf.busy.body`、`<strong>` `.perf.busy.fix`、`<ol>` `.perf.busy.fix.1`–`.fix.3`、`.fine-print` `.perf.busy.remaining`（`{count}` 是剩下的次數）。用 info 不用 warning：這不是錯誤，是請受測者幫忙。
+    - `.screen__actions` 只顯示「再測一次」（`sender.selfcheck.perf.busy.retry`），並把焦點移過去。**不同時顯示「重新檢查」**，避免兩顆意思相近的按鈕並排。用新按鈕，或沿用 `#btn-retry` 但換文字和行為，由前端決定。按鈕要加 `aria-describedby`，指向提示的標題和 `.remaining`（給這兩個元素 id）。原因：提示和內容是同時插入頁面的，有些螢幕報讀器不會朗讀這種新出現的 `role="status"`；焦點移到按鈕時，報讀器會連同說明一起讀出。回到「重新檢查」時，要移除這個 `aria-describedby`。
+    - 按「再測一次」**只重跑第 4 項**：保留已載入的 worker，不呼叫 `dropWorker()`；第 1–3 項維持 `pass`，第 5 項維持 `pending`。重跑時，第 4 項回到 `running`，提示移除，按鈕隱藏，焦點移到第 4 項（`tabindex="-1"`）。
+    - **最多重試 2 次**，所以速度測試最多跑 3 次。一次速度測試指的是一整輪的速度判定：採用序列檢定的話，就是整輪序列檢定。
+  - **第 3 次還是速度不夠** → 最終失敗，照現行流程：第 4 項 `fail`，文案 `sender.selfcheck.perf.fail.slow`，`.screen__actions` 顯示「重新檢查」（重跑全部檢查）。**按「重新檢查」時，重試次數歸零**，因為受測者可能剛關掉其他程式或重新啟動瀏覽器。
+  - **其他例外**（例如自檢途中 worker 出錯）→ `sender.selfcheck.perf.fail`，加「重新檢查」。這句文案不說原因，也不宣稱遮蔽結果，所以前端如果漏接了上面的分支，最差也只會顯示它，不會說錯。
+  - 文案原則：不寫「遮蔽可能不完整」或「避免送出沒遮好的畫面」；說「較忙」時加「可能」，因為電腦也可能真的比較慢；不寫門檻數字，因為門檻在設定裡，寫進文案會和設定不同步。
+  - 主持人端 H2 的自檢沿用第 1–4 項，這個流程和文案同樣適用。
 - 主持人端 H2a 的自檢同樣包含第 3b 項（模型旗標開啟時）。
 
 ### S3 選擇分享螢幕 `data-screen="select"`
@@ -260,7 +275,7 @@ QA 驗收：
 **首幀寬限（ADR-011 補充 A）**：
 - 第一張畫面要整頁辨識，可能要好幾秒。這段時間 `sender.preparing.warmup` 維持 `data-state="running"`，`.checklist__detail` 顯示 `sender.preparing.warmup.running`，說明可能要一點時間、最多約 15 秒、這段時間不會送出任何畫面。
 - 不顯示倒數或進度條：時間長短取決於畫面內容，倒數只會讓受測者焦慮；文案只給上限。
-- 首幀超過 15 秒仍未完成 → 停止擷取，進入 S7，導言和原因換成 `sender.terminated.lead.firstFrameTimeout`、`sender.terminated.reason.firstFrameTimeout`（「這台電腦處理速度不足」，沿用自檢 `perf.fail` 的說法），建議沿用 `sender.terminated.tip`。這時一張畫面都還沒送出，所以送出 `terminate{reason:"performance_insufficient"}`（contracts v0.9），不是 `privacy_failure`。
+- 首幀超過 15 秒仍未完成 → 停止擷取，進入 S7，導言和原因換成 `sender.terminated.lead.firstFrameTimeout`、`sender.terminated.reason.firstFrameTimeout`（「這台電腦處理速度不足」，沿用自檢 `perf.fail.slow` 的說法），建議沿用 `sender.terminated.tip`。這時一張畫面都還沒送出，所以送出 `terminate{reason:"performance_insufficient"}`（contracts v0.9），不是 `privacy_failure`。
 - 寬限只在 S4。開始送畫面後就回到原本的 StallGuard 規則，分享途中換頁不給寬限。
 
 ### S5 分享中 `data-screen="sharing"`
@@ -351,7 +366,10 @@ QA 驗收：
 | `SEMANTIC_LOAD_FAILED` | S2 #3b | checklist fail + 重試 | `sender.selfcheck.semantic.fail.load` |
 | `SEMANTIC_VERSION_MISMATCH` | S2 #3b | checklist fail＋warning alert，不顯示重試 | `sender.selfcheck.semantic.fail.mismatch`、`.fail.mismatch.*` |
 | `SEMANTIC_DEVICE_LOST` | S4／S5 | → S7（privacy_failure） | `sender.terminated.reason.gpu` |
-| `perf_insufficient` | S2 #4 | checklist fail | `sender.selfcheck.perf.fail` |
+| `perf_busy`（v8.1；覆蓋通過、速度不夠） | S2 #4 | checklist fail＋info alert＋「再測一次」，最多 2 次 | `sender.selfcheck.perf.busy`、`.perf.busy.*` |
+| `perf_insufficient`（重試 2 次後仍然不夠） | S2 #4 | checklist fail + 重新檢查 | `sender.selfcheck.perf.fail.slow` |
+| `selftest_coverage_failed`（測試畫面沒遮好） | S2 #4 | checklist fail + 重新檢查，不給「再測一次」 | `sender.selfcheck.perf.fail.coverage` |
+| 自檢途中的其他例外 | S2 #4 | checklist fail + 重新檢查 | `sender.selfcheck.perf.fail` |
 | `signaling_unreachable` | S2 #5 | checklist fail + 重試 | `sender.selfcheck.network.fail` |
 | `picker_cancelled` | S3 | alert info | `sender.select.error.cancelled` |
 | `wrong_surface` | S3 | alert warning | `sender.select.error.wrongSurface` |
@@ -808,7 +826,18 @@ python3 -I docs/design/tools/copy-export.py --check  # 只檢查 JSON 是否和 
 | `.perf` | 遮蔽速度測試 | Masking speed test |
 | `.perf.running` | 用測試畫面試跑遮蔽… | Running masking on a test image… |
 | `.perf.pass` | 通過（約 {seconds} 秒完成一張畫面） | Passed (about {seconds}s per frame) |
-| `.perf.fail` | 處理速度不足。為了避免送出沒遮好的畫面，這台電腦目前無法開始分享。可以先關閉其他程式再試一次。 | Too slow. To avoid sending unmasked frames, sharing can't start on this computer. Close other apps and try again. |
+| `.perf.busy` | 速度暫時不夠（約 {seconds} 秒處理一張畫面），測試畫面都有完整遮住 | Not fast enough yet (about {seconds}s per frame). The test image was fully masked. |
+| `.perf.busy.title` | 這台電腦現在可能比較忙 | This computer may be busy right now |
+| `.perf.busy.body` | 測試畫面都有完整遮住，只是處理速度還跟不上即時分享。其他程式占用電腦資源時常會這樣，空出資源後通常就會通過。 | The test image was fully masked, but processing isn't yet fast enough for live sharing. This often happens when other apps are using the computer, and it usually passes once they're closed. |
+| `.perf.busy.fix` | 可以先試試： | Before trying again: |
+| `.perf.busy.fix.1` | 關閉用不到的程式，特別是遊戲、影片剪輯、其他視訊會議。 | Close apps you don't need, especially games, video editors and other video calls. |
+| `.perf.busy.fix.2` | 關閉這個瀏覽器裡用不到的分頁。 | Close browser tabs you don't need. |
+| `.perf.busy.fix.3` | 筆電請接上電源。 | If you're on a laptop, plug it in. |
+| `.perf.busy.retry` | 再測一次速度 | Test speed again |
+| `.perf.busy.remaining` | 還可以再測 {count} 次。 | You can test {count} more time(s). |
+| `.perf.fail.slow` | 處理速度還是不夠，這台電腦目前無法開始分享。測試畫面都有完整遮住，只是速度跟不上即時分享。可以關閉其他程式或重新啟動瀏覽器後按「重新檢查」，或改用另一台電腦。 | Still not fast enough, so sharing can't start on this computer right now. The test image was fully masked; processing just can't keep up with live sharing. Close other apps or restart the browser, then select Check again, or use another computer. |
+| `.perf.fail.coverage` | 測試畫面沒有全部遮好，為了安全，這台電腦目前無法開始分享。你的螢幕沒有被讀取，也沒有送出任何畫面。請按「重新檢查」；如果還是一樣，請聯絡管理者。 | The test image wasn't fully masked, so for safety sharing can't start on this computer. Your screen hasn't been read and nothing has been sent. Select Check again. If this keeps happening, contact the facilitator. |
+| `.perf.fail` | 遮蔽測試沒有完成，這台電腦目前無法開始分享。你的螢幕沒有被讀取，也沒有送出任何畫面。請按「重新檢查」。 | The masking test didn't finish, so sharing can't start on this computer. Your screen hasn't been read and nothing has been sent. Select Check again. |
 | `.network` | 連線服務 | Relay service |
 | `.network.running` | 連線服務只傳遞連線資訊，不經手原始畫面。 | The relay only carries connection info, never your original screen. |
 | `.network.pass` | 已連線 | Connected |
@@ -1257,8 +1286,8 @@ E0（§4A.4）。只顯示說明，不提供按鈕。
 | 按鈕 | `.btn`、`.btn--primary`、`.btn--secondary`、`.btn--stop`、`.btn--block`、`.btn--stack` | `disabled`、`aria-disabled`、`aria-busy` |
 | 提示 | `.alert`、`.alert__title`、`.alert__body` | `data-tone` |
 | 狀態膠囊 | `.status`、`.status--hero`、`.status__dot` | `data-tone`、`data-live="true"` |
-| 步驟 | `.steps`、`.steps__item` | `aria-current="step"`、`data-state="done"` |
-| 自檢 | `.checklist`、`.checklist__item`、`.checklist__label`、`.checklist__detail` | `data-state="pending|running|pass|fail"` |
+| 步驟 | `.steps`（實作放在 `main > .steps`，§2.2）、`.steps__item` | `hidden`、`aria-current="step"`、`data-state="done"` |
+| 自檢 | `.checklist`、`.checklist__item`、`.checklist__label`、`.checklist__detail`、`.checklist__status`（visually-hidden，S2） | `data-state="pending|running|pass|fail"`；`.checklist__item[data-state="fail"][data-tone="warning"]`（S2 第 4 項「電腦較忙」）；`.checklist__label[aria-hidden]` |
 | 承諾 | `.promise`、`.promise__item`、`.promise__icon`、`.promise__title`、`.promise__text` | `data-tone`（加在 icon 上） |
 | 表單 | `.field`、`.field__label`、`.input`、`.consent`、`.copyfield`、`.copyfield__input`、`.copyfield__btn` | |
 | HUD | `.hud`、`.hud__row`、`.hud__label`、`.hud__value`、`.meter` | `data-tone`、`style="--value:0–1"` |

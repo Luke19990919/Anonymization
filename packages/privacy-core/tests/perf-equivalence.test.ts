@@ -5,7 +5,7 @@ import { __perfInternals } from '../src/policy/classify.js';
 import * as LEX from '../src/policy/lexicon.js';
 import { explain } from '../src/policy/classify.js';
 import { __normCacheActive, compact, findTerm, hasTerm, lower, withNormCache } from '../src/policy/text.js';
-import { rng } from './helpers.js';
+import { HEAVY, rng } from './helpers.js';
 
 // ---- 第七輪的原始寫法（8611e75，逐字複製，只改函式名稱） ----
 function refLower(s: string): string {
@@ -90,16 +90,16 @@ describe('第八輪效能：lower、compact、hasTerm、findTerm 和第七輪相
     }
     return hits;
   };
-  // 這兩個是正確性的等價測試，不是計時測試；CI runner 比開發機慢數倍，預設 5 s 不夠
-  it('隨機文字 × 所有詞彙表（快取範圍外）', () => {
+  // 這兩個是正確性的等價測試，不是計時測試（超時說明見 helpers.ts 的 HEAVY）
+  it('隨機文字 × 所有詞彙表（快取範圍外）', HEAVY, () => {
     expect(randomPass()).toBeGreaterThan(1000); // 確認測試真的有命中
-  }, 60_000);
-  it('隨機文字 × 所有詞彙表（withNormCache 裡跑兩遍，第二遍全部走快取）', () => {
+  });
+  it('隨機文字 × 所有詞彙表（withNormCache 裡跑兩遍，第二遍全部走快取）', HEAVY, () => {
     withNormCache(() => {
       const a = randomPass();
       expect(randomPass()).toBe(a);
     });
-  }, 60_000);
+  });
   it('快取範圍：withNormCache 裡面結果照舊（含重複輸入）；離開後（含例外、巢狀）不留任何快取', () => {
     expect(__normCacheActive()).toBe(false);
     withNormCache(() => {

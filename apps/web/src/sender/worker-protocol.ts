@@ -1,4 +1,11 @@
-import type { RejectReason } from '@anon/privacy-core';
+import type { MaskPlanningError, RejectReason } from '@anon/privacy-core';
+import type { MaskPaintViolation } from './sanitize';
+
+/**
+ * 被拒絕的幀是哪一層壞了（核心 v0.10 (c) 審查 12-16：MaskPlanningError 和 MaskPaintError 都有 NON_INTEGER_MASK，要分開記）。
+ * 只有代碼，沒有文字或座標；主執行緒只拿來本機計數（local-telemetry.ts）。不改變幀的處理（照舊不放行）。
+ */
+export type RejectDetail = `plan:${MaskPlanningError['code']}` | `paint:${MaskPaintViolation}` | 'verify:PIXEL';
 import type { InitDiag } from './init-diag';
 import type { ModelCode, ModelOutcomeKind, ModelPath } from './semantic/plan';
 import type { SemanticDiag } from './semantic/model';
@@ -6,7 +13,15 @@ import type { ProbeBoxInfo } from './mask-probe';
 
 /** 量測建置：遮罩的來源種類（rule：explain 規則；line：行片段候選；unreadable：讀不出字或預算遮蔽；model：語意模型；failclosed：模型沒有結果） */
 /** unk：理由對應到 <unk> 的逐框 fail-closed（PM 12-16） */
-export type MaskOrigin = 'rule' | 'line' | 'unreadable' | 'model' | 'failclosed' | 'unk';
+/** 'notif'／'other' 只出現在 NOTEXT 量測建置（PM 12-17：真實通知的評分只分卡片和其他） */
+export type MaskOrigin = 'rule' | 'line' | 'unreadable' | 'model' | 'failclosed' | 'unk' | 'notif' | 'other';
+/**
+ * 量測建置：probeBoxes 第 8 欄的每段一列（☆ 信心漂移調查，PM 12-17）：
+ * [bw, nb, 批次序號, cacheHit 0/1, 信心, 快取鍵, 第一次辨識的幀序號, 逐分桶掃描（REC_BUCKETS 順序，-1 = 比自己窄）| null]；沒辨識到的段落為 null。
+ */
+export type ProbeSegRow = [number, number, number, 0 | 1, number, string, number, number[] | null] | null;
+/** 量測建置：probeBoxes 的一列 [x, y, w, h, text, fontPx, confidence, 每段（ProbeSegRow[]）| null] */
+export type ProbeBoxRow = [number, number, number, number, string, number, number, ProbeSegRow[] | null];
 
 export type ToWorker =
   /** 建立 PP-OCR（WebGPU）並以 warmupWidth×warmupHeight 的 det 與所有 rec 分桶暖機 */
@@ -82,13 +97,17 @@ export type FromWorker =
       /** 只在量測建置（VITE_PERF_PROBE=1）存在：遮罩座標，用於覆蓋率除錯 */
       /** [x, y, w, h, 來源, 理由代碼, 逐框特徵]（後兩欄見 mask-probe.ts；不含文字） */
       probeMasks?: (number | MaskOrigin[] | string[] | ProbeBoxInfo[])[][];
-      /** 只在量測建置存在：文字框與辨識結果 [x, y, w, h, text, fontPx, confidence]（合成畫面除錯、Node 預檢對齊） */
-      probeBoxes?: (number | string)[][];
+      /** 只在量測建置存在：文字框與辨識結果 [x, y, w, h, text, fontPx, confidence, 每段]（合成畫面除錯、Node 預檢對齊；第 8 欄見 ProbeSegRow） */
+      probeBoxes?: ProbeBoxRow[];
+      /** 只在量測建置存在：'full' 或 'PERF_NOTEXT'（NOTEXT 子模式：probeBoxes 沒有文字和信心、probeMasks 沒有理由和特徵；harness 要硬停任何影像寫入） */
+      probeMode?: 'full' | 'PERF_NOTEXT';
       /** 只在量測建置存在：rec 的用量（recMs 實際耗時、segs 段數、skipped 預算內沒送的段數、leftMs 結束時剩餘預算；Infinity 預算為 -1） */
       probeRec?: { recMs: number; segs: number; skipped: number; leftMs: number };
+      /** 只在量測建置存在：這一幀的探針耗時（ms，已含在 analysisMs 裡） */
+      probeMs?: number;
       /** 只在量測建置存在：讀不出字的框被幾何放行的哪一條擋下（RELEASED = 放行），每條的框數 */
     }
-  | { type: 'rejected'; frameId: string; reason: RejectReason; fatal: boolean }
+  | { type: 'rejected'; frameId: string; reason: RejectReason; fatal: boolean; detail?: RejectDetail }
   | {
       type: 'selftest-result';
       ok: boolean;
@@ -104,5 +123,7 @@ export type FromWorker =
       /** 各次自檢的語意模型路徑或代碼（旗標關閉時為 ['off']） */
       modelPaths?: string[];
       probeTiming?: Record<string, number>;
-      probeBoxes?: (number | string)[][];
+      /** 只在量測建置存在：逐次的時間分解（det／rec／classify／model 等計數器在這一次的增量，ms 或次數） */
+      probePerRun?: Record<string, number>[];
+      probeBoxes?: ProbeBoxRow[];
     };
