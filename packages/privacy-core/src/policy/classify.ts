@@ -1107,6 +1107,29 @@ const LN_HUMAN_EVENT_RE = /^.{0,5}(?:受傷|扭傷|挫傷|跌倒|摔倒|送醫|�
 /** Ln 的名字不能是地點或建築（「高雄站 值班人員…」「林口店 請假…」）：最後一個字是這些字尾就不算人名。 */
 const LN_PLACE_TAIL_RE = /[站區市縣鄉鎮路街巷館店廠室院所處場港局課系校層樓]$/;
 const LN_STOP_RE = /^(?:許多人|許多年|許多事|許多次|高雄市|林口區|方便性|方向盤|萬一要|余額為|王牌級|丁字路|宋體字|黃金價|金額為|於是我|何時能|何不先|武器庫|史上最|曾經是|施工中|關於此|向下滑|白色款|紅色款|藍色款|黃色款|黑色款)$/;
+/**
+ * v8.1.2 Lnj：OCR 吞掉名字後面空白的黏字版（「林俊豪上午值班時扭傷腳踝，已送醫」；QA 12-17：PP-OCRv5 不保留半形空白，第 10 頁 4 列全部黏字）。
+ * 黏字時名字和敘述的邊界只能靠人名形狀：名字固定 3 字，第 2、3 字都要是常見的名字用字（LN_GIVEN_CHARS），
+ * 事件詞要在敘述的前 4 個字內。其餘條件和 Ln 相同。核心 12-17 實驗：只靠姓氏和常用詞表時「游泳池值班救生員兩名」「古早味請假也要吃」會誤遮。
+ * 名字用字表：一般台灣常見名字用字（不是從資料統計出來的），去掉常當普通詞用的字（上、中、生、天、大、小、一、人…）；生成資料的名字池只有 24 個字
+ * （AI 科學家 12-17 統計），表裡都有，但召回要另外用池外的名字驗證。
+ */
+const LN_GLUE_RE = /^(?:\d{1,2}[.、)）]\s*)?([\u4e00-\u9fff]{3})([\u4e00-\u9fff].+)$/;
+const LN_GLUE_EVENT_RE = new RegExp(LN_HUMAN_EVENT_RE.source.replace('^.{0,5}', '^.{0,3}'));
+/**
+ * v8.1.2：休假類事件詞（AI 科學家 12-17 召回缺口）。這些詞也常出現在公告（「游泳池 輪休公告」「高峰期 暫停輪休」），
+ * 所以有空白的版本也要名字形狀嚴格（lnGivenShape）才算；黏字版本來就要求。
+ */
+const LN_LEAVE_RE = /^.{0,5}(?:公假|特休|輪休|調休|補休)(?!表|單|系統|流程|申請|費|規定|規則|辦法|紀錄|記錄|天數|時數|時間|管理|設定|功能|頁面|查詢|試算|統計|政策|室|處|櫃|人員|人數|名單|專線|日|旅費|津貼|補助)/;
+const LN_GLUE_LEAVE_RE = new RegExp(LN_LEAVE_RE.source.replace('^.{0,5}', '^.{0,3}'));
+const LN_GIVEN_CHARS = new Set([...'志明俊傑豪宏偉建文家冠宇翔哲銘嘉育彥承柏廷庭宗祥凱威鴻鈞政民國榮興德仁勇強成誠信正平安昌盛輝耀光進福財旺龍雄峰翰宸睿昱晨皓浩澤瀚逸軒恩宥佑祐碩毅勳達賢銓煌富貴元弘泓竣聖晉晟崇坤堯舜斌彬騰駿驊瑋煒暉琦瑞璋璟霖霆揚洋海濤源泉清淵鑫永春秋怡婷雅佳欣美君淑玲慧惠芳珍華秀麗英琪筠婉靜萱涵妤瑜蓁穎綺瑄芸薇娟蓉莉琳茹如心思詩語晴韻宜妍姿依伶珮佩慈貞素月雲鳳蘭梅珠玉寶卉蕙菁菱婕嫻嬿媛瑩璇瑤琬琇瓊鈴霞燕碧翠嵐青彤蕾盈淳純真甄儀雯敏琴娥香蓮菊桂鶯珊姍倩曉晶昕昀晏歆馨沛汝采若亭映湘郁毓予妡苡芯霓子芬均品博振萍辰潔柔']);
+/** Lnj：第 2、3 字合起來是常用詞（「高華麗」「高光澤」「黃金融」）就不當黏字的名字（空白分隔的 Ln 不受影響）。 */
+const LN_GIVEN_WORD_STOP = new Set('華麗 光澤 美麗 清潔 文明 安全 平安 永恆 光明 明亮 心情 詩意 春秋 真心 如意 寶貝 珍珠 月光 思念 心思 雅緻 晴朗 清淡 正宗 春節 心得 信心 安心 成功 平凡 富貴 品質 品味 品牌 均衡 優雅 溫柔 香水 玉米 金融 金牌 子女 家用 家庭 家電 宜家 秋季 春季 夏季 冬季 月份 雲端 海洋 海鮮 心理 真實 正常 正式 安裝 安排 成本 成長 成人 民宿 民眾 國際 國內 興趣 進行 進入 光線 光碟 元素 元月 源頭 泉水 清楚 清單 清理 永久 長期 英文 文青 梅子 成品 清晨 清明 清真 安靜 達成 榮耀 真正 真誠 國家 國民 國語 國文 民國 美國 英國 德國 財富 財政 興盛 昌盛 美德 美玉 秀麗 文雅 光榮 春光 誠信 正品 恩惠 仁慈 仁德 品德 珍品 珍貴 寶寶 君子 語文 清泉 淵源 鑫鑫 芳香 芬芳 薇薇 毓秀 心心 豪華 英雄 英俊 英明 英勇 俊美 平均 婷婷 建國 雄偉 慈祥 仁心 安平 昌明 光輝 輝煌 興旺 雄心 皓月 浩瀚 恩澤 逸品 安逸 賢慧 弘揚 斌斌 祥瑞 洋洋 海濤 泉源 清淵 永春 純潔 振興 柔美 博雅 博愛 辰光 柔和 潔白 萍水'.split(' '));
+/** 3 字人名的嚴格形狀：第 2、3 字都是名字用字，而且合起來不是常用詞。 */
+function lnGivenShape(nm: string): boolean {
+  const g = nm.slice(1);
+  return nm.length === 3 && LN_GIVEN_CHARS.has(g[0] as string) && LN_GIVEN_CHARS.has(g[1] as string) && !LN_GIVEN_WORD_STOP.has(g) && !commonWordNotName(g);
+}
 /** 行首：同列左邊沒有別的框，或只有清單記號（「3.」「•」）。 */
 const LN_MARK_RE = /^(?:\d{1,2}[.、)）]?|[•·\-*‧●○■□]|[(（]\d{1,2}[)）])$/;
 /**
@@ -3192,10 +3215,20 @@ function explainPage(rawBoxes: readonly TextBox[], rawCtx: PageContext): { decis
   if (NO_LABEL_RULES.Ln) {
     for (const i of all) {
       if (!keptNow(i)) continue;
-      const m = LN_RE.exec(sigNorm(i.box.text));
+      const tx = sigNorm(i.box.text);
+      let m = LN_RE.exec(tx);
+      let glued = false;
+      if (!m && NO_LABEL_RULES.Lnj) {
+        const g = LN_GLUE_RE.exec(tx);
+        if (g && lnGivenShape(g[1] as string)) { m = g; glued = true; }
+      }
       if (!m) continue;
       const nm = m[1] as string;
-      if (!LN_HUMAN_EVENT_RE.test(m[2] as string) || LN_PLACE_TAIL_RE.test(nm) || !looksLikeName(nm) || commonWordNotName(nm) || LN_STOP_RE.test(nm) || BC_UI_RE.test(nm) || SIG_ORG_RE.test(nm) || SIG_TITLE_ZH.test(nm)) continue;
+      const rest = m[2] as string;
+      const event = glued
+        ? LN_GLUE_EVENT_RE.test(rest) || LN_GLUE_LEAVE_RE.test(rest)
+        : LN_HUMAN_EVENT_RE.test(rest) || (NO_LABEL_RULES.Lnj && LN_LEAVE_RE.test(rest) && lnGivenShape(nm));
+      if (!event || LN_PLACE_TAIL_RE.test(nm) || !looksLikeName(nm) || commonWordNotName(nm) || LN_STOP_RE.test(nm) || BC_UI_RE.test(nm) || SIG_ORG_RE.test(nm) || SIG_TITLE_ZH.test(nm)) continue;
       if (leftOf(all, i, 4 * i.r.h).some((o) => sameRow(i, o) && !LN_MARK_RE.test(sigNorm(o.box.text)))) continue;
       mask(i, 'personal_info', REASON_CODES.NAME_LINE_START, 0.7);
     }

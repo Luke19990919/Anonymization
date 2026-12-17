@@ -24,7 +24,7 @@ const dec = (bs: TextBox[], t: string, c = ctx()) => {
 };
 const col = (texts: string[], x = 200, y0 = 100, lh = 26, f = 14) => texts.map((t, k) => bx(t, x, y0 + k * lh, f));
 const scale2 = (bs: TextBox[]): TextBox[] => bs.map((b) => ({ ...b, id: `${b.id}@2`, rect: { x: b.rect.x * 2, y: b.rect.y * 2, w: b.rect.w * 2, h: b.rect.h * 2 }, fontPx: b.fontPx * 2 }));
-const V811 = ['Sig', 'SigBare', 'Bc', 'Nsp', 'Csx', 'Dlx', 'Ax', 'Ln', 'Ic'] as const;
+const V811 = ['Sig', 'SigBare', 'Bc', 'Nsp', 'Csx', 'Dlx', 'Ax', 'Ln', 'Ic', 'Lnj'] as const;
 const saved = { ...NO_LABEL_RULES };
 afterEach(() => Object.assign(NO_LABEL_RULES, saved));
 /**
@@ -191,5 +191,50 @@ describe('v8.1.1 Ic、Bc、Nsp：個人編號、麵包屑人名、一字一框�
     const bs = [bx('電話', 740, 260), ...chain];
     const ds = run(bs);
     for (const c of chain) expect(ds.find((d) => d.boxId === c.id)!.action).toBe('mask');
+  });
+});
+
+describe('v8.1.2 Lnj：OCR 吞掉名字後面空白的黏字版', () => {
+  // QA 12-17：PP-OCRv5 不保留半形空白，usability 第 10 頁右欄的人名列整列黏成一框。名字的第 2、3 字都要是常見名字用字，事件詞在前 4 字內。
+  const pos = ['林俊豪上午值班時扭傷腳踝，已送醫', '王志明請假兩天（家中有事）', '陳宇宗搬貨時扭傷手腕，已送醫', '黃美玲今天遲到 20 分鐘', '張家豪下週一到職',
+    '吳佩珊昨天請病假', '劉建宏早上遲到', '王麗華下午請假', '林秀英值班時跌倒，已就醫', '鄭承恩值班時受傷', '許子晴請假三天', '洪俊宏送醫觀察中'];
+  it('黏字的人名列整框遮（理由同 Ln）', () => {
+    for (const t of pos) {
+      const d = dec(col(['今日交接事項', t]), t);
+      expect({ t, d }).toMatchObject({ t, d: { action: 'mask', reason: 'NAME_LINE_START' } });
+      expect(d.span, t).toBeUndefined();
+    }
+  });
+  it('黏字時事件詞要在敘述的前 4 字內；第 2、3 字是常用詞或非名字用字時不算人名', () => {
+    // 「昨天下午」之後才出現事件詞：空白分隔的 Ln 會遮（前 6 字內），黏字版不遮
+    expect(dec(col(['今日交接事項', '王志明昨天下午請假']), '王志明昨天下午請假').action).toBe('keep');
+    expect(dec(col(['今日交接事項', '王志明 昨天下午請假']), '王志明 昨天下午請假').reason).toBe('NAME_LINE_START');
+    for (const t of ['王小明請假', '高英文請假', '王國家值班', '江清晨值班']) expect({ t, a: dec(col(['今日交接事項', t]), t).action }).toEqual({ t, a: 'keep' });
+  });
+  it('休假類事件詞（輪休、補休、特休、調休、公假）：名字形狀嚴格時遮，有空白和黏字都一樣', () => {
+    for (const t of ['陳美玲明天輪休', '陳美玲 明天輪休', '李博文調休', '李博文 調休一天', '吳振宇明天輪休', '黃雅萍明天特休', '劉辰宇公假', '陳潔如補休', '林柔安請假']) {
+      const d = dec(col(['今日交接事項', t]), t);
+      expect({ t, d }).toMatchObject({ t, d: { action: 'mask', reason: 'NAME_LINE_START' } });
+      expect(d.span, t).toBeUndefined();
+    }
+  });
+  it('休假類事件詞出現在公告、或名字形狀不嚴格時不新增遮罩（振興券、辰時、柔軟、潔淨、博物館）', () => {
+    const neg = ['高峰期 暫停輪休', '高峰期暫停輪休', '游泳池 輪休公告', '游泳池 補休公告', '游泳池特休公告', '周末輪休表已公布', '連假期 調休公告', '黃金週 輪休安排見附件', '黃金週輪休安排見附件',
+      '振興券輪休也能用', '振興券 輪休也能用', '辰時值班', '辰時輪休交接', '高辰時值班', '高辰光值班', '柔軟度輪休', '柔軟操 補休', '潔淨區值班', '潔淨室輪休', '高潔淨度請假',
+      '博物館輪休公告', '博物館 輪休', '江博物館輪休', '林博物館特休', '溫馨提醒：補休請於月底前申請', '方便調休的時段', '全公司輪休中'];
+    for (const t of neg) expect({ t, add: added(col(['公告', t])) }).toEqual({ t, add: [] });
+  });
+  it('旗標關掉時黏字列不遮（基準）', () => {
+    NO_LABEL_RULES.Lnj = false;
+    expect(dec(col(['今日交接事項', pos[0]!]), pos[0]!).action).toBe('keep');
+  });
+  // usability 第 10 頁左欄 20 句（QA 3bcb976），原樣和拿掉空白、標點的黏字版都不新增遮罩；加上姓氏字開頭、第 2、3 字是名字用字的常用詞
+  const p10 = ['何時請假需主管核准？見規章', '周末值班表已更新，請各組確認', '安全講習：扭傷急救示範', '張貼請假規定於一樓公布欄', '方案調整：請假一律線上申請', '林道受傷通報流程已更新',
+    '江邊步道受傷事件演練 週五', '游泳池值班救生員至少兩名', '溫度過高時請假可彈性處理', '白天值班人員請到櫃台簽到', '石材區受傷防護手套已補齊', '程序更新：送醫前先通報主管',
+    '許多同仁請假，請提早排班', '金庫值班需雙人在場', '陳列區值班改為兩人一組', '陸續值班調整中，以公告為準', '顧客受傷請立即通報值班主管', '馬上請假須於三日內補件',
+    '高樓層值班請攜帶對講機', '黃金週值班安排見附件'];
+  const extra = ['古早味請假也要吃', '高華麗請假也要美', '高光澤受傷防護', '程清潔值班表', '高峰期加班費加倍', '連假期間值班表已公布', '黃金週請假需提前申請'];
+  it('第 10 頁左欄（原樣和黏字版）與常用詞開頭的黏字句不新增遮罩', () => {
+    for (const t of [...p10, ...p10.map((x) => x.replace(/[\s：:，,]/g, '')), ...extra]) expect({ t, add: added(col(['公告', t])) }).toEqual({ t, add: [] });
   });
 });

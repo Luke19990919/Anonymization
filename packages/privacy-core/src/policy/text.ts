@@ -874,6 +874,7 @@ export const NO_LABEL_RULES: {
   Ax: boolean;
   Ln: boolean;
   Ic: boolean;
+  Lnj: boolean;
   Cp: boolean;
   Ce: boolean;
   Dl: boolean;
@@ -1041,6 +1042,8 @@ export const NO_LABEL_RULES: {
   // Csx：Cs 的「商店」不算「超商店號」「便利商店」「商店代號」。Dlx：Dl 補償接受 OCR 把 $ 讀成 D／S。Ax：「Store credit」「Linked card」左鄰的金額。
   // Ln：行首 3 字人名＋只有人會發生的事（窄版，NAME_LINE_START）。Ic：角色或證件詞＋個人短編號（ROLE_ID_CODE）。
   Sig: true, SigCore: false, SigBare: true, Bc: true, Nsp: true, Csx: true, Dlx: true, Ax: true, Ln: true, Ic: true,
+  // v8.1.2 Lnj：Ln 的黏字版（OCR 吞掉名字後面的空白；名字的第 2、3 字都要是常見名字用字，事件詞在前 4 字內），以及休假類事件詞（輪休、補休、特休、調休、公假，名字形狀同樣要嚴格）。只加遮，理由同 Ln。
+  Lnj: true,
 };
 /** 舊開關：只控制 C（連字號版本）。 */
 export function setNoLabelIdHyphen(v: boolean): void { NO_LABEL_RULES.C = v; }
