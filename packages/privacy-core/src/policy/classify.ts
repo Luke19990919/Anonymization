@@ -1772,16 +1772,53 @@ function detectNotifications(all: Info[], ctx: PageContext): Map<string, 'text' 
     const card = notifCard(all, seed, isNotifMeta);
     if (!card) continue;
     const { header, body } = card;
-    for (const m of header) out.set(m.box.id, isNotifMeta(m) ? 'meta' : 'text');
+    // v8.2.1 Ni（核心 12-17 審查 F1）：重試才成立的卡片，標頭的 meta 框不寫進 notif（寫了會先決定成 keep(NOTIF_META)，
+    // 讓後面的 ACCOUNT_PATTERN 等遮蔽規則看不到它）。只寫內文和非 meta 的標頭，這條路徑在結構上只會加遮。
+    for (const m of header) if (!card.ni || !isNotifMeta(m)) out.set(m.box.id, isNotifMeta(m) ? 'meta' : 'text');
     for (const m of body) out.set(m.box.id, 'text');
   }
   return out;
 }
 
 /** 種子所在的通知卡片：標頭列（同一列、水平 320px 內）＋下方左緣對齊的內文（最多 4 行）。不像卡片時回傳 undefined。 */
-function notifCard(all: Info[], seed: Info, isMeta: (i: Info) => boolean, colGap = 4): { header: Info[]; body: Info[] } | undefined {
-    // 標頭列：與種子同一列、水平 320px 內的方框（App 名稱、時間、網域）
-    const header = all.filter((o) => sameRow(seed, o) && Math.abs(o.cx - seed.cx) <= 320);
+function notifCard(all: Info[], seed: Info, isMeta: (i: Info) => boolean, colGap = 4): { header: Info[]; body: Info[]; ni?: true } | undefined {
+  // 標頭列：與種子同一列、水平 320px 內的方框（App 名稱、時間、網域）
+  const header = all.filter((o) => sameRow(seed, o) && Math.abs(o.cx - seed.cx) <= 320);
+  const card = notifCardFrom(all, seed, isMeta, colGap, header);
+  if (card || !NO_LABEL_RULES.Ni) return card;
+  // v8.2.1 Ni：原本不成立時，去掉標頭列最左邊的圖示框再找一次（核心 12-17 審查 F2：分兩步，先只去掉沒有字母或數字的框，
+  // 還不成立才再去掉「≤ 2 字而且信心 < 0.5」的框，免得把讀錯的短 App 名稱「LI」「Me」也拿掉，左緣跑到時間框）。
+  // 圖示框不算標頭、也不當內文，所以圖示本身不會因此被遮。F3：清單（郵件、聊天列表）的列距常是 5 行，時間欄檢查用 6 行。
+  let prev = -1;
+  for (const strict of [true, false]) {
+    const icons = header.filter((o) => iconLikeNi(o, seed, strict));
+    if (icons.length === prev) continue;
+    prev = icons.length;
+    const text = header.filter((o) => !icons.includes(o));
+    if (icons.length === 0 || text.length === 0) continue;
+    const left = Math.min(...text.map((o) => o.r.x));
+    // 只接受緊貼在標頭文字左邊的圖示（間隔 ≤ max(24px, 1.5 倍圖示高)）；gate11b：表格裡空值的「—」離標頭 200px 以上，不是圖示
+    if (!icons.every((o) => o.r.x + o.r.w <= left + 2 && left - (o.r.x + o.r.w) <= Math.max(24, 1.5 * o.r.h))) continue;
+    const c = notifCardFrom(all, seed, isMeta, Math.max(colGap, 6), text, new Set(icons));
+    if (c) return { ...c, ni: true };
+  }
+  return undefined;
+}
+
+/**
+ * v8.2.1 Ni：App 圖示被 det 框成的方框。strict：只認讀不出字的框（沒有任何字母或數字，例如空白、「@」）；
+ * 非 strict：再加上 ≤ 2 字而且 rec 信心 < 0.5 的框。都要接近正方形（寬高比 0.5–2），高度不超過種子的 4 倍。種子本身不算。
+ */
+function iconLikeNi(o: Info, seed: Info, strict: boolean): boolean {
+  if (o === seed) return false;
+  const t = o.box.text.normalize('NFKC').replace(/\s+/g, '');
+  const unreadable = !/[\p{L}\p{N}]/u.test(t) || (!strict && [...t].length <= 2 && o.box.confidence < 0.5);
+  const ar = o.r.w / Math.max(1, o.r.h);
+  return unreadable && ar >= 0.5 && ar <= 2 && o.r.h <= 4 * seed.r.h;
+}
+
+/** notifCard 的本體：給定標頭列，找下方左緣對齊的內文。skip 裡的框（Ni 去掉的圖示）不當內文。 */
+function notifCardFrom(all: Info[], seed: Info, isMeta: (i: Info) => boolean, colGap: number, header: Info[], skip?: Set<Info>): { header: Info[]; body: Info[] } | undefined {
     // 表格中的時間欄（上下對齊還有其他時間）不是通知標頭；通知標頭最多 3 個方框
     const timeColumn = all.some((o) => o !== seed && Math.abs(o.r.x - seed.r.x) < 10 && Math.abs(o.cy - seed.cy) < colGap * seed.r.h && isMeta(o));
     if (timeColumn || header.length > 3) return undefined;
@@ -1792,11 +1829,11 @@ function notifCard(all: Info[], seed: Info, isMeta: (i: Info) => boolean, colGap
     let bottomEdge = headerBottom;
     for (let line = 0; line < 4; line++) {
       const next = all
-        .filter((o) => !header.includes(o) && !body.includes(o) && Math.abs(o.r.x - x0) <= 14 && o.r.y >= bottomEdge - 2 && o.r.y - bottomEdge <= Math.max(1.6 * o.r.h, 14))
+        .filter((o) => !skip?.has(o) && !header.includes(o) && !body.includes(o) && Math.abs(o.r.x - x0) <= 14 && o.r.y >= bottomEdge - 2 && o.r.y - bottomEdge <= Math.max(1.6 * o.r.h, 14))
         .sort((p, q) => p.r.y - q.r.y)[0];
       if (!next) break;
       // 同一行可能被 OCR 切成數塊：一起納入
-      const row = all.filter((o) => sameRow(next, o) && o.r.x >= x0 - 4 && o.r.x <= x0 + 480);
+      const row = all.filter((o) => !skip?.has(o) && sameRow(next, o) && o.r.x >= x0 - 4 && o.r.x <= x0 + 480);
       if (row.length > 2) break; // 通知內文是一段文字，不是表格列
       body.push(...row);
       bottomEdge = Math.max(...row.map((o) => o.r.y + o.r.h));

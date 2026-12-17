@@ -878,6 +878,7 @@ export const NO_LABEL_RULES: {
   Rl: boolean;
   Rln: boolean;
   Ea: boolean;
+  Ni: boolean;
   Cp: boolean;
   Ce: boolean;
   Dl: boolean;
@@ -1053,6 +1054,9 @@ export const NO_LABEL_RULES: {
   Rln: true,
   // v8.2 Ea：email 標籤後面是「(us|me) @ support」這種句子時不當 email 值（policy.test R2 的 v8.1 已知誤遮）；@ 後面只認客服、說明這類一般詞，會減遮。
   Ea: true,
+  // v8.2.1 Ni（PM 12-17 隱私問題）：通知標頭列最左邊有 App 圖示被 det 框起來（文字空白或只有符號）時，卡片的左緣被圖示拉走，內文對不齊，整張卡片不成立，
+  // 內文不是人名就完全不遮。原本找不到卡片時，才去掉標頭最左邊的圖示框再找一次；原本成立的卡片一字不動，所以只加遮。
+  Ni: true,
 };
 /** 舊開關：只控制 C（連字號版本）。 */
 export function setNoLabelIdHyphen(v: boolean): void { NO_LABEL_RULES.C = v; }
