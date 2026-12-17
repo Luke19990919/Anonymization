@@ -1,5 +1,7 @@
-// contracts v0.11 草案（ADR-010 補充 C 草案，V3）：被釘住的上下邊往內收（refineToInk 的 neighbors）。不重新收斂，左右與 status 照 v0.10；
-// 不收進「整數框 ± C」，C = valleyClipMarginPx(h) = max(6, ⌈2h/5⌉)。硬性不變式：OCR 框上下被裁 ≤ C 時，v0.10 蓋到的自己的墨水外露 0 px。
+// contracts v0.11（ADR-010 補充 C，V3）＋ v0.15（補充 D，G）：有傳 neighbors 時，被釘住的邊往內收。不重新收斂，status 照 v0.10。
+// 上下：有同欄鄰框而且掃得到背景段 → V3 的谷底公式；否則 → 整數框 ± C，C = valleyClipMarginPx(h) = max(6, ⌈2h/5⌉)。
+// 左右（v0.15）：被釘住 → 整數框 ± C_lr，C_lr = sideClipMarginPx(h) = max(6, ⌈3h/5⌉)；沒被釘住 → R1。
+// 硬性不變式：OCR 框上下被裁 ≤ C、左右被裁 ≤ C_lr 時，v0.10 蓋到的自己的墨水外露 0 px。
 import { describe, expect, it } from 'vitest';
 import {
   InkError,
@@ -10,6 +12,7 @@ import {
   pxPerPt,
   rectCoveredByMasks,
   refineToInk,
+  sideClipMarginPx,
   valleyClipMarginPx,
   type Candidate,
   type FrameSize,
@@ -73,9 +76,13 @@ function pinnedSides(isInk: (x: number, y: number) => boolean, frame: FrameSize,
   };
 }
 
-/** 第 8 點（V3）：列出所有同欄鄰框排序取第一個；列出所有背景段，取最靠鄰框的一段；三者取保守再夾回 W。 */
-function oracleV3(isInk: (x: number, y: number) => boolean, frame: FrameSize, rect: Rect, ns: readonly Rect[], R1: IB, W: IB, ib: IB, pin: { t: boolean; b: boolean }): IB {
+/**
+ * 第 8 點（V3）：列出所有同欄鄰框排序取第一個；列出所有背景段，取最靠鄰框的一段；三者取保守再夾回 W。
+ * v0.15：沒有鄰框或沒有背景段 → 整數框 ± C；第 9 點：被釘住的左右 → 整數框 ± C_lr（夾回 W）。
+ */
+function oracleV3(isInk: (x: number, y: number) => boolean, frame: FrameSize, rect: Rect, ns: readonly Rect[], R1: IB, W: IB, ib: IB, pin: { l: boolean; r: boolean; t: boolean; b: boolean }): IB {
   const C = Math.max(6, ce((2 * rect.h) / 5));
+  const Clr = Math.max(6, ce((3 * rect.h) / 5));
   const mid = (q: Rect) => q.y + q.h / 2;
   const cy = mid(rect);
   const sameCol = ns.filter((q) => {
@@ -97,14 +104,16 @@ function oracleV3(isInk: (x: number, y: number) => boolean, frame: FrameSize, re
   };
   const oc = fl(cy);
   const R = { ...R1 };
-  if (pin.t && up) {
-    const rs = runs(Math.max(W.y0, fl(mid(up))), Math.min(frame.height - 1, oc));
-    if (rs.length) R.y0 = Math.max(W.y0, Math.min(Math.floor((rs[0]![0] + rs[0]![1]) / 2), fl(up.y + up.h), ib.y0 - C));
+  if (pin.t) {
+    const rs = up ? runs(Math.max(W.y0, fl(mid(up))), Math.min(frame.height - 1, oc)) : [];
+    R.y0 = rs.length ? Math.max(W.y0, Math.min(Math.floor((rs[0]![0] + rs[0]![1]) / 2), fl(up!.y + up!.h), ib.y0 - C)) : Math.max(W.y0, ib.y0 - C);
   }
-  if (pin.b && dn) {
-    const rs = runs(Math.max(0, oc), Math.min(W.y1 - 1, fl(mid(dn))));
-    if (rs.length) R.y1 = Math.min(W.y1, Math.max(Math.ceil((rs.at(-1)![0] + rs.at(-1)![1]) / 2), ce(dn.y), ib.y1 + C));
+  if (pin.b) {
+    const rs = dn ? runs(Math.max(0, oc), Math.min(W.y1 - 1, fl(mid(dn)))) : [];
+    R.y1 = rs.length ? Math.min(W.y1, Math.max(Math.ceil((rs.at(-1)![0] + rs.at(-1)![1]) / 2), ce(dn!.y), ib.y1 + C)) : Math.min(W.y1, ib.y1 + C);
   }
+  if (pin.l) R.x0 = Math.max(W.x0, ib.x0 - Clr);
+  if (pin.r) R.x1 = Math.min(W.x1, ib.x1 + Clr);
   return R;
 }
 
@@ -117,11 +126,18 @@ function oracle(luma: Uint8Array, frame: FrameSize, rect: Rect, ns: readonly Rec
   return { isInk, ib, W, R1, pin, R: oracleV3(isInk, frame, rect, ns, R1, W, ib, pin) };
 }
 
-/** 核心 12-17 要的三個斷言：⊆ R1、⊇ R1 ∩ (整數框 ± C)、左右 = R1。 */
-function expectV3Shape(R: IB, R1: IB, ib: IB, C: number, tag: string) {
-  expect(R.x0 === R1.x0 && R.x1 === R1.x1, `${tag} 左右 = R1`).toBe(true);
-  expect(R.y0 >= R1.y0 && R.y1 <= R1.y1, `${tag} ⊆ R1`).toBe(true);
+/**
+ * 形狀斷言（核心 12-17 的三個，v0.15 改左右）：⊆ R1；⊇ R1 ∩ (整數框 ±（上下 C、左右 C_lr））；
+ * 左右：沒被釘住 = R1，被釘住 = max(R1 邊, 整數框 ± C_lr)。h = OCR 框高。
+ */
+function expectV3Shape(R: IB, R1: IB, ib: IB, h: number, pin: { l: boolean; r: boolean }, tag: string) {
+  const C = valleyClipMarginPx(h);
+  const Clr = sideClipMarginPx(h);
+  expect(R.x0, `${tag} 左`).toBe(pin.l ? Math.max(R1.x0, ib.x0 - Clr) : R1.x0);
+  expect(R.x1, `${tag} 右`).toBe(pin.r ? Math.min(R1.x1, ib.x1 + Clr) : R1.x1);
+  expect(R.x0 >= R1.x0 && R.x1 <= R1.x1 && R.y0 >= R1.y0 && R.y1 <= R1.y1, `${tag} ⊆ R1`).toBe(true);
   expect(R.y0 <= Math.max(R1.y0, ib.y0 - C) && R.y1 >= Math.min(R1.y1, ib.y1 + C), `${tag} ⊇ R1 ∩ (整數框 ± C)`).toBe(true);
+  expect(R.x0 <= Math.max(R1.x0, ib.x0 - Clr) && R.x1 >= Math.min(R1.x1, ib.x1 + Clr), `${tag} ⊇ R1 ∩ (整數框 ± C_lr)`).toBe(true);
 }
 
 const inside = (b: IB, x: number, y: number) => x >= b.x0 && x < b.x1 && y >= b.y0 && y < b.y1;
@@ -138,8 +154,8 @@ const VV = loadVector<{ frame: FrameSize; refine: VCase[]; plan: PCase[] }>('geo
 describe('refineToInk + neighbors — 向量（test-vectors/geometry/ink-valley.json）', () => {
   it('影格與題數', () => {
     expect(VV.frame).toEqual(FRAME);
-    expect(VV.refine.length).toBe(21);
-    expect(VV.plan.length).toBe(4);
+    expect(VV.refine.length).toBe(24);
+    expect(VV.plan.length).toBe(5);
     // 已知限制的題（裁切 > C）只有一題，而且真的露（讓 Rust 對同一個結果）
     expect(VV.refine.filter((c) => c.check && !c.check.mustCover).map((c) => c.check!.exposedPx)).toEqual([72]);
   });
@@ -155,7 +171,7 @@ describe('refineToInk + neighbors — 向量（test-vectors/geometry/ink-valley.
       expect(c.expectV010.rect, 'v0.10 oracle').toEqual(toRect(o.R1));
       expect(c.expect.rect, 'V3 oracle').toEqual(toRect(o.R));
       expect(c.expect.status).toBe(c.expectV010.status);
-      expectV3Shape(ibOf(res.rect), o.R1, o.ib, c.C, c.name);
+      expectV3Shape(ibOf(res.rect), o.R1, o.ib, c.rect.h, o.pin, c.name);
       if (c.check) {
         let exposed = 0;
         for (const g of c.check.ownInk)
@@ -201,8 +217,8 @@ describe('refineToInk + neighbors — 隨機對齊向量（test-vectors/geometry
       const o = oracle(luma, VR.frame, c.rect, c.opts.neighbors);
       expect(c.expectV010.rect, `#${i} v0.10 oracle`).toEqual(toRect(o.R1));
       expect(c.expect.rect, `#${i} V3 oracle`).toEqual(toRect(o.R));
-      expectV3Shape(ibOf(res.rect), o.R1, o.ib, valleyClipMarginPx(c.rect.h), `#${i}`);
-      if (res.rect.h !== base.rect.h) tightened++;
+      expectV3Shape(ibOf(res.rect), o.R1, o.ib, c.rect.h, o.pin, `#${i}`);
+      if (res.rect.h !== base.rect.h || res.rect.w !== base.rect.w) tightened++;
     }
     // 檔案目前 131 題收邊；門檻防止重新產生後退化成「幾乎都不收」的弱向量
     expect(tightened).toBeGreaterThanOrEqual(100);
@@ -219,10 +235,15 @@ const col17 = (y: number): Rect => ({ x: 38, y, w: 42, h: 17 });
 
 describe('refineToInk + neighbors — 介面', () => {
   const luma = renderScene(DENSE, FRAME);
-  it('沒有 neighbors、空陣列、只有框自己 → 和 v0.10 完全相同', () => {
+  it('沒有 neighbors → 和 v0.10 完全相同；空陣列 = 只有框自己 = 沒有鄰框 → 被釘住的上下收到 ±C（v0.15）', () => {
     const v010 = refineToInk(col17(48), luma, FRAME);
-    expect(refineToInk(col17(48), luma, FRAME, { neighbors: [] })).toEqual(v010);
-    expect(refineToInk(col17(48), luma, FRAME, { neighbors: [col17(48), col17(48)] })).toEqual(v010);
+    expect(v010.status).toBe('INK_UNRESOLVED');
+    expect(refineToInk(col17(48), luma, FRAME, undefined)).toEqual(v010);
+    expect(refineToInk(col17(48), luma, FRAME, {})).toEqual(v010);
+    const none = refineToInk(col17(48), luma, FRAME, { neighbors: [] });
+    expect(refineToInk(col17(48), luma, FRAME, { neighbors: [col17(48), col17(48)] })).toEqual(none);
+    // 12px 字、16px 列距：上下都被釘住；C = 7 → 48 − 7 = 41、65 + 7 = 72；左右沒被釘住 = v0.10
+    expect(none).toEqual({ rect: { x: v010.rect.x, y: 41, w: v010.rect.w, h: 31 }, status: 'INK_UNRESOLVED' });
   });
   it('不合法的鄰框 → InkError INVALID_OPTIONS（不默默略過）', () => {
     for (const bad of [{ x: NaN, y: 0, w: 1, h: 1 }, { x: 0, y: 0, w: -1, h: 1 }, { x: 0, y: Infinity, w: 1, h: 1 }, null]) {
@@ -245,6 +266,11 @@ describe('refineToInk + neighbors — 介面', () => {
   it('valleyClipMarginPx = max(6, ⌈2h/5⌉)：小框保底 6；吸附 SNAP_EPSILON（h 帶極小誤差不會多 1）', () => {
     const t: [number, number][] = [[1, 6], [10, 6], [15, 6], [15 + 1e-10, 6], [15.5, 7], [16, 7], [17, 7], [20, 8], [26, 11], [28, 12], [34, 14], [100, 40]];
     for (const [h, C] of t) expect(valleyClipMarginPx(h), `h=${h}`).toBe(C);
+  });
+  it('sideClipMarginPx = max(6, ⌈3h/5⌉)：小框保底 6；吸附 SNAP_EPSILON；一定 ≥ C', () => {
+    const t: [number, number][] = [[1, 6], [10, 6], [10 + 1e-10, 6], [10.5, 7], [11, 7], [17, 11], [20, 12], [25, 15], [26, 16], [100, 60], [103, 62]];
+    for (const [h, C] of t) expect(sideClipMarginPx(h), `h=${h}`).toBe(C);
+    for (let h = 0.5; h <= 400; h += 0.5) expect(sideClipMarginPx(h)).toBeGreaterThanOrEqual(valleyClipMarginPx(h));
   });
 });
 
@@ -307,7 +333,7 @@ function randomDensePage(seed: number): Dense {
 
 describe('refineToInk + neighbors — 性質 1（1200 組隨機密集頁，裁切 ≤ 3 < C）', () => {
   const N = 1200;
-  it('等於獨立 oracle；status = v0.10；⊆ R1、⊇ R1 ∩ (整數框 ± C)、左右 = R1；v0.10 蓋到的自己的墨水外露 0', HEAVY, () => {
+  it('等於獨立 oracle；status = v0.10；⊆ R1、⊇ R1 ∩ (整數框 ± C／C_lr)、左右照第 9 點；v0.10 蓋到的自己的墨水外露 0', HEAVY, () => {
     let applied = 0;
     let areaV010 = 0;
     let areaR5 = 0;
@@ -324,7 +350,7 @@ describe('refineToInk + neighbors — 性質 1（1200 組隨機密集頁，裁�
       expect(base.rect, `seed ${seed} v0.10 oracle`).toEqual(toRect(o.R1));
       expect(res.rect, `seed ${seed} V3 oracle`).toEqual(toRect(o.R));
       expect(res.status, `seed ${seed} status`).toBe(base.status);
-      expectV3Shape(R, o.R1, o.ib, valleyClipMarginPx(rect.h), `seed ${seed}`);
+      expectV3Shape(R, o.R1, o.ib, rect.h, o.pin, `seed ${seed}`);
       // 只有 x 重疊 > 0 的鄰框會影響結果（planMasks 靠這點只傳 x 重疊的鄰框）
       const xOver = k.boxes.filter((q) => Math.min(rect.x + rect.w, q.x + q.w) - Math.max(rect.x, q.x) > 0);
       expect(refineToInk(rect, luma, k.frame, { ...opts, neighbors: xOver }), `seed ${seed} x-overlap subset`).toEqual(res);
@@ -438,7 +464,7 @@ function glyphPage(seed: number, kClip: number) {
 }
 
 describe('refineToInk + neighbors — 性質 2（PM 硬性不變式：裁切 0..15 掃描，2400 頁）', () => {
-  it('裁切 ≤ C：外露 0（也等於 oracle、⊆ R1、⊇ R1 ∩ (整數框 ± C)）；裁切 > C 只記錄', HEAVY, () => {
+  it('上下裁切 ≤ C 而且左右裁切 ≤ C_lr：外露 0（也等於 oracle、⊆ R1、⊇ R1 ∩ (整數框 ± C／C_lr)）；超過只記錄', HEAVY, () => {
     const N = 2400;
     const frame = { width: FW, height: FH };
     const withinByClip = new Array(16).fill(0);
@@ -460,19 +486,22 @@ describe('refineToInk + neighbors — 性質 2（PM 硬性不變式：裁切 0..
       const res = refineToInk(g.box, luma, frame, { neighbors: all });
       const o = oracle(luma, frame, g.box, all);
       const C = valleyClipMarginPx(g.box.h);
+      const Clr = sideClipMarginPx(g.box.h);
       expect(base.rect, `page ${p} v0.10 oracle`).toEqual(toRect(o.R1));
       expect(res.rect, `page ${p} V3 oracle`).toEqual(toRect(o.R));
       expect(res.status).toBe(base.status);
-      expectV3Shape(o.R, o.R1, o.ib, C, `page ${p}`);
+      expectV3Shape(o.R, o.R1, o.ib, g.box.h, o.pin, `page ${p}`);
       let exp = 0;
       for (let y = Math.max(0, g.ob.y0); y < Math.min(FH, g.ob.y1); y++)
         for (let x = Math.max(0, g.ob.x0); x < Math.min(FW, g.ob.x1); x++) if (own[y * FW + x] && inside(o.R1, x, y) && !inside(o.R, x, y)) exp++;
       // 實際的上下裁切（整數框對自己的墨水；小數座標可能讓下緣少裁 1）
       const clip = Math.max(0, o.ib.y0 - g.ob.y0, g.ob.y1 - o.ib.y1);
+      // v0.15：左右裁切（det 框左右漏掉的墨水）；超過 C_lr 是已知限制
+      const hclip = Math.max(0, o.ib.x0 - g.ob.x0, g.ob.x1 - o.ib.x1);
       const intrudes = g.nboxes.some((q) => !(Math.ceil(q.y + q.h) <= g.ob.y0 || Math.floor(q.y) >= g.ob.y1));
       if (intrudes) intrude++;
       if (res.rect.h < base.rect.h) applied++;
-      if (clip <= C) {
+      if (clip <= C && hclip <= Clr) {
         within++;
         withinByClip[Math.min(15, clip)]++;
         expect(exp, `page ${p} clip ${clip} ≤ C ${C}: exposed ${exp}px`).toBe(0);
@@ -487,7 +516,7 @@ describe('refineToInk + neighbors — 性質 2（PM 硬性不變式：裁切 0..
     expect(intrudeExpWithin).toBe(0);
     console.info(
       `INFO V3 invariant: within C ${within} (by clip ${withinByClip.join('/')}), applied ${applied}, neighbor-intrudes ${intrude}; ` +
-        `known limitation (clip > C): ${beyond} pages, exposed ${beyondExp} pages / ${beyondPx}px`,
+        `known limitation (clip > C or hclip > C_lr): ${beyond} pages, exposed ${beyondExp} pages / ${beyondPx}px`,
     );
   });
 });

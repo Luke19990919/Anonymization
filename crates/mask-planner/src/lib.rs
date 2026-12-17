@@ -24,7 +24,8 @@ use frame_contracts::{Candidate, Category, FrameSize, InkStatus, MaskRect, Rect,
 
 pub use ink::{
     INK_THRESHOLD_DEFAULT, InkError, InkOptions, InkResult, SpanCut, SpanCutOptions, SpanCutSide,
-    default_max_expand_px, default_min_gap_px, refine_to_ink, resolve_span_cut, valley_clip_margin_px,
+    default_max_expand_px, default_min_gap_px, refine_to_ink, resolve_span_cut, side_clip_margin_px,
+    valley_clip_margin_px,
 };
 pub use luma::{LumaError, PixelFormat, to_luma};
 

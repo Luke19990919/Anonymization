@@ -31,15 +31,22 @@ import { SNAP_EPSILON } from './constants.js';
  *      取中心最近的；同樣近時取保守的（上方取下緣最小、下方取上緣最大）。中心 y = y + h/2（f64），框自己和同高的框不算。
  *    - 第一段背景：從 ⌊鄰框中心⌋ 往 ⌊自己中心⌋ 逐列掃（上邊：列 max(W.y0, ⌊鄰框中心⌋) 往下到 min(H − 1, ⌊自己中心⌋)；
  *      下邊：列 min(W.y1 − 1, ⌊鄰框中心⌋) 往上到 max(0, ⌊自己中心⌋)），以 R1 的 x 範圍、第 4 點的 bg 與門檻判斷，
- *      遇到的第一段連續背景列 [s, e)。掃不到 → 那一邊照 v0.10（不能確定是行間就不收）。
+ *      遇到的第一段連續背景列 [s, e)。
+ *    - **沒有同欄鄰框，或掃不到背景段**（contracts v0.15、ADR-010 補充 D）：上邊 T* = max(W.y0, Y0 − C)、下邊 B* = min(W.y1, Y1 + C)。
+ *      v0.11 在這裡照 v0.10 外擴 L：紋理背景（圖片）上每邊都推到 L，遮罩變成 (w + 2h) × 3h。
  *    - 新邊界（三者取保守，再夾回 W）：上邊 T* = max(W.y0, min(⌊(s + e)/2⌋, ⌊鄰框下緣⌋, Y0 − C))；
  *      下邊 B* = min(W.y1, max(⌈(s + e)/2⌉, ⌈鄰框上緣⌉, Y1 + C))。C = 裁切容忍 valleyClipMarginPx(h) = max(6, ⌈2h/5⌉)（h = 框高）。
- *    - 結果 = [R1.x0, R1.x1) × [T*, B*)：**不重新收斂**，左右邊與 status 都和 v0.10 相同（左右被裁的保護照舊）。
+ *    - 結果 = [第 9 點的左右] × [T*, B*)：**不重新收斂**，status 和 v0.10 相同。
  *    - 性質：R1 ⊇ 整數框（v0.10 的不變量，Rust 照樣斷言）；結果 ⊆ R1，⊇ R1 ∩（整數框 ± C 的列），所以也 ⊇ 整數框；結果唯一、和鄰框順序無關。
  *      OCR 框上下被裁 ≤ C 時，自己的墨水都在 [Y0 − C, Y1 + C)，所以 v0.10 蓋到的自己的墨水一個像素都不會露
  *      （ADR-010 補充 C 的硬性不變式；只靠 C，谷底與鄰框兩項只會讓結果變大）；被裁 > C 是已知限制。
  *    - 相鄰候選之間沒有縫：A 在 B 上方、B 的上邊往內收時，T*_B ≤ ⌊A 下緣⌋；A 的遮罩下緣 ≥ ⌈A 下緣⌉（A 的下邊沒收時靠 R1 ⊇ 整數框，
- *      有收時 B*_A ≥ ⌈B 上緣⌉ > T*_B）。B 選到更近的 E 時一樣（向量 seam_*）。
+ *      有收時 B*_A ≥ ⌈B 上緣⌉ > T*_B）。B 選到更近的 E 時一樣（向量 seam_*）。這個性質只在掃得到背景段時成立：
+ *      掃不到時兩框之間全是墨水（紋理），相距 > 2C 的話中間那條帶不再被蓋住（v0.15 已知限制；依前提那裡沒有兩框自己的墨水）。
+ * 9. **被釘住的左右邊往內收**（contracts v0.15、ADR-010 補充 D；只在有傳 `neighbors` 時）：左邊被釘住 → X0* = max(W.x0, X0 − C_lr)，
+ *    右邊被釘住 → X1* = min(W.x1, X1 + C_lr)；C_lr = sideClipMarginPx(h) = max(6, ⌈3h/5⌉)（**暫定**，待真實 det 框左右裁切的數據）。
+ *    沒被釘住的邊照 R1。被釘住 ⇔ 那一邊在 W 的邊界，所以結果 ⊆ R1；結果 ⊇ 整數框 ±（上下 C、左右 C_lr）∩ W。
+ *    已知限制：det 框左右漏掉的字形超過 C_lr（例如漏掉一整個中文字，寬約 h）時，超出的部分會露出；v0.10 的 L 擴張會蓋住。
  */
 
 /** 背景門檻預設值（灰階差，0–255）。**暫定**，由 AI 科學家以像素外露指標校準（ADR-010 §5）。 */
@@ -307,6 +314,14 @@ export function valleyClipMarginPx(h: number): number {
   return Math.max(6, ceilS((2 * h) / 5));
 }
 
+/**
+ * 第 9 點的左右裁切容忍 C_lr（px）= max(6, ⌈3h/5⌉) = max(C, ⌈3h/5⌉)，h = OCR 框高（contracts v0.15、ADR-010 補充 D，PM 2026-12-17）。
+ * **暫定**：真實 det 框左右裁切還沒量過；有真實 OCR crops 的數據後，依和 C 相同的 2.2 倍定。寫成 3h/5 的理由同 valleyClipMarginPx。
+ */
+export function sideClipMarginPx(h: number): number {
+  return Math.max(6, ceilS((3 * h) / 5));
+}
+
 /** 校正 OCR 框到墨水邊界。見檔頭規格。 */
 export function refineToInk(rect: Rect, luma: Uint8Array, frame: FrameSize, opts: InkOptions = {}): InkResult {
   validateLuma(luma, frame);
@@ -330,24 +345,29 @@ export function refineToInk(rect: Rect, luma: Uint8Array, frame: FrameSize, opts
   const pin = converge(isInk, b, win, G, W, H);
   const status = (p: Pins): InkStatus => (p.l || p.r || p.t || p.b ? 'INK_UNRESOLVED' : 'OK');
   const ns = opts.neighbors;
-  if (!ns || !(pin.t || pin.b)) return { rect: toRect(b), status: status(pin) };
+  if (!ns || !(pin.l || pin.r || pin.t || pin.b)) return { rect: toRect(b), status: status(pin) };
 
-  // 第 8 點：被釘住的上下邊往內收（不重新收斂；左右邊沿用 R1），但不收進「整數框 ± C」
+  // 第 8–9 點：被釘住的邊往內收（不重新收斂），但不收進「整數框 ± C」（上下）或「整數框 ± C_lr」（左右）
   const cy = floorS(rect.y + rect.h / 2);
   const C = valleyClipMarginPx(rect.h);
+  const Clr = sideClipMarginPx(rect.h);
   let top = b.y0;
   let bottom = b.y1;
   if (pin.t) {
     const n = nearestColumnNeighbor(rect, ns, -1);
     const run = n === null ? null : firstBackgroundRun(isInk, Math.max(win.y0, floorS(n.y + n.h / 2)), Math.min(H - 1, cy), b.x0, b.x1, -1);
-    if (n !== null && run) top = Math.max(b.y0, Math.min(Math.floor((run[0] + run[1]) / 2), floorS(n.y + n.h), b0.y0 - C));
+    // v0.11：有谷底 → 停在谷底、鄰框下緣、Y0 − C 三者最上面的；v0.15：沒有鄰框或沒有谷底 → Y0 − C
+    top = Math.max(b.y0, n !== null && run ? Math.min(Math.floor((run[0] + run[1]) / 2), floorS(n.y + n.h), b0.y0 - C) : b0.y0 - C);
   }
   if (pin.b) {
     const n = nearestColumnNeighbor(rect, ns, 1);
     const run = n === null ? null : firstBackgroundRun(isInk, Math.max(0, cy), Math.min(win.y1 - 1, floorS(n.y + n.h / 2)), b.x0, b.x1, 1);
-    if (n !== null && run) bottom = Math.min(b.y1, Math.max(Math.ceil((run[0] + run[1]) / 2), ceilS(n.y), b0.y1 + C));
+    bottom = Math.min(b.y1, n !== null && run ? Math.max(Math.ceil((run[0] + run[1]) / 2), ceilS(n.y), b0.y1 + C) : b0.y1 + C);
   }
-  return { rect: toRect({ x0: b.x0, y0: top, x1: b.x1, y1: bottom }), status: status(pin) };
+  // v0.15 第 9 點：被釘住的左右邊收到 C_lr（被釘住 ⇔ 已推到 W 的邊界，所以結果仍 ⊆ R1）
+  const left = pin.l ? Math.max(b.x0, b0.x0 - Clr) : b.x0;
+  const right = pin.r ? Math.min(b.x1, b0.x1 + Clr) : b.x1;
+  return { rect: toRect({ x0: left, y0: top, x1: right, y1: bottom }), status: status(pin) };
 }
 
 export type SpanCutSide = 'start' | 'end';

@@ -3,7 +3,9 @@
 //! 每題比對：沒有 neighbors 的 v0.10 結果、V3 結果、C、自己墨水的外露像素數；plan 題比對遮罩並檢查縫（rect 聯集覆蓋）。
 
 use frame_contracts::{Candidate, Category, FrameSize, InkStatus, Rect, TextBox};
-use mask_planner::{InkContext, InkOptions, plan_masks_with_ink, px_per_pt, refine_to_ink, valley_clip_margin_px};
+use mask_planner::{
+    InkContext, InkOptions, plan_masks_with_ink, px_per_pt, refine_to_ink, side_clip_margin_px, valley_clip_margin_px,
+};
 use serde::Deserialize;
 
 #[derive(Deserialize)]
@@ -143,7 +145,7 @@ fn covered(region: &Rect, rects: &[Rect]) -> bool {
 fn refine_vectors_match_typescript() {
     let file = load();
     let frame = file.frame;
-    assert_eq!(file.refine.len(), 21);
+    assert_eq!(file.refine.len(), 24);
     let mut known_limit = Vec::new();
     for c in &file.refine {
         let luma = render(&c.scene, frame);
@@ -151,11 +153,28 @@ fn refine_vectors_match_typescript() {
         let opts = InkOptions { neighbors: Some(&c.opts.neighbors), ..InkOptions::default() };
         let got = refine_to_ink(&c.rect, &luma, frame, opts).expect("valid");
         assert_eq!((base.rect, base.status), (c.expect_v010.rect, c.expect_v010.status), "{} v0.10", c.name);
-        assert_eq!((got.rect, got.status), (c.expect.rect, c.expect.status), "{} V3", c.name);
+        assert_eq!((got.rect, got.status), (c.expect.rect, c.expect.status), "{} v0.15", c.name);
         assert_eq!(valley_clip_margin_px(c.rect.h), c.c, "{} C", c.name);
-        // 結果 ⊆ R1、左右和 status 同 R1
-        assert!(got.rect.y >= base.rect.y && got.rect.y + got.rect.h <= base.rect.y + base.rect.h, "{} ⊆ R1", c.name);
-        assert_eq!((got.rect.x, got.rect.w, got.status), (base.rect.x, base.rect.w, base.status), "{} sides", c.name);
+        // 結果 ⊆ R1、status 同 R1；左右（v0.15）：要嘛等於 R1，要嘛收到整數框 ± C_lr
+        assert!(
+            got.rect.y >= base.rect.y && got.rect.y + got.rect.h <= base.rect.y + base.rect.h,
+            "{} ⊆ R1 (y)",
+            c.name
+        );
+        assert!(
+            got.rect.x >= base.rect.x && got.rect.x + got.rect.w <= base.rect.x + base.rect.w,
+            "{} ⊆ R1 (x)",
+            c.name
+        );
+        assert_eq!(got.status, base.status, "{} status", c.name);
+        let c_lr = side_clip_margin_px(c.rect.h) as f64;
+        let (ix0, ix1) = (c.rect.x.floor(), (c.rect.x + c.rect.w).ceil());
+        assert!(got.rect.x == base.rect.x || got.rect.x == ix0 - c_lr, "{} left = R1 or X0 − C_lr", c.name);
+        assert!(
+            got.rect.x + got.rect.w == base.rect.x + base.rect.w || got.rect.x + got.rect.w == ix1 + c_lr,
+            "{} right = R1 or X1 + C_lr",
+            c.name
+        );
         if let Some(k) = &c.check {
             let mut exposed = 0i64;
             for g in &k.own_ink {
@@ -183,7 +202,7 @@ fn refine_vectors_match_typescript() {
 #[test]
 fn plan_vectors_no_seams() {
     let file = load();
-    assert_eq!(file.plan.len(), 4);
+    assert_eq!(file.plan.len(), 5);
     for p in &file.plan {
         let luma = render(&p.scene, p.frame);
         let boxes: Vec<TextBox> = p
@@ -275,7 +294,7 @@ fn random_vectors_match_typescript() {
         )
         .expect("valid");
         assert_eq!((base.rect, base.status), (c.expect_v010.rect, c.expect_v010.status), "case {i} v0.10");
-        assert_eq!((got.rect, got.status), (c.expect.rect, c.expect.status), "case {i} V3");
+        assert_eq!((got.rect, got.status), (c.expect.rect, c.expect.status), "case {i} v0.15");
         if got.rect != base.rect {
             tightened += 1;
         }
