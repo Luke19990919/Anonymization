@@ -312,6 +312,8 @@ export type RegionAnalysis = {
    * 讓規則遮罩的保留和放行和 v1.4 完全相同。
    */
   financeKeep?: Rect[];
+  /** v1.6.1 (i)：只給 judge 的金融判斷（規則的金額遮罩照整頁保留），不算區域、不算聯絡方式的區域 */
+  financeJudge?: Rect[];
 };
 
 type Draft = { kind: RegionKind; rect: Rect; seeds: string[]; field?: { type: FieldType; masked: boolean }; values?: string[]; scope?: { ids: string[]; kind: ScopeCandidateKind }; labelH?: number };
@@ -700,7 +702,14 @@ export function analyzeRegions(boxes: readonly TextBox[], decisions: readonly De
     ? { ...fin0, backOffice: false, finance: fin0.financeOrig && !fin0.storePage, blocks: fin0.blocksOrig }
     : fin0;
   // v1.3 A：整頁不是金融頁時，摘要區塊（小計、運費、總計…）各自是 'finance' 區域
-  const financePage: Draft[] = fin.finance
+  // v1.5 (c)：後台頁（fin.backOffice）不加自己的錢；finance、blocks 在 detectFinancePage 已經清掉
+  const own = ownMoneyBoxes(mix, dmap, fin.finance, fin.finance ? [] : fin.blocks, fin.admin || fin.backOffice);
+  // v1.6.1 (i)：購物車、結帳頁（cartOnly）的區域 = 摘要區塊 + 每個自己的錢的框（左右 1h、上下 0.3h）；判斷規則遮罩用的整頁另外給 judge（financeJudge，不算聯絡方式的區域）
+  const byIdBox = new Map(boxes.map((b) => [b.id, b]));
+  const ownRects = (): Rect[] => own.map((id) => byIdBox.get(id)).filter((b): b is TextBox => !!b).map((b) => { const hh = Math.max(1, b.rect.h); return clampR({ x: b.rect.x - hh, y: b.rect.y - 0.3 * hh, w: b.rect.w + 2 * hh, h: b.rect.h + 0.6 * hh }, W, H); });
+  const financePage: Draft[] = fin.finance && fin.cartOnly
+    ? [...fin.blocks, ...ownRects()].map((rect) => ({ kind: 'finance' as const, rect, seeds: [] }))
+    : fin.finance
     ? [{ kind: 'finance', rect: { x: 0, y: 0, w: W, h: H }, seeds: fin.seeds }]
     : fin.blocks.map((rect) => ({ kind: 'finance' as const, rect, seeds: [] }));
   const drafts = [...fields, ...notif, ...chats, ...profile, ...convo, ...formPage, ...financePage].sort(
@@ -723,15 +732,15 @@ export function analyzeRegions(boxes: readonly TextBox[], decisions: readonly De
       scopeBoxes.push({ boxId: v, kind: (d.scope as NonNullable<Draft['scope']>).kind });
     }
   }
-  // v1.5 (c)：後台頁（fin.backOffice）不加自己的錢；finance、blocks 在 detectFinancePage 已經清掉
-  for (const v of ownMoneyBoxes(mix, dmap, fin.finance, fin.finance ? [] : fin.blocks, fin.admin || fin.backOffice)) {
+  for (const v of own) {
     if (seenScope.has(v)) continue;
     seenScope.add(v);
     scopeBoxes.push({ boxId: v, kind: 'own_money' });
   }
   // v1.5 (c)／v1.6 (b)：後台頁、商店頁拿掉的金融區域照樣給 judge（規則遮罩的保留和放行和 v1.5 相同）
   const financeKeep: Rect[] = fin.backOffice || (fin.storePage && fin.financeOrig) ? (fin.financeOrig ? [{ x: 0, y: 0, w: W, h: H }] : fin.blocksOrig) : [];
-  return { regions, fieldValues, scopeBoxes, money: { page: fin, ix: mix }, financeKeep };
+  const financeJudge: Rect[] = fin.finance && fin.cartOnly ? [{ x: 0, y: 0, w: W, h: H }] : [];
+  return { regions, fieldValues, scopeBoxes, money: { page: fin, ix: mix }, financeJudge, financeKeep };
 }
 
 /** 區域（設計 §3）。和 applyScopeV1(...).regions 相同。 */

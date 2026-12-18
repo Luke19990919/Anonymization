@@ -6,7 +6,7 @@ import type { Candidate, Rect } from '../types.js';
  * 規則（classify.ts）不改：這一層接在 explain() 後面，只根據它的 decisions、page 和框的幾何，決定哪些遮蔽在 v1 保留。
  * 不在 classify.ts 的 import 閉包內，所以**不影響規則指紋**。版本以 SCOPE_PROFILE 標示。
  */
-export const SCOPE_PROFILE = 'v1.6' as const;
+export const SCOPE_PROFILE = 'v1.6.1' as const;
 
 /**
  * 區域種類。field：欄位標籤和值（也包括證件號碼欄頭下的整欄）；notif：通知卡片；chat：聊天清單的一列；profile：個人資料頁或聯絡人、員工、客戶抽屜；
