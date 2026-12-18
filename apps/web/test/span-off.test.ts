@@ -98,10 +98,28 @@ describe('stripSpans（送進 planMasks 前的安全保證）', () => {
     expect(rawLines.length).toBeGreaterThan(0);
     for (const l of rawLines) {
       const rest = l
-        .replace(/const (?:lineCandsRaw = lineCandidates|neighborCandsRaw = unreadableNeighborCandidates)\(/, '')
+        .replace(/^\s*const lineCandsRaw = lineScope\.kept;\s*$/, '')
+        .replace(/^\s*const neighborCandsRaw = scan\.cands;\s*$/, '')
         .replace(/stripSpans\((?:lineCandsRaw|neighborCandsRaw)\)/g, '')
         .replace(/spanBoxIds\(\[[^\]]*\]\)/, '');
       expect(rest, l.trim()).not.toMatch(/\b(?:lineCandsRaw|neighborCandsRaw)\b/);
+    }
+    // v1 scope（PM 12-18）：…Raw 的來源只能在那兩行精確的宣告裡出現，不能繞過 stripSpans 直接拿來用
+    const only = (re: RegExp, decl: RegExp) => {
+      const hits = code.filter((l) => re.test(l));
+      expect(hits.length, String(re)).toBe(1);
+      expect(hits[0], String(re)).toMatch(decl);
+    };
+    only(/\blineScope\.kept\b/, /^\s*const lineCandsRaw = lineScope\.kept;\s*$/);
+    only(/\bscan\.cands\b/, /^\s*const neighborCandsRaw = scan\.cands;\s*$/);
+    // 還沒過 scope 的行片段候選（帶 span）只能在宣告和 scopeFilterCandidates 那一行出現
+    const scoped = code.filter((l) => /\blineCandsScoped\b/.test(l));
+    expect(scoped).toHaveLength(2);
+    expect(scoped[0]).toMatch(/^\s*const lineCandsScoped = lineCandidates\(boxes, pageCtx\);\s*$/);
+    expect(scoped[1]).toMatch(/^\s*const lineScope = scope \? scopeFilterCandidates\(lineCandsScoped, boxes, scope\) : \{ kept: lineCandsScoped, released: \[\] \};\s*$/);
+    // lineScope、scan 本身不能整個拿去當候選（只能取 .kept／.released／.cands／.keptUnreadable）
+    for (const l of code.filter((x) => /\b(?:lineScope|scan)\b/.test(x))) {
+      expect(l.replace(/\b(?:lineScope|scan)\.(?:kept|released|cands|keptUnreadable)\b/g, '').replace(/const (?:lineScope|scan) = /, ''), l.trim()).not.toMatch(/\b(?:lineScope|scan)\b/);
     }
   });
 });

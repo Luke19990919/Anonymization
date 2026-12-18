@@ -138,6 +138,14 @@ export function setStale(view: StageView, v: StaleView): void {
   }
 }
 
+/**
+ * 離開 live：拿掉 session-view 進入 live 時設在 overlay 上的 aria-label（viewer.live.announce）。
+ * 留著的話，結束、被取代和錯誤畫面的區域名稱會和內容矛盾（設計師 12-18）。
+ */
+function clearLiveLabel(view: StageView): void {
+  view.overlay.removeAttribute('aria-label');
+}
+
 function para(doc: Document, cls: string, text: string): HTMLElement {
   const p = doc.createElement('p');
   p.className = cls;
@@ -164,6 +172,7 @@ export function showEnd(view: StageView, kind: EndKind, opts: EndOptions = {}): 
           : 'viewer.lost';
   view.stage.dataset.state = state;
   view.spinner.hidden = true;
+  clearLiveLabel(view);
   view.overlay.setAttribute('role', state === 'ended' ? 'status' : 'alert');
   setCopy(view.overlayTitle, `${base}.title`);
   const rows: HTMLElement[] = [para(doc, 'muted', t(`${base}.body`)), para(doc, 'result__row', t('viewer.recording.none'))];
@@ -190,6 +199,7 @@ export function showReplaced(view: StageView): void {
   if (staleBox) staleBox.hidden = true;
   view.stage.dataset.state = 'replaced';
   view.spinner.hidden = true;
+  clearLiveLabel(view);
   view.overlay.setAttribute('role', 'status');
   setCopy(view.overlayTitle, 'viewer.replaced.title');
   view.result.replaceChildren(para(doc, 'muted', t('viewer.replaced.body')));
@@ -214,8 +224,10 @@ export function showError(view: StageView, kind: ErrorKind, opts: EndOptions = {
   removeVideo(view.stage);
   view.stage.dataset.state = 'waiting';
   view.spinner.hidden = true;
+  clearLiveLabel(view);
   view.overlay.setAttribute('role', 'alert');
-  view.overlayTitle.textContent = t(errorKey(kind));
+  // 和其他 overlay 標題一樣附英文（block；設計師 12-18），文案不變
+  setCopy(view.overlayTitle, errorKey(kind));
   view.result.replaceChildren(...(opts.newTest && kind === 'network' ? [newTestButton(view.stage.ownerDocument, opts.newTest)] : []));
   view.overlayTitle.focus();
 }

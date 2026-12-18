@@ -36,8 +36,13 @@ describe('classify ctx.dpiScale (contracts v0.7)', () => {
     expect(src).toMatch(/explain\(boxes, pageCtx\)/);
     expect(src).toMatch(/ruleCands = classify\(boxes, pageCtx\)/);
     // span 止血（PM 12-16，span-off.ts）：各來源先拿掉 span，送進 planMasks 前再拿一次
-    expect(src).toMatch(/lineCandsRaw = lineCandidates\(boxes, pageCtx\)/);
-    expect(src).toMatch(/neighborCandsRaw = unreadableNeighborCandidates\(boxes\)/);
+    // v1 範圍：行片段先照 scope 過濾（傳整個 applyScopeV1 結果，v1.3 的人名否決要 nameBoxIds）；沒有 scope 時全留
+    expect(src).toMatch(/lineCandsScoped = lineCandidates\(boxes, pageCtx\)/);
+    expect(src).toMatch(/lineScope = scope \? scopeFilterCandidates\(lineCandsScoped, boxes, scope\) : \{ kept: lineCandsScoped, released: \[\] \}/);
+    expect(src).toMatch(/lineCandsRaw = lineScope\.kept/);
+    // 讀不出字旁的數字串：digitNeighborScan（unreadableNeighborCandidates 加上金額／時間／日期的排除和自己的錢）
+    expect(src).toMatch(/scan = digitNeighborScan\(boxes, /);
+    expect(src).toMatch(/neighborCandsRaw = scan\.cands/);
     expect(src).toMatch(/const lineCands = stripSpans\(lineCandsRaw\)/);
     expect(src).toMatch(/const neighborCands = stripSpans\(neighborCandsRaw\)/);
     expect(src).toMatch(/extra = \[\.\.\.lineCands, \.\.\.unreadable, \.\.\.neighborCands, \.\.\.conservative\]/);

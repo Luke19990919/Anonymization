@@ -12,6 +12,7 @@
  */
 import {
   MaskPlanningError,
+  applyScopeV1,
   classify,
   compareTiles,
   explain,
@@ -23,6 +24,8 @@ import {
   type RejectReason,
   type TextBox,
   rectCoveredByMasks,
+  scopeFilterCandidates,
+  type ScopeResult,
 } from '@anon/privacy-core';
 import { p95 } from '../shared/release-status';
 import { CONFIG, SEMANTIC_MODEL_BUILD } from '../shared/config';
@@ -30,7 +33,8 @@ import { blankColumnFn, createPpOcr, runDet, runRec, splitLongBox, timing, warmu
 import { InitError, classifyInitError } from './init-diag';
 import { INK_DELTA, RecCache, medianBoxHeight } from './rec-cache';
 import { mergeSegments } from './segments';
-import { lineCandidates, unreadableNeighborCandidates } from './lines';
+import { FAIL_CLOSED_AMOUNTS, digitNeighborScan, lineCandidates } from './lines';
+import { SCOPE_V1, amountContext, cardMasks, scopeProbe, scopeUnreadable, withCardMasks, withCardOrigins, type ScopeProbe } from './scope-v1';
 import { isUnreadable, unreadableCandidates } from './unreadable';
 import { maskProbe, type ProbeMaskInfo } from './mask-probe';
 import { spanBoxIds, spanOffOutcome, stripSpans } from './span-off';
@@ -100,7 +104,7 @@ function healthEvent(o: SemanticOutcome): HealthEvent {
   if (o.kind === 'ok') return 'success';
   return o.code === 'MODEL_SKIPPED_BUDGET' ? 'neutral' : 'failure';
 }
-const classifyTiming = { classify: 0, model: 0, failclosed: 0 };
+const classifyTiming = { classify: 0, scope: 0, model: 0, failclosed: 0 };
 
 function post(m: FromWorker, transfer: Transferable[] = []): void {
   self.postMessage(m, transfer);
@@ -288,6 +292,8 @@ let probeRec: { recMs: number; segs: number; skipped: number; leftMs: number } |
 const boxWhy = new Map<string, string>();
 /** 量測建置：每個遮罩的理由代碼與逐框特徵（__anonMasks 的第 6、7 欄；mask-probe.ts）。 */
 let probeInfo: ProbeMaskInfo[] | undefined;
+/** 量測建置：這一幀的 v1 範圍計數（scope-v1.ts scopeProbe；只有計數）。 */
+let probeScope: ScopeProbe | undefined;
 /** 量測建置：這一幀花在探針（maskOrigins、spanOutcome、maskProbe）上的時間，算在 analysisMs 裡；QA 用 analysisMs − probeMs 對照正式建置（PM 12-16） */
 let probeMs: number | undefined;
 
@@ -379,11 +385,18 @@ async function analyze(
     let t = performance.now();
     let ruleCands: Candidate[];
     let semanticCands: Candidate[] = [];
+    let scope: ScopeResult | null = null;
+    if (import.meta.env.VITE_PERF_PROBE === '1') probeScope = undefined;
     if (SEMANTIC_MODEL_BUILD) {
       // 模型的 rule／rid 特徵要 explain() 的完整判定；規則候選由同一份判定導出（和 classify() 相同，見 candidates.ts）
-      const { decisions } = explain(boxes, pageCtx);
-      ruleCands = candidatesFromDecisions(decisions);
+      const { decisions, page } = explain(boxes, pageCtx);
       classifyTiming.classify += performance.now() - t;
+      t = performance.now();
+      if (SCOPE_V1) {
+        scope = applyScopeV1(boxes, decisions, page, pageCtx);
+        ruleCands = scope.candidates;
+      } else ruleCands = candidatesFromDecisions(decisions);
+      classifyTiming.scope += performance.now() - t;
       t = performance.now();
       const byId = new Map<string, Decision>(decisions.map((d) => [d.boxId, d]));
       let outcome: SemanticOutcome;
@@ -412,15 +425,33 @@ async function analyze(
       unkBoxes = plan.unkBoxes;
       unkMaskedIds = plan.unkMaskedIds;
       if (plan.code) modelCode = plan.code;
+    } else if (SCOPE_V1) {
+      // v1 範圍（scope-v1.ts）：explain 的判定交給 applyScopeV1，規則候選 = scope.candidates（取代 classify()）
+      const { decisions, page } = explain(boxes, pageCtx);
+      classifyTiming.classify += performance.now() - t;
+      t = performance.now();
+      scope = applyScopeV1(boxes, decisions, page, pageCtx);
+      ruleCands = scope.candidates;
+      classifyTiming.scope += performance.now() - t;
     } else {
       ruleCands = classify(boxes, pageCtx);
       classifyTiming.classify += performance.now() - t;
     }
-    // 讀不出字的框：一律整框遮（幾何放行經 PM 12-16 裁定不合併；程式留在 scratch 當紀錄）
-    const unreadable = unreadableCandidates(boxes);
+    t = performance.now();
+    // 讀不出字的框：v8.2 一律整框遮；v1 只留區域內的，和旁邊有號碼形數字串的（數字片段例外，lines.ts）。
+    // rec 沒跑的框不受影響：那種幀一定帶 (b) 全遮（下面的 conservative）。
+    const unreadableAll = unreadableCandidates(boxes);
+    // 鄰接金額（PM 12-18 裁定 (iii)，fail-closed）：只有落在核心正面 OUT 區域或頁面裡的才排除；沒有 scope 結果時一律照遮
+    const scan = digitNeighborScan(boxes, scope ? amountContext(scope.outRegions) : FAIL_CLOSED_AMOUNTS);
+    const unreadableSplit = scope ? scopeUnreadable(unreadableAll, boxes, scope.regions, scan.keptUnreadable) : { kept: unreadableAll, dropped: [] };
+    const unreadable = unreadableSplit.kept;
     unreadableCount = unreadable.length;
-    const lineCandsRaw = lineCandidates(boxes, pageCtx);
-    const neighborCandsRaw = unreadableNeighborCandidates(boxes);
+    const lineCandsScoped = lineCandidates(boxes, pageCtx);
+    const lineScope = scope ? scopeFilterCandidates(lineCandsScoped, boxes, scope) : { kept: lineCandsScoped, released: [] };
+    const lineCandsRaw = lineScope.kept;
+    // 鄰接候選不依區域過濾（PM／核心 12-17）
+    const neighborCandsRaw = scan.cands;
+    classifyTiming.scope += performance.now() - t;
     // span 止血（PM 12-16 隱私裁定，span-off.ts）：規則、語意、行片段、鄰接的候選一律不帶 span，全部遮整框。
     // 這裡先拿掉是為了讓下面的 whole／conservativeAdded 和探針看同一份；安全保證是送進 planMasks 前的最後一次 stripSpans。
     // 探針的 spanOutcome 對原本帶 span 的框報 'SPAN_OFF'（不會是 'SPAN'）；止血解除時改回 mask-probe 的 spanOutcomes()。
@@ -441,12 +472,18 @@ async function analyze(
     const cands = stripSpans([...ruleCands, ...extra, ...semanticCands]);
     // contracts v0.8／ADR-010：帶 luma → planMasks 以 refineToInk 校正框到真實字形
     masks = planMasks(boxes, cands, dpiScale, { width: w, height: h }, { luma });
+    // v1 通知卡片整卡遮：另外一次 planMasks（不帶 ink、不共用框清單，見 scope-v1.ts），接在後面
+    const cards = scope ? cardMasks(scope.notifCards, dpiScale, { width: w, height: h }) : [];
+    masks = withCardMasks(masks, cards);
     if (import.meta.env.VITE_PERF_PROBE === '1') {
       const tp = performance.now();
       origins = maskOrigins(masks, { rule: ruleCands, extra, semantic: semanticCands, unkIds: new Set(unkMaskedIds) });
       const spanOutcome = spanOffOutcome(spanOff);
       if (!NOTEXT) probeInfo = maskProbe(masks, boxes, { rule: ruleCands, line: lineCands, unreadable, neighbor: neighborCands, semantic: semanticCands, unkIds: new Set(unkMaskedIds), spanOutcome, nonBlankP }, boxWhy);
       if (NOTEXT) origins = notifOrigins(masks, cands);
+      // v1：卡片遮罩的來源標 'notif'；scope 計數（只有計數）
+      if (cards.length) origins = withCardOrigins(origins, masks);
+      if (scope) probeScope = scopeProbe(scope, lineScope.released, unreadableSplit, scan.keptUnreadable, scope.regions, boxes);
       probeMs = performance.now() - tp;
     }
   } catch (e) {
@@ -543,6 +580,7 @@ async function onFrame(m: Extract<ToWorker, { type: 'frame' }>): Promise<void> {
         ...(import.meta.env.VITE_PERF_PROBE === '1' ? { probeBoxes: lastBoxes.map(probeBoxRow), probeMode: PROBE_MODE } : {}),
         ...(import.meta.env.VITE_PERF_PROBE === '1' && probeRec ? { probeRec } : {}),
         ...(import.meta.env.VITE_PERF_PROBE === '1' && probeMs !== undefined ? { probeMs: Math.round(probeMs * 10) / 10 } : {}),
+        ...(import.meta.env.VITE_PERF_PROBE === '1' && probeScope ? { probeScope } : {}),
         // 第 6 欄：理由代碼；第 7 欄：逐框特徵（不含文字）。前 5 欄不變，QA 既有的讀法照常可用
         ...(import.meta.env.VITE_PERF_PROBE === '1'
           ? { probeMasks: r.masks.map((k, i) => [k.rect.x, k.rect.y, k.rect.w, k.rect.h, r.origins?.[i] ?? [], NOTEXT ? [] : (probeInfo?.[i]?.reasons ?? []), NOTEXT ? [] : (probeInfo?.[i]?.boxes ?? [])]) }

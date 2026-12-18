@@ -289,6 +289,8 @@ describe('第八輪開關：每一條都可以單獨關掉', () => {
   ] as const)('%s 關掉後不再遮：%s', (flag, t) => {
     expect(actionOf(page(bx(t, 40, 80, 24)), t)).toBe('mask');
     NO_LABEL_RULES[flag] = false;
+    // v1 的 Fa／Cx／Lfn（PM 12-18，explain 最後只加遮）可能從別的路徑遮同一個值（例如 Cx 的 VIN 規則也會遮「VIN1HGCM82633A004352」）；這裡只測第八輪開關本身
+    NO_LABEL_RULES.Fa = false; NO_LABEL_RULES.Cx = false; NO_LABEL_RULES.Lfn = false;
     expect(actionOf(page(bx(t, 40, 80, 24)), t)).toBe('keep');
   });
 });

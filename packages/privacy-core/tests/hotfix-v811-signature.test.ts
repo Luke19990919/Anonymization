@@ -31,6 +31,8 @@ afterEach(() => Object.assign(NO_LABEL_RULES, saved));
  * 只加遮的檢查：v8.1.1 旗標全關時遮的框，全開時照樣遮，理由和 span 都相同。回傳新增遮罩的框（文字＋理由），新增的一律沒有 span。
  */
 const added = (bs: TextBox[], c = ctx()): string[] => {
+  // v1 Lfn（整框英文全名，PM 12-18）不論簽名區塊都會遮「Mei Murphy」這類名字；這裡只量 v8.1.1 旗標自己新增的，所以兩邊都關掉 Lfn
+  NO_LABEL_RULES.Lfn = false;
   const on = run(bs, c);
   for (const k of V811) NO_LABEL_RULES[k] = false;
   const off = run(bs, c);
@@ -76,6 +78,7 @@ describe('v8.1.1 Sig：簽名區塊的人名', () => {
   });
   it('旗標關掉時三個名字都不遮（基準）', () => {
     NO_LABEL_RULES.Sig = false;
+    NO_LABEL_RULES.Lfn = false; // v1 Lfn 會另外把整框英文全名遮起來；基準只看 Sig 關掉時的行為
     const bs = col([...body, 'Best regards,', '--', 'Kevin Patel', 'Sales Manager', 'M: 0912-345-678']);
     expect(dec(bs, 'Kevin Patel').action).toBe('keep');
   });

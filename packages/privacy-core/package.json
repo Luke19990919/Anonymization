@@ -16,6 +16,10 @@
       "types": "./dist/geometry/index.d.ts",
       "import": "./dist/geometry/index.js"
     },
+    "./scope": {
+      "types": "./dist/scope/index.d.ts",
+      "import": "./dist/scope/index.js"
+    },
     "./gate": {
       "types": "./dist/gate/index.d.ts",
       "import": "./dist/gate/index.js"

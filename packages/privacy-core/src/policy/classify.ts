@@ -20,6 +20,9 @@ import {
   BALANCE_LABELS,
   FORM_CUES,
   GENERIC_FORM_LABELS,
+  V1_FORM_FIELD_LABELS,
+  FORM_EDIT_CUES,
+  FA_SETTING_TERMS,
   NOTIF_APP_NAMES,
   NOTIF_TIME_RE,
   OTHER_AMOUNT_LABELS,
@@ -63,7 +66,7 @@ import {
 } from './lexicon.js';
 import * as LEXICON from './lexicon.js';
 import { KEEP_REASONS, REASON_CODES } from './reasons.js';
-import { compoundSurnameStart, urlSensitive, standaloneUsername, commonWordNotName, urlOneTimeOnly, fourCharSingleSurname, vinRunValue, vinRunLoose, vinStandalone, memberIdValue, withNormCache, NO_LABEL_RULES, unitShape, UNIT_STRONG_IN, UNIT_LEAD, pickupCodeValue, userToken, logUserAccount, gluedPieces, shortDigitsValue, isLabelOnlyWithH, compact, containsEmbeddedName, containsSecret, detectPattern, detectPatternWide, looksLikeAddress, looksLikeName, sfFold, surnameNameShape, findTerm, PLATE_RE, fuzzyFindTerm, isNumericLike, lower, parseAmount, type AmountParse, type PatternHit, digitFix, foldTermChars, latinFullName } from './text.js';
+import { compoundSurnameStart, urlSensitive, standaloneUsername, commonWordNotName, urlOneTimeOnly, fourCharSingleSurname, vinRunValue, vinRunLoose, vinStandalone, memberIdValue, withNormCache, NO_LABEL_RULES, unitShape, UNIT_STRONG_IN, UNIT_LEAD, pickupCodeValue, userToken, logUserAccount, gluedPieces, shortDigitsValue, isLabelOnlyWithH, compact, containsEmbeddedName, containsSecret, detectPattern, detectPatternWide, looksLikeAddress, looksLikeName, sfFold, surnameNameShape, findTerm, PLATE_RE, fuzzyFindTerm, isNumericLike, lower, parseAmount, type AmountParse, type PatternHit, digitFix, foldTermChars, latinFullName, v1FormLabel, BN_ACTION_CUE_RE, BN_PLAY_RE, BN_STORE_NAV_RE, v1ContentAdd } from './text.js';
 
 export type AmountSemantic = 'balance' | 'other_amount' | 'unknown';
 
@@ -116,6 +119,8 @@ type Info = {
   inlinePii: PiiField | undefined;
   formLabel: boolean;
   placeholder: boolean;
+  /** v1 Fa：只因 V1_FORM_FIELD_LABELS 才是標籤。對其他規則不算標籤（isAnyLabel 不看它），只在第 4 步之後找自己的值（延後加遮）。 */
+  faLabel: boolean;
 };
 
 const PII_FIELD_CATEGORY: Record<PiiField, Category> = {
@@ -415,6 +420,8 @@ function buildInfo(b: TextBox): Info {
     inlinePii,
     formLabel,
     placeholder,
+    faLabel: NO_LABEL_RULES.Fa && shortLabel && !inlinePii && !formLabel && piiLabel === undefined &&
+      v1FormLabel(b.text, V1_FORM_FIELD_LABELS),
   };
 }
 
@@ -2090,6 +2097,90 @@ function detectPiiForm(all: Info[]): boolean {
   return fields.size >= 2 && (hasCue || placeholders >= 1 || requiredMarks >= 1);
 }
 
+/**
+ * v1 A2（PM 12-18）：編輯型表單。≥ 2 種個資欄位標籤（通知、訂閱設定的列不算）＋短的「取消／儲存／編輯」按鈕；
+ * 有欄字母表頭（同一列 ≥ 4 個單一大寫字母）或「fx」的試算表不算。
+ */
+function detectPiiFormA2(all: Info[]): boolean {
+  const fields = new Set<PiiField>();
+  for (const i of all) {
+    if (findTerm(i.box.text, FA_SETTING_TERMS) !== undefined) continue;
+    const f = (i.v33Label || i.kLabel || i.label7 || i.lxOnly ? undefined : i.piiLabel) ?? (i.inline6 || i.inline7 ? undefined : i.inlinePii);
+    if (f && f !== 'password') fields.add(f);
+  }
+  if (fields.size < 2 || !all.some((i) => i.compact.length <= 12 && findTerm(i.box.text, FORM_EDIT_CUES) !== undefined)) return false;
+  // PM 12-18：A2 收緊（變體 2）。同頁要有「取消」和「儲存」一對，而且沒有搜尋框（後台列表、金融儀表板常只有儲存或有搜尋）。
+  const editKey = (re: RegExp) => all.some((i) => i.compact.length <= 12 && re.test(i.compact));
+  if (!(editKey(/^(?:取消|cancel)$/) && editKey(/^(?:儲存|儲存變更|save|savechanges|更新資料)$/))) return false;
+  if (all.some((i) => /搜尋|search/i.test(i.compact) && i.compact.length <= 30)) return false;
+  if (all.some((i) => /^(?:fx|ƒx|f\(x\))$/i.test(i.box.text.normalize('NFKC').trim()))) return false;
+  const letters = all.filter((i) => /^[A-Z]$/.test(i.box.text.normalize('NFKC').trim()));
+  return !letters.some((a) => letters.filter((b) => Math.abs(b.cy - a.cy) <= 0.5 * a.r.h).length >= 4);
+}
+
+/** v1 Fa：值的位置上其實是說明、提示或 placeholder（「選填」「yyyy/mm/dd」「我們不會公開此資訊」「有新訊息時寄信給我。」）。 */
+function faHint(text: string): boolean {
+  const t = text.normalize('NFKC').trim();
+  if (/^(?:[(（]?(?:選填|非必填|optional)[)）]?|請|please|-{2,}|—+|yyyy|yy\/mm|mm\/yy|mm\/dd|dd\/mm|例[:：如]|e\.g\.|※|\*)/i.test(t)) return true;
+  if (/^(?:選擇|select|choose|pick).{0,12}(?:…|\.\.\.)$/i.test(t) || /^(?:最多|至多|上限|max(?:imum)?|up to)\s*\d+\s*(?:個)?(?:字|characters?|chars?|words?)/i.test(t)) return true;
+  if (/^(?:我們|將|若|如果|當|有新|收到|寄送給|接收|此|本欄|僅|只有|提醒|注意|we |you |get |receive |when |if |this |only |note|tip|on the |found on|see |estimate|send me|subject to)/i.test(t)) return true;
+  return t.replace(/\s/g, '').length >= 12 && /[。！？!?]$/.test(t);
+}
+
+/**
+ * v1 Fa：值那一列是選項組（radio、chips）：值和同列相鄰的框都是短字（1–12 字、沒有 2 位以上的數字、沒有任何樣式），
+ * 框和框之間隔 2–12 個字寬（中間有圓點、空白），至少 2 個；整組串起來也不能是人名或任何樣式。
+ * 「王　小明」「Grace　Nguyen」「0912　345　678」、卡號四段都不算（間隔太小、人名、數字）。只決定 Fa 自己遮不遮，不改其他規則的結果。
+ */
+function faOptionGroup(all: Info[], labs: Info[], v: Info): boolean {
+  const fp = v.box.fontPx || v.r.h / 1.2;
+  const row = all.filter((o) => o.compact.length > 0 && Math.abs(o.cy - v.cy) <= 0.4 * Math.max(o.r.h, v.r.h)).sort((p, q) => p.r.x - q.r.x);
+  const k = row.indexOf(v);
+  const opt = (o: Info): boolean => !labs.includes(o) && !o.faLabel && o.compact.length <= 12 && !/\d{2,}/.test(o.compact) && !o.pattern && !o.amount;
+  const near = (a: Info, b: Info): boolean => { const g = b.r.x - (a.r.x + a.r.w); return g >= 2 * fp && g <= 12 * fp; };
+  if (k < 0 || !opt(v)) return false;
+  let lo = k, hi = k;
+  while (lo > 0 && opt(row[lo - 1] as Info) && near(row[lo - 1] as Info, row[lo] as Info)) lo--;
+  while (hi < row.length - 1 && opt(row[hi + 1] as Info) && near(row[hi] as Info, row[hi + 1] as Info)) hi++;
+  if (hi - lo < 1) return false;
+  const ps = row.slice(lo, hi + 1).map((o) => o.box.text.normalize('NFKC').trim());
+  const spaced = ps.join(' '), glued = ps.join('');
+  return !(looksLikeName(glued) || looksLikeName(spaced) || latinFullName(spaced) || surnameNameShape(glued) || detectPatternWide(spaced) || detectPatternWide(glued));
+}
+
+/** v1 Fa：值的位置上是另一組「鍵 值」的鍵：同列右邊 28 個字寬內緊接金額或數字（「小計 $1,160」「保費 NT$ 3,000」）。 */
+function faKeyOfPair(all: Info[], v: Info): boolean {
+  if (v.numeric || v.amount) return false;
+  const fp = v.box.fontPx || v.r.h / 1.2;
+  const r = rightOf(all, v, 28 * fp)[0];
+  const d = below(all, v, 1.6 * v.r.h + 6)[0];
+  return [r, d].some((o) => o !== undefined && (o.amount !== undefined || o.numeric));
+}
+/** v1 Fa：區塊標題或按鈕（動詞開頭）。 */
+const FA_SECTION_RE = /^(?:edit|update|add|change|upload|remove|delete|manage|編輯|新增|修改|更新|變更|上傳|刪除|移除|更換|管理)(?![a-z])/i;
+/** v1 Fa：值是金額時，標籤要是金額類。 */
+const FA_MONEY_LABEL_RE = /金額|額度|保額|薪|待遇|費|價|amount|insured|salary|budget|premium|price|fee|cost/i;
+/** v1 Fa：新標籤要和頁面上另一個標籤左緣或右緣對齊（表單的標籤欄）；選單、頁首的字不會。 */
+function faAligned(labs: Info[], i: Info): boolean {
+  const tol = 0.6 * (i.box.fontPx || i.r.h / 1.2);
+  return labs.some((o) => o !== i && (Math.abs(o.r.x - i.r.x) <= tol || Math.abs(o.r.x + o.r.w - (i.r.x + i.r.w)) <= tol));
+}
+
+/** v1 Fa：標籤其實是選單、分頁列的一項（「首頁　方案　常見問題　登入」）：同列連續 ≥ 3 個短框、間隔 2–12 個字寬，標籤左邊還有框，裡面沒有任何個資或表單標籤。 */
+function faMenuRow(all: Info[], labs: Info[], i: Info): boolean {
+  const fp = i.box.fontPx || i.r.h / 1.2;
+  const row = all.filter((o) => o.compact.length > 0 && Math.abs(o.cy - i.cy) <= 0.4 * Math.max(o.r.h, i.r.h)).sort((p, q) => p.r.x - q.r.x);
+  const k = row.indexOf(i);
+  const short = (o: Info): boolean => o.compact.length <= 12 && !o.pattern;
+  const near = (a: Info, b: Info): boolean => { const g = b.r.x - (a.r.x + a.r.w); return g >= 2 * fp && g <= 12 * fp; };
+  let lo = k, hi = k;
+  while (lo > 0 && short(row[lo - 1] as Info) && near(row[lo - 1] as Info, row[lo] as Info)) lo--;
+  while (hi < row.length - 1 && short(row[hi + 1] as Info) && near(row[hi] as Info, row[hi + 1] as Info)) hi++;
+  const run = row.slice(lo, hi + 1);
+  // 標籤是這一列最左邊那格時是「標籤＋值」，交給 faOptionGroup 判斷（「關於我　王　小明」不是選單）
+  return run.length >= 3 && run[0] !== i && !run.some((o) => o !== i && labs.includes(o) && !o.faLabel);
+}
+
 // ---------------- 表頭列 ----------------
 type HeaderRow = { y: number; bottom: number; cells: Info[] };
 
@@ -2956,6 +3047,8 @@ function explainPage(rawBoxes: readonly TextBox[], rawCtx: PageContext): { decis
     }
   }
 
+  // v1 Fa：第 4 步多出來的值，explain 最後才套（只把 keep 改成 mask）
+  const faLate = new Set<string>();
   // 4) 個資填寫頁 → 預遮所有輸入欄位的值
   const isPiiForm = detectPiiForm(all);
   if (isPiiForm) {
@@ -2968,6 +3061,28 @@ function explainPage(rawBoxes: readonly TextBox[], rawCtx: PageContext): { decis
     }
     for (const field of ctx.knownInputFields ?? []) {
       for (const i of all) if (inside(i.r, field) && !i.placeholder) mask(i, 'input_field', REASON_CODES.FORM_KNOWN_INPUT_FIELD, 0.9);
+    }
+  }
+  // v1 Fa（PM 12-18 A 項）：(i) 填寫頁上 V1_FORM_FIELD_LABELS 的標籤也找值；(A2) 編輯型表單（取消／儲存＋≥ 2 個個資欄位、不是試算表）
+  // 也當填寫頁，原本的表單標籤和新標籤都找值。值是 placeholder、說明文字、選項組（「男　女」「月繳方案　年繳方案」）時不遮。
+  // 這裡不呼叫 mask()：結果寫進 faLate，explain 最後才把 keep 改成 mask，所以之前每一步的 decided 都和沒有 Fa 時相同。
+  if (NO_LABEL_RULES.Fa && (isPiiForm || detectPiiFormA2(all))) {
+    const labs = all.filter((i) => isAnyLabel(i) || i.faLabel);
+    const valueOf = new Map(labs.map((l) => [l, valueFor(all, l)] as const));
+    const asValue = new Set([...valueOf.values()]);
+    for (const i of labs) {
+      if (isPiiForm ? !i.faLabel : !(i.formLabel || i.faLabel)) continue;
+      if (i.faLabel && (asValue.has(i) || faMenuRow(all, labs, i) || !faAligned(labs, i))) continue; // 自己是別的標籤的值（「方案」下面那排的「月繳方案」）、選單列的一項，或沒和任何標籤對齊
+      if (FA_SECTION_RE.test(i.box.text.normalize('NFKC').trim())) continue; // 「Edit address」「新增地址」這類區塊標題、按鈕
+      const v = valueOf.get(i);
+      if (!v || v.placeholder || v.faLabel || faHint(v.box.text) || (v.compact.length <= 8 && (findTerm(v.box.text, FORM_CUES) !== undefined || findTerm(v.box.text, FORM_EDIT_CUES) !== undefined))) continue;
+      if (faKeyOfPair(all, v)) continue; // 值的位置其實是另一組「鍵 值」的鍵（「小計 $1,160」「累計消費 12,000」）
+      if (!/[\p{L}]/u.test(v.compact.replace(/[a-z]{1,2}$/, '')) && !/\d{4,}/.test(v.compact)) continue; // 只有 1–3 位數字或符號（「2」「✓」「914」）
+      if (v.amount && !FA_MONEY_LABEL_RE.test(i.box.text)) continue; // 金額只跟金額類標籤（「申請金額」）走
+      if (FA_SECTION_RE.test(v.box.text.normalize('NFKC').trim()) && v.compact.length <= 16) continue; // 「Upload new photo」「新增標籤」「修改收件資訊」
+      if (i.formLabel && ((i.v33Label && !/\d/.test(v.box.text)) || (i.kLabel && !/^[\d*•●]{3,4}$/.test(v.box.text.normalize('NFKC').trim())) || (i.label7 && !r7Value(i.label7, v.box.text)))) continue;
+      if (faOptionGroup(all, labs, v)) continue;
+      faLate.add(v.box.id);
     }
   }
 
@@ -3541,6 +3656,20 @@ function explainPage(rawBoxes: readonly TextBox[], rawCtx: PageContext): { decis
   for (const id of NO_LABEL_RULES.NiLate ? [...niAdd, ...ncxLate] : ncxLate) {
     if (decided.get(id)?.action !== 'keep') continue;
     decided.set(id, { boxId: id, action: 'mask', category: 'notification_text', reason: REASON_CODES.NOTIF_TEXT, confidence: 0.9 });
+  }
+  // v1 Fa：在通知的延後加遮之後，只把還是 keep 的框改成 mask
+  for (const id of faLate) {
+    if (decided.get(id)?.action !== 'keep') continue;
+    decided.set(id, { boxId: id, action: 'mask', category: 'input_field', reason: REASON_CODES.FORM_PAGE_INPUT, confidence: 0.8 });
+  }
+  // v1 Cx：單框內容規則，最後才套，只把還是 keep 的框改成 mask
+  // Bn 不套在有動作按鈕的商店、媒體頁（同頁有 BN_ACTION_CUE_RE 的整框；PM 12-18 選項 b 收窄版）
+  const bnCue = (re: RegExp) => all.some((i) => re.test(i.box.text.normalize('NFKC').trim()));
+  const bnAction = NO_LABEL_RULES.Lfn && (bnCue(BN_ACTION_CUE_RE) || (bnCue(BN_PLAY_RE) && bnCue(BN_STORE_NAV_RE)));
+  if (NO_LABEL_RULES.Cx) for (const i of all) {
+    if (decided.get(i.box.id)?.action !== 'keep') continue;
+    const h = v1ContentAdd(i.box.text, bnAction);
+    if (h) decided.set(i.box.id, { boxId: i.box.id, action: 'mask', category: h.category, reason: h.reason, confidence: 0.8 });
   }
   const decisions: Decision[] = all.map((i) => {
     const d = decided.get(i.box.id) as RawDecision;

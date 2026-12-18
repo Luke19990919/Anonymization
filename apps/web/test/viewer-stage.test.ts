@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { t } from '../src/shared/i18n';
-import { attachStream, endKindForSignal, getView, removeVideo, setStale, showEnd, showPreparing, showWaiting } from '../src/viewer/stage';
+import { attachStream, endKindForSignal, getView, removeVideo, setStale, showEnd, showError, showPreparing, showReplaced, showWaiting } from '../src/viewer/stage';
 
 const html = readFileSync(resolve(import.meta.dirname, '../host.html'), 'utf8');
 
@@ -99,5 +99,55 @@ describe('viewer stage', () => {
     removeVideo(view.stage);
     expect(v.srcObject).toBeNull();
     expect(v.isConnected).toBe(false);
+  });
+});
+
+describe('viewer overlay after live (designer 12-18)', () => {
+  /** session-view.ts 在收到 track 時做的事：attachStream ＋ overlay 的 aria-label（viewer.live.announce）。 */
+  const goLive = () => {
+    const view = getView();
+    attachStream(view, fakeStream().stream);
+    view.overlay.setAttribute('aria-label', t('viewer.live.announce'));
+    return view;
+  };
+
+  it('ended, terminated, lost, replaced and both errors drop the live aria-label', () => {
+    const leave: [string, (v: ReturnType<typeof getView>) => void][] = [
+      ['ended', (v) => showEnd(v, 'user_stop')],
+      ['time limit', (v) => showEnd(v, 'time_limit')],
+      ['terminated', (v) => showEnd(v, 'privacy_failure')],
+      ['performance', (v) => showEnd(v, 'performance_insufficient')],
+      ['lost', (v) => showEnd(v, 'lost')],
+      ['replaced', (v) => showReplaced(v)],
+      ['network error', (v) => showError(v, 'network', { newTest: () => undefined })],
+      ['browser error', (v) => showError(v, 'browser')],
+    ];
+    for (const [name, fn] of leave) {
+      const view = goLive();
+      expect(view.overlay.getAttribute('aria-label'), name).toBe(t('viewer.live.announce'));
+      fn(view);
+      expect(view.overlay.hasAttribute('aria-label'), name).toBe(false);
+    }
+  });
+
+  it('stale keeps the live aria-label (still the live screen)', () => {
+    const view = goLive();
+    setStale(view, { stale: true, ageMs: 3000, showDetail: true, announce: 'enter' });
+    expect(view.overlay.getAttribute('aria-label')).toBe(t('viewer.live.announce'));
+  });
+
+  it('the error titles carry the English line like every other overlay title (copy unchanged)', () => {
+    for (const kind of ['network', 'browser'] as const) {
+      const view = getView();
+      showError(view, kind, kind === 'network' ? { newTest: () => undefined } : {});
+      const en = view.overlayTitle.querySelector('span.en');
+      expect(en, kind).not.toBeNull();
+      expect(en!.getAttribute('lang')).toBe('en');
+      expect(en!.className).toBe('en'); // block，不是 inline
+      const zh = [...view.overlayTitle.childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent).join('');
+      expect(zh).toBe(t(`viewer.error.${kind}`));
+      expect(en!.textContent!.length).toBeGreaterThan(0);
+      expect(document.activeElement).toBe(view.overlayTitle);
+    }
   });
 });

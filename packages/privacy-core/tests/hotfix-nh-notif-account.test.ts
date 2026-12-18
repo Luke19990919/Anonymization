@@ -202,13 +202,19 @@ describe('hotfix Nu（(4)）：QA 第 5 頁的真實 OCR 框', () => {
     for (const t of ['範例通訊·剛剛', 'ExampleChat · 10:32']) expect(p5Masked(t), t).toBe(false);
   });
   it('左緣疊放的卡片（列距 3.9 行：ExampleChat／Nina Castell、tsaijh5）是 X7 的清單，不偵測（PM 12-17 裁定 (b)，已知限制；QA 會把它們移到右側）', () => {
+    NO_LABEL_RULES.Lfn = false; // 只測 Nu 的偵測範圍；v1 Lfn 會用整框英文全名另外遮「Nina Castell」（見下一題）
     for (const t of ['Nina Castell', 'quarterly report attached', 'tsaijh5', '有3則新留言']) expect(p5Masked(t), t).toBe(false);
+  });
+  it('v1 Lfn（PM 12-18）：Nu 仍不偵測這張疊放卡片，但卡片裡的整框英文全名「Nina Castell」改由人名規則遮；其他框不變', () => {
+    expect(p5Masked('Nina Castell')).toBe(true);
+    for (const t of ['quarterly report attached', 'tsaijh5', '有3則新留言']) expect(p5Masked(t), t).toBe(false);
   });
   it('中段的社群貼文內文、網域標頭照舊不遮', () => {
     for (const t of ['今天天氣很好，去河濱公園散步', '週末市集有很多手作攤位', '新開的咖啡店豆子很香', 'mail.example.com · now', 'git.example.org · 2m']) expect(p5Masked(t), t).toBe(false);
   });
   it('旗標關掉時 unknownAppTitle 組 2/2 漏（基準）', () => {
     NO_LABEL_RULES.Nu = false;
+    NO_LABEL_RULES.Lfn = false; // 基準：v1 Lfn 也關掉（它會另外遮「Nina Castell」）
     expect(['志強', 'Nina Castell'].filter((t) => !p5Masked(t)).length).toBe(2);
   });
 });

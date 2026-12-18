@@ -12,7 +12,7 @@
  * 但號碼可能一半在讀得出的框、一半在讀不出的框（「手機 091」｜??）→ 讀得出那一側緊貼的數字串也要遮
  * （unreadableNeighborCandidates）。
  */
-import { classify, type Candidate, type TextBox } from '@anon/privacy-core';
+import { CURRENCY_PATTERN, classify, type Candidate, type TextBox } from '@anon/privacy-core';
 import { REC_UNREADABLE, isUnreadable } from './unreadable';
 
 type PageContext = Parameters<typeof classify>[1];
@@ -102,26 +102,113 @@ const TAIL_RUN = /[+\-\s()0-9０-９]*[0-9０-９][+\-\s()0-9０-９]*$/u;
 const HEAD_RUN = /^[+\-\s()0-9０-９]*[0-9０-９][+\-\s()0-9０-９]*/u;
 
 /**
- * 讀不出字的框左右相鄰（同一行片段）的可讀框：緊貼那一側的數字串視為號碼的一部分，一併遮蔽（fail-closed）。
+ * v1 數字片段例外的排除（PM 2026-12-17；核心 v1-scope，向量 test-vectors/scope/v1-regions.json 的 digitNeighbor）：
+ * 緊貼的數字串如果是**標了幣別或 % 的金額**、**時鐘時間**（時 ≤ 23、分 ≤ 59，可帶上午／下午／AM／PM）或**日期**
+ * （YYYY[/-.]MM[/-.]DD、年 19xx／20xx；或斜線 MM/DD），就不是號碼的一部分。連字號 MM-DD、點 MM.DD、裸數字都**不**排除（fail-safe）。
+ * 幣別記號用 privacy-core 的 CURRENCY_PATTERN（和規則 text.ts 的 CUR 同字面值，核心測試看守）。
  */
-export function unreadableNeighborCandidates(boxes: readonly TextBox[]): Candidate[] {
-  const out: Candidate[] = [];
+const AMOUNT_TAIL = new RegExp(`${CURRENCY_PATTERN}\\s?[-−+]?[0-9０-９][0-9０-９,.]*\\s*$`, 'iu');
+const AMOUNT_HEAD = new RegExp(`^\\s*[-−+]?[0-9０-９][0-9０-９,.]*\\s?(?:元|円|圓|萬|億|ntd|twd|usd|jpy|eur)`, 'iu');
+/** 百分比（折扣 -75%）：不是錢，和時間、日期一樣一律排除（核心向量 N3；PM 12-18 (iii) 只管金額）。只認開頭（尾端從來沒有比對 %）。 */
+const PERCENT_HEAD = /^\s*[-−+]?[0-9０-９][0-9０-９,.]*\s?(?:%|％)/u;
+const TIME = '(?:(?:上午|下午|am|pm)\\s?)?(?:[01]?\\d|2[0-3])[:：][0-5]\\d(?:[:：][0-5]\\d)?(?:\\s?(?:am|pm))?';
+const DATE = '(?:(?:19|20)\\d{2}[\\/\\-.](?:0?[1-9]|1[0-2])[\\/\\-.](?:0?[1-9]|[12]\\d|3[01])|(?:0?[1-9]|1[0-2])\\/(?:0?[1-9]|[12]\\d|3[01]))';
+const TD_TAIL = new RegExp(`(?:^|[^0-9])(?:${TIME}|${DATE})\\s*$`, 'iu');
+const TD_HEAD = new RegExp(`^\\s*(?:${TIME}|${DATE})(?![0-9])`, 'iu');
+
+/** 緊貼的數字串是標了幣別的金額。 */
+export function amountNumber(text: string, side: 'tail' | 'head'): boolean {
+  return side === 'tail' ? AMOUNT_TAIL.test(text) : AMOUNT_HEAD.test(text);
+}
+
+/** 緊貼的數字串是百分比（只認開頭）。 */
+export function percentNumber(text: string, side: 'tail' | 'head'): boolean {
+  return side === 'head' && PERCENT_HEAD.test(text);
+}
+
+/** 緊貼的數字串是時鐘時間或日期。 */
+export function timeDateNumber(text: string, side: 'tail' | 'head'): boolean {
+  const t = text.normalize('NFKC');
+  return side === 'tail' ? TD_TAIL.test(t) : TD_HEAD.test(t);
+}
+
+/** 緊貼讀不出字框那一側的數字串是不是「不是個資的數字」（金額、百分比、時間、日期；不看 OUT 判定）。side：數字在可讀框的尾端（tail）或開頭（head）。 */
+export function nonPiiNumber(text: string, side: 'tail' | 'head'): boolean {
+  return amountNumber(text, side) || percentNumber(text, side) || timeDateNumber(text, side);
+}
+
+/**
+ * 鄰接金額的排除（PM 2026-12-18 裁定 (iii)，**fail-closed**）：讀不出字框旁的金額，只有**正面判定是 OUT** 的才排除（不加鄰接候選、
+ * 不留讀不出字框）；判定不了就照遮。時間、日期照舊一律排除（使用者定案的 OUT，PM 12-18 裁定 2）。
+ * - positiveOut(金額框)：核心正面判定是 OUT 的區域或頁面（商品卡片、商品頁、報價板、第三方後台）。v1 退路 (i)：scope.released 帶 outClass 的框。
+ * - isLabel：自己的錢的標籤（核心 isOwnMoneyLabel）。即使在 OUT 裡，金額框本身、同一個行片段，或金額框／讀不出字框**正上方**
+ *   （x 有重疊、上方框的下緣到這個框的上緣 ≤ 1.5 × 這個框高）有這種標籤，就照遮（IN 優先）。
+ * 判定都由呼叫端傳入（核心定義），這裡只做幾何。
+ */
+export type AmountContext = { positiveOut: (box: TextBox) => boolean; isLabel: (text: string) => boolean };
+/** 沒有任何正面 OUT 判定：金額一律照遮（= 原本的止血版 (a)）。digitNeighborScan 的預設值。 */
+export const FAIL_CLOSED_AMOUNTS: AmountContext = Object.freeze({ positiveOut: () => false, isLabel: () => false });
+export const OWN_MONEY_ABOVE_GAP_H = 1.5;
+
+/** 正上方的框：x 重疊 > 0，上方框的下緣在 a 的上緣之上 0 – 1.5·h(a)（允許 2 px 的重疊誤差）。 */
+function directlyAbove(b: TextBox, a: TextBox): boolean {
+  const xo = Math.min(a.rect.x + a.rect.w, b.rect.x + b.rect.w) - Math.max(a.rect.x, b.rect.x);
+  const gap = a.rect.y - (b.rect.y + b.rect.h);
+  return xo > 0 && gap >= -2 && gap <= OWN_MONEY_ABOVE_GAP_H * a.rect.h;
+}
+
+function ownLabelNear(amountBox: TextBox, unreadableBox: TextBox, group: readonly TextBox[], boxes: readonly TextBox[], isLabel: (text: string) => boolean): boolean {
+  const label = (x: TextBox) => !isUnreadable(x) && isLabel(x.text);
+  if (label(amountBox) || group.some((x) => x !== amountBox && label(x))) return true;
+  return boxes.some((x) => x !== amountBox && x !== unreadableBox && label(x) && (directlyAbove(x, amountBox) || directlyAbove(x, unreadableBox)));
+}
+
+/**
+ * 鄰接候選（unreadableNeighborCandidates）也套用上面的排除（PM 2026-12-17 裁定 1）：金額、時間、日期旁有讀不出字的框時，
+ * 不再遮那個可讀框（span 止血下原本是整框遮）。使用者的 v1 決定：時間、日期、金額都不在範圍內，部署規則允許範圍外的 mask→keep。
+ * 號碼形、裸數字串照樣遮。和核心向量 digitNeighbor 的 neighborMasked 一致。
+ */
+export const NEIGHBOR_EXCLUDE_NON_PII = true;
+
+export type DigitNeighborScan = {
+  /** 讀不出字框左右緊貼的數字串候選（同 v8.2；NEIGHBOR_EXCLUDE_NON_PII 時排除金額、時間、日期）。 */
+  cands: Candidate[];
+  /** v1：旁邊有號碼形數字串（已排除金額、時間、日期）的讀不出字框——在區域外也照樣整框遮。 */
+  keptUnreadable: Set<string>;
+};
+
+/**
+ * 讀不出字的框左右相鄰（同一行片段）的可讀框：緊貼那一側的數字串視為號碼的一部分，一併遮蔽（fail-closed）。
+ * 同一次掃描也算出 v1 數字片段例外（keptUnreadable），worker 只掃一次 lineGroups。
+ */
+export function digitNeighborScan(boxes: readonly TextBox[], amounts: AmountContext = FAIL_CLOSED_AMOUNTS): DigitNeighborScan {
+  const cands: Candidate[] = [];
+  const keptUnreadable = new Set<string>();
   for (const g of lineGroups(boxes)) {
     g.forEach((b, i) => {
       if (!isUnreadable(b)) return;
-      const push = (n: TextBox | undefined, side: 'tail' | 'head') => {
+      const visit = (n: TextBox | undefined, side: 'tail' | 'head') => {
         if (!n || isUnreadable(n)) return;
         const m = side === 'tail' ? TAIL_RUN.exec(n.text) : HEAD_RUN.exec(n.text);
         if (!m || m[0].trim() === '') return;
+        // 金額的排除遇到自己的錢就取消（(b)）；時間、日期照舊排除
+        const nonPii = timeDateNumber(n.text, side) || percentNumber(n.text, side) || (amountNumber(n.text, side) && amounts.positiveOut(n) && !ownLabelNear(n, b, g, boxes, amounts.isLabel));
+        if (!nonPii) keptUnreadable.add(b.id);
+        if (nonPii && NEIGHBOR_EXCLUDE_NON_PII) return;
         const start = side === 'tail' ? m.index : 0;
         const end = start + m[0].length;
         const c: Candidate = { boxId: n.id, category: 'unknown_sensitive', reason: REC_UNREADABLE, confidence: 1 };
         if (start > 0 || end < n.text.length) c.span = { start, end };
-        out.push(c);
+        cands.push(c);
       };
-      push(g[i - 1], 'tail');
-      push(g[i + 1], 'head');
+      visit(g[i - 1], 'tail');
+      visit(g[i + 1], 'head');
     });
   }
-  return out;
+  return { cands, keptUnreadable };
+}
+
+/** 讀不出字框旁的數字串候選（v8.2 介面；worker 改用 digitNeighborScan）。 */
+export function unreadableNeighborCandidates(boxes: readonly TextBox[]): Candidate[] {
+  return digitNeighborScan(boxes).cands;
 }

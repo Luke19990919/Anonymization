@@ -203,6 +203,104 @@ const DATE_RE = /^(\d{2,4})[\/.-](\d{1,2})[\/.-](\d{1,2})$/;
  * 讓手機被誤判成帳號樣式。所以在字母／數字交界補空白後再比一次：命中手機、市話、身分證、卡號、email 時，
  * 以該類別為準（fail-closed：格式型的判定只會更嚴，不會變成不遮）。
  */
+/**
+ * v1 Bn：英文名表的擴充（一般常見名字，從公開的常用名慣例挑一半；另一半留著量池外召回，不收）。只給 latinFullNameV1 用，
+ * 既有的 latinFullName（Rl、麵包屑、Fa 選項組）不變。不是資料生成器的名字池，也不含任何個人資料。
+ * 也是英文常用字的名字不收（Price、Long、Green、Hill、Hall、Cook、Reed、Ward、Gray、Costa、Ali；Roman、Nova、Luna、Jade、Hunter、Carter、Melody、Serenity、Piper、
+ * Savannah、Lincoln）：「Last Price」「Limit Price」「Roman Holiday」這類不是人名。
+ * 核心 12-18 審：拿掉和 QA harness 頁面重疊的（okafor、quinn、kai，harness 才能當池外）和容易撞品牌、介面字的（seo、jin、sakura、marino、klein）。
+ * 核心要求量過再決定的，訓練集都沒有貢獻、又撞到品牌或地名，也拿掉：avery、jameson、santiago、athena、isla、emilia、mateus、francesca、freya、jensen。
+ */
+const EN_GIVEN_V1 = new Set(('mateo sebastian asher wyatt julian grayson ezra jayden josiah caleb ezekiel jaxon adrian waylon landon ' +
+  'everett wesley silas beau carson xavier camila scarlett eleanor gianna naomi lillian addison valentina delilah madelyn sadie ' +
+  'josephine hailey emery eloise ariana adeline ayla madeline maeve hadley priya rahul diego hiro ' +
+  'kofi chidi omar yusuf lars marta matteo carmen').split(' '));
+const EN_SURNAMES_V1 = new Set(('silva rossi dubois ivanov mensah singh sharma sasaki kato andersen larsen ' +
+  'oliveira ferreira weber becker schulz schneider petrov horvath kovacs dvorak walsh duffy moretti bianchi colombo bruno conti').split(' '));
+/**
+ * v1 Bn（PM 12-18 選項 b，收窄版）：商店、媒體頁的「動作按鈕」（整框）。同頁有一個就不套 Bn：遊戲、影視標題常是人名形狀（「Alan Wake」「Arthur Morgan」）。
+ * 導覽列的字（Library、Store、Community、商店、遊戲庫）不算：Steam 這類 App 每頁都有，個人檔案、聊天頁上的真名照遮。
+ */
+export const BN_ACTION_CUE_RE = /^(?:install|install now|add to cart|add to wishlist|watch now|加入購物車|加入願望清單|安裝|立即觀看|開始遊戲)$/i;
+/** 單獨的「Play」也出現在語音信箱、語音訊息（來電者真名是 IN），所以只有同頁也有商店、遊戲庫導覽字時才算動作按鈕。 */
+export const BN_PLAY_RE = /^(?:play|play now)$/i;
+export const BN_STORE_NAV_RE = /^(?:store|library|商店|遊戲庫)$/i;
+/** v1 Bn：結尾是地名、機構詞的不是人名（「Grace Hopper Building」「Owen Kim Clinic」「Riverside Park」）。 */
+const LATIN_ORG_WORDS = new Set(('building clinic hospital center centre park street st road rd avenue ave hall school university college bank hotel restaurant cafe store shop ' +
+  'mall station airport inc ltd llc co corp group foundation institute museum library church plaza tower square bridge river lake mountain island beach garden gardens ' +
+  'market theater theatre studio studios lab labs team club academy company partners associates law firm dental pharmacy medical care home homes court apartments ' +
+  'apartment residence suites arena stadium field fields valley heights hill hills bay port harbor harbour city county state states district village town campus terrace ' +
+  'lane drive way place air airlines airways wars electric health healthcare solo audit energy motors insurance capital games entertainment records media ' +
+  'digital systems solutions services logistics express grill whiskey wine vista boutique lingerie').split(' '));
+/** v1 Bn：整框英文全名。既有 latinFullName，或形狀相同（2–3 個首字大寫的字、沒有介面詞）而且名在 EN_GIVEN_V1 或姓在 EN_SURNAMES_V1（任一個就算）；任何一個字是機構詞就不算。 */
+export function latinFullNameV1(raw: string): boolean {
+  const t = raw.normalize('NFKC').trim();
+  const toks = t.split(/\s+/).filter(Boolean);
+  if (toks.length < 2 || toks.length > 3 || !toks.every((k) => /^[A-Z][a-zà-öø-ÿ'’-]+$/.test(k))) return false;
+  const low = toks.map((k) => k.toLowerCase());
+  if (low.some((k) => LATIN_ORG_WORDS.has(k))) return false;
+  if (latinFullName(t)) return true;
+  if (low.some((k) => LATIN_UI_WORDS.has(k))) return false;
+  return EN_GIVEN_V1.has(low[0] as string) || EN_SURNAMES_V1.has(low[low.length - 1] as string);
+}
+
+/** v1 Cx：問候語後面接的不是人名的字。 */
+const CX_CJK_STOP = new Set(['回來', '光臨', '使用', '加入', '大家', '各位', '朋友', '新朋友', '會員', '用戶', '使用者', '同學', '夥伴', '您', '你', '妳', '老師', '主管', '先生', '小姐',
+  '早安', '午安', '晚安', '您好', '你好', '歡迎', '貴賓', '訪客', '團隊', '回家', '登入', '今天', '一下', '朋友們', '大家好']);
+const CX_EN_STOP = new Set(['back', 'there', 'all', 'everyone', 'everybody', 'team', 'folks', 'guys', 'friend', 'friends', 'world', 'again', 'aboard', 'home', 'to', 'guest',
+  'user', 'admin', 'member', 'members', 'customer', 'dear', 'sir', 'madam', 'visitor', 'new', 'you', 'and', 'from', 'the', 'our', 'your', 'me', 'us', 'anonymous', 'unknown']);
+const CX_GREET_RE = /^(?:hi|hello|hey|嗨|哈囉|welcome back|welcome|歡迎回來|歡迎|早安|午安|晚安|你好|您好)\s*[,，!！]?\s*/i;
+const CX_SIGNED_RE = /^(?:[5S]igned in as|logged in as|登入身分[:：]?|目前登入(?:帳號)?[:：]?)\s*/i;
+/** v1 Cx：一個名字（1–3 個中文字，或 1–3 個首字大寫的英文字），不是介面詞或稱呼。 */
+function cxName(rest: string): boolean {
+  if (/^[\u4e00-\u9fff]{1,3}$/.test(rest)) return !CX_CJK_STOP.has(rest) && !CJK_STOP.has(rest);
+  return /^[A-Z][a-z]+(?:[ -][A-Z][a-z]+){0,2}$/.test(rest) && !rest.toLowerCase().split(/[ -]/).some((w) => LATIN_UI_WORDS.has(w) || CX_EN_STOP.has(w));
+}
+/**
+ * v1 Cx（PM 12-18，z2／z12 缺口 C、E2、F）：單框內容就能確定的個資，回傳 category 和 reason（都是既有的碼）。classify 在 explain 最後才套（只把 keep 改成 mask）。
+ * C：整框是「問候語＋名字」（「Hi, Jonah」「嗨，詩佳」「歡迎回來，品妤」；「歡迎回來」「Hi team」不算），或「Signed in as X」「目前登入：X」。
+ * E2：同框的卡片效期（「有效期限09 / 29」「Expiry01 / 29」；不含 valid until）、黏住的「CVV/CVC808」、遮過的金鑰（「key_••••••WB08」）、
+ *     改密碼的句子（「Wi-Fi 密碼改成 Garage3588!」「password is now Velta0407!」，值要有數字或符號）。
+ * F：句中的個人編號（「your ID is m199971」「我的編號是 id840727」「您的會籍 Z-91299749 已完成續約」「your membership X-90729762 was renewed」）、
+ *    「EmpIDE361708」「車機 ID TU-894849」、VIN 標籤後的 17 碼（不驗檢查碼）。
+ */
+export function v1ContentAdd(raw: string, noBn = false): { category: 'personal_info' | 'account' | 'card' | 'password_field'; reason: string } | undefined {
+  const t = raw.normalize('NFKC').trim();
+  const g = CX_GREET_RE.exec(t);
+  if (g && g[0].length < t.length && cxName(t.slice(g[0].length).replace(/[\s!！,，.。~～\p{Extended_Pictographic}]+$/u, ''))) return { category: 'personal_info', reason: 'NAME_EMBEDDED' };
+  const s = CX_SIGNED_RE.exec(t);
+  if (s && s[0].length < t.length) {
+    const rest = t.slice(s[0].length).trim();
+    if (/[@\d._]/.test(rest) && /^\S{3,}$/.test(rest)) return { category: 'account', reason: 'ACCOUNT_PATTERN' };
+    if (cxName(rest)) return { category: 'personal_info', reason: 'NAME_EMBEDDED' };
+  }
+  if (/(?:有效期限|有效月年|到期日|exp(?:iry|iration)?(?:\s*date)?|valid\s*thru|valid\s*through)\s*[:：]?\s*(?:0[1-9]|1[0-2])\s*\/\s*\d{2}(?:\d{2})?(?![\d/])/i.test(t)) return { category: 'card', reason: 'LABEL_ADJ_CARD' };
+  if (/(?:cvv2?|cvc2?)\s*\/\s*cv[cv]2?\s*[:：]?\s*\d{3,4}(?!\d)/i.test(t)) return { category: 'password_field', reason: 'PASSWORD_LABEL_ADJ' };
+  if (/(?:^|[\s:：])(?:key|sk|pk|rk|tok|token|api|secret|ak)_[•*●·]{3,}[A-Za-z0-9]{2,8}(?![A-Za-z0-9])/i.test(t)) return { category: 'password_field', reason: 'FREE_TEXT_SECRET' };
+  const pw = /(?:password|passcode|pass\s?word|密碼)\s*(?:is now|changed to|set to|改成|改為|換成|更新為)\s*[:：]?\s*(\S{4,})/i.exec(t);
+  if (pw && /[\d!@#$%^&*]/.test(pw[1] as string)) return { category: 'password_field', reason: 'FREE_TEXT_SECRET' };
+  const f = /(?:your ID is|我的編號是|您的會籍|你的會籍|會籍|your membership|membership(?:\s*(?:no\.?|number|ID))?|member\s*ID)\s*[:：#]?\s*([A-Za-z]{0,4}-?[0-9A-Za-z]*\d[0-9A-Za-z-]{2,})/i.exec(t);
+  if (f && (f[1] as string).length >= 5 && ((f[1] as string).match(/\d/g) ?? []).length >= 3) return { category: 'account', reason: 'ACCOUNT_PERSON_ISSUED' };
+  if (/^EmpID[A-Z]?\d{4,}$/i.test(t) || /車機\s*ID\s*[A-Z]{1,3}-?\d{4,}/.test(t)) return { category: 'account', reason: 'ACCOUNT_PERSON_ISSUED' };
+  if (NO_LABEL_RULES.Lfn && !noBn && latinFullNameV1(t)) return { category: 'personal_info', reason: 'NAME_PATTERN' };
+  const vin = /(?:\bVIN|車身號碼|車架號碼|車身號|車架號)\s*[:：]?\s*([A-HJ-NPR-Z0-9]{17})(?![A-Za-z0-9])/.exec(t);
+  if (vin && ((vin[1] as string).match(/\d/g) ?? []).length >= 2 && ((vin[1] as string).match(/[A-Z]/g) ?? []).length >= 2) return { category: 'account', reason: 'ACCOUNT_SHAPE' };
+  return undefined;
+}
+
+/** v1 A 項：整框是不是 V1_FORM_FIELD_LABELS 的一個標籤（緊湊後去掉 & 和開頭的「選擇／您的／your／select」、結尾的「選填／optional」，要完全相等）。
+ *  classify 的 faLabel 用它。field-label.ts 的 isFieldLabel 這一批不改：它不在 explain 路徑上，網頁欄位區要不要跟進由前端／核心決定。 */
+export function v1FormLabel(text: string, terms: readonly string[]): boolean {
+  const set = v1FormSet ??= new Set(terms);
+  for (const s of [text, text.replace(/(?<=[A-Za-z])[0](?=[A-Za-z])/g, 'o').replace(/(?<=[A-Za-z])[1|](?=[A-Za-z])|(?<=[A-Za-z]{2})[1|]\b/g, 'l')]) {
+    const c = foldTermChars(compact(s).replace(/&/g, ''));
+    const d = c.replace(/^(?:請選擇|選擇|您的|你的|預計|希望|your|select|choose|preferred)/, '').replace(/(?:選填|非必填|必填|optional|required)$/, '');
+    if (set.has(c) || set.has(d)) return true;
+  }
+  return false;
+}
+let v1FormSet: Set<string> | undefined;
+
 /** ADR-014：獨立的使用者名稱（mei_lin21、admin.jason65、@amy_017、wei.447）：英文字開頭、含 . 或 _、以數字結尾，不像網域或檔名。
  *  v8e hotfix Nh 用同一個判斷找通知標頭裡的帳號 token。 */
 export function standaloneUsername(t: string): boolean {
@@ -223,6 +321,26 @@ export function detectPattern(raw: string): PatternHit | undefined {
     if (hit && hit.kind !== 'account' && hit.kind !== 'password') return hit;
   }
   return first;
+}
+
+/**
+ * v1 Mz：護照、居留證背面的機器可讀區（MRZ）一行。OCR 常把填充的「<」讀成「く」「‹」「«」或「K」，也會插空白。
+ * 都要只含大寫英數和「<」，英文字母 ≥ 4 個。
+ * (a) ≥ 10 字，有 ≥ 3 個連續的「<」填充，而且數字 ≥ 5 個（證號行、TD1 第一二行），或字母之間夾著「<」（姓名行「P<TWNCHEN<<MEI<LING<<<…」、
+ *     TD1 第三行）。「HOME<<SETTINGS<<PROFILE」「COUT<<NAME<<ENDL」沒有填充，「LOADING<<<」「SALE<<<<」字母之間沒有「<」，都不算。
+ * (b) ≥ 20 字，結尾連續 ≥ 5 個 K 或「<」，前面那段要有數字，或在字母之間有「KK」「<<」分隔（姓、名）：
+ *     「PKTWNCHENKKMEIKLINGKKKK…」、「IKTWNA123456789KKKK…」。鍵盤測試的「QWERTYKKKK…」沒有分隔也沒有數字，不算。
+ * (c) 證號行的「<」被讀成 K：≥ 28 字，中間有連續 ≥ 5 個 K，數字 ≥ 10 個。
+ */
+export function mrzLine(raw: string): boolean {
+  const s = raw.normalize('NFKC').replace(/\s/g, '').replace(/[く‹«]/g, '<');
+  if (!/^[A-Z0-9<]+$/.test(s) || (s.match(/[A-Z]/g) ?? []).length < 4) return false;
+  if (s.length >= 10 && s.includes('<<<') && ((s.match(/\d/g) ?? []).length >= 5 || /[A-Z]<+[A-Z]/.test(s))) return true;
+  if (s.length >= 20 && /[K<]{5,}$/.test(s)) {
+    const head = s.replace(/[K<]{5,}$/, '');
+    if (/\d/.test(head) || /[A-Z](?:KK|<<)[A-Z]/.test(head)) return true;
+  }
+  return s.length >= 28 && /K{5,}/.test(s) && (s.match(/\d/g) ?? []).length >= 10;
 }
 
 /**
@@ -289,7 +407,13 @@ export function detectPatternWide(raw: string, opts: { noLabelIds?: boolean } = 
   if (/(?:https?:\/\/)?(?:www\.)?[a-z0-9-]+(?:\.[a-z0-9-]+)+\/(?:(?:u|user|users|in|profile|people|@)\/[\w.-]+|@?[a-z][a-z0-9]*[._][\w.]*|@?[a-z]+\d{1,4})\/?$/i.test(whole)) return { kind: 'account', reason: 'ACCOUNT_PATTERN' };
   // R5：截斷的 email（本地部分＋@、不完整網域、「<本地部分…」）
   if (/[a-z0-9._%+-]{2,}@[a-z0-9-]*(?:\.[a-z0-9-]*)*(?=$|[\s"'」”>)…]|\.\.\.)/i.test(fixed)) return { kind: 'email', reason: 'EMAIL_PATTERN' };
-  if (/<[a-z0-9._%+-]{2,}(?:@[^>\s]*)?(?:…|\.\.\.|$)/i.test(fixed.trim())) return { kind: 'email', reason: 'EMAIL_PATTERN' };
+  // v1 修正 2（12-18 z12 多遮分析，PM 裁定、核心審）：「<」後面只是比較式的數字（「Speeding <20」「溫度 <30」「Price <100.00」「<3.5kg」「<1.5m」）
+  // 不算 email：≤ 4 位整數、可帶 ≤ 2 位小數和 ≤ 2 個字母的單位，而且沒有截斷記號。其他照舊遮：英文字開頭的本地部分、
+  // 數字開頭的網域（「wei.447<163.com」「j.chen<21cn.com」）、長數字（QQ 信箱「<12345678」）、截斷的「<20…」，以及框裡有 @ 或 MRZ 的「<<」
+  { const w = fixed.trim(); const m = /<([a-z0-9._%+-]{2,})(?:@[^>\s]*)?(?:…|\.\.\.|$)/i.exec(w);
+    if (m && !(/^\d{1,4}(?:\.\d{1,2})?[a-z]{0,2}$/i.test(m[1]!) && !/(?:…|\.\.\.)$/.test(w) && !/@|<</.test(fixed))) return { kind: 'email', reason: 'EMAIL_PATTERN' }; }
+  // v1 Mz（PM 12-18：護照屬於 v1 的格式 PII）：機器可讀區（MRZ）的姓名行、證號行（TD1／TD2／TD3），只加遮。
+  if (NO_LABEL_RULES.Mz && mrzLine(t)) return { kind: 'id', reason: 'ID_FOREIGN_FORMAT' };
   if (/^@[a-z0-9-]+\.[a-z0-9.-]*(?:>|…|\.\.\.)?$/i.test(whole)) return { kind: 'email', reason: 'EMAIL_PATTERN' };
   // R2：@handle（不是 email 的網域）、「加我／add me／我的帳號是…」
   const handle = /(?<![\w.@])@([a-z0-9][a-z0-9._]{2,29})(?![\w@])/i.exec(t);
@@ -884,6 +1008,10 @@ export const NO_LABEL_RULES: {
   Ncx: boolean;
   Ncx2: boolean;
   NiLate: boolean;
+  Mz: boolean;
+  Fa: boolean;
+  Cx: boolean;
+  Lfn: boolean;
   Cp: boolean;
   Ce: boolean;
   Dl: boolean;
@@ -1075,6 +1203,16 @@ export const NO_LABEL_RULES: {
   // 原因：Dl 補償會讀鄰居的 category，第一輪在原位置遮成通知內文的純數字框不算進金額欄，同欄後面的框可能比 v8.2 少遮。延後以後，
   // 最後那段之前的 decided 和沒有 Ni 的 v8.2 逐框相同。關掉就是 v8.2.2（原位置套）。
   NiLate: true,
+  // v1 Mz（PM 12-18）：MRZ 姓名行、證號行（detectPatternWide 的 mrzLine）。關掉就是 v8.2.3a。
+  Mz: true,
+  // v1 Fa（PM 12-18 A 項＝標籤擴充＋A2）：表單頁的一般欄位標籤（V1_FORM_FIELD_LABELS）、編輯型表單（A2），值延到 explain 最後才遮。關掉就是 Mz 版。
+  Fa: true,
+  // v1 Cx（PM 12-18 C／E2／F）：單框內容規則（問候語的人名、Signed in as、同框的卡片效期／CVV、遮過的金鑰、改密碼的句子、句中的會籍／編號、VIN），
+  // explain 最後才套，只把 keep 改成 mask。關掉就是 Fa 版。
+  Cx: true,
+  // v1 Bn（PM 12-18 B 項；旗標叫 Lfn，因為 Bn 已是第四輪的窄化形狀 B）：整框是英文全名（latinFullNameV1：既有名表＋v1 擴充名表，地名、機構詞結尾的不算），
+  // 和 Cx 同一段最後才套。關掉就是 Cx 版。
+  Lfn: true,
 };
 /** 舊開關：只控制 C（連字號版本）。 */
 export function setNoLabelIdHyphen(v: boolean): void { NO_LABEL_RULES.C = v; }
