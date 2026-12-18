@@ -697,7 +697,7 @@ export function analyzeRegions(boxes: readonly TextBox[], decisions: readonly De
   const fin0 = detectFinancePage(mix, names);
   // v1.5 (c)：頁面上有本人的錢的標籤緊鄰單一金額（帳單的「本期應繳 NT$ …」）→ 不算純後台，照 v1.4（PM 12-18：IN:money 不能比 v1.4 少遮）
   const fin: FinancePage = fin0.backOffice && ownMoneyBoxes(mix, dmap, false, [], false).length
-    ? { ...fin0, backOffice: false, finance: fin0.financeOrig, blocks: fin0.blocksOrig }
+    ? { ...fin0, backOffice: false, finance: fin0.financeOrig && !fin0.storePage, blocks: fin0.blocksOrig }
     : fin0;
   // v1.3 A：整頁不是金融頁時，摘要區塊（小計、運費、總計…）各自是 'finance' 區域
   const financePage: Draft[] = fin.finance
@@ -729,7 +729,8 @@ export function analyzeRegions(boxes: readonly TextBox[], decisions: readonly De
     seenScope.add(v);
     scopeBoxes.push({ boxId: v, kind: 'own_money' });
   }
-  const financeKeep: Rect[] = fin.backOffice ? (fin.financeOrig ? [{ x: 0, y: 0, w: W, h: H }] : fin.blocksOrig) : [];
+  // v1.5 (c)／v1.6 (b)：後台頁、商店頁拿掉的金融區域照樣給 judge（規則遮罩的保留和放行和 v1.5 相同）
+  const financeKeep: Rect[] = fin.backOffice || (fin.storePage && fin.financeOrig) ? (fin.financeOrig ? [{ x: 0, y: 0, w: W, h: H }] : fin.blocksOrig) : [];
   return { regions, fieldValues, scopeBoxes, money: { page: fin, ix: mix }, financeKeep };
 }
 
