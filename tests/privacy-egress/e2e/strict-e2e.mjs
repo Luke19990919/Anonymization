@@ -466,7 +466,7 @@ const pct = (arr, f) => (arr.length ? Math.round(arr[Math.min(arr.length - 1, Ma
  *   頭像：使用者 2026-12-17 決定不遮，2026-12-17 起不再記成預期遮蔽，被遮就算誤遮。
  * - 圖片區域（images，繪圖時記在 __qaUsabImages；第 13 頁的封面、海報、截圖，PM 2026-12-17）：有記的頁另外報 usability[].images —
  *   圖片占版面的比例、圖片內被遮的比例、圖片外被遮的比例（都不含預期遮蔽區域），以及圖片內各來源／理由的面積（占圖片面積的 %）和圖片內被遮最多的框文字。
- * - 元件區（zones，繪圖時記在 __qaUsabZones[頁] = {類別: [矩形…]}；第 21 頁，QA 2026-12-18，使用者 staging 實測回報的誤遮）：有記的頁另外報 usability[].zones —
+ * - 元件區（zones，繪圖時記在 __qaUsabZones[頁] = {類別: [矩形…]}；第 21、22 頁，QA 2026-12-18，使用者 staging 實測回報的誤遮）：有記的頁另外報 usability[].zones —
  *   每個類別（favicon、書籤名稱、書籤名稱開頭、擴充圖示、logo、頭像、側欄圖示、游標、分享提示列、封面標題…）的 items（元件數）、maskedAreaPct（被遮面積占該類別面積的 %）、
  *   itemsTouchedPct（至少一格被遮的元件比例，例如「書籤名稱開頭被 favicon 的遮罩吃掉」）。都不含預期遮蔽的格子。
  */
@@ -715,7 +715,7 @@ function usabilityMetrics(frames, switches, expected = {}, images = {}, zones = 
     }
     for (const [k, a] of Object.entries(src)) P.bySource[k] = (P.bySource[k] ?? 0) + frac(a);
     for (const [k, a] of Object.entries(rsn)) P.byReason[k] = (P.byReason[k] ?? 0) + frac(a);
-    // 元件區（zones，第 21 頁，QA 12-18）：每個元件類別被遮的面積比例（不含預期遮蔽格子），以及「至少有一格被遮」的元件比例
+    // 元件區（zones，第 21、22 頁，QA 12-18）：每個元件類別被遮的面積比例（不含預期遮蔽格子），以及「至少有一格被遮」的元件比例
     if (zones[pg] && Object.keys(zones[pg]).length) {
       const Z = P.zones ??= {};
       for (const [n, rs] of Object.entries(zones[pg])) {
