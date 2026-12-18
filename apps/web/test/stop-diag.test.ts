@@ -159,11 +159,14 @@ describe('diag line wiring (static)', () => {
     expect(s7).toContain('id="terminated-lead"');
     const alertBox = slice(s7, '<div class="alert" data-tone="warning" role="alert">', '</div>');
     expect(alertBox).not.toContain('diag');
-    expect(s7.indexOf('<div id="terminated-diag" hidden>')).toBeGreaterThan(s7.indexOf('data-copy="sender.terminated.next"'));
-    expect(s7.indexOf('<div id="terminated-diag" hidden>')).toBeLessThan(s7.indexOf('<div class="screen__actions">'));
+    // 一次性連結的說明（PM 12-18 A）在卡片之後、診斷行之前（end-screens-newlink.test.ts）
+    expect(s7.indexOf('<div id="terminated-diag" hidden>')).toBeGreaterThan(s7.indexOf('data-copy="sender.newLink.text"'));
+    expect(s7.indexOf('data-copy="sender.newLink.text"')).toBeGreaterThan(s7.indexOf('sender.stopped.summary.noRecording'));
     const s8 = slice(HTML, '<section class="screen" data-screen="lost"', '</section>');
     expect(s8).not.toContain('role="alert"');
     expect(s8.indexOf('<div id="lost-diag" hidden>')).toBeGreaterThan(s8.indexOf('sender.stopped.summary.noRecording'));
+    expect(s8.indexOf('<div id="lost-diag" hidden>')).toBeGreaterThan(s8.indexOf('data-copy="sender.newLink.text"'));
+    expect(s7.indexOf('<div id="terminated-diag" hidden>')).toBeLessThan(s7.indexOf('<div class="screen__actions">'));
     expect(s8.indexOf('<div id="lost-diag" hidden>')).toBeLessThan(s8.indexOf('<div class="screen__actions">'));
     for (const id of ['terminated-diag-label', 'terminated-diag-line', 'lost-diag-label', 'lost-diag-line']) expect(HTML).toContain(`<p class="fine-print" id="${id}"></p>`);
   });

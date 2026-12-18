@@ -86,16 +86,18 @@ $('#btn-entry-retry').addEventListener('click', () => void runEntry());
 $('#btn-pick').addEventListener('click', () => void pickScreen());
 $('#btn-cancel').addEventListener('click', () => void cancelPreparing());
 $('#btn-stop').addEventListener('click', () => endSession({ kind: 'user' }));
-$('#btn-close').addEventListener('click', () => {
-  window.close();
-  window.setTimeout(() => {
-    $('#close-fallback').hidden = false;
-  }, 300);
-});
-for (const b of document.querySelectorAll<HTMLButtonElement>('[data-action="restart"]')) {
-  // 「再分享一次」之類：先重新確認連結（用過的連結 → E0「已失效」），通過才重新自檢
-  b.addEventListener('click', () => void (async () => (await checkEntry()) && goSelfcheck())());
+// 「關閉這個分頁」（S6、S7、S8）：window.close() 只能關腳本開的分頁；關不掉時，顯示同一個畫面裡的說明
+for (const b of document.querySelectorAll<HTMLButtonElement>('[data-action="close"]')) {
+  b.addEventListener('click', () => {
+    window.close();
+    const fallback = b.closest('section')?.querySelector<HTMLElement>('[data-close-fallback]');
+    window.setTimeout(() => {
+      if (fallback) fallback.hidden = false;
+    }, 300);
+  });
 }
+// 結束畫面（S6、S7、S8）沒有「再分享一次」（PM 12-18 A）：host 流程的連結只能用一次，重跑 E0 一定是「連結已失效」。
+// 改由 sender.newLink.text 說明：請管理者建立新的測試，再傳新的連結
 window.addEventListener('pagehide', () => {
   if (active) endSession({ kind: 'user' });
   clearResume();
@@ -761,6 +763,7 @@ function endSession(e: EndKind): void {
   );
   setStep(0);
   clearResume();
+  for (const p of document.querySelectorAll<HTMLElement>('[data-close-fallback]')) p.hidden = true;
   switch (e.kind) {
     case 'entry':
       showEntryError(e.error);
@@ -776,7 +779,6 @@ function endSession(e: EndKind): void {
         timeLimit: 'sender.stopped.lead.timeLimit',
       }[e.kind];
       setCopy($('#stopped-lead'), lead);
-      $('#close-fallback').hidden = true;
       showScreen('stopped');
       setTitle('title.sender.stopped');
       return;

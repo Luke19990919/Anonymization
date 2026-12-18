@@ -235,11 +235,12 @@
               <li class="promise__item"><span class="promise__icon" data-tone="local"><svg class="icon" aria-hidden="true"><use href="#i-stop" /></svg></span><p data-copy="sender.stopped.summary.noRecording" data-copy-en="none"></p></li>
             </ul>
           </div>
-          <p class="muted" id="close-fallback" hidden data-copy="sender.stopped.closeFallback"></p>
+          <!-- host 流程的連結只能用一次（PM 12-18 A）：沒有「再分享一次」，改說明下一步 -->
+          <p data-copy="sender.newLink.text" data-copy-en="block"></p>
+          <p class="muted" data-close-fallback hidden data-copy="sender.stopped.closeFallback"></p>
         </div>
         <div class="screen__actions">
-          <button class="btn btn--primary" type="button" data-action="restart" data-copy="sender.stopped.again" data-copy-en="inline"></button>
-          <button class="btn btn--secondary" type="button" id="btn-close" data-copy="sender.stopped.close" data-copy-en="inline"></button>
+          <button class="btn btn--secondary" type="button" data-action="close" data-copy="sender.stopped.close" data-copy-en="inline"></button>
         </div>
       </section>
 
@@ -263,15 +264,17 @@
               <li class="promise__item"><span class="promise__icon" data-tone="local"><svg class="icon" aria-hidden="true"><use href="#i-stop" /></svg></span><p data-copy="sender.stopped.summary.noRecording" data-copy-en="none"></p></li>
             </ul>
           </div>
-          <p class="muted" data-copy="sender.terminated.next"></p>
+          <!-- host 流程的連結只能用一次（PM 12-18 A）：不放在 alert 裡，進入畫面時不朗讀 -->
+          <p data-copy="sender.newLink.text" data-copy-en="block"></p>
           <!-- 診斷行（ui-spec S7，sender.diag.*）：在警示方塊外面，進入畫面時不朗讀；沒有數字時整組不顯示 -->
           <div id="terminated-diag" hidden>
             <p class="fine-print" id="terminated-diag-label"></p>
             <p class="fine-print" id="terminated-diag-line"></p>
           </div>
+          <p class="muted" data-close-fallback hidden data-copy="sender.stopped.closeFallback"></p>
         </div>
         <div class="screen__actions">
-          <button class="btn btn--primary" type="button" data-action="restart" data-copy="sender.terminated.again" data-copy-en="inline"></button>
+          <button class="btn btn--secondary" type="button" data-action="close" data-copy="sender.stopped.close" data-copy-en="inline"></button>
         </div>
       </section>
 
@@ -281,7 +284,7 @@
           <h1 class="screen__title" id="s8-title" tabindex="-1" data-copy="sender.lost.title"></h1>
           <p class="screen__lead" data-copy="sender.lost.lead"></p>
         </header>
-        <div class="screen__body">
+        <div class="screen__body stack">
           <div class="card card--emphasis">
             <h2 class="card__title" data-copy="sender.stopped.summary.title"></h2>
             <ul class="promise">
@@ -290,14 +293,17 @@
               <li class="promise__item"><span class="promise__icon" data-tone="local"><svg class="icon" aria-hidden="true"><use href="#i-stop" /></svg></span><p data-copy="sender.stopped.summary.noRecording" data-copy-en="none"></p></li>
             </ul>
           </div>
+          <!-- host 流程的連結只能用一次（PM 12-18 A） -->
+          <p data-copy="sender.newLink.text" data-copy-en="block"></p>
           <!-- 診斷行（ui-spec S8，sender.diag.*）：沒有數字時整組不顯示 -->
           <div id="lost-diag" hidden>
             <p class="fine-print" id="lost-diag-label"></p>
             <p class="fine-print" id="lost-diag-line"></p>
           </div>
+          <p class="muted" data-close-fallback hidden data-copy="sender.stopped.closeFallback"></p>
         </div>
         <div class="screen__actions">
-          <button class="btn btn--primary" type="button" data-action="restart" data-copy="sender.lost.again" data-copy-en="inline"></button>
+          <button class="btn btn--secondary" type="button" data-action="close" data-copy="sender.stopped.close" data-copy-en="inline"></button>
         </div>
       </section>
     </main>
