@@ -1,7 +1,7 @@
 // v1.7a「基本遮蔽」（使用者 12-18：「圖片不用遮，不用那麼苛刻，先把基本該遮的遮好」；登入頁只遮 4 個輸入欄位）。
 // 設計：core/v17/V17-DESIGN.md、core/login/LOGIN-DESIGN.md。所有文字都是虛構的。
 import { describe, expect, it } from 'vitest';
-import { applyScopeV1, explain, regionOf, scopeFilterCandidates, type Candidate, type Region, type TextBox } from '../src/index.js';
+import { applyScopeV1, explain, regionOf, scopeFilterCandidates, type Candidate, type Category, type Region, type TextBox } from '../src/index.js';
 
 const CTX = { frameWidth: 1280, frameHeight: 800 };
 const T = (id: string, text: string, x: number, y: number, w = 90, h = 20, confidence = 0.97): TextBox => ({ id, text, confidence, fontPx: h * 0.8, rect: { x, y, w, h } });
@@ -74,7 +74,7 @@ describe('v1.7a 登入頁', () => {
     const { scope } = run(LOGIN);
     const cands: Candidate[] = [
       { boxId: 'promo1', category: 'unknown_sensitive', reason: 'UNKNOWN_AMOUNT_DEFAULT_MASK', confidence: 0.5 },
-      { boxId: 'promo2', category: 'name', reason: 'NAME_PATTERN', confidence: 0.6 },
+      { boxId: 'promo2', category: 'personal_info', reason: 'NAME_PATTERN', confidence: 0.6 },
       { boxId: 'ft_phone', category: 'phone', reason: 'PHONE_MOBILE', confidence: 0.9 },
       { boxId: 'val_uc', category: 'account', reason: 'ACCOUNT_SHAPE', confidence: 0.6 },
     ];
@@ -108,8 +108,9 @@ describe('v1.7a 登入頁：QA 第 25 頁的兩種誤判（PM 12-18）', () => {
     T('ann1', '定存利率牌告', 100, 600, 130), T('ann1d', '2026/12/18', 400, 600, 100),
     T('ann2', '客服專線維護時段', 100, 640, 160), T('ann2d', '2026/12/20 01:00~05:00', 400, 640, 200),
   ];
-  const fake = (id: string, reason: string, category = 'account') => ({ boxId: id, action: 'mask' as const, reason, category: category as never, confidence: 0.7 });
-  const runFake = (boxes: TextBox[], extra: ReturnType<typeof fake>[]) => {
+  type Dec = ReturnType<typeof explain>['decisions'][number];
+  const fake = (id: string, reason: string, category: Category = 'account'): Dec => ({ boxId: id, action: 'mask', reason, category, confidence: 0.7, boxRole: 'content' });
+  const runFake = (boxes: TextBox[], extra: Dec[]) => {
     const { decisions, page } = explain(boxes, CTX);
     const ids = new Set(extra.map((d) => d.boxId));
     const ds = [...decisions.filter((d) => !ids.has(d.boxId)), ...extra];
@@ -168,8 +169,8 @@ describe('v1.7a 登入頁：QA 第 25 頁的兩種誤判（PM 12-18）', () => {
 
 describe('v1.7a 登入頁：web 行片段投影到標籤框（前端 12-18 診斷）', () => {
   // web 的 lineCandidates 把「身分證字號」「A123456789」串成一行判成 ID_TW_CHECKSUM（沒有 span），投影到行片段裡的每一個框
-  const proj = (ids: string[], reason: string, category: string) => ids.map((id) => ({ boxId: id, category: category as never, reason, confidence: 0.9 }));
-  const lineCands = [...proj(['lab_id', 'val_id'], 'ID_TW_CHECKSUM', 'id_number'), ...proj(['lab_cap', 'val_cap'], 'FREE_TEXT_SECRET', 'secret')];
+  const proj = (ids: string[], reason: string, category: Category): Candidate[] => ids.map((id) => ({ boxId: id, category, reason, confidence: 0.9 }));
+  const lineCands = [...proj(['lab_id', 'val_id'], 'ID_TW_CHECKSUM', 'id_number'), ...proj(['lab_cap', 'val_cap'], 'FREE_TEXT_SECRET', 'unknown_sensitive')];
   it('登入頁：標籤框放行，值照遮', () => {
     const { decisions, page } = explain(LOGIN, CTX);
     const s = applyScopeV1(LOGIN, decisions, page, CTX);
