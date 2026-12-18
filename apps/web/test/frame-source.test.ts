@@ -12,6 +12,30 @@ import { unguarded } from './helpers/probe-guard';
 // (a) 每一條路徑的 VideoFrame 都有 close（逾期、例外、stop、換螢幕），留住的上一幀和交出去的 clone 都算
 // (b) 偵測不到 processor 時，行為和現在 0 差異
 // (c) 幀有缺口時，觀看端是凍結（停在上一張已放行的影像），不是終止，而且不放行沒遮蔽的幀；畫面靜止時重送上一幀（和 <video> 路徑一樣照常放行）
+//
+// 突變檢查（核心審查 12-18 要的清單）：每一項把程式改壞一處，跑完整 vitest，確認有測試失敗。左邊是改壞的地方，右邊是抓到它的測試。
+// 交付 C1（diff 5）時的 12 項：
+//   M1  新幀進來時不關舊的 latest               → 'a new frame is handed over as a clone…'、'frames that arrive while one is being analysed…'
+//   M2  stop() 不關 latest                       → 'stop() while waiting to resend…'
+//   M3  bitmapFromFrame 不關幀                   → 'C1 (a) bitmapFromFrame…' 那一組
+//   M4  stop() 之後才讀到的幀不關                 → 'a frame that arrives after stop() is closed…'
+//   M5  串流結束時不關 latest                     → 'the stream ending or failing…'
+//   M6  永遠不重送                               → 'C1 static screen…' 那一組
+//   M7  拿到幀時已經停止，卻不關它（diff 7 起由 finally 的 vf?.close() 負責）→ '(a) every VideoFrame path closes…'（靜態）
+//   M8  沒有 processor 也不播 <video>             → '(b) without a processor the e22a814 <video> statements…'（靜態）
+//   M9  pipeline.stop() 不停 frames               → '(a) every VideoFrame path closes…'（靜態）
+//   M10 等幀的時候就開始 StallGuard               → '(c) waiting for a frame is not a frame…'（靜態）、stall-guard.test.ts
+//   M11 track 還在也當成來源結束                  → '(a) the stream ending: stop() → nothing…'（靜態）
+//   M12 clone 失敗時不關 latest                   → 'clone() failing…'
+// diff 7（核心審查 12-18 的備註②、(a)、(c)）加的：
+//   M13 重送只看 latest 到達的時間，不看上一次交出 → 'at most one resend per REPEAT_AFTER_MS…'
+//   M14 交出幀時不記下時間                        → 'at most one resend per REPEAT_AFTER_MS…'
+//   M15 新幀也要等重送間隔                        → 'at most one resend per REPEAT_AFTER_MS…' 等
+//   M16 finally 不關 vf                           → '(a) every VideoFrame path closes…'（靜態）
+//   M17 交出之前就把 vf 設成 null（captureBitmap 收到 null，改縮 <video>）→ '(a) every VideoFrame path closes…'（靜態）
+//   M18 captureBitmap 先建監視器、後交出幀         → '(a) every VideoFrame path closes…'（靜態）
+//   M19 stop() 之後的 start() 仍開 processor       → '(b) without a processor…'（靜態）
+//   M20 processor 回到建構式開                    → '(b) without a processor…'（靜態）
 
 /** 假的 VideoFrame：記下每一個建立的幀（含 clone），測試結束時檢查都剛好關一次 */
 class Kit {
@@ -316,6 +340,57 @@ describe('C1 static screen (PM 12-18): no new frame for REPEAT_AFTER_MS → the 
     expect(kit.twice()).toEqual([]);
   });
 
+  it('at most one resend per REPEAT_AFTER_MS, counted from the last hand-out (PM 12-18): a fast loop waits, a slow loop is not slowed further, a new frame is never held back', async () => {
+    const R = 40; // 等待用真的計時器（每次最多 R ms 就重新檢查），時間看假的時鐘
+    const { kit, c, clock, frames } = setup({ repeatAfterMs: R });
+    /** 不需要計時器就交得出來（setTimeout 0 之前就有結果） */
+    const atOnce = (p: Promise<unknown>) => Promise.race([p, flush().then(() => 'waited' as const)]);
+    const handed: Array<{ t: number; repeat: boolean }> = [];
+    const take = async (p: Promise<unknown> = frames.next()) => {
+      const r = (await p) as { frame: FakeFrame; repeat: boolean };
+      handed.push({ t: clock.t, repeat: r.repeat });
+      await scale(r.frame);
+      return r;
+    };
+    await flush();
+    await c.push(kit.frame());
+    await take(); // t = 0：新幀
+    clock.t = R;
+    await take(); // t = R：第一次重送
+    // 分析很快（時鐘沒動）：下一次重送要等到上一次交出之後 R，這段時間 next() 不回來（讓出 CPU）
+    let settled = false;
+    const p = frames.next().then((r) => ((settled = true), r));
+    await sleep(3 * R);
+    expect(settled).toBe(false);
+    clock.t = 2 * R - 1;
+    await sleep(3 * R);
+    expect(settled).toBe(false);
+    clock.t = 2 * R;
+    await take(p);
+    // 分析很慢（約 1.2 秒）：回來時已經超過 R，立刻重送，放行間隔就是分析時間，不會再多等 R
+    clock.t = 2 * R + 1200;
+    const slow = frames.next();
+    expect(await atOnce(slow)).not.toBe('waited');
+    await take(slow);
+    // 新幀不受間隔限制：剛重送完就到的新幀立刻交出
+    await c.push(kit.frame());
+    const fresh = frames.next();
+    expect(await atOnce(fresh)).not.toBe('waited');
+    await take(fresh);
+    expect(handed).toEqual([
+      { t: 0, repeat: false },
+      { t: R, repeat: true },
+      { t: 2 * R, repeat: true },
+      { t: 2 * R + 1200, repeat: true },
+      { t: 2 * R + 1200, repeat: false },
+    ]);
+    // 每一次重送距上一次交出都至少 R
+    for (let i = 1; i < handed.length; i++) if (handed[i]!.repeat) expect(handed[i]!.t - handed[i - 1]!.t).toBeGreaterThanOrEqual(R);
+    frames.stop();
+    expect(kit.open()).toEqual([]);
+    expect(kit.twice()).toEqual([]);
+  });
+
   it('waits for the rest of REPEAT_AFTER_MS, and a new frame arriving meanwhile is handed over instead (not a repeat)', async () => {
     const kit = new Kit();
     const c = controllable();
@@ -457,21 +532,21 @@ describe('C1 pipeline (static)', () => {
       .map((l) => l.trim());
     expect(lines).toEqual([
       "import { bitmapFromFrame, openTrackFrames, type TrackFrames } from './frame-source';",
-      'private readonly frames: TrackFrames<VideoFrame> | null;',
-      'this.frames = openTrackFrames(raw);',
+      'private frames: TrackFrames<VideoFrame> | null = null;',
+      'this.frames = openTrackFrames(this.raw);',
       "if (import.meta.env.VITE_PERF_PROBE === '1') (globalThis as { __anonCaptureSource?: string }).__anonCaptureSource = this.frames ? 'processor' : 'video';",
       'if (!this.frames) {',
-      'if (!this.frames) await this.video.play();',
       'let vf: VideoFrame | null = null;',
       'if (this.frames) {',
       'const got = await this.frames.next();',
       'this.framesDone(got.kind);',
       'vf = got.frame;',
-      'vf.close();',
       'vw = vf.displayWidth;',
       'vh = vf.displayHeight;',
       'g.__anonReads = [...(g.__anonReads ?? []).slice(-199), { t: at, wait: Math.round(at - readAt), repeat: got.repeat, age: this.frames.latestAgeMs(), arrived: this.frames.takeArrived(), hidden: document.hidden }];',
-      'const b = await this.captureBitmap(aw, ah, vf);',
+      'const scaling = this.captureBitmap(aw, ah, vf);',
+      'vf = null;',
+      'vf?.close();',
       'private async captureBitmap(aw: number, ah: number, vf: VideoFrame | null): Promise<ImageBitmap | null> {',
       'const pending = vf',
       "? bitmapFromFrame(vf, { resizeWidth: aw, resizeHeight: ah, resizeQuality: 'high' })",
@@ -480,39 +555,72 @@ describe('C1 pipeline (static)', () => {
     ]);
   });
 
-  it('(b) without a processor the e22a814 <video> statements run unchanged', () => {
+  it('(b) without a processor the e22a814 <video> statements run unchanged; since core review (c) they run in start(), where the processor is opened', () => {
+    // 建構式不開 processor、不碰 <video>：建構之後、start 之前不讀幀、不留 VideoFrame
+    const ctor = between('  constructor(\n', '  async start(): Promise<void> {');
+    for (const s of ['openTrackFrames', 'this.frames', 'srcObject', 'this.video.']) expect(ctor).not.toContain(s);
+    const start = between('  async start(): Promise<void> {', '\n  }\n');
+    // 已經 stop() 就什麼都不開；接著開 processor；開不到才照舊接 <video>、播放（e22a814 的四個敘述，順序相同）
+    const order = [
+      '    if (!this.running) return;\n',
+      '    this.frames = openTrackFrames(this.raw);\n',
+      "    if (import.meta.env.VITE_PERF_PROBE === '1') (globalThis as { __anonCaptureSource?: string }).__anonCaptureSource",
+      '    if (!this.frames) {\n      this.video.muted = true;\n      this.video.playsInline = true;\n      this.video.srcObject = this.raw;\n      await this.video.play();\n    }\n',
+      '    this.timer = window.setInterval(() => this.tick(), 500);\n',
+      '    void this.loop();',
+    ];
+    let at = -1;
+    for (const s of order) {
+      const i = start.indexOf(s);
+      expect(i, s).toBeGreaterThan(at);
+      at = i;
+    }
+    expect(PIPELINE.match(/openTrackFrames\(/g)).toHaveLength(1);
+    expect(PIPELINE.match(/\.play\(\)/g)).toHaveLength(1);
     expect(PIPELINE).toContain(
-      '    this.frames = openTrackFrames(raw);\n' +
-        "    if (import.meta.env.VITE_PERF_PROBE === '1')",
-    );
-    expect(PIPELINE).toContain('    if (!this.frames) {\n      this.video.muted = true;\n      this.video.playsInline = true;\n      this.video.srcObject = raw;\n    }\n');
-    expect(PIPELINE).toContain('  async start(): Promise<void> {\n    if (!this.frames) await this.video.play();\n');
-    expect(PIPELINE).toContain(
-      '      } else {\n' +
-        '        vw = this.video.videoWidth;\n' +
-        '        vh = this.video.videoHeight;\n' +
-        '        if (!vw || !vh) {\n' +
-        '          await new Promise((r) => setTimeout(r, 50));\n' +
-        '          continue;\n' +
+      '        } else {\n' +
+        '          vw = this.video.videoWidth;\n' +
+        '          vh = this.video.videoHeight;\n' +
+        '          if (!vw || !vh) {\n' +
+        '            await new Promise((r) => setTimeout(r, 50));\n' +
+        '            continue;\n' +
+        '          }\n' +
         '        }\n' +
-        '      }\n' +
-        '      const capturedAt = performance.now();\n',
+        '        capturedAt = performance.now();\n',
     );
     expect(PIPELINE).toContain("      : createImageBitmap(this.video, { resizeWidth: aw, resizeHeight: ah, resizeQuality: 'high' });\n");
-    // vf 只在 processor 分支裡變成非 null
-    const branch = between('      if (this.frames) {\n', '      } else {\n');
+    // vf 只在 processor 分支裡變成非 null（<video> 路徑上 vf 一直是 null，finally 的 vf?.close() 什麼都不做）
+    const branch = between('        if (this.frames) {\n', '        } else {\n');
     expect(branch).toContain('vf = got.frame;');
-    expect(PIPELINE.match(/\bvf = /g)).toHaveLength(1);
+    expect(PIPELINE.match(/\bvf = [^;\n]*;/g)).toEqual(['vf = got.frame;', 'vf = null;']);
   });
 
-  it('(a) every VideoFrame path closes: stopped while reading, handed only to bitmapFromFrame, stop() ends the reader, display change / fatal / source end go through stop()', () => {
-    const branch = between('      if (this.frames) {\n', '      } else {\n');
-    expect(branch).toMatch(/vf = got\.frame;\n\s*if \(!this\.running\) \{\n\s*vf\.close\(\);\n\s*return;\n\s*\}/);
+  it('(a) every VideoFrame path closes: until it is handed over a finally closes it (core review (a)), captureBitmap hands it to bitmapFromFrame first thing, stop() ends the reader, display change / fatal / source end go through stop()', () => {
+    const loop = between('  private async loop(): Promise<void> {', '\n  }\n');
+    // try 從拿到幀之前開始，finally 關閉還沒交出去的幀；try 的區塊一直包到 finally（中間沒有回到同一層縮排的敘述）
+    const tryAt = loop.indexOf('      try {\n        if (this.frames) {\n');
+    const finAt = loop.indexOf('      } finally {\n        vf?.close();\n      }\n');
+    expect(tryAt).toBeGreaterThan(loop.indexOf('let vf: VideoFrame | null = null;'));
+    expect(finAt).toBeGreaterThan(tryAt);
+    expect(loop.slice(tryAt, finAt).split('\n').slice(1).filter((l) => /^ {0,6}\S/.test(l))).toEqual([]);
+    // 拿到幀 → 停止了就 return（由 finally 關閉）→ 交給 captureBitmap → 呼叫回來之後才把 vf 設回 null
+    const got = loop.indexOf('vf = got.frame;');
+    const hand = loop.indexOf('const scaling = this.captureBitmap(aw, ah, vf);\n          vf = null;\n          const b = await scaling;\n');
+    expect(got).toBeGreaterThan(tryAt);
+    expect(hand).toBeGreaterThan(got);
+    expect(finAt).toBeGreaterThan(hand);
+    expect(loop).toMatch(/vf = got\.frame;\n\s*if \(!this\.running\) return;\n/);
+    // 只有 finally 會關 vf；交出去之後由 bitmapFromFrame 關
+    expect(PIPELINE.match(/\bvf\?\.close\(\)/g)).toHaveLength(1);
+    expect(PIPELINE.match(/\bvf\.close\(/g)).toBeNull();
     // 唯一的消費者：captureBitmap，在 try 裡（例外 → fatal('capture')），它只把幀交給 bitmapFromFrame
     expect(PIPELINE.match(/this\.captureBitmap\(/g)).toHaveLength(1);
-    expect(between('      try {\n', "        this.fatal('capture');", PIPELINE.indexOf('this.stall.begin(frame);'))).toContain('await this.captureBitmap(aw, ah, vf);');
+    expect(between('        try {\n', "          this.fatal('capture');", PIPELINE.indexOf('this.stall.begin(frame);'))).toContain('const scaling = this.captureBitmap(aw, ah, vf);');
     const cap = between('  private async captureBitmap(', '  private analyze(');
     expect(cap.match(/\bvf\b/g)).toHaveLength(3); // 參數、條件、交給 bitmapFromFrame
+    // 第一個敘述就交出去（呼叫 captureBitmap 的那一刻擁有權就轉過去），監視器在後面
+    expect(cap).toMatch(/Promise<ImageBitmap \| null> \{\n    const pending = vf\n      \? bitmapFromFrame\(vf, /);
+    expect(cap.indexOf('const watchdog = new Promise<null>(')).toBeGreaterThan(cap.indexOf('const pending = vf'));
     // stop()：先結束 reader，再停 track
     const stop = between('  stop(): void {', '\n  }\n');
     expect(stop.indexOf('this.frames?.stop();')).toBeGreaterThan(stop.indexOf('this.running = false;'));
@@ -537,9 +645,9 @@ describe('C1 pipeline (static)', () => {
   it('(c) waiting for a frame is not a frame: no StallGuard, no timer, no termination during the wait', () => {
     const next = PIPELINE.indexOf('const got = await this.frames.next();');
     expect(next).toBeGreaterThan(0);
-    expect(PIPELINE.indexOf('const capturedAt = performance.now();')).toBeGreaterThan(next);
-    expect(PIPELINE.indexOf('this.stall.begin(frame);')).toBeGreaterThan(PIPELINE.indexOf('const capturedAt = performance.now();'));
-    const branch = between('      if (this.frames) {\n', '      } else {\n');
+    expect(PIPELINE.indexOf('capturedAt = performance.now();')).toBeGreaterThan(next);
+    expect(PIPELINE.indexOf('this.stall.begin(frame);')).toBeGreaterThan(PIPELINE.indexOf('capturedAt = performance.now();'));
+    const branch = between('        if (this.frames) {\n', '        } else {\n');
     for (const s of ['this.stall', 'setTimeout', 'setInterval', 'this.fatal(', 'this.stop(']) expect(branch).not.toContain(s);
     // StallGuard 沒有 begin 的時候，經過多久都不記拒絕
     const guard = new StallGuard(CONFIG.frameDeadlineMs);

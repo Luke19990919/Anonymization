@@ -114,9 +114,9 @@ const slice = (s: string, a: string, b: string) => {
 describe('diag line wiring (static)', () => {
   it('pipeline records capture, scale, analysis and the end of each frame, and freezes the numbers in stop()', () => {
     const order = [
-      'const capturedAt = performance.now();',
+      'capturedAt = performance.now();',
       'this.diag.captured(capturedAt);',
-      'bitmap = b;\n        this.diag.scaled(performance.now());',
+      'bitmap = b;\n          this.diag.scaled(performance.now());',
       '        this.stall.end();\n        this.diag.finished(performance.now());',
       'const result = await this.analyze(frame.frameId, bitmap, dpiScale, capturedAt);',
       "if (result?.type === 'sanitized') this.diag.analysed(result.analysisMs);",

@@ -11,6 +11,10 @@
  * 靜止畫面（PM 12-18）：畫面沒變時擷取可能不送新幀。<video> 路徑每一輪都重新縮同一張畫面、照常放行；
  * 這裡也一樣：留住最新的一幀，它到達後超過 REPEAT_AFTER_MS 還沒有新幀，就交出它的 clone，走完全相同的分析和 release gate。
  * 觀看端因此不會因為畫面靜止而顯示「畫面更新延遲」。
+ * 重送的節奏（PM 12-18）：每 REPEAT_AFTER_MS 最多重送一次，從上一次交出幀（新幀或重送）起算。
+ * 分析比 REPEAT_AFTER_MS 快時，靜止畫面每 REPEAT_AFTER_MS 只送一次，讓出 CPU 給受測者正在用的程式；
+ * 分析比較慢時（約 1.2 秒），下一次 next() 時已經過了 REPEAT_AFTER_MS，立刻重送，放行間隔就是分析時間，不會再多等
+ * （觀看端「畫面更新延遲」的門檻是 1.5 秒）。新幀一律立刻交出，不受這個間隔限制。
  *
  * VideoFrame 的規則（漏關會占住擷取緩衝，管線會卡住）：
  * - 這裡留住的最新一幀（latest）：有新幀時、stop() 時、串流結束或失敗時關閉。
@@ -40,7 +44,10 @@ type ProcessorCtor = new (init: { track: MediaStreamTrack; maxBufferSize?: numbe
 /** 來不及讀的幀只留最新的一個 */
 export const PROCESSOR_MAX_BUFFER = 1;
 
-/** 最新一幀到達後超過這麼久沒有新幀，就重送它（暫定 400 ms；PM：等 QA 用 __anonReads 量出 Chrome 靜止時的出幀間隔再定） */
+/**
+ * 最新一幀到達後超過這麼久沒有新幀，就重送它；而且距上一次交出幀也要超過這麼久，也就是每這麼久最多重送一次
+ * （暫定 400 ms；PM：等 QA 用 __anonReads 量出 Chrome 靜止時的出幀間隔再定）
+ */
 export const REPEAT_AFTER_MS = 400;
 
 /** 縮圖參數：和 <video> 路徑相同（ADR-004：輸出影格就是分析影格） */
@@ -62,6 +69,8 @@ export class TrackFrames<F extends FrameLike<F>> {
   private latestAt = 0;
   /** latest 還沒交出去過 */
   private fresh = false;
+  /** 上一次交出幀（新幀或重送）的時間：重送至少隔 repeatAfterMs */
+  private handedAt = Number.NEGATIVE_INFINITY;
   private end: 'ended' | 'error' | null = null;
   private wake: (() => void) | null = null;
   private arrived = 0;
@@ -104,14 +113,14 @@ export class TrackFrames<F extends FrameLike<F>> {
 
   /**
    * 下一個要分析的幀（latest 的 clone，呼叫者擁有它，只能交給 bitmapFromFrame）。
-   * 有沒交出去過的新幀 → 交出它；沒有、而且 latest 到達已超過 repeatAfterMs → 重送 latest；否則等新幀或等到該重送。
+   * 有沒交出去過的新幀 → 立刻交出它；沒有、而且 latest 到達和上一次交出都已超過 repeatAfterMs → 重送 latest；否則等新幀或等到該重送。
    * 已停止 → stopped；串流自己結束 → ended；讀取失敗或 clone 失敗 → error。這三種情況都沒有交出任何幀。
    */
   async next(): Promise<NextFrame<F>> {
     for (;;) {
       if (this.stopped) return { kind: 'stopped' };
       if (this.end) return { kind: this.end };
-      const waitMs = this.latest ? this.latestAt + this.repeatAfterMs - this.now() : Number.POSITIVE_INFINITY;
+      const waitMs = this.latest ? Math.max(this.latestAt, this.handedAt) + this.repeatAfterMs - this.now() : Number.POSITIVE_INFINITY;
       if (this.latest && (this.fresh || waitMs <= 0)) {
         const repeat = !this.fresh;
         let c: F;
@@ -122,6 +131,7 @@ export class TrackFrames<F extends FrameLike<F>> {
           return { kind: 'error' };
         }
         this.fresh = false;
+        this.handedAt = this.now();
         return { kind: 'frame', frame: c, repeat };
       }
       await new Promise<void>((resolve) => {

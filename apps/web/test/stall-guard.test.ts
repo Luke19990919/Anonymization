@@ -106,10 +106,11 @@ describe('createImageBitmap blind spot (PM 12-18): the frame is watched from cap
     expect(src.match(/this\.stall\.begin\(/g)).toHaveLength(1);
     expect(src.match(/createImageBitmap\(/g)).toHaveLength(1);
     const begin = src.indexOf('this.stall.begin(frame);');
-    const scale = src.indexOf('await this.captureBitmap(aw, ah, vf);'); // C1：processor 路徑多傳 VideoFrame（frame-source.test.ts）
+    const scale = src.indexOf('const scaling = this.captureBitmap(aw, ah, vf);'); // C1：processor 路徑多傳 VideoFrame（frame-source.test.ts）
     const skip = src.indexOf('if (this.stall.overdue) {');
     const analyse = src.indexOf('await this.analyze(frame.frameId, bitmap, dpiScale, capturedAt);');
-    expect(begin).toBeGreaterThan(src.indexOf('const capturedAt = performance.now();'));
+    expect(src.indexOf('capturedAt = performance.now();')).toBeGreaterThan(0);
+    expect(begin).toBeGreaterThan(src.indexOf('capturedAt = performance.now();'));
     expect(scale).toBeGreaterThan(begin);
     expect(skip).toBeGreaterThan(scale);
     expect(analyse).toBeGreaterThan(skip);
