@@ -1,5 +1,5 @@
 {
- "spec": "scope profile v1.5 (core 2026-12-18: PM rulings (b) public_contact never released in customer tables, drawers, tickets or forms = name veto for emails too, person-record row veto, contact-column veto unless labelled as a company line; (c) back-office pages add no own money and draw no finance region, rule masks unchanged. v1.4 = fail-closed, PM ruling 0 = outside regions rules masks stay unless positively OUT: plate columns under a vehicle header, admin / quote / product pages, product cards, people-table rows; never on PII forms (isPiiForm); released[].outClass + outRegions for the unreadable-amount path. Before: v1.3 = v1.2 own money + company contacts; v1.3 PM 12-17 evening rulings 1-3 = summary blocks, admin pages, people tables need names, cue fixes, plates in finance regions, company-line name veto / no column-header release / 公司電話 not a company label; earlier: PM gate-round-1 rulings: other fields masked except nationality, isPiiForm page region, conversation panes, ID-document columns, profile without title; design core/v1scope/V1-SCOPE-DESIGN.md). regions: explain(boxes, ctx) → applyScopeV1(boxes, decisions, page, ctx) must equal expect (regions, candidates, notifCards, released, fieldValues, nameBoxIds); must.* are the hand-written semantic checks (unreadable ids are masked iff regionOf(box, regions) !== null). digitNeighbor: owned and tested by apps/web (lines.ts); format as written by the frontend.",
+ "spec": "scope profile v1.6 (core 2026-12-18: QA 33058cd FAIL items — NTS OCR currency, cart title with count, store pages add no own money, recommendation columns are product cards; then v1.5: core 2026-12-18: PM rulings (b) public_contact never released in customer tables, drawers, tickets or forms = name veto for emails too, person-record row veto, contact-column veto unless labelled as a company line; (c) back-office pages add no own money and draw no finance region, rule masks unchanged. v1.4 = fail-closed, PM ruling 0 = outside regions rules masks stay unless positively OUT: plate columns under a vehicle header, admin / quote / product pages, product cards, people-table rows; never on PII forms (isPiiForm); released[].outClass + outRegions for the unreadable-amount path. Before: v1.3 = v1.2 own money + company contacts; v1.3 PM 12-17 evening rulings 1-3 = summary blocks, admin pages, people tables need names, cue fixes, plates in finance regions, company-line name veto / no column-header release / 公司電話 not a company label; earlier: PM gate-round-1 rulings: other fields masked except nationality, isPiiForm page region, conversation panes, ID-document columns, profile without title; design core/v1scope/V1-SCOPE-DESIGN.md). regions: explain(boxes, ctx) → applyScopeV1(boxes, decisions, page, ctx) must equal expect (regions, candidates, notifCards, released, fieldValues, nameBoxIds); must.* are the hand-written semantic checks (unreadable ids are masked iff regionOf(box, regions) !== null). digitNeighbor: owned and tested by apps/web (lines.ts); format as written by the frontend.",
  "regions": [
   {
    "name": "signup_form_labels_left",
@@ -231,7 +231,7 @@
     "unreadableOutside": []
    },
    "expect": {
-    "profile": "v1.5",
+    "profile": "v1.6",
     "regions": [
      {
       "id": "field#0",
@@ -504,7 +504,7 @@
     "unreadableOutside": []
    },
    "expect": {
-    "profile": "v1.5",
+    "profile": "v1.6",
     "regions": [
      {
       "id": "field#0",
@@ -706,7 +706,7 @@
     "unreadableOutside": []
    },
    "expect": {
-    "profile": "v1.5",
+    "profile": "v1.6",
     "regions": [
      {
       "id": "field#0",
@@ -879,7 +879,7 @@
     "unreadableOutside": []
    },
    "expect": {
-    "profile": "v1.5",
+    "profile": "v1.6",
     "regions": [
      {
       "id": "notif#0",
@@ -1059,7 +1059,7 @@
     "unreadableOutside": []
    },
    "expect": {
-    "profile": "v1.5",
+    "profile": "v1.6",
     "regions": [
      {
       "id": "chat#0",
@@ -1196,7 +1196,7 @@
     "unreadableOutside": []
    },
    "expect": {
-    "profile": "v1.5",
+    "profile": "v1.6",
     "regions": [],
     "candidates": [],
     "notifCards": [],
@@ -1294,7 +1294,7 @@
     ]
    },
    "expect": {
-    "profile": "v1.5",
+    "profile": "v1.6",
     "regions": [],
     "candidates": [
      {
@@ -1416,7 +1416,7 @@
     "unreadableOutside": []
    },
    "expect": {
-    "profile": "v1.5",
+    "profile": "v1.6",
     "regions": [],
     "candidates": [
      {
@@ -1524,7 +1524,7 @@
     "unreadableOutside": []
    },
    "expect": {
-    "profile": "v1.5",
+    "profile": "v1.6",
     "regions": [
      {
       "id": "field#0",
@@ -1785,7 +1785,7 @@
     "unreadableOutside": []
    },
    "expect": {
-    "profile": "v1.5",
+    "profile": "v1.6",
     "regions": [
      {
       "id": "field#0",
@@ -1940,7 +1940,7 @@
     "unreadableOutside": []
    },
    "expect": {
-    "profile": "v1.5",
+    "profile": "v1.6",
     "regions": [
      {
       "id": "notif#0",
@@ -2040,7 +2040,7 @@
     "unreadableOutside": []
    },
    "expect": {
-    "profile": "v1.5",
+    "profile": "v1.6",
     "regions": [
      {
       "id": "notif#0",
@@ -2150,7 +2150,7 @@
     "unreadableOutside": []
    },
    "expect": {
-    "profile": "v1.5",
+    "profile": "v1.6",
     "regions": [
      {
       "id": "notif#0",
@@ -2263,7 +2263,7 @@
     "unreadableOutside": []
    },
    "expect": {
-    "profile": "v1.5",
+    "profile": "v1.6",
     "regions": [
      {
       "id": "field#0",
@@ -2464,7 +2464,7 @@
     "unreadableOutside": []
    },
    "expect": {
-    "profile": "v1.5",
+    "profile": "v1.6",
     "regions": [
      {
       "id": "field#0",
@@ -2817,7 +2817,7 @@
     "unreadableOutside": []
    },
    "expect": {
-    "profile": "v1.5",
+    "profile": "v1.6",
     "regions": [
      {
       "id": "field#0",
@@ -3239,7 +3239,7 @@
     "unreadableOutside": []
    },
    "expect": {
-    "profile": "v1.5",
+    "profile": "v1.6",
     "regions": [
      {
       "id": "field#0",
@@ -3550,7 +3550,7 @@
     "unreadableOutside": []
    },
    "expect": {
-    "profile": "v1.5",
+    "profile": "v1.6",
     "regions": [
      {
       "id": "field#0",
@@ -3941,7 +3941,7 @@
     "unreadableOutside": []
    },
    "expect": {
-    "profile": "v1.5",
+    "profile": "v1.6",
     "regions": [
      {
       "id": "conversation#0",
@@ -4117,7 +4117,7 @@
     "unreadableOutside": []
    },
    "expect": {
-    "profile": "v1.5",
+    "profile": "v1.6",
     "regions": [
      {
       "id": "conversation#0",
@@ -4233,7 +4233,7 @@
     "unreadableOutside": []
    },
    "expect": {
-    "profile": "v1.5",
+    "profile": "v1.6",
     "regions": [
      {
       "id": "field#0",
@@ -4396,7 +4396,7 @@
     "unreadableOutside": []
    },
    "expect": {
-    "profile": "v1.5",
+    "profile": "v1.6",
     "regions": [
      {
       "id": "field#0",
@@ -4555,7 +4555,7 @@
     "unreadableOutside": []
    },
    "expect": {
-    "profile": "v1.5",
+    "profile": "v1.6",
     "regions": [
      {
       "id": "field#0",
@@ -4729,7 +4729,7 @@
     "unreadableOutside": []
    },
    "expect": {
-    "profile": "v1.5",
+    "profile": "v1.6",
     "regions": [],
     "candidates": [],
     "notifCards": [],
@@ -4839,7 +4839,7 @@
     "unreadableOutside": []
    },
    "expect": {
-    "profile": "v1.5",
+    "profile": "v1.6",
     "regions": [],
     "candidates": [
      {
@@ -5059,7 +5059,7 @@
     "unreadableOutside": []
    },
    "expect": {
-    "profile": "v1.5",
+    "profile": "v1.6",
     "regions": [
      {
       "id": "field#0",
@@ -5532,7 +5532,7 @@
     "unreadableOutside": []
    },
    "expect": {
-    "profile": "v1.5",
+    "profile": "v1.6",
     "regions": [
      {
       "id": "finance#0",
@@ -5900,7 +5900,7 @@
     "unreadableOutside": []
    },
    "expect": {
-    "profile": "v1.5",
+    "profile": "v1.6",
     "regions": [
      {
       "id": "field#0",
@@ -6116,7 +6116,7 @@
     "unreadableOutside": []
    },
    "expect": {
-    "profile": "v1.5",
+    "profile": "v1.6",
     "regions": [],
     "candidates": [
      {
@@ -6377,7 +6377,7 @@
     "unreadableOutside": []
    },
    "expect": {
-    "profile": "v1.5",
+    "profile": "v1.6",
     "regions": [
      {
       "id": "finance#0",
@@ -6624,7 +6624,7 @@
     "unreadableOutside": []
    },
    "expect": {
-    "profile": "v1.5",
+    "profile": "v1.6",
     "regions": [
      {
       "id": "finance#0",
@@ -6914,7 +6914,7 @@
     "unreadableOutside": []
    },
    "expect": {
-    "profile": "v1.5",
+    "profile": "v1.6",
     "regions": [
      {
       "id": "field#0",
@@ -7086,7 +7086,7 @@
     "unreadableOutside": []
    },
    "expect": {
-    "profile": "v1.5",
+    "profile": "v1.6",
     "regions": [],
     "candidates": [
      {
@@ -7314,7 +7314,7 @@
     "unreadableOutside": []
    },
    "expect": {
-    "profile": "v1.5",
+    "profile": "v1.6",
     "regions": [
      {
       "id": "finance#0",
@@ -7676,7 +7676,7 @@
     "unreadableOutside": []
    },
    "expect": {
-    "profile": "v1.5",
+    "profile": "v1.6",
     "regions": [
      {
       "id": "field#0",
@@ -7924,7 +7924,7 @@
     "unreadableOutside": []
    },
    "expect": {
-    "profile": "v1.5",
+    "profile": "v1.6",
     "regions": [
      {
       "id": "field#0",
@@ -8318,7 +8318,7 @@
     "unreadableOutside": []
    },
    "expect": {
-    "profile": "v1.5",
+    "profile": "v1.6",
     "regions": [
      {
       "id": "finance#0",
@@ -8492,7 +8492,7 @@
     "unreadableOutside": []
    },
    "expect": {
-    "profile": "v1.5",
+    "profile": "v1.6",
     "regions": [
      {
       "id": "finance#0",
@@ -8658,7 +8658,7 @@
     "unreadableOutside": []
    },
    "expect": {
-    "profile": "v1.5",
+    "profile": "v1.6",
     "regions": [],
     "candidates": [
      {
@@ -8772,7 +8772,7 @@
     "unreadableOutside": []
    },
    "expect": {
-    "profile": "v1.5",
+    "profile": "v1.6",
     "regions": [],
     "candidates": [
      {
@@ -8943,7 +8943,7 @@
     "unreadableOutside": []
    },
    "expect": {
-    "profile": "v1.5",
+    "profile": "v1.6",
     "regions": [
      {
       "id": "field#0",
@@ -9292,7 +9292,7 @@
     "noOutRegions": true
    },
    "expect": {
-    "profile": "v1.5",
+    "profile": "v1.6",
     "regions": [
      {
       "id": "field#0",
@@ -9545,7 +9545,7 @@
     }
    },
    "expect": {
-    "profile": "v1.5",
+    "profile": "v1.6",
     "regions": [
      {
       "id": "field#0",
@@ -9775,7 +9775,7 @@
     }
    },
    "expect": {
-    "profile": "v1.5",
+    "profile": "v1.6",
     "regions": [],
     "candidates": [],
     "notifCards": [],
@@ -10057,7 +10057,7 @@
     }
    },
    "expect": {
-    "profile": "v1.5",
+    "profile": "v1.6",
     "regions": [
      {
       "id": "field#0",
@@ -10389,7 +10389,7 @@
     }
    },
    "expect": {
-    "profile": "v1.5",
+    "profile": "v1.6",
     "regions": [],
     "candidates": [],
     "notifCards": [],
@@ -10582,7 +10582,7 @@
     "unreadableOutside": []
    },
    "expect": {
-    "profile": "v1.5",
+    "profile": "v1.6",
     "regions": [],
     "candidates": [],
     "notifCards": [],
@@ -10911,7 +10911,7 @@
     "unreadableOutside": []
    },
    "expect": {
-    "profile": "v1.5",
+    "profile": "v1.6",
     "regions": [
      {
       "id": "field#0",
@@ -11136,7 +11136,7 @@
     "unreadableOutside": []
    },
    "expect": {
-    "profile": "v1.5",
+    "profile": "v1.6",
     "regions": [],
     "candidates": [
      {
@@ -11347,7 +11347,7 @@
     "unreadableOutside": []
    },
    "expect": {
-    "profile": "v1.5",
+    "profile": "v1.6",
     "regions": [],
     "candidates": [
      {
@@ -11517,7 +11517,7 @@
     "unreadableOutside": []
    },
    "expect": {
-    "profile": "v1.5",
+    "profile": "v1.6",
     "regions": [
      {
       "id": "finance#0",
@@ -11766,7 +11766,7 @@
     "unreadableOutside": []
    },
    "expect": {
-    "profile": "v1.5",
+    "profile": "v1.6",
     "regions": [
      {
       "id": "finance#0",
@@ -11997,7 +11997,7 @@
     }
    },
    "expect": {
-    "profile": "v1.5",
+    "profile": "v1.6",
     "regions": [],
     "candidates": [
      {
@@ -12107,7 +12107,7 @@
     "unreadableOutside": []
    },
    "expect": {
-    "profile": "v1.5",
+    "profile": "v1.6",
     "regions": [],
     "candidates": [
      {
@@ -12244,7 +12244,7 @@
     "unreadableOutside": []
    },
    "expect": {
-    "profile": "v1.5",
+    "profile": "v1.6",
     "regions": [
      {
       "id": "finance#0",
@@ -12279,6 +12279,2513 @@
     "notifCards": [],
     "released": [],
     "fieldValues": [],
+    "nameBoxIds": [],
+    "outRegions": []
+   }
+  },
+  {
+   "name": "v16_nts_ocr_transactions",
+   "why": "QA 第 19 頁：交易明細的「-NTS 899」（OCR 把 $ 讀成 S，沒有千分位）規則不認得，金融頁裡也要當金額遮（SCOPE_OWN_MONEY）。「points 500」這種字母後面的 nts 不算。",
+   "ctx": {
+    "frameWidth": 1280,
+    "frameHeight": 800
+   },
+   "boxes": [
+    {
+     "id": "title",
+     "text": "帳戶總覽",
+     "confidence": 0.97,
+     "fontPx": 24,
+     "rect": {
+      "x": 100,
+      "y": 40,
+      "w": 96,
+      "h": 30
+     }
+    },
+    {
+     "id": "sec",
+     "text": "交易明細",
+     "confidence": 0.97,
+     "fontPx": 16,
+     "rect": {
+      "x": 100,
+      "y": 120,
+      "w": 64,
+      "h": 20
+     }
+    },
+    {
+     "id": "h_d",
+     "text": "日期",
+     "confidence": 0.97,
+     "fontPx": 16,
+     "rect": {
+      "x": 100,
+      "y": 160,
+      "w": 32,
+      "h": 20
+     }
+    },
+    {
+     "id": "h_s",
+     "text": "摘要",
+     "confidence": 0.97,
+     "fontPx": 16,
+     "rect": {
+      "x": 300,
+      "y": 160,
+      "w": 32,
+      "h": 20
+     }
+    },
+    {
+     "id": "h_a",
+     "text": "金額",
+     "confidence": 0.97,
+     "fontPx": 16,
+     "rect": {
+      "x": 600,
+      "y": 160,
+      "w": 32,
+      "h": 20
+     }
+    },
+    {
+     "id": "h_b",
+     "text": "餘額",
+     "confidence": 0.97,
+     "fontPx": 16,
+     "rect": {
+      "x": 800,
+      "y": 160,
+      "w": 32,
+      "h": 20
+     }
+    },
+    {
+     "id": "d1",
+     "text": "12/12",
+     "confidence": 0.97,
+     "fontPx": 16,
+     "rect": {
+      "x": 100,
+      "y": 200,
+      "w": 45,
+      "h": 20
+     }
+    },
+    {
+     "id": "s1",
+     "text": "網路購物",
+     "confidence": 0.97,
+     "fontPx": 16,
+     "rect": {
+      "x": 300,
+      "y": 200,
+      "w": 64,
+      "h": 20
+     }
+    },
+    {
+     "id": "a1",
+     "text": "-NTS 899",
+     "confidence": 0.97,
+     "fontPx": 16,
+     "rect": {
+      "x": 600,
+      "y": 200,
+      "w": 72,
+      "h": 20
+     }
+    },
+    {
+     "id": "b1",
+     "text": "NT$ 43,616",
+     "confidence": 0.97,
+     "fontPx": 16,
+     "rect": {
+      "x": 800,
+      "y": 200,
+      "w": 90,
+      "h": 20
+     }
+    },
+    {
+     "id": "d2",
+     "text": "12/10",
+     "confidence": 0.97,
+     "fontPx": 16,
+     "rect": {
+      "x": 100,
+      "y": 240,
+      "w": 45,
+      "h": 20
+     }
+    },
+    {
+     "id": "s2",
+     "text": "超商",
+     "confidence": 0.97,
+     "fontPx": 16,
+     "rect": {
+      "x": 300,
+      "y": 240,
+      "w": 32,
+      "h": 20
+     }
+    },
+    {
+     "id": "a2",
+     "text": "-NTS 500",
+     "confidence": 0.97,
+     "fontPx": 16,
+     "rect": {
+      "x": 600,
+      "y": 240,
+      "w": 72,
+      "h": 20
+     }
+    },
+    {
+     "id": "b2",
+     "text": "NT$ 44,515",
+     "confidence": 0.97,
+     "fontPx": 16,
+     "rect": {
+      "x": 800,
+      "y": 240,
+      "w": 90,
+      "h": 20
+     }
+    }
+   ],
+   "unreadable": [],
+   "must": {
+    "mask": [
+     "a1",
+     "a2",
+     "b1",
+     "b2"
+    ],
+    "keep": [
+     "title",
+     "d1",
+     "d2"
+    ],
+    "unreadableInRegion": [],
+    "unreadableOutside": []
+   },
+   "expect": {
+    "profile": "v1.6",
+    "regions": [
+     {
+      "id": "finance#0",
+      "kind": "finance",
+      "rect": {
+       "x": 0,
+       "y": 0,
+       "w": 1280,
+       "h": 800
+      },
+      "seedBoxIds": [
+       "h_b",
+       "sec",
+       "title"
+      ]
+     }
+    ],
+    "candidates": [
+     {
+      "boxId": "a1",
+      "category": "balance",
+      "reason": "SCOPE_OWN_MONEY",
+      "confidence": 1
+     },
+     {
+      "boxId": "a2",
+      "category": "balance",
+      "reason": "SCOPE_OWN_MONEY",
+      "confidence": 1
+     },
+     {
+      "boxId": "b1",
+      "category": "balance",
+      "reason": "BALANCE_COLUMN_HEADER",
+      "confidence": 0.88
+     },
+     {
+      "boxId": "b2",
+      "category": "balance",
+      "reason": "BALANCE_COLUMN_HEADER",
+      "confidence": 0.88
+     }
+    ],
+    "notifCards": [],
+    "released": [],
+    "fieldValues": [],
+    "nameBoxIds": [],
+    "outRegions": []
+   }
+  },
+  {
+   "name": "v16_cart_title_with_count",
+   "why": "QA 第 20 頁：標題「購物車(3)」（後面有件數）也是消費頁標題 → 整頁是消費頁：購物車每一列的小計、折價券「-NTS 150」照遮（PM 12-17：購物車、結帳 IN）；推薦商品卡片（有「加入購物車」）的價格放行。",
+   "ctx": {
+    "frameWidth": 1280,
+    "frameHeight": 800
+   },
+   "boxes": [
+    {
+     "id": "title",
+     "text": "購物車(3)",
+     "confidence": 0.97,
+     "fontPx": 25,
+     "rect": {
+      "x": 40,
+      "y": 40,
+      "w": 75,
+      "h": 38
+     }
+    },
+    {
+     "id": "i1",
+     "text": "保溫隨行杯",
+     "confidence": 0.97,
+     "fontPx": 16,
+     "rect": {
+      "x": 100,
+      "y": 120,
+      "w": 80,
+      "h": 20
+     }
+    },
+    {
+     "id": "l_s1",
+     "text": "小計",
+     "confidence": 0.97,
+     "fontPx": 16,
+     "rect": {
+      "x": 600,
+      "y": 110,
+      "w": 32,
+      "h": 20
+     }
+    },
+    {
+     "id": "s1",
+     "text": "NT$ 1,180",
+     "confidence": 0.97,
+     "fontPx": 16,
+     "rect": {
+      "x": 600,
+      "y": 135,
+      "w": 81,
+      "h": 20
+     }
+    },
+    {
+     "id": "i2",
+     "text": "無線充電座",
+     "confidence": 0.97,
+     "fontPx": 16,
+     "rect": {
+      "x": 100,
+      "y": 220,
+      "w": 80,
+      "h": 20
+     }
+    },
+    {
+     "id": "l_s2",
+     "text": "小計",
+     "confidence": 0.97,
+     "fontPx": 16,
+     "rect": {
+      "x": 600,
+      "y": 210,
+      "w": 32,
+      "h": 20
+     }
+    },
+    {
+     "id": "s2",
+     "text": "NT$ 790",
+     "confidence": 0.97,
+     "fontPx": 16,
+     "rect": {
+      "x": 600,
+      "y": 235,
+      "w": 63,
+      "h": 20
+     }
+    },
+    {
+     "id": "l_sub",
+     "text": "商品小計",
+     "confidence": 0.97,
+     "fontPx": 16,
+     "rect": {
+      "x": 900,
+      "y": 110,
+      "w": 64,
+      "h": 20
+     }
+    },
+    {
+     "id": "sub",
+     "text": "NT$ 1,970",
+     "confidence": 0.97,
+     "fontPx": 16,
+     "rect": {
+      "x": 1150,
+      "y": 110,
+      "w": 81,
+      "h": 20
+     }
+    },
+    {
+     "id": "l_ship",
+     "text": "運費",
+     "confidence": 0.97,
+     "fontPx": 16,
+     "rect": {
+      "x": 900,
+      "y": 150,
+      "w": 32,
+      "h": 20
+     }
+    },
+    {
+     "id": "ship",
+     "text": "NT$ 80",
+     "confidence": 0.97,
+     "fontPx": 16,
+     "rect": {
+      "x": 1150,
+      "y": 150,
+      "w": 54,
+      "h": 20
+     }
+    },
+    {
+     "id": "l_cp",
+     "text": "折價券",
+     "confidence": 0.97,
+     "fontPx": 16,
+     "rect": {
+      "x": 900,
+      "y": 190,
+      "w": 48,
+      "h": 20
+     }
+    },
+    {
+     "id": "cp",
+     "text": "-NTS 150",
+     "confidence": 0.97,
+     "fontPx": 16,
+     "rect": {
+      "x": 1150,
+      "y": 190,
+      "w": 72,
+      "h": 20
+     }
+    },
+    {
+     "id": "l_tot",
+     "text": "應付總額",
+     "confidence": 0.97,
+     "fontPx": 16,
+     "rect": {
+      "x": 900,
+      "y": 230,
+      "w": 64,
+      "h": 20
+     }
+    },
+    {
+     "id": "tot",
+     "text": "NT$ 1,900",
+     "confidence": 0.97,
+     "fontPx": 16,
+     "rect": {
+      "x": 1150,
+      "y": 230,
+      "w": 81,
+      "h": 20
+     }
+    },
+    {
+     "id": "rec",
+     "text": "你可能也喜歡",
+     "confidence": 0.97,
+     "fontPx": 16,
+     "rect": {
+      "x": 700,
+      "y": 500,
+      "w": 96,
+      "h": 20
+     }
+    },
+    {
+     "id": "r1",
+     "text": "陶瓷馬克杯",
+     "confidence": 0.97,
+     "fontPx": 16,
+     "rect": {
+      "x": 700,
+      "y": 540,
+      "w": 80,
+      "h": 20
+     }
+    },
+    {
+     "id": "rp1",
+     "text": "NT$ 390",
+     "confidence": 0.97,
+     "fontPx": 16,
+     "rect": {
+      "x": 700,
+      "y": 570,
+      "w": 63,
+      "h": 20
+     }
+    },
+    {
+     "id": "btn",
+     "text": "加入購物車",
+     "confidence": 0.97,
+     "fontPx": 16,
+     "rect": {
+      "x": 700,
+      "y": 605,
+      "w": 80,
+      "h": 20
+     }
+    }
+   ],
+   "unreadable": [],
+   "must": {
+    "mask": [
+     "s1",
+     "s2",
+     "cp",
+     "sub",
+     "tot"
+    ],
+    "keep": [
+     "title",
+     "rp1",
+     "rec",
+     "btn"
+    ],
+    "unreadableInRegion": [],
+    "unreadableOutside": []
+   },
+   "expect": {
+    "profile": "v1.6",
+    "regions": [
+     {
+      "id": "finance#0",
+      "kind": "finance",
+      "rect": {
+       "x": 0,
+       "y": 0,
+       "w": 1280,
+       "h": 800
+      },
+      "seedBoxIds": [
+       "title"
+      ]
+     }
+    ],
+    "candidates": [
+     {
+      "boxId": "cp",
+      "category": "balance",
+      "reason": "SCOPE_OWN_MONEY",
+      "confidence": 1
+     },
+     {
+      "boxId": "s1",
+      "category": "balance",
+      "reason": "SCOPE_OWN_MONEY",
+      "confidence": 1
+     },
+     {
+      "boxId": "s2",
+      "category": "balance",
+      "reason": "SCOPE_OWN_MONEY",
+      "confidence": 1
+     },
+     {
+      "boxId": "ship",
+      "category": "balance",
+      "reason": "SCOPE_OWN_MONEY",
+      "confidence": 1
+     },
+     {
+      "boxId": "sub",
+      "category": "balance",
+      "reason": "SCOPE_OWN_MONEY",
+      "confidence": 1
+     },
+     {
+      "boxId": "tot",
+      "category": "balance",
+      "reason": "SCOPE_OWN_MONEY",
+      "confidence": 1
+     }
+    ],
+    "notifCards": [],
+    "released": [],
+    "fieldValues": [],
+    "nameBoxIds": [],
+    "outRegions": [
+     {
+      "kind": "product_card",
+      "rect": {
+       "x": 640,
+       "y": 505,
+       "w": 200,
+       "h": 220
+      }
+     }
+    ]
+   }
+  },
+  {
+   "name": "v16_store_page_prices_released",
+   "why": "PM 12-18 (b)（使用者「商品價格不遮」）：商店頁（「商店」「點數商店」＋ 2 個以上的折扣徽章）不加自己的錢：導覽列的「我的帳戶」「點數」不再讓整頁變成金融頁；商品價格、折扣放行。錢包餘額（規則的 BALANCE_LABEL_INLINE）照遮。",
+   "ctx": {
+    "frameWidth": 1280,
+    "frameHeight": 800
+   },
+   "boxes": [
+    {
+     "id": "nav1",
+     "text": "商店",
+     "confidence": 0.97,
+     "fontPx": 16,
+     "rect": {
+      "x": 80,
+      "y": 20,
+      "w": 32,
+      "h": 20
+     }
+    },
+    {
+     "id": "nav2",
+     "text": "點數商店",
+     "confidence": 0.97,
+     "fontPx": 16,
+     "rect": {
+      "x": 200,
+      "y": 20,
+      "w": 64,
+      "h": 20
+     }
+    },
+    {
+     "id": "nav3",
+     "text": "我的帳戶",
+     "confidence": 0.97,
+     "fontPx": 16,
+     "rect": {
+      "x": 1100,
+      "y": 20,
+      "w": 64,
+      "h": 20
+     }
+    },
+    {
+     "id": "sec",
+     "text": "特別優惠",
+     "confidence": 0.97,
+     "fontPx": 16,
+     "rect": {
+      "x": 40,
+      "y": 120,
+      "w": 64,
+      "h": 20
+     }
+    },
+    {
+     "id": "g1",
+     "text": "迷霧森林物語",
+     "confidence": 0.97,
+     "fontPx": 16,
+     "rect": {
+      "x": 40,
+      "y": 400,
+      "w": 96,
+      "h": 20
+     }
+    },
+    {
+     "id": "d1",
+     "text": "-35%",
+     "confidence": 0.97,
+     "fontPx": 16,
+     "rect": {
+      "x": 40,
+      "y": 440,
+      "w": 36,
+      "h": 20
+     }
+    },
+    {
+     "id": "p1",
+     "text": "NT$ 590",
+     "confidence": 0.97,
+     "fontPx": 16,
+     "rect": {
+      "x": 110,
+      "y": 440,
+      "w": 63,
+      "h": 20
+     }
+    },
+    {
+     "id": "q1",
+     "text": "NT$ 383",
+     "confidence": 0.97,
+     "fontPx": 16,
+     "rect": {
+      "x": 110,
+      "y": 460,
+      "w": 63,
+      "h": 20
+     }
+    },
+    {
+     "id": "g2",
+     "text": "機甲聯盟2",
+     "confidence": 0.97,
+     "fontPx": 16,
+     "rect": {
+      "x": 400,
+      "y": 400,
+      "w": 73,
+      "h": 20
+     }
+    },
+    {
+     "id": "d2",
+     "text": "-60%",
+     "confidence": 0.97,
+     "fontPx": 16,
+     "rect": {
+      "x": 400,
+      "y": 440,
+      "w": 36,
+      "h": 20
+     }
+    },
+    {
+     "id": "p2",
+     "text": "NT$ 448",
+     "confidence": 0.97,
+     "fontPx": 16,
+     "rect": {
+      "x": 470,
+      "y": 440,
+      "w": 63,
+      "h": 20
+     }
+    },
+    {
+     "id": "q2",
+     "text": "NT$ 179",
+     "confidence": 0.97,
+     "fontPx": 16,
+     "rect": {
+      "x": 470,
+      "y": 460,
+      "w": 63,
+      "h": 20
+     }
+    },
+    {
+     "id": "wallet",
+     "text": "錢包餘額：NT$1,250",
+     "confidence": 0.97,
+     "fontPx": 16,
+     "rect": {
+      "x": 40,
+      "y": 600,
+      "w": 152,
+      "h": 20
+     }
+    }
+   ],
+   "unreadable": [],
+   "must": {
+    "mask": [
+     "wallet"
+    ],
+    "keep": [
+     "p1",
+     "q1",
+     "p2",
+     "q2",
+     "d1",
+     "d2",
+     "nav3"
+    ],
+    "unreadableInRegion": [],
+    "unreadableOutside": []
+   },
+   "expect": {
+    "profile": "v1.6",
+    "regions": [
+     {
+      "id": "field#0",
+      "kind": "field",
+      "rect": {
+       "x": 1090,
+       "y": 14,
+       "w": 190,
+       "h": 76
+      },
+      "seedBoxIds": [
+       "nav3"
+      ],
+      "field": {
+       "type": "account",
+       "masked": true
+      }
+     }
+    ],
+    "candidates": [
+     {
+      "boxId": "wallet",
+      "category": "balance",
+      "reason": "BALANCE_LABEL_INLINE",
+      "confidence": 0.95
+     }
+    ],
+    "notifCards": [],
+    "released": [],
+    "fieldValues": [],
+    "nameBoxIds": [],
+    "outRegions": []
+   }
+  },
+  {
+   "name": "v16_p21_frame_recommend_and_field_bounds",
+   "why": "QA 第 21 頁（33058cd 的真實一幀，111 框，前端轉成 TextBox）：(c)「推薦遊戲」欄的「NT$ 590」（規則 UNKNOWN_AMOUNT_DEFAULT_MASK）是商品卡片 → 放行（outClass product）。email 照遮。（v1.6 不帶方案 A：封面上讀不出字的框仍在「收件人」區域內，留到 v1.6.1。）",
+   "ctx": {
+    "frameWidth": 1920,
+    "frameHeight": 1080
+   },
+   "boxes": [
+    {
+     "id": "b0",
+     "text": "+",
+     "rect": {
+      "x": 756,
+      "y": 11,
+      "w": 29,
+      "h": 23
+     },
+     "confidence": 0.9334779381752014,
+     "fontPx": 15.333333333333334
+    },
+    {
+     "id": "b1",
+     "text": " 收件匣 (o) - chen.minghui@example.com - Lumora郵件 ×",
+     "rect": {
+      "x": 119,
+      "y": 11,
+      "w": 350,
+      "h": 23
+     },
+     "confidence": 0,
+     "fontPx": 15.333333333333334
+    },
+    {
+     "id": "b2",
+     "text": "0",
+     "rect": {
+      "x": 665,
+      "y": 13,
+      "w": 23,
+      "h": 20
+     },
+     "confidence": 0.9243787527084351,
+     "fontPx": 13.333333333333334
+    },
+    {
+     "id": "b3",
+     "text": "新分頁×",
+     "rect": {
+      "x": 683,
+      "y": 11,
+      "w": 73,
+      "h": 24
+     },
+     "confidence": 0.980899378657341,
+     "fontPx": 16
+    },
+    {
+     "id": "b4",
+     "text": "星港戰紀-遊戲商店×",
+     "rect": {
+      "x": 506,
+      "y": 13,
+      "w": 142,
+      "h": 20
+     },
+     "confidence": 0.9216273039579391,
+     "fontPx": 13.333333333333334
+    },
+    {
+     "id": "b5",
+     "text": "P",
+     "rect": {
+      "x": 100,
+      "y": 16,
+      "w": 18,
+      "h": 16
+     },
+     "confidence": 0.8724865317344666,
+     "fontPx": 10.666666666666666
+    },
+    {
+     "id": "b6",
+     "text": "l",
+     "rect": {
+      "x": 487,
+      "y": 17,
+      "w": 21,
+      "h": 15
+     },
+     "confidence": 0.5546515583992004,
+     "fontPx": 10
+    },
+    {
+     "id": "b7",
+     "text": "☆",
+     "rect": {
+      "x": 1463,
+      "y": 51,
+      "w": 33,
+      "h": 32
+     },
+     "confidence": 0.8672940731048584,
+     "fontPx": 21.333333333333332
+    },
+    {
+     "id": "b8",
+     "text": ":",
+     "rect": {
+      "x": 1861,
+      "y": 54,
+      "w": 14,
+      "h": 28
+     },
+     "confidence": 0.8977210521697998,
+     "fontPx": 18.666666666666668
+    },
+    {
+     "id": "b9",
+     "text": "凸",
+     "rect": {
+      "x": 1769,
+      "y": 55,
+      "w": 24,
+      "h": 22
+     },
+     "confidence": 0.6979022026062012,
+     "fontPx": 14.666666666666666
+    },
+    {
+     "id": "b10",
+     "text": "8",
+     "rect": {
+      "x": 1808,
+      "y": 54,
+      "w": 29,
+      "h": 27
+     },
+     "confidence": 0.8925656080245972,
+     "fontPx": 18
+    },
+    {
+     "id": "b11",
+     "text": "合",
+     "rect": {
+      "x": 130,
+      "y": 55,
+      "w": 29,
+      "h": 25
+     },
+     "confidence": 0.9775620102882385,
+     "fontPx": 16.666666666666668
+    },
+    {
+     "id": "b12",
+     "text": "0",
+     "rect": {
+      "x": 193,
+      "y": 56,
+      "w": 23,
+      "h": 22
+     },
+     "confidence": 0.1471349149942398,
+     "fontPx": 14.666666666666666
+    },
+    {
+     "id": "b13",
+     "text": "→",
+     "rect": {
+      "x": 54,
+      "y": 57,
+      "w": 26,
+      "h": 20
+     },
+     "confidence": 0.8488089442253113,
+     "fontPx": 13.333333333333334
+    },
+    {
+     "id": "b14",
+     "text": "G",
+     "rect": {
+      "x": 92,
+      "y": 56,
+      "w": 29,
+      "h": 23
+     },
+     "confidence": 0.8918079733848572,
+     "fontPx": 15.333333333333334
+    },
+    {
+     "id": "b15",
+     "text": "mail.example/inbox",
+     "rect": {
+      "x": 219,
+      "y": 56,
+      "w": 128,
+      "h": 20
+     },
+     "confidence": 0.9983121785852644,
+     "fontPx": 13.333333333333334
+    },
+    {
+     "id": "b16",
+     "text": "✅",
+     "rect": {
+      "x": 1575,
+      "y": 56,
+      "w": 28,
+      "h": 26
+     },
+     "confidence": 0.49573490023612976,
+     "fontPx": 17.333333333333332
+    },
+    {
+     "id": "b17",
+     "text": "",
+     "rect": {
+      "x": 1667,
+      "y": 56,
+      "w": 27,
+      "h": 26
+     },
+     "confidence": 0,
+     "fontPx": 17.333333333333332
+    },
+    {
+     "id": "b18",
+     "text": "个",
+     "rect": {
+      "x": 16,
+      "y": 59,
+      "w": 20,
+      "h": 17
+     },
+     "confidence": 0.8542959690093994,
+     "fontPx": 11.333333333333334
+    },
+    {
+     "id": "b19",
+     "text": "🌈",
+     "rect": {
+      "x": 1531,
+      "y": 57,
+      "w": 29,
+      "h": 26
+     },
+     "confidence": 0.13809223473072052,
+     "fontPx": 17.333333333333332
+    },
+    {
+     "id": "b20",
+     "text": "🎶",
+     "rect": {
+      "x": 1620,
+      "y": 56,
+      "w": 35,
+      "h": 30
+     },
+     "confidence": 0.7501671314239502,
+     "fontPx": 20
+    },
+    {
+     "id": "b21",
+     "text": "0",
+     "rect": {
+      "x": 1712,
+      "y": 56,
+      "w": 34,
+      "h": 29
+     },
+     "confidence": 0.31743618845939636,
+     "fontPx": 19.333333333333332
+    },
+    {
+     "id": "b22",
+     "text": "Ⅲ",
+     "rect": {
+      "x": 10,
+      "y": 94,
+      "w": 27,
+      "h": 28
+     },
+     "confidence": 0.1415765881538391,
+     "fontPx": 18.666666666666668
+    },
+    {
+     "id": "b23",
+     "text": "K",
+     "rect": {
+      "x": 1693,
+      "y": 93,
+      "w": 29,
+      "h": 35
+     },
+     "confidence": 0.25329387187957764,
+     "fontPx": 23.333333333333332
+    },
+    {
+     "id": "b24",
+     "text": "目Nimbus 文件",
+     "rect": {
+      "x": 272,
+      "y": 93,
+      "w": 106,
+      "h": 27
+     },
+     "confidence": 0.8910483121871948,
+     "fontPx": 18
+    },
+    {
+     "id": "b25",
+     "text": "雲端相簿",
+     "rect": {
+      "x": 503,
+      "y": 94,
+      "w": 66,
+      "h": 24
+     },
+     "confidence": 0.9657778292894363,
+     "fontPx": 16
+    },
+    {
+     "id": "b26",
+     "text": "旅遊筆記",
+     "rect": {
+      "x": 601,
+      "y": 95,
+      "w": 63,
+      "h": 21
+     },
+     "confidence": 0.9982028007507324,
+     "fontPx": 14
+    },
+    {
+     "id": "b27",
+     "text": " 食譜收藏",
+     "rect": {
+      "x": 677,
+      "y": 93,
+      "w": 85,
+      "h": 27
+     },
+     "confidence": 0.9086031556129456,
+     "fontPx": 18
+    },
+    {
+     "id": "b28",
+     "text": "線上課程",
+     "rect": {
+      "x": 869,
+      "y": 93,
+      "w": 85,
+      "h": 28
+     },
+     "confidence": 0.9993466883897781,
+     "fontPx": 18.666666666666668
+    },
+    {
+     "id": "b29",
+     "text": "記帳本",
+     "rect": {
+      "x": 966,
+      "y": 94,
+      "w": 71,
+      "h": 25
+     },
+     "confidence": 0.9946348865826925,
+     "fontPx": 16.666666666666668
+    },
+    {
+     "id": "b30",
+     "text": "影音平台",
+     "rect": {
+      "x": 1067,
+      "y": 94,
+      "w": 65,
+      "h": 24
+     },
+     "confidence": 0.9993948638439178,
+     "fontPx": 16
+    },
+    {
+     "id": "b31",
+     "text": "天氣",
+     "rect": {
+      "x": 1161,
+      "y": 95,
+      "w": 41,
+      "h": 23
+     },
+     "confidence": 0.9370860755443573,
+     "fontPx": 15.333333333333334
+    },
+    {
+     "id": "b32",
+     "text": ">其他書籤",
+     "rect": {
+      "x": 1829,
+      "y": 93,
+      "w": 80,
+      "h": 27
+     },
+     "confidence": 0.8887343168258667,
+     "fontPx": 18
+    },
+    {
+     "id": "b33",
+     "text": "P",
+     "rect": {
+      "x": 45,
+      "y": 97,
+      "w": 24,
+      "h": 21
+     },
+     "confidence": 0.8642030954360962,
+     "fontPx": 14
+    },
+    {
+     "id": "b34",
+     "text": "Pixel Factory",
+     "rect": {
+      "x": 64,
+      "y": 95,
+      "w": 86,
+      "h": 24
+     },
+     "confidence": 0.9950957573377169,
+     "fontPx": 16
+    },
+    {
+     "id": "b35",
+     "text": "程式碼倉庫",
+     "rect": {
+      "x": 183,
+      "y": 96,
+      "w": 75,
+      "h": 21
+     },
+     "confidence": 0.8753037214279175,
+     "fontPx": 14
+    },
+    {
+     "id": "b36",
+     "text": "每日新聞",
+     "rect": {
+      "x": 388,
+      "y": 94,
+      "w": 86,
+      "h": 27
+     },
+     "confidence": 0.991563081741333,
+     "fontPx": 18
+    },
+    {
+     "id": "b37",
+     "text": "Dev手冊",
+     "rect": {
+      "x": 773,
+      "y": 95,
+      "w": 85,
+      "h": 24
+     },
+     "confidence": 0.9209412217140198,
+     "fontPx": 16
+    },
+    {
+     "id": "b38",
+     "text": "",
+     "rect": {
+      "x": 1147,
+      "y": 97,
+      "w": 24,
+      "h": 19
+     },
+     "confidence": 0,
+     "fontPx": 12.666666666666666
+    },
+    {
+     "id": "b39",
+     "text": "N",
+     "rect": {
+      "x": 166,
+      "y": 99,
+      "w": 21,
+      "h": 17
+     },
+     "confidence": 0.9621522426605225,
+     "fontPx": 11.333333333333334
+    },
+    {
+     "id": "b40",
+     "text": "+",
+     "rect": {
+      "x": 490,
+      "y": 99,
+      "w": 20,
+      "h": 17
+     },
+     "confidence": 0.08192703872919083,
+     "fontPx": 11.333333333333334
+    },
+    {
+     "id": "b41",
+     "text": "",
+     "rect": {
+      "x": 586,
+      "y": 100,
+      "w": 17,
+      "h": 12
+     },
+     "confidence": 0,
+     "fontPx": 8
+    },
+    {
+     "id": "b42",
+     "text": "",
+     "rect": {
+      "x": 1052,
+      "y": 100,
+      "w": 22,
+      "h": 16
+     },
+     "confidence": 0,
+     "fontPx": 10.666666666666666
+    },
+    {
+     "id": "b43",
+     "text": "8",
+     "rect": {
+      "x": 1852,
+      "y": 138,
+      "w": 36,
+      "h": 35
+     },
+     "confidence": 0.4871523678302765,
+     "fontPx": 23.333333333333332
+    },
+    {
+     "id": "b44",
+     "text": "Q",
+     "rect": {
+      "x": 316,
+      "y": 142,
+      "w": 29,
+      "h": 25
+     },
+     "confidence": 0.7184550762176514,
+     "fontPx": 16.666666666666668
+    },
+    {
+     "id": "b45",
+     "text": "*",
+     "rect": {
+      "x": 1736,
+      "y": 139,
+      "w": 48,
+      "h": 36
+     },
+     "confidence": 0.8584827780723572,
+     "fontPx": 24
+    },
+    {
+     "id": "b46",
+     "text": "Lumora",
+     "rect": {
+      "x": 104,
+      "y": 141,
+      "w": 86,
+      "h": 27
+     },
+     "confidence": 0.998595138390859,
+     "fontPx": 18
+    },
+    {
+     "id": "b47",
+     "text": "搜尋郵件",
+     "rect": {
+      "x": 349,
+      "y": 142,
+      "w": 75,
+      "h": 25
+     },
+     "confidence": 0.9990905523300171,
+     "fontPx": 16.666666666666668
+    },
+    {
+     "id": "b48",
+     "text": "Q",
+     "rect": {
+      "x": 1700,
+      "y": 142,
+      "w": 32,
+      "h": 29
+     },
+     "confidence": 0.12857945263385773,
+     "fontPx": 19.333333333333332
+    },
+    {
+     "id": "b49",
+     "text": "田",
+     "rect": {
+      "x": 1792,
+      "y": 142,
+      "w": 32,
+      "h": 29
+     },
+     "confidence": 0.17303140461444855,
+     "fontPx": 19.333333333333332
+    },
+    {
+     "id": "b50",
+     "text": "三",
+     "rect": {
+      "x": 20,
+      "y": 144,
+      "w": 29,
+      "h": 24
+     },
+     "confidence": 0.9915224313735962,
+     "fontPx": 16
+    },
+    {
+     "id": "b51",
+     "text": "",
+     "rect": {
+      "x": 1772,
+      "y": 148,
+      "w": 21,
+      "h": 17
+     },
+     "confidence": 0,
+     "fontPx": 11.333333333333334
+    },
+    {
+     "id": "b52",
+     "text": "",
+     "rect": {
+      "x": 1730,
+      "y": 149,
+      "w": 18,
+      "h": 16
+     },
+     "confidence": 0,
+     "fontPx": 10.666666666666666
+    },
+    {
+     "id": "b53",
+     "text": "",
+     "rect": {
+      "x": 1728,
+      "y": 152,
+      "w": 7,
+      "h": 11
+     },
+     "confidence": 0,
+     "fontPx": 7.333333333333333
+    },
+    {
+     "id": "b54",
+     "text": "",
+     "rect": {
+      "x": 74,
+      "y": 154,
+      "w": 7,
+      "h": 3
+     },
+     "confidence": 0,
+     "fontPx": 2
+    },
+    {
+     "id": "b55",
+     "text": "",
+     "rect": {
+      "x": 80,
+      "y": 162,
+      "w": 8,
+      "h": 7
+     },
+     "confidence": 0,
+     "fontPx": 4.666666666666667
+    },
+    {
+     "id": "b56",
+     "text": "第0封，共0封",
+     "rect": {
+      "x": 1415,
+      "y": 200,
+      "w": 104,
+      "h": 24
+     },
+     "confidence": 0.9850466251373291,
+     "fontPx": 16
+    },
+    {
+     "id": "b57",
+     "text": ":",
+     "rect": {
+      "x": 408,
+      "y": 204,
+      "w": 14,
+      "h": 22
+     },
+     "confidence": 0.9187794327735901,
+     "fontPx": 14.666666666666666
+    },
+    {
+     "id": "b58",
+     "text": "G",
+     "rect": {
+      "x": 359,
+      "y": 204,
+      "w": 25,
+      "h": 21
+     },
+     "confidence": 0.5969513058662415,
+     "fontPx": 14
+    },
+    {
+     "id": "b59",
+     "text": "推薦遊戲",
+     "rect": {
+      "x": 1652,
+      "y": 202,
+      "w": 68,
+      "h": 24
+     },
+     "confidence": 0.9772535413503647,
+     "fontPx": 16
+    },
+    {
+     "id": "b60",
+     "text": "撰寫",
+     "rect": {
+      "x": 129,
+      "y": 214,
+      "w": 44,
+      "h": 26
+     },
+     "confidence": 0.9999974966049194,
+     "fontPx": 17.333333333333332
+    },
+    {
+     "id": "b61",
+     "text": "",
+     "rect": {
+      "x": 29,
+      "y": 220,
+      "w": 14,
+      "h": 11
+     },
+     "confidence": 0,
+     "fontPx": 7.333333333333333
+    },
+    {
+     "id": "b62",
+     "text": "+",
+     "rect": {
+      "x": 100,
+      "y": 218,
+      "w": 29,
+      "h": 24
+     },
+     "confidence": 0.8079105615615845,
+     "fontPx": 16
+    },
+    {
+     "id": "b63",
+     "text": "",
+     "rect": {
+      "x": 1662,
+      "y": 244,
+      "w": 40,
+      "h": 22
+     },
+     "confidence": 0,
+     "fontPx": 14.666666666666666
+    },
+    {
+     "id": "b64",
+     "text": "□",
+     "rect": {
+      "x": 1698,
+      "y": 248,
+      "w": 18,
+      "h": 15
+     },
+     "confidence": 0.7755492329597473,
+     "fontPx": 10
+    },
+    {
+     "id": "b65",
+     "text": "",
+     "rect": {
+      "x": 1722,
+      "y": 250,
+      "w": 7,
+      "h": 10
+     },
+     "confidence": 0,
+     "fontPx": 6.666666666666667
+    },
+    {
+     "id": "b66",
+     "text": "8",
+     "rect": {
+      "x": 20,
+      "y": 270,
+      "w": 32,
+      "h": 40
+     },
+     "confidence": 0.9969983100891113,
+     "fontPx": 26.666666666666668
+    },
+    {
+     "id": "b67",
+     "text": "星港戰紀",
+     "rect": {
+      "x": 1664,
+      "y": 267,
+      "w": 138,
+      "h": 49
+     },
+     "confidence": 0.9974065572023392,
+     "fontPx": 32.666666666666664
+    },
+    {
+     "id": "b68",
+     "text": "收件匣",
+     "rect": {
+      "x": 124,
+      "y": 279,
+      "w": 59,
+      "h": 28
+     },
+     "confidence": 0.9729249278704325,
+     "fontPx": 18.666666666666668
+    },
+    {
+     "id": "b69",
+     "text": "业",
+     "rect": {
+      "x": 96,
+      "y": 282,
+      "w": 28,
+      "h": 26
+     },
+     "confidence": 0.7806636095046997,
+     "fontPx": 17.333333333333332
+    },
+    {
+     "id": "b70",
+     "text": "☆",
+     "rect": {
+      "x": 94,
+      "y": 320,
+      "w": 28,
+      "h": 27
+     },
+     "confidence": 0.9595562815666199,
+     "fontPx": 18
+    },
+    {
+     "id": "b71",
+     "text": "已加星號",
+     "rect": {
+      "x": 127,
+      "y": 319,
+      "w": 70,
+      "h": 25
+     },
+     "confidence": 0.9992147386074066,
+     "fontPx": 16.666666666666668
+    },
+    {
+     "id": "b72",
+     "text": "8",
+     "rect": {
+      "x": 20,
+      "y": 327,
+      "w": 33,
+      "h": 39
+     },
+     "confidence": 0.24135521054267883,
+     "fontPx": 26
+    },
+    {
+     "id": "b73",
+     "text": "已傳送",
+     "rect": {
+      "x": 124,
+      "y": 352,
+      "w": 79,
+      "h": 40
+     },
+     "confidence": 0.8616169691085815,
+     "fontPx": 26.666666666666668
+    },
+    {
+     "id": "b74",
+     "text": ">",
+     "rect": {
+      "x": 100,
+      "y": 362,
+      "w": 16,
+      "h": 19
+     },
+     "confidence": 0.6742904782295227,
+     "fontPx": 12.666666666666666
+    },
+    {
+     "id": "b75",
+     "text": "星港戰紀",
+     "rect": {
+      "x": 1652,
+      "y": 363,
+      "w": 65,
+      "h": 25
+     },
+     "confidence": 0.9588813036680222,
+     "fontPx": 16.666666666666668
+    },
+    {
+     "id": "b76",
+     "text": "NT$ 590",
+     "rect": {
+      "x": 1651,
+      "y": 387,
+      "w": 60,
+      "h": 21
+     },
+     "confidence": 0.9888199312346322,
+     "fontPx": 14
+    },
+    {
+     "id": "b77",
+     "text": "t",
+     "rect": {
+      "x": 14,
+      "y": 383,
+      "w": 45,
+      "h": 167
+     },
+     "confidence": 0.09655531495809555,
+     "fontPx": 111.33333333333333
+    },
+    {
+     "id": "b78",
+     "text": "草稿",
+     "rect": {
+      "x": 126,
+      "y": 394,
+      "w": 42,
+      "h": 27
+     },
+     "confidence": 0.9998915791511536,
+     "fontPx": 18
+    },
+    {
+     "id": "b79",
+     "text": "2",
+     "rect": {
+      "x": 269,
+      "y": 399,
+      "w": 13,
+      "h": 15
+     },
+     "confidence": 0.9984947443008423,
+     "fontPx": 10
+    },
+    {
+     "id": "b80",
+     "text": "垃圾桶",
+     "rect": {
+      "x": 125,
+      "y": 431,
+      "w": 58,
+      "h": 29
+     },
+     "confidence": 0.9997540314992269,
+     "fontPx": 19.333333333333332
+    },
+    {
+     "id": "b81",
+     "text": "X",
+     "rect": {
+      "x": 98,
+      "y": 437,
+      "w": 22,
+      "h": 22
+     },
+     "confidence": 0.5262494683265686,
+     "fontPx": 14.666666666666666
+    },
+    {
+     "id": "b82",
+     "text": "0",
+     "rect": {
+      "x": 1691,
+      "y": 440,
+      "w": 46,
+      "h": 18
+     },
+     "confidence": 0.5197734236717224,
+     "fontPx": 12
+    },
+    {
+     "id": "b83",
+     "text": "收件匣是空的",
+     "rect": {
+      "x": 888,
+      "y": 465,
+      "w": 149,
+      "h": 31
+     },
+     "confidence": 0.9985904892285665,
+     "fontPx": 20.666666666666668
+    },
+    {
+     "id": "b84",
+     "text": "重要郵件",
+     "rect": {
+      "x": 127,
+      "y": 471,
+      "w": 69,
+      "h": 25
+     },
+     "confidence": 0.9985073953866959,
+     "fontPx": 16.666666666666668
+    },
+    {
+     "id": "b85",
+     "text": "Q",
+     "rect": {
+      "x": 95,
+      "y": 473,
+      "w": 26,
+      "h": 25
+     },
+     "confidence": 0.21219855546951294,
+     "fontPx": 16.666666666666668
+    },
+    {
+     "id": "b86",
+     "text": "NEONDRIFT",
+     "rect": {
+      "x": 1665,
+      "y": 470,
+      "w": 202,
+      "h": 34
+     },
+     "confidence": 0.9934344953960843,
+     "fontPx": 22.666666666666668
+    },
+    {
+     "id": "b87",
+     "text": "E",
+     "rect": {
+      "x": 1880,
+      "y": 489,
+      "w": 15,
+      "h": 18
+     },
+     "confidence": 0.0575181320309639,
+     "fontPx": 12
+    },
+    {
+     "id": "b88",
+     "text": "新郵件會出現在這裡。",
+     "rect": {
+      "x": 884,
+      "y": 502,
+      "w": 154,
+      "h": 24
+     },
+     "confidence": 0.9912627339363098,
+     "fontPx": 16
+    },
+    {
+     "id": "b89",
+     "text": "NEON DRIFT",
+     "rect": {
+      "x": 1651,
+      "y": 559,
+      "w": 96,
+      "h": 24
+     },
+     "confidence": 0.984562212228775,
+     "fontPx": 16
+    },
+    {
+     "id": "b90",
+     "text": "新郵件",
+     "rect": {
+      "x": 1190,
+      "y": 565,
+      "w": 53,
+      "h": 25
+     },
+     "confidence": 0.9994097749392191,
+     "fontPx": 16.666666666666668
+    },
+    {
+     "id": "b91",
+     "text": "<×",
+     "rect": {
+      "x": 1536,
+      "y": 565,
+      "w": 59,
+      "h": 29
+     },
+     "confidence": 0.39001166075468063,
+     "fontPx": 19.333333333333332
+    },
+    {
+     "id": "b92",
+     "text": "NT$ 420",
+     "rect": {
+      "x": 1651,
+      "y": 583,
+      "w": 60,
+      "h": 21
+     },
+     "confidence": 0.9887606160981315,
+     "fontPx": 14
+    },
+    {
+     "id": "b93",
+     "text": "轉寄設定： 新郵件會自動轉寄到chen.mingh@example.com",
+     "rect": {
+      "x": 557,
+      "y": 595,
+      "w": 414,
+      "h": 23
+     },
+     "confidence": 0.9674675941467286,
+     "fontPx": 15.333333333333334
+    },
+    {
+     "id": "b94",
+     "text": "收件人",
+     "rect": {
+      "x": 1191,
+      "y": 614,
+      "w": 53,
+      "h": 26
+     },
+     "confidence": 0.9999235073725382,
+     "fontPx": 17.333333333333332
+    },
+    {
+     "id": "b95",
+     "text": "lin.yating8@example.com",
+     "rect": {
+      "x": 1256,
+      "y": 614,
+      "w": 180,
+      "h": 26
+     },
+     "confidence": 0.9468235166176505,
+     "fontPx": 17.333333333333332
+    },
+    {
+     "id": "b96",
+     "text": "□C□",
+     "rect": {
+      "x": 1663,
+      "y": 634,
+      "w": 71,
+      "h": 24
+     },
+     "confidence": 0.39243079721927643,
+     "fontPx": 16
+    },
+    {
+     "id": "b97",
+     "text": "主旨",
+     "rect": {
+      "x": 1256,
+      "y": 658,
+      "w": 40,
+      "h": 28
+     },
+     "confidence": 0.9989806711673737,
+     "fontPx": 18.666666666666668
+    },
+    {
+     "id": "b98",
+     "text": "主旨",
+     "rect": {
+      "x": 1190,
+      "y": 660,
+      "w": 40,
+      "h": 27
+     },
+     "confidence": 0.9987548589706421,
+     "fontPx": 18
+    },
+    {
+     "id": "b99",
+     "text": "霧之森",
+     "rect": {
+      "x": 1666,
+      "y": 663,
+      "w": 107,
+      "h": 43
+     },
+     "confidence": 0.9996451735496521,
+     "fontPx": 28.666666666666668
+    },
+    {
+     "id": "b100",
+     "text": "国",
+     "rect": {
+      "x": 1769,
+      "y": 682,
+      "w": 8,
+      "h": 8
+     },
+     "confidence": 0.05302567407488823,
+     "fontPx": 5.333333333333333
+    },
+    {
+     "id": "b101",
+     "text": "X",
+     "rect": {
+      "x": 755,
+      "y": 698,
+      "w": 25,
+      "h": 32
+     },
+     "confidence": 0.11550313234329224,
+     "fontPx": 21.333333333333332
+    },
+    {
+     "id": "b102",
+     "text": "撰寫内容",
+     "rect": {
+      "x": 1202,
+      "y": 712,
+      "w": 82,
+      "h": 27
+     },
+     "confidence": 0.962381437420845,
+     "fontPx": 18
+    },
+    {
+     "id": "b103",
+     "text": "霧之森",
+     "rect": {
+      "x": 1651,
+      "y": 754,
+      "w": 53,
+      "h": 26
+     },
+     "confidence": 0.9845015406608582,
+     "fontPx": 17.333333333333332
+    },
+    {
+     "id": "b104",
+     "text": "免費",
+     "rect": {
+      "x": 1651,
+      "y": 778,
+      "w": 35,
+      "h": 24
+     },
+     "confidence": 0.9953116476535797,
+     "fontPx": 16
+    },
+    {
+     "id": "b105",
+     "text": "傳送",
+     "rect": {
+      "x": 1217,
+      "y": 950,
+      "w": 41,
+      "h": 28
+     },
+     "confidence": 0.9048902988433838,
+     "fontPx": 18.666666666666668
+    },
+    {
+     "id": "b106",
+     "text": "と口☆",
+     "rect": {
+      "x": 1293,
+      "y": 947,
+      "w": 108,
+      "h": 38
+     },
+     "confidence": 0.5777480999628702,
+     "fontPx": 25.333333333333332
+    },
+    {
+     "id": "b107",
+     "text": "停止分享",
+     "rect": {
+      "x": 1063,
+      "y": 1018,
+      "w": 66,
+      "h": 25
+     },
+     "confidence": 0.9915832579135895,
+     "fontPx": 16.666666666666668
+    },
+    {
+     "id": "b108",
+     "text": "隱藏",
+     "rect": {
+      "x": 1183,
+      "y": 1022,
+      "w": 34,
+      "h": 19
+     },
+     "confidence": 0.9382902383804321,
+     "fontPx": 12.666666666666666
+    },
+    {
+     "id": "b109",
+     "text": "share.example 正在分享你的畫面。",
+     "rect": {
+      "x": 689,
+      "y": 1022,
+      "w": 223,
+      "h": 20
+     },
+     "confidence": 0.9890972842340884,
+     "fontPx": 13.333333333333334
+    },
+    {
+     "id": "b110",
+     "text": "回",
+     "rect": {
+      "x": 656,
+      "y": 1024,
+      "w": 23,
+      "h": 21
+     },
+     "confidence": 0.323335200548172,
+     "fontPx": 14
+    }
+   ],
+   "unreadable": [
+    "b1",
+    "b6",
+    "b12",
+    "b16",
+    "b17",
+    "b19",
+    "b21",
+    "b22",
+    "b23",
+    "b38",
+    "b40",
+    "b41",
+    "b42",
+    "b43",
+    "b48",
+    "b49",
+    "b51",
+    "b52",
+    "b53",
+    "b54",
+    "b55",
+    "b58",
+    "b61",
+    "b63",
+    "b65",
+    "b72",
+    "b77",
+    "b81",
+    "b82",
+    "b85",
+    "b87",
+    "b91",
+    "b96",
+    "b100",
+    "b101",
+    "b106",
+    "b110"
+   ],
+   "must": {
+    "mask": [
+     "b95"
+    ],
+    "keep": [
+     "b76"
+    ],
+    "unreadableInRegion": [],
+    "unreadableOutside": [],
+    "outClass": {
+     "b76": "product"
+    }
+   },
+   "expect": {
+    "profile": "v1.6",
+    "regions": [
+     {
+      "id": "field#0",
+      "kind": "field",
+      "rect": {
+       "x": 1178,
+       "y": 606.2,
+       "w": 690,
+       "h": 98.79999999999995
+      },
+      "seedBoxIds": [
+       "b94"
+      ],
+      "field": {
+       "type": "name",
+       "masked": true
+      }
+     }
+    ],
+    "candidates": [
+     {
+      "boxId": "b1",
+      "category": "email",
+      "reason": "FREE_TEXT_PII",
+      "confidence": 0.97
+     },
+     {
+      "boxId": "b93",
+      "category": "email",
+      "reason": "FREE_TEXT_PII",
+      "confidence": 0.97
+     },
+     {
+      "boxId": "b95",
+      "category": "email",
+      "reason": "EMAIL_PATTERN",
+      "confidence": 0.97
+     }
+    ],
+    "notifCards": [],
+    "released": [
+     {
+      "boxId": "b76",
+      "reason": "UNKNOWN_AMOUNT_DEFAULT_MASK",
+      "why": "out_of_scope",
+      "outClass": "product"
+     }
+    ],
+    "fieldValues": [
+     {
+      "boxId": "b95",
+      "regionId": "field#0"
+     }
+    ],
+    "nameBoxIds": [],
+    "outRegions": [
+     {
+      "kind": "product_card",
+      "rect": {
+       "x": 687,
+       "y": -104,
+       "w": 167,
+       "h": 253
+      }
+     },
+     {
+      "kind": "product_card",
+      "rect": {
+       "x": 439,
+       "y": 14,
+       "w": 122,
+       "h": 187
+      }
+     },
+     {
+      "kind": "product_card",
+      "rect": {
+       "x": 28,
+       "y": 98,
+       "w": 173,
+       "h": 264
+      }
+     },
+     {
+      "kind": "product_card",
+      "rect": {
+       "x": 1616,
+       "y": 202,
+       "w": 275,
+       "h": 612
+      }
+     }
+    ]
+   }
+  },
+  {
+   "name": "v16_field_narrowing_keeps_24h_over_masked_cells",
+   "why": "方案 A 的 fail-closed 條件：收掉的範圍（值右緣 + 4h 到原本的 24h）裡有規則遮的框（gate 21：z7_access_events 的表格列，「卡片｜王家｜7F-5」）→ 區域照舊 24h，那附近讀不出字的框仍在區域內。",
+   "ctx": {
+    "frameWidth": 1280,
+    "frameHeight": 800
+   },
+   "boxes": [
+    {
+     "id": "l_mail",
+     "text": "Email",
+     "confidence": 0.97,
+     "fontPx": 16,
+     "rect": {
+      "x": 100,
+      "y": 200,
+      "w": 45,
+      "h": 20
+     }
+    },
+    {
+     "id": "v_mail",
+     "text": "lin@ex.com",
+     "confidence": 0.97,
+     "fontPx": 16,
+     "rect": {
+      "x": 200,
+      "y": 200,
+      "w": 100,
+      "h": 20
+     }
+    },
+    {
+     "id": "m_phone",
+     "text": "0912-345-678",
+     "confidence": 0.97,
+     "fontPx": 16,
+     "rect": {
+      "x": 400,
+      "y": 200,
+      "w": 108,
+      "h": 20
+     }
+    },
+    {
+     "id": "u_near",
+     "text": "",
+     "confidence": 0,
+     "fontPx": 16,
+     "rect": {
+      "x": 560,
+      "y": 200,
+      "w": 30,
+      "h": 20
+     }
+    }
+   ],
+   "unreadable": [
+    "u_near"
+   ],
+   "must": {
+    "mask": [
+     "v_mail",
+     "m_phone"
+    ],
+    "keep": [],
+    "unreadableInRegion": [
+     "u_near"
+    ],
+    "unreadableOutside": []
+   },
+   "expect": {
+    "profile": "v1.6",
+    "regions": [
+     {
+      "id": "field#0",
+      "kind": "field",
+      "rect": {
+       "x": 90,
+       "y": 194,
+       "w": 535,
+       "h": 76
+      },
+      "seedBoxIds": [
+       "l_mail"
+      ],
+      "field": {
+       "type": "email",
+       "masked": true
+      }
+     }
+    ],
+    "candidates": [
+     {
+      "boxId": "m_phone",
+      "category": "phone",
+      "reason": "PHONE_MOBILE",
+      "confidence": 0.97
+     },
+     {
+      "boxId": "v_mail",
+      "category": "email",
+      "reason": "EMAIL_PATTERN",
+      "confidence": 0.97
+     }
+    ],
+    "notifCards": [],
+    "released": [],
+    "fieldValues": [
+     {
+      "boxId": "v_mail",
+      "regionId": "field#0"
+     }
+    ],
+    "nameBoxIds": [],
+    "outRegions": []
+   }
+  },
+  {
+   "name": "v16_field_narrowing_keeps_24h_over_table_cells",
+   "why": "方案 A 的 fail-closed 條件 (2)：收掉的範圍裡有讀得出來、字高和標籤相近的字（gate 22：z7_access_events 的表格列「Card｜040F9AA1…｜DB-3」，DB-3 規則沒遮）→ 區域照舊 24h，旁邊讀不出字的框仍在區域內。",
+   "ctx": {
+    "frameWidth": 1280,
+    "frameHeight": 800
+   },
+   "boxes": [
+    {
+     "id": "l_card",
+     "text": "Card",
+     "confidence": 0.97,
+     "fontPx": 16,
+     "rect": {
+      "x": 100,
+      "y": 200,
+      "w": 36,
+      "h": 20
+     }
+    },
+    {
+     "id": "v_card",
+     "text": "040F9AA1",
+     "confidence": 0.97,
+     "fontPx": 16,
+     "rect": {
+      "x": 160,
+      "y": 200,
+      "w": 80,
+      "h": 20
+     }
+    },
+    {
+     "id": "cell",
+     "text": "DB-3",
+     "confidence": 0.97,
+     "fontPx": 16,
+     "rect": {
+      "x": 400,
+      "y": 200,
+      "w": 36,
+      "h": 20
+     }
+    },
+    {
+     "id": "u_cell",
+     "text": "",
+     "confidence": 0,
+     "fontPx": 16,
+     "rect": {
+      "x": 480,
+      "y": 200,
+      "w": 30,
+      "h": 20
+     }
+    }
+   ],
+   "unreadable": [
+    "u_cell"
+   ],
+   "must": {
+    "mask": [],
+    "keep": [],
+    "unreadableInRegion": [
+     "u_cell"
+    ],
+    "unreadableOutside": []
+   },
+   "expect": {
+    "profile": "v1.6",
+    "regions": [
+     {
+      "id": "field#0",
+      "kind": "field",
+      "rect": {
+       "x": 90,
+       "y": 194,
+       "w": 526,
+       "h": 76
+      },
+      "seedBoxIds": [
+       "l_card"
+      ],
+      "field": {
+       "type": "other",
+       "masked": true
+      }
+     }
+    ],
+    "candidates": [
+     {
+      "boxId": "v_card",
+      "category": "account",
+      "reason": "LABEL_ADJ_ACCOUNT",
+      "confidence": 0.85
+     }
+    ],
+    "notifCards": [],
+    "released": [],
+    "fieldValues": [
+     {
+      "boxId": "v_card",
+      "regionId": "field#0"
+     }
+    ],
     "nameBoxIds": [],
     "outRegions": []
    }
