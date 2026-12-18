@@ -29,6 +29,9 @@ WebSocket 的角色仍是 `sender`（受測者，送出遮蔽後的畫面）和 
 
 都在信令 Worker 上。CORS 和 Origin 檢查照現有的 `ALLOWED_ORIGINS`。
 
+- **同源 GET 的例外（QA 12-18 發現、PM 12-18 指示）**：瀏覽器發同源的 GET 不帶 `Origin`（POST 和 WebSocket 會帶）。所以只有 `GET /session/:id` 在**沒有** `Origin` 時看 `Sec-Fetch-Site`：`same-origin` 才放行；`cross-site`、`same-site`、`none` 和沒有這個標頭的（非瀏覽器、不支援 Fetch Metadata 的舊瀏覽器）照樣回 `403 forbidden_origin`。有 `Origin` 就只照 `ALLOWED_ORIGINS` 比對。POST 一律要有允許的 `Origin`。
+  - 跨站讀取：放行的回應不帶 `Allow-Origin`，跨站的頁面讀不到。CSRF：GET 不建立狀態（C12）。`Sec-Fetch-Site` 是頁面腳本改不了的標頭；非瀏覽器本來就能偽造 `Origin`，可做的事不變。回應帶 `Vary: Origin, Sec-Fetch-Site`。
+
 | 端點 | 呼叫者 | 內容 | 回應 |
 |---|---|---|---|
 | `POST /session` | 主持人頁（H1 選完產品類型後；v1 沒有選單，固定送 `general`） | `{ domain }`，只接受 `@anon/privacy-core/session` 的 `isSupportedDomain` | `201 { sessionId, hostKey, expiresAt }`；body 格式錯或 domain 不支援回 `400`；超過限速回 `429` |

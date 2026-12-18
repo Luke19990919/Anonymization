@@ -130,6 +130,62 @@ describe('POST /session/:id/checked、GET /session/:id', () => {
   });
 });
 
+describe('GET /session/:id 的同源例外（QA 12-18：同源的 GET 瀏覽器不帶 Origin，受測者從邀請連結進來一律 403）', () => {
+  /** 不經過 call()：call() 一定帶 Origin。 */
+  const raw = (env: Env, path: string, method: string, headers: Record<string, string>, body?: string) =>
+    worker.fetch(new Request(`https://sig.example${path}`, { method, headers: { 'CF-Connecting-IP': nextIp(), ...headers }, ...(body ? { body } : {}) }), env);
+
+  it('沒有 Origin、Sec-Fetch-Site: same-origin 的 GET → 200，欄位照契約；不回 Allow-Origin；Vary 含 Sec-Fetch-Site', async () => {
+    const { env } = makeEnv();
+    const s = await createSession(env);
+    const g = await raw(env, `/session/${s.sessionId}`, 'GET', { 'Sec-Fetch-Site': 'same-origin' });
+    expect(g.status).toBe(200);
+    expect(await g.json()).toEqual({ state: 'created', domain: 'general', expiresAt: s.expiresAt });
+    expect(g.headers.get('Access-Control-Allow-Origin')).toBeNull();
+    expect(g.headers.get('Vary')).toContain('Sec-Fetch-Site');
+    expect(g.headers.get('Cache-Control')).toBe('no-store');
+  });
+
+  it('沒有 Origin 時：cross-site、same-site、none、沒有 Sec-Fetch-Site（非瀏覽器、舊瀏覽器）→ 403 forbidden_origin', async () => {
+    const { env } = makeEnv();
+    const s = await createSession(env);
+    for (const site of ['cross-site', 'same-site', 'none', 'SAME-ORIGIN', '']) {
+      const res = await raw(env, `/session/${s.sessionId}`, 'GET', site ? { 'Sec-Fetch-Site': site } : {});
+      expect(res.status, site || '(none)').toBe(403);
+      expect(await res.json(), site || '(none)').toEqual({ error: 'forbidden_origin' });
+    }
+  });
+
+  it('有 Origin 就只看 Origin：不允許的 Origin 加 same-origin 一樣 403', async () => {
+    const { env } = makeEnv();
+    const s = await createSession(env);
+    const res = await raw(env, `/session/${s.sessionId}`, 'GET', { Origin: 'https://evil.example', 'Sec-Fetch-Site': 'same-origin' });
+    expect(res.status).toBe(403);
+    expect(res.headers.get('Access-Control-Allow-Origin')).toBeNull();
+  });
+
+  it('例外只給 GET /session/:id：沒有 Origin 的 POST /session、POST /checked、GET /session 照擋（403）', async () => {
+    const { env, get } = makeEnv();
+    const s = await createSession(env);
+    const so = { 'Sec-Fetch-Site': 'same-origin', 'Content-Type': 'application/json' };
+    expect((await raw(env, '/session', 'POST', so, '{"domain":"general"}')).status).toBe(403);
+    expect((await raw(env, `/session/${s.sessionId}/checked`, 'POST', so, JSON.stringify({ hostKey: s.hostKey, fingerprint: 'd'.repeat(64) }))).status).toBe(403);
+    expect((await raw(env, '/session', 'GET', so)).status).toBe(403);
+    // checked 沒有被寫進去
+    const g = await call(env, `/session/${s.sessionId}`);
+    expect(await g.json()).toEqual({ state: 'created', domain: 'general', expiresAt: s.expiresAt });
+    const other = 'e'.repeat(32);
+    expect((await raw(env, `/session/${other}`, 'GET', { 'Sec-Fetch-Site': 'same-origin' })).status).toBe(404);
+    expect(get(other).state.storage.data.size).toBe(0);
+  });
+
+  it('ALLOWED_ORIGINS 沒設定（本機開發）時沒有 Origin 的 GET 照舊放行', async () => {
+    const { env } = makeEnv({ ALLOWED_ORIGINS: '' });
+    const s = await createSession(env);
+    expect((await raw(env, `/session/${s.sessionId}`, 'GET', {})).status).toBe(200);
+  });
+});
+
 describe('POST /turn-credentials 經過 DO', () => {
   it('viewer 用 hostKey 拿到（沒設定 TURN 時只有 STUN）；錯的 hostKey 和沒帶 → 相同的 403 body；不存在 → 404', async () => {
     const { env } = makeEnv();

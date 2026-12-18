@@ -42,11 +42,25 @@ async function createSession(req: Request, env: Env, cors: Record<string, string
   return json({ error: 'unavailable' }, 503, cors);
 }
 
+/**
+ * /session 路由的 Origin 檢查（§2.2）。有 Origin 就照 ALLOWED_ORIGINS 比對。
+ * 瀏覽器發**同源的 GET** 不帶 Origin（POST 和 WebSocket 會帶），所以只有 GET /session/:id 在沒有 Origin 時看 Fetch Metadata：
+ * `Sec-Fetch-Site: same-origin` 才放行；cross-site、same-site、none，以及沒有這個標頭的（非瀏覽器、不支援 Fetch Metadata 的舊瀏覽器）照擋。
+ * - Sec-Fetch-Site 是頁面腳本改不了的標頭（forbidden header）。非瀏覽器的請求本來就能偽造 Origin，這裡不改變它們能做的事。
+ * - 跨站讀取：放行的回應不帶 Allow-Origin，跨站的頁面讀不到。CSRF：GET 不建立狀態（C12），POST 照舊一定要 Origin。
+ */
+function sessionOriginOk(req: Request, env: Env, infoGet: boolean): boolean {
+  const origin = req.headers.get('Origin');
+  if (origin === null && infoGet && req.headers.get('Sec-Fetch-Site') === 'same-origin') return true;
+  return isOriginAllowed(origin, env.ALLOWED_ORIGINS);
+}
+
 /** /session、/session/:id、/session/:id/checked（§2.2）。CORS 和 Origin 檢查照 ALLOWED_ORIGINS；POST 的 preflight 都在這裡回。 */
 async function sessionRoute(req: Request, env: Env, id: string | undefined, checked: boolean): Promise<Response> {
-  const cors = { ...corsHeaders(req, env), 'Access-Control-Allow-Methods': 'GET, POST, OPTIONS' };
+  // 回應依 Origin 和 Sec-Fetch-Site 而不同（同源 GET 的例外）
+  const cors = { ...corsHeaders(req, env), 'Access-Control-Allow-Methods': 'GET, POST, OPTIONS', Vary: 'Origin, Sec-Fetch-Site' };
   if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors });
-  if (!isOriginAllowed(req.headers.get('Origin'), env.ALLOWED_ORIGINS)) return json({ error: 'forbidden_origin' }, 403, cors);
+  if (!sessionOriginOk(req, env, req.method === 'GET' && id !== undefined && !checked)) return json({ error: 'forbidden_origin' }, 403, cors);
   if (id === undefined) {
     if (req.method !== 'POST') return json({ error: 'method_not_allowed' }, 405, { ...cors, Allow: 'POST, OPTIONS' });
     return createSession(req, env, cors);
