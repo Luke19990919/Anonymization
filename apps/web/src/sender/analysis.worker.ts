@@ -299,6 +299,11 @@ const boxWhy = new Map<string, string>();
 let probeInfo: ProbeMaskInfo[] | undefined;
 /** 量測建置：這一幀的 v1 範圍計數（scope-v1.ts scopeProbe；只有計數）。 */
 let probeScope: ScopeProbe | undefined;
+/**
+ * 量測建置：這一幀沒跑 rec 的框（切不開或預算內沒送，即 notRecognized），每框一列 [x, y, w, h, fontPx]（分析座標）。
+ * 只有幾何，NOTEXT／LIGHT 也送；QA 量 nosplit 的鄰框範圍用（12-18）。正式建置裡不存在（check:dist 有這個欄位名的標記）。
+ */
+let probeSkipped: number[][] | undefined;
 /** 量測建置：這一幀各階段的耗時（ms）（QA 12-18：逾時重現要逐幀分得出 classify／scope／planMasks／卡片） */
 let probeStages: { classify: number; scope: number; plan: number; cards: number } | undefined;
 /** 量測建置：這一幀花在探針（maskOrigins、spanOutcome、maskProbe）上的時間，算在 analysisMs 裡；QA 用 analysisMs − probeMs 對照正式建置（PM 12-16） */
@@ -395,6 +400,7 @@ async function analyze(
     let semanticCands: Candidate[] = [];
     let scope: ScopeResult | null = null;
     if (import.meta.env.VITE_PERF_PROBE === '1') probeScope = undefined;
+    if (import.meta.env.VITE_PERF_PROBE === '1') probeSkipped = undefined;
     const ct0 = import.meta.env.VITE_PERF_PROBE === '1' ? { ...classifyTiming } : null;
     if (SEMANTIC_MODEL_BUILD) {
       // 模型的 rule／rid 特徵要 explain() 的完整判定；規則候選由同一份判定導出（和 classify() 相同，見 candidates.ts）
@@ -505,6 +511,7 @@ async function analyze(
       // v1：卡片遮罩的來源標 'notif'；scope 計數（只有計數）
       if (cards.length) origins = withCardOrigins(origins, masks);
       if (scope) probeScope = scopeProbe(scope, lineScope.released, unreadableSplit, scan.keptUnreadable, scope.regions, boxes);
+      probeSkipped = boxes.filter((b) => notRecognized.has(b.id)).map((b) => [b.rect.x, b.rect.y, b.rect.w, b.rect.h, b.fontPx ?? b.rect.h]);
       probeMs = performance.now() - tp;
     }
   } catch (e) {
@@ -602,6 +609,7 @@ async function onFrame(m: Extract<ToWorker, { type: 'frame' }>): Promise<void> {
         ...(import.meta.env.VITE_PERF_PROBE === '1' && probeRec ? { probeRec } : {}),
         ...(import.meta.env.VITE_PERF_PROBE === '1' && probeMs !== undefined ? { probeMs: Math.round(probeMs * 10) / 10 } : {}),
         ...(import.meta.env.VITE_PERF_PROBE === '1' && probeScope ? { probeScope } : {}),
+        ...(import.meta.env.VITE_PERF_PROBE === '1' && probeSkipped ? { probeSkipped } : {}),
         ...(import.meta.env.VITE_PERF_PROBE === '1' && probeStages ? { probeStages } : {}),
         // 第 6 欄：理由代碼；第 7 欄：逐框特徵（不含文字）。前 5 欄不變，QA 既有的讀法照常可用
         ...(import.meta.env.VITE_PERF_PROBE === '1' && !LIGHT

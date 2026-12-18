@@ -101,6 +101,10 @@ type PerfSample = {
   heldMs?: number;
   /** rec 沒跑過的框數 */
   skipped?: number;
+  /** rec 沒跑過的框，每框 [x, y, w, h, fontPx]（分析座標，只有幾何；QA 12-18 量 nosplit 鄰框範圍）；沒有時省略 */
+  skippedRects?: number[][];
+  /** v1 範圍的計數（scope-v1.ts ScopeProbe：區域數、放行原因、OUT 類別、卡片數、loginPage；沒有文字和座標）；沒有 scope 時省略 */
+  scope?: import('./scope-v1').ScopeProbe;
   /** 沒跑完的幀：結果回來時距離上一次放行的時間（ms；從未放行為 −1）——核心 12-16，看有多少超過 T_hold 直接走 (b) */
   sinceReleaseMs?: number;
   /** 這段扣住的第一個沒跑完的幀：結果回來時距離上一次放行（ms） */
@@ -484,6 +488,8 @@ export class SanitizedPipeline {
           ...(firstIncompleteSinceRelease !== undefined ? { firstIncompleteSinceRelease } : {}),
           mode: result.mode, rows: +result.ocrRowFraction.toFixed(2), analysisMs: Math.round(result.analysisMs), budgetMasked: result.budgetMaskedBoxes, boxes: result.boxes,
           ...(result.probeMs !== undefined ? { probeMs: result.probeMs } : {}), ...(import.meta.env.VITE_PERF_PROBE === '1' && result.probeStages ? { stages: result.probeStages } : {}),
+          ...(import.meta.env.VITE_PERF_PROBE === '1' && result.probeScope ? { scope: result.probeScope } : {}),
+          ...(import.meta.env.VITE_PERF_PROBE === '1' && result.probeSkipped?.length ? { skippedRects: result.probeSkipped } : {}),
           ...(import.meta.env.VITE_PERF_PROBE === '1' ? { tl: probeTimeline(capturedAt, performance.timeOrigin, bmpAt, this.probeWait, result.probeClock, result.analysisMs, holdNow, undefined, document.hidden) } : {}),
         });
         this.stats.held += 1;
@@ -508,6 +514,8 @@ export class SanitizedPipeline {
         ...(perfProbe
           ? { cap: [vw, vh] as [number, number], ana: [aw, ah] as [number, number], scale: +this.plan.scale.toFixed(4), dpiScale: +dpiScale.toFixed(4), recBudgetMs: this.lastRecBudgetMs, ...(result.probeRec ? { rec: result.probeRec } : {}),
               ...(result.probeMs !== undefined ? { probeMs: result.probeMs } : {}), ...(import.meta.env.VITE_PERF_PROBE === '1' && result.probeStages ? { stages: result.probeStages } : {}),
+              ...(import.meta.env.VITE_PERF_PROBE === '1' && result.probeScope ? { scope: result.probeScope } : {}),
+              ...(import.meta.env.VITE_PERF_PROBE === '1' && result.probeSkipped?.length ? { skippedRects: result.probeSkipped } : {}),
               incomplete: result.incomplete, skipped: result.skippedBoxes, frameOutcome: (result.incomplete ? 'fallback' : 'normal') as 'fallback' | 'normal',
               releaseGapMs: this.lastReleaseAt === null ? -1 : Math.round(holdNow - this.lastReleaseAt),
               ...(firstIncompleteSinceRelease !== undefined ? { firstIncompleteSinceRelease } : {}),
