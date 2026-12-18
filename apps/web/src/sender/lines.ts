@@ -27,9 +27,8 @@ export const LINE_GAP_RATIO = 1.5;
 export const LINE_SKIP_REASONS: ReadonlySet<string> = new Set(['ADDRESS_PATTERN', 'BALANCE_LABEL_INLINE', 'RESIDENCE_UNIT', 'NAME_PATTERN', 'LABEL_ADJ_NAME']);
 export const LINE_SKIP_ENABLED = import.meta.env.VITE_LINE_SKIP === '1';
 
-/** 把框（含讀不出字的框）串成行片段（只回傳 ≥ 2 個框的片段），每個片段內依 x 排序。 */
-export function lineGroups(boxes: readonly TextBox[]): TextBox[][] {
-  const live = [...boxes].sort((a, b) => a.rect.x - b.rect.x);
+/** 原本的逐一掃描（O(n²)），只給 |y| 或 |h| ≥ 2^31（含 NaN、±∞）的輸入用；live 已依 x 排序。 */
+function lineGroupsScan(live: readonly TextBox[]): TextBox[][] {
   const used = new Set<TextBox>();
   const groups: TextBox[][] = [];
   for (const seed of live) {
@@ -47,6 +46,120 @@ export function lineGroups(boxes: readonly TextBox[]): TextBox[][] {
         used.add(b);
         last = b;
       }
+    }
+    if (g.length > 1) groups.push(g);
+  }
+  return groups;
+}
+
+/** 索引版只處理座標的絕對值 < 2^31 的輸入：±1 的視窗邊界在這個範圍內蓋得住浮點捨入（前端審查 12-18：2^50 以上會有差異）。 */
+const LINE_INDEX_LIMIT = 2 ** 31;
+/** 高度 > 這個倍數 × 中位數高度的框另外逐一檢查，不撐大其他行的 y 視窗（前端審查 12-18：整頁高的框讓長行頁面變慢）。 */
+const LINE_TALL_RATIO = 4;
+
+/**
+ * 把框（含讀不出字的框）串成行片段（只回傳 ≥ 2 個框的片段），每個片段內依 x 排序。
+ * 核心 12-18（效能，分組逐一相同）：原本每個種子都從頭掃一次全部的框（O(n²)）。等價的寫法：
+ * - 原本的內圈是依 x 順序（live）的單向掃描，每一步只和當下的 last 比，第一個「未使用而且符合條件」的框就接上，
+ *   之後從那個位置的下一個繼續；被跳過的框不會再回頭看。
+ * - 種子 si 之前的位置在輪到 si 時一定都已經用過（每個種子不論成不成片段都會標成用過），所以掃描從 si + 1 開始。
+ * - 垂直重疊 overlap 永遠 ≤ min(last.h, b.h)。min(h) < 0 時 overlap ≤ min(h) < 0.5·min(h)，一定接不上；
+ *   所以接得上就表示兩個高度都 ≥ 0，overlap ≥ 0，也就是 b.y ∈ [last.y − b.h, last.y + last.h]。
+ * - 不是高框的 b：b.h ≤ maxH（不含高框），一定落在 y 視窗 [last.y − maxH − 1, last.y + |last.h| + maxH + 1] 裡。
+ *   這些框依 y 分桶（桶高 maxH），每個桶裡的位置遞增；視窗涵蓋的桶（floor 單調，所以視窗裡的框一定在這些桶）各自從掃描點二分搜尋，
+ *   沿位置往後找到第一個「未使用、符合原條件」的框就停（後面的位置只會更大）。高框另外依位置逐一檢查。
+ *   取所有桶和高框裡最小的位置，就是原本單向掃描會接上的框。條件（fits）和原本逐字相同。
+ * - 任何框的 |y| 或 |h| ≥ 2^31（含 NaN、±∞）就整個走原本的逐一掃描（lineGroupsScan）。OCR 的框都在範圍內，實際的幀都走索引。
+ */
+export function lineGroups(boxes: readonly TextBox[]): TextBox[][] {
+  const live = [...boxes].sort((a, b) => a.rect.x - b.rect.x);
+  if (!live.every((b) => Math.abs(b.rect.y) < LINE_INDEX_LIMIT && Math.abs(b.rect.h) < LINE_INDEX_LIMIT)) return lineGroupsScan(live);
+  const n = live.length;
+  const hs = live.map((b) => Math.abs(b.rect.h)).sort((a, b) => a - b);
+  const med = hs[n >> 1] ?? 0;
+  const tallCut = med > 0 ? LINE_TALL_RATIO * med : Infinity;
+  // 位置（live 的索引）：高框依位置遞增另外列出；其餘依 y 分桶，桶內位置遞增。同一個物件出現兩次時兩個位置都在，和原本逐位置掃描一致
+  const tall: number[] = [];
+  let maxH = 0;
+  let y0 = Infinity;
+  for (let i = 0; i < n; i++) {
+    const r = (live[i] as TextBox).rect;
+    const h = Math.abs(r.h);
+    if (h > tallCut) tall.push(i);
+    else {
+      if (h > maxH) maxH = h;
+      if (r.y < y0) y0 = r.y;
+    }
+  }
+  const B = maxH > 0 ? maxH : 1;
+  const bucketOf = (y: number): number => Math.floor((y - y0) / B);
+  const bucketMap = new Map<number, number[]>();
+  for (let i = 0; i < n; i++) {
+    const r = (live[i] as TextBox).rect;
+    if (Math.abs(r.h) > tallCut) continue;
+    const k = bucketOf(r.y);
+    const arr = bucketMap.get(k);
+    if (arr) arr.push(i);
+    else bucketMap.set(k, [i]);
+  }
+  const keys = [...bucketMap.keys()].sort((a, b) => a - b);
+  const buckets = keys.map((k) => bucketMap.get(k) as number[]);
+  const lowerBound = (arr: readonly number[], v: number): number => {
+    let lo = 0, hi = arr.length;
+    while (lo < hi) {
+      const m = (lo + hi) >> 1;
+      if ((arr[m] as number) < v) lo = m + 1;
+      else hi = m;
+    }
+    return lo;
+  };
+  const fits = (last: TextBox, b: TextBox): boolean => {
+    if (b.rect.x < last.rect.x) return false;
+    const h = Math.max(last.rect.h, b.rect.h);
+    const overlap = Math.min(last.rect.y + last.rect.h, b.rect.y + b.rect.h) - Math.max(last.rect.y, b.rect.y);
+    const gap = b.rect.x - (last.rect.x + last.rect.w);
+    return overlap >= 0.5 * Math.min(last.rect.h, b.rect.h) && gap <= LINE_GAP_RATIO * h;
+  };
+  const used = new Set<TextBox>();
+  const groups: TextBox[][] = [];
+  for (let si = 0; si < n; si++) {
+    const seed = live[si] as TextBox;
+    if (used.has(seed)) continue;
+    const g = [seed];
+    used.add(seed);
+    let last = seed;
+    let scan = si + 1; // 下一個要看的位置（含）
+    for (;;) {
+      let best = -1;
+      const top = last.rect.y - maxH - 1, bot = last.rect.y + Math.abs(last.rect.h) + maxH + 1;
+      const kBot = bucketOf(bot);
+      for (let j = lowerBound(keys, bucketOf(top)); j < keys.length && (keys[j] as number) <= kBot; j++) {
+        const arr = buckets[j] as number[];
+        for (let t = lowerBound(arr, scan); t < arr.length; t++) {
+          const p = arr[t] as number;
+          if (best >= 0 && p >= best) break;
+          const b = live[p] as TextBox;
+          if (!used.has(b) && fits(last, b)) {
+            best = p;
+            break;
+          }
+        }
+      }
+      for (let t = lowerBound(tall, scan); t < tall.length; t++) {
+        const p = tall[t] as number;
+        if (best >= 0 && p >= best) break;
+        const b = live[p] as TextBox;
+        if (!used.has(b) && fits(last, b)) {
+          best = p;
+          break;
+        }
+      }
+      if (best < 0) break;
+      const b = live[best] as TextBox;
+      g.push(b);
+      used.add(b);
+      last = b;
+      scan = best + 1;
     }
     if (g.length > 1) groups.push(g);
   }
