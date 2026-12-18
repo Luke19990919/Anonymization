@@ -35,7 +35,7 @@
        - 憑證只發給存在的工作階段：viewer 要帶正確的 hostKey；sender 只在 checked、joined 時發，sharing 時要帶 resumeSecret；created、used 一律 403。
        - 每個工作階段 sender 最多 10 張、viewer 最多 20 張，超過回 429。
        - 工作階段變成 used 或到期時，撤銷它發出的所有憑證。撤銷失敗先每 60 秒重試，最多 3 次；還失敗就改成每 30 分鐘重試一次，直到最後一張憑證的 TTL（發出時間 + 11400 秒）過了為止。
-     - 部署前（staging 現在跑的還是 B1 之前的 Worker），這個條件照舊。
+     - **狀態（2026-12-18）**：B1＋B2 已部署到有 Cloudflare Access 保護的 staging（main 7de23df，Worker Version c485269e，含 `turn_revoke_ok`）。（a）已完成：staging 的建置（dist 19 個檔）和 Worker bundle（sha256 3c77e897…）都和 QA 用 7de23df 重建的結果逐位元組相同；每個工作階段的上限（sender 10、viewer 20，超過回 429），以及 created、used 狀態回 403，已在本機 wrangler dev 實測，12/12 通過。（b）還沒驗證：等使用者測試時用 wrangler tail 看撤銷成功的那一行（`turn_revoke_ok`，credentials ≥ 1）。（b）確認以前，這個條件還不算成立，11400 秒的 TTL 仍然只能用在有 Access 保護的 staging。
      - 撤銷的事件各記一行 JSON，不含任何 ID 或憑證內容：
        - 撤銷成功（2026-12-18 加上，給上面的（b）驗證用）：`{"event":"turn_revoke_ok","credentials":<Cloudflare 回 2xx 的張數>}`。每次撤銷呼叫有成功的就記一行；回 404（已經過期或撤銷過）的另外記 `"gone":<張數>`，不算進 credentials；待撤銷清單的重試成功時加上 `"attempt":<第幾次，第一次撤銷 = 1>`。（b）看 credentials ≥ 1 的那一行；
        - 快速重試 3 次都失敗：`{"event":"turn_revoke_gave_up","retries":3,"credentials":<張數>}`（每份待撤銷清單只記一次）；
