@@ -111,6 +111,8 @@ export type FromWorker =
       probeClock?: import('./probe-timeline').ProbeClock;
       /** 只在量測建置存在：v1 範圍遮蔽的計數（區域數、放行原因、讀不出字的框留下／放行、卡片數；沒有文字） */
       probeScope?: import('./scope-v1').ScopeProbe;
+      /** 只在量測建置存在：沒跑 rec 的框（切不開或預算內沒送），每框 [x, y, w, h, fontPx]（分析座標）；只有幾何，NOTEXT／LIGHT 也送 */
+      probeSkipped?: number[][];
       /** 只在量測建置存在：讀不出字的框被幾何放行的哪一條擋下（RELEASED = 放行），每條的框數 */
     }
   | { type: 'rejected'; frameId: string; reason: RejectReason; fatal: boolean; detail?: RejectDetail; probeClock?: import('./probe-timeline').ProbeClock }

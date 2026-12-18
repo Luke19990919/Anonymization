@@ -88,10 +88,12 @@ export type ScopeProbe = {
   unreadableDropped: number;
   unreadableDigitKept: number;
   cards: number;
+  /** v1.7a：登入頁（使用者 12-18：只遮輸入欄位）。只有真假，沒有文字。 */
+  loginPage: boolean;
 };
 
 export function scopeProbe(
-  scope: Pick<ScopeResult, 'profile' | 'regions' | 'released' | 'notifCards' | 'outRegions'>,
+  scope: Pick<ScopeResult, 'profile' | 'regions' | 'released' | 'notifCards' | 'outRegions' | 'loginPage'>,
   lineReleased: readonly ScopeRelease[],
   unreadable: { kept: readonly Candidate[]; dropped: readonly Candidate[] },
   digitKept: ReadonlySet<string>,
@@ -103,9 +105,9 @@ export function scopeProbe(
   const why: ScopeProbe['released'] = { outside_region: 0, out_of_scope: 0, unmasked_field: 0, button_or_placeholder: 0, public_contact: 0 };
   for (const r of scope.released) why[r.why]++;
   // v1.4：正面 OUT 的種類（區域、放行理由），只計數
-  const outKinds: ScopeProbe['outRegions'] = { admin: 0, quote: 0, product_page: 0, people: 0, product_card: 0 };
+  const outKinds: ScopeProbe['outRegions'] = { admin: 0, quote: 0, product_page: 0, people: 0, product_card: 0, login: 0 };
   for (const r of scope.outRegions) outKinds[r.kind]++;
-  const outClass: ScopeProbe['outClass'] = { plate: 0, admin: 0, quote: 0, product: 0, people: 0 };
+  const outClass: ScopeProbe['outClass'] = { plate: 0, admin: 0, quote: 0, product: 0, people: 0, login: 0 };
   for (const r of scope.released) if (r.outClass) outClass[r.outClass]++;
   const byId = new Map(boxes.map((b) => [b.id, b]));
   // 數字片段例外「真的救回」的：區域外、只因為數字片段而留下的框
@@ -121,5 +123,6 @@ export function scopeProbe(
     unreadableDropped: unreadable.dropped.length,
     unreadableDigitKept: digitOnly,
     cards: scope.notifCards.length,
+    loginPage: scope.loginPage,
   };
 }

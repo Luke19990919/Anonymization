@@ -41,9 +41,10 @@
  *  13 圖片很多的商店（選用，USAB_PAGES=13；PM 2026-12-17，使用者直接回報：真實遊戲商店的封面和海報被遮，客戶測試沒有意義）：主視覺、5 張無字截圖、10 張封面，
  *     全是合成圖（漸層、照片狀雜訊、剪影），封面上是美術字假標題（描邊、旋轉、光暈、大裝飾字體、漸層字、直排、字距拉開、超出邊框）和小徽章（−50%、NEW、免費）。
  *     圖片區域記在 __qaUsabImages，harness 另外報圖片內、圖片外的誤遮面積和各來源／理由的面積（usability[].images）。圖片外是一般的商店介面文字。
- *     紅色假個資（都記成預期遮蔽）：一般介面文字 3 列（帳戶區的手機、email、收件人）；圖片裡 3 組（AI 科學家 12-17 建議：聊天截圖裡的電話、
- *     歪斜的收據掃描裡的收件人和電話、小字的假證件照片裡的姓名和身分證號；後者字很小，可能讀不出來），以及有顏色的介面卡片（不是圖片）裡的 email 和手機，
- *     用來驗收「圖片裡的個資照樣遮」和「圖片偵測不能把彩色卡片當成圖片」。
+ *     紅色假個資（都記成預期遮蔽）：一般介面文字 3 列（帳戶區的手機、email、收件人）；圖片裡的格式化個資（AI 科學家 12-17 建議：聊天截圖裡的電話、
+ *     歪斜的收據掃描裡的電話、小字的假證件照片裡的身分證號；後者字很小，可能讀不出來），以及有顏色的介面卡片（不是圖片）裡的 email 和手機，
+ *     用來驗收「圖片裡讀得出來的格式化個資照樣遮（只遮那個字串框，不遮整張圖）」和「圖片偵測不能把彩色卡片當成圖片」。
+ *     PM 12-18 裁定 (a)（使用者 12-18「圖片一律不遮」，待使用者確認）：圖片裡的姓名（收據的收件人、證件的姓名）改成 OUT，墨色負例，不再是紅色。
  *     試跑（12-17 16:36）發現一般美術字 OCR 多半讀得出來，所以封面改得更難：金屬條紋＋立體疊影、透視歪斜、被物件擋住、低對比、日文假名和裝飾符號；
  *     兩張截圖改成遊戲畫面（小字 HUD、數字、任務文字）。另外有些標題長得像人名、編號或金額（江湖令、陳家老宅、Mara Quinn、$1,000,000 HEIST、ZX-2049），量「讀得出來但被內容規則遮」。
  *  14 縮圖很多的商店首頁（選用，USAB_PAGES=14；PM 12-17 假設：縮圖和標題文字一多，rec 預算跑不完 → 整幀 fail-closed 或扣住）：上方一條會捲動的橫幅（整條記成圖片區），
@@ -78,10 +79,14 @@
  *     密碼、圖形驗證碼的輸入框），宣傳橫幅、功能圖示、廣告圖片、logo 都不遮，純文字的格式化個資照遮。虛構銀行；紅色是身分證字號欄位的值（明碼）、驗證碼輸入框的值、
  *     頁尾輸入說明裡的身分證字號、個人手機和 email（安全網）。使用者代號和密碼是圓點（中性，記在 zones 的 inputDots，期望被遮）；4 個輸入框整格記在 zones 的 inputBox。
  *     負例：logo、導覽、橫幅大字／日期區間／「最高 5%」「再送 500 點」／細則／輪播點點、吉祥物和廣告圖、驗證碼圖片、快速交易下拉選單、按鈕、連結、功能圖示列、跑馬燈、頁尾和公司電話。
+ * 23 網路銀行登入頁的輪播版（QA 2026-12-18；選用，USAB_PAGES=23）：和第 22 頁相同，只有宣傳橫幅每 3.5 秒換一張（4 張，換張時 500 ms 滑動）。
+ *     量 rec 跑不完的幀、(b) 保守遮蔽和各元件的多遮（PM：使用者在真實網銀登入頁看到幾乎整頁文字被遮）。紅色和 zones 同第 22 頁。
+ * 24 第 23 頁加上跑馬燈持續捲動（每秒 80 px）；25 再把兩張廣告卡換成密集的公告列表（4 欄 × 9 列，日期＋標題，框數大約加倍）。
+ *     （QA 2026-12-18，PM：找出 (b) 保守遮蔽的 nosplit／budget 型從什麼負載開始觸發；使用者實機 rec 大約 1.16 s。）
  * 第 5 頁（核心和 AI 科學家 2026-12-16，Lv 審查）：簡中的一般詞常以姓氏字開頭（钟表、叶子、陈列、黄金、马上、许多、顾客、陆续、钱包、纪录…），
  * Lv 加了簡體標籤和簡體姓氏之後，這類詞可能被當成人名遮掉。這頁沒有任何個資，所以任何遮罩都算誤遮；店名和商品全是虛構的。
  */
-export const USABILITY_PAGES = ['browser-chrome', 'search-results', 'game-store-web', 'settings', 'desktop-app', 'store-zh-hans', 'sidebar-recent', 'left-panels', 'spec-table', 'chat-list', 'event-notes', 'role-name', 'role-pipe', 'image-store', 'image-dense', 'form-fields', 'profile', 'url-tabs', 'field-on-art', 'finance', 'checkout', 'browser-top', 'bank-login'];
+export const USABILITY_PAGES = ['browser-chrome', 'search-results', 'game-store-web', 'settings', 'desktop-app', 'store-zh-hans', 'sidebar-recent', 'left-panels', 'spec-table', 'chat-list', 'event-notes', 'role-name', 'role-pipe', 'image-store', 'image-dense', 'form-fields', 'profile', 'url-tabs', 'field-on-art', 'finance', 'checkout', 'browser-top', 'bank-login', 'bank-login-anim', 'bank-login-marquee', 'bank-login-heavy'];
 
 export function usabilityDraw(g, W, H, pg) {
   let chars = 0;
@@ -217,7 +222,10 @@ const avatar = (x, y, s, seed) => {
   };
   const pageBg = (col) => rect(0, 0, W, H, col);
 
-  if (pg === 22) {
+  if (pg >= 22 && pg <= 25) {
+    const ANIM = pg >= 23; // 第 23 頁＝輪播版：只有橫幅不同（見下面的 else）
+    const MARQ = pg >= 24; // 第 24 頁＝輪播＋跑馬燈持續捲動
+    const HEAVY = pg === 25; // 第 25 頁＝輪播＋跑馬燈＋兩張廣告卡換成密集的公告列表（框數大約加倍）
     // 網路銀行登入頁（QA 2026-12-18；PM 轉達使用者在真實銀行登入頁實測後的決定：登入頁只遮 4 個輸入欄位——身分證字號、使用者代號、密碼、圖形驗證碼的輸入框；
     // 宣傳橫幅、功能圖示、廣告圖片、logo 都不遮；純文字的格式化個資照遮（安全網））。銀行名稱、吉祥物、活動內容都是虛構的。
     // v1 控制頁（選用，USAB_PAGES=22）。紅色＝預期遮蔽：身分證字號欄位的值（明碼顯示）、圖形驗證碼輸入框的值、頁尾說明文字裡的身分證字號、個人手機、個人 email（安全網，核心 LOGIN-DESIGN §5 第 4 點）。
@@ -271,6 +279,7 @@ const avatar = (x, y, s, seed) => {
     zt('finePrint', '※ 為保障您的權益，請勿在公用電腦登入網路銀行；連續輸入錯誤', FX, 800, 12, dim);
     zt('finePrint', '5 次將暫停服務，請洽各分行或客服中心辦理解鎖。', FX, 818, 12, dim);
     // 右邊：宣傳橫幅（大字、日期區間、「最高 5%」「再送 500 點」、細則、按鈕、吉祥物、輪播點點和左右箭頭）
+    if (!ANIM) {
     { const BX = 760, BY = 116, BW = 1100, BH = 440; g.save(); rrect(BX, BY, BW, BH, 14, null); g.clip();
       const bg = g.createLinearGradient(BX, BY, BX + BW, BY + BH); bg.addColorStop(0, '#123a63'); bg.addColorStop(1, '#0f7c86'); g.fillStyle = bg; g.fillRect(BX, BY, BW, BH);
       g.fillStyle = 'rgba(255,255,255,0.06)'; for (let i = 0; i < 5; i++) { g.beginPath(); g.arc(BX + 200 + i * 220, BY + BH, 160 + i * 30, 0, Math.PI * 2); g.fill(); } g.restore(); }
@@ -294,11 +303,80 @@ const avatar = (x, y, s, seed) => {
     g.save(); g.fillStyle = 'rgba(255,255,255,0.18)'; [[778, 316], [1814, 316]].forEach(([x, y]) => { g.beginPath(); g.arc(x + 14, y + 14, 20, 0, Math.PI * 2); g.fill(); }); g.restore();
     icon('back', 778, 316, 28, '#ffffff'); icon('fwd', 1814, 316, 28, '#ffffff'); Z('siteIcon', [778, 316, 28, 28]); Z('siteIcon', [1814, 316, 28, 28]);
     { let dx = 1250; for (let i = 0; i < 5; i++) { const w = i === 1 ? 28 : 10; rrect(dx, 532, w, 10, 5, i === 1 ? '#ffffff' : 'rgba(255,255,255,0.45)'); dx += w + 10; } Z('carouselDots', [1250, 532, dx - 1250 - 10, 10]); }
+    } else {
+      // 輪播版（第 23 頁 bank-login-anim，PM 12-18）：使用者的管理者畫面在真實網銀登入頁幾乎整頁文字被遮，懷疑是輪播橫幅讓 rec 跑不完 → (b) 保守遮蔽。
+      // 橫幅每 3.5 秒換一張（4 張：大字、日期、膠囊、正文、細則、圖都換），換張時 500 ms 向左滑動（舊的滑出、新的滑入）。用 Date.now() 決定是哪一張，
+      // harness 每 100 ms 重畫一次，畫面就會跟著動。其他元件（表單、廣告卡、功能列、跑馬燈、頁尾、紅色）和第 22 頁完全相同。
+      // zones：橫幅裡的元件只記「主要那一張」（滑動過半前是舊的，之後是新的），矩形跟著位移並截在橫幅內；圖片區兩張都記。
+      const BX = 760, BY = 116, BW = 1100, BH = 440, PER = 3500, SLIDE = 500;
+      const SL = [
+        { h: '數位帳戶 新戶限定加碼', d: '活動期間 2026/12/01 – 2027/02/28', p: ['活存最高 5%', '再送 500 點'], b: '新臺幣活期儲蓄存款優惠利率，完成首筆消費再享點數回饋', f: ['※ 優惠利率適用於新臺幣活期儲蓄存款 10 萬元以下部分；點數於活動結束後 60 日內歸戶。', '※ 本行保留活動修改及終止之權利，詳細辦法請參閱活動網頁。'], c: ['#123a63', '#0f7c86'] },
+        { h: '旅遊卡 海外消費回饋', d: '活動期間 2026/12/15 – 2027/03/31', p: ['海外最高 3%', '機場接送 2 次'], b: '指定航空與訂房網站刷卡，再享里程加倍', f: ['※ 回饋上限每期 NT$1,500；機場接送需於搭機 3 日前預約。', '※ 詳細活動辦法以本行網站公告為準。'], c: ['#24345e', '#3c6db0'] },
+        { h: '房屋貸款 首購優惠', d: '申辦期間 2026/12/01 – 2027/06/30', p: ['利率 2.1% 起', '最長 40 年'], b: '首購族專案，寬限期最長 5 年，線上試算立即知道', f: ['※ 實際核貸條件依本行審核結果為準；利率隨指標利率調整。', '※ 貸款前請審慎評估自身還款能力。'], c: ['#1d4a3a', '#2f8a5f'] },
+        { h: '基金定期定額 手續費優惠', d: '即日起至 2027/01/31', p: ['手續費 0 元', '每月 3,000 元起'], b: '網路銀行申購精選基金，再抽智慧手錶', f: ['※ 基金投資有風險，過去績效不代表未來表現。', '※ 優惠僅適用於網路銀行申購之指定基金。'], c: ['#3a2f5e', '#5b4a9a'] },
+      ];
+      const now = Date.now(), k = Math.floor(now / PER) % SL.length, prog = Math.min(1, (now % PER) / SLIDE), prev = (k + SL.length - 1) % SL.length;
+      const clipB = (r, dx) => { const x0 = Math.max(BX, r[0] + dx), x1 = Math.min(BX + BW, r[0] + dx + r[2]), y0 = Math.max(BY, r[1]), y1 = Math.min(BY + BH, r[1] + r[3]); return x1 > x0 && y1 > y0 ? [x0, y0, x1 - x0, y1 - y0] : null; };
+      const art = (i, mx, my, mw, mh) => {
+        const pal = [['#bfe3e6', '#f7ecc4'], ['#cfe3f7', '#f4f1e4'], ['#d4ecd9', '#f3edd5'], ['#e0dcf2', '#f6eed6']][i];
+        const mg = g.createLinearGradient(mx, my, mx, my + mh); mg.addColorStop(0, pal[0]); mg.addColorStop(1, pal[1]); g.fillStyle = mg; g.fillRect(mx, my, mw, mh);
+        if (i === 0) { // 小雲杉吉祥物（和第 22 頁相同）
+          g.fillStyle = '#2f8a5f'; g.beginPath(); g.moveTo(mx + 150, my + 30); g.lineTo(mx + 250, my + 200); g.lineTo(mx + 50, my + 200); g.closePath(); g.fill();
+          g.fillStyle = '#f5e6c8'; g.beginPath(); g.arc(mx + 150, my + 220, 92, 0, Math.PI * 2); g.fill();
+          g.fillStyle = '#26323f'; [118, 182].forEach((ex) => { g.beginPath(); g.arc(mx + ex, my + 210, 10, 0, Math.PI * 2); g.fill(); });
+          g.strokeStyle = '#26323f'; g.lineWidth = 4; g.beginPath(); g.arc(mx + 150, my + 238, 22, 0.15 * Math.PI, 0.85 * Math.PI); g.stroke(); g.fillStyle = teal; g.fillRect(mx + 70, my + 296, 160, 22);
+        } else if (i === 1) { // 飛機和雲
+          g.fillStyle = '#ffffff'; [[90, 90, 40], [130, 80, 50], [175, 95, 36]].forEach(([cx, cy, r]) => { g.beginPath(); g.arc(mx + cx, my + cy, r, 0, Math.PI * 2); g.fill(); });
+          g.fillStyle = '#3c6db0'; g.beginPath(); g.ellipse(mx + 150, my + 210, 110, 22, -0.25, 0, Math.PI * 2); g.fill();
+          g.beginPath(); g.moveTo(mx + 140, my + 205); g.lineTo(mx + 200, my + 120); g.lineTo(mx + 220, my + 130); g.lineTo(mx + 185, my + 215); g.closePath(); g.fill();
+          g.beginPath(); g.moveTo(mx + 130, my + 225); g.lineTo(mx + 170, my + 300); g.lineTo(mx + 150, my + 305); g.lineTo(mx + 110, my + 235); g.closePath(); g.fill();
+        } else if (i === 2) { // 房子
+          g.fillStyle = '#2f8a5f'; g.fillRect(mx, my + 270, mw, 70); g.fillStyle = '#f3e3c0'; g.fillRect(mx + 70, my + 150, 160, 130);
+          g.fillStyle = '#7a5a3a'; g.beginPath(); g.moveTo(mx + 50, my + 160); g.lineTo(mx + 150, my + 70); g.lineTo(mx + 250, my + 160); g.closePath(); g.fill();
+          g.fillStyle = '#3b6a8f'; g.fillRect(mx + 135, my + 205, 34, 75); g.fillStyle = '#9cc7e0'; g.fillRect(mx + 90, my + 180, 30, 30); g.fillRect(mx + 180, my + 180, 30, 30);
+        } else { // 硬幣和長條圖
+          [[70, 120], [120, 170], [170, 90], [220, 210]].forEach(([x, h]) => { g.fillStyle = '#5b4a9a'; g.fillRect(mx + x, my + 300 - h, 34, h); });
+          g.fillStyle = '#f2b33d'; for (let j = 0; j < 4; j++) { g.beginPath(); g.ellipse(mx + 90, my + 300 - j * 14, 46, 14, 0, 0, Math.PI * 2); g.fill(); }
+        }
+        noise(mx, my, mw, mh, 22 + i);
+      };
+      const slide = (i, dx, rec) => {
+        const s = SL[i]; const ZZ = (n, r) => { if (!rec) return; const c = clipB(r, dx); if (c) Z(n, c); };
+        g.save(); rrect(BX, BY, BW, BH, 14, null); g.clip(); g.translate(dx, 0);
+        const bg = g.createLinearGradient(BX, BY, BX + BW, BY + BH); bg.addColorStop(0, s.c[0]); bg.addColorStop(1, s.c[1]); g.fillStyle = bg; g.fillRect(BX, BY, BW, BH);
+        g.fillStyle = 'rgba(255,255,255,0.06)'; for (let j = 0; j < 5; j++) { g.beginPath(); g.arc(BX + 200 + j * 220, BY + BH, 160 + j * 30, 0, Math.PI * 2); g.fill(); }
+        const T = (zone, t, x, y, px, col, w = 400) => { const tw = text(t, x, y, px, col, w); ZZ(zone, [x, y - 1, tw, px + 3]); return tw; };
+        T('bannerText', s.h, 812, 160, 46, '#ffffff', 800); T('bannerText', s.d, 814, 228, 18, pale);
+        let px0 = 810; s.p.forEach((t) => { font(36, 800); const w = g.measureText(t).width + 56; rrect(px0, 272, w, 72, 36, '#ffd54a'); T('bannerAmount', t, px0 + 28, 288, 36, navy, 800); px0 += w + 20; });
+        T('bannerText', s.b, 814, 370, 18, '#ffffff');
+        rrect(812, 408, 140, 42, 21, null, '#ffffff'); text('立即了解', 846, 419, 16, '#ffffff', 600); ZZ('button', [812, 408, 140, 42]);
+        T('bannerFine', s.f[0], 814, 476, 12, '#c9dde8'); T('bannerFine', s.f[1], 814, 494, 12, '#c9dde8');
+        const mx = 1480, my = 150, mw = 300, mh = 340; g.save(); g.beginPath(); g.rect(mx, my, mw, mh); g.clip(); art(i, mx, my, mw, mh); g.restore();
+        g.restore();
+        const ir = clipB([mx, my, mw, mh], dx); if (ir) { IMG[pg].push(ir); if (rec) Z('mascot', ir); }
+      };
+      if (prog < 1) { slide(prev, -BW * prog, prog < 0.5); slide(k, BW * (1 - prog), prog >= 0.5); } else slide(k, 0, true);
+      g.save(); g.fillStyle = 'rgba(255,255,255,0.18)'; [[778, 316], [1814, 316]].forEach(([x, y]) => { g.beginPath(); g.arc(x + 14, y + 14, 20, 0, Math.PI * 2); g.fill(); }); g.restore();
+      icon('back', 778, 316, 28, '#ffffff'); icon('fwd', 1814, 316, 28, '#ffffff'); Z('siteIcon', [778, 316, 28, 28]); Z('siteIcon', [1814, 316, 28, 28]);
+      { let dx = 1260; for (let i = 0; i < SL.length; i++) { const w = i === k ? 28 : 10; rrect(dx, 532, w, 10, 5, i === k ? '#ffffff' : 'rgba(255,255,255,0.45)'); dx += w + 10; } Z('carouselDots', [1260, 532, dx - 1260 - 10, 10]); }
+    }
     // 橫幅下方：兩張小廣告卡（縮圖是圖片區；「年利率 4.20%」「最高 NT$2,000」是行銷數字，負例）
+    if (!HEAVY) {
     [[760, 41, '外幣定存　美元 6 個月', '年利率 4.20%', '新資金 1,000 美元起存，限網路銀行申辦'], [1320, 43, '信用卡　新戶首刷禮', '回饋最高 NT$2,000', '活動至 2027/01/31，名額有限']].forEach(([x, seed, t1, t2, t3]) => {
       rrect(x, 580, 540, 190, 12, '#ffffff', line); thumb(x + 16, 596, 160, 158, seed, false); IMG[pg].push([x + 16, 596, 160, 158]); Z('adImage', [x + 16, 596, 160, 158]);
       zt('bannerText', t1, x + 196, 610, 19, ink, 700); zt('bannerAmount', t2, x + 196, 650, 26, teal, 800); zt('bannerFine', t3, x + 196, 700, 13, dim);
     });
+    } else {
+      // 密集的公告列表（第 25 頁）：4 欄 × 10 列，每項是日期＋標題（12 px），大約 80 個框；都是一般公告，負例
+      rrect(760, 580, 1100, 190, 12, '#ffffff', line); zt('nav', '最新公告', 776, 588, 14, ink, 700);
+      const NT = ['外幣匯款手續費調整', '網路銀行登入安全提醒', '春節期間營業時間', '信用卡年費減免辦法', 'ATM 系統升級公告', '基金申購截止時間', '數位帳戶開戶流程更新', '房貸利率調整說明',
+        '海外刷卡回饋活動', '黃金存摺牌價說明', '分行遷移通知', '行動銀行改版說明', '定存利率牌告', '客服專線維護時段', '電子對帳單申請', '外幣現鈔供應調整',
+        '轉帳限額說明', '防範詐騙宣導', '線上客服新功能', '保險商品停售公告'];
+      for (let c = 0; c < 4; c++) for (let r = 0; r < 9; r++) {
+        const x = 776 + c * 272, y = 612 + r * 17, n = (c * 9 + r) % NT.length;
+        zt('notice', `12/${String(18 - ((c * 9 + r) % 17)).padStart(2, '0')}`, x, y, 12, dim); zt('notice', NT[n], x + 44, y, 12, ink);
+      }
+    }
     // 功能圖示列：圓形底的線條圖示＋名稱
     [['translate', '匯率利率'], ['star', '黃金牌價'], ['grid4', '基金淨值'], ['home', '分行據點'], ['chat', '線上客服'], ['download', '表單下載'], ['check', '信用卡優惠'], ['shield', '安全專區']].forEach(([k, t], i) => {
       const cx = 760 + i * 137 + 46; g.save(); g.fillStyle = '#dff0f1'; g.beginPath(); g.arc(cx + 22, 822, 26, 0, Math.PI * 2); g.fill(); g.restore();
@@ -307,7 +385,13 @@ const avatar = (x, y, s, seed) => {
     });
     // 跑馬燈公告（一行，13 px）
     rrect(60, 900, 1800, 42, 8, '#e6eef5'); icon('bell', 76, 909, 24, navy); Z('siteIcon', [76, 909, 24, 24]); zt('marquee', '公告', 110, 913, 13, navy, 700);
+    if (!MARQ) {
     zt('marquee', '12/20（六）02:00–06:00 系統維護，網路銀行及行動銀行暫停服務。　詐騙提醒：本行不會以電話或簡訊要求您操作 ATM 或提供網路銀行密碼。　外幣現鈔匯率每日 09:00 更新。', 150, 913, 13, ink);
+    } else {
+      // 跑馬燈持續捲動（第 24、25 頁）：每秒向左 80 px，用 Date.now() 驅動；截在公告框裡，接續畫兩次讓它連續
+      const mt = '12/20（六）02:00–06:00 系統維護，網路銀行及行動銀行暫停服務。　詐騙提醒：本行不會以電話或簡訊要求您操作 ATM 或提供網路銀行密碼。　外幣現鈔匯率每日 09:00 更新。'; font(13); const mw = g.measureText(mt).width + 200, off = (Date.now() / 1000 * 80) % mw;
+      g.save(); g.beginPath(); g.rect(150, 904, 1700, 34); g.clip(); text(mt, 150 + 1700 - off, 913, 13, ink); text(mt, 150 + 1700 - off + mw, 913, 13, ink); g.restore(); Z('marquee', [150, 912, 1700, 16]);
+    }
     // 頁尾：連結列、輸入說明（裡面的身分證字號、手機、email 是紅色＝安全網）、公司電話（v1 不遮）、版權
     rect(0, 958, W, 122, '#1c2b3a');
     zt('footer', '隱私權政策｜資訊安全政策｜服務費率｜存放款利率表｜網站導覽｜無障礙說明', 60, 974, 12, '#b8c4d0');
@@ -723,12 +807,13 @@ const avatar = (x, y, s, seed) => {
     { const x = 926, y = 476; IMG[pg].push([x, y, 200, 92]); rect(x, y, 200, 92, '#3a3f4a'); g.save(); g.translate(x + 100, y + 46); g.rotate(0.05); rect(-88, -40, 176, 80, '#ece6d6'); grain(-88, -40, 176, 80, 300, 0.12);
       text('收據 No. 20261217-08', -80, -34, 10, '#4a4438'); g.restore();
       // 歪斜 3°：預期遮蔽框用外接矩形（多留邊）
-      g.save(); g.translate(x + 100, y + 46); g.rotate(0.05); text('收件人：', -80, -14, 12, '#2a2620'); text('黃淑芬', -32, -14, 12, RED); text('電話：', -80, 8, 12, '#2a2620'); text('02-2758-3916', -44, 8, 12, RED); g.restore();
-      EXP[pg].push([x + 56, y + 22, 60, 30], [x + 44, y + 44, 112, 34]); } // 歪斜 3° 的外接矩形，各邊多留 6 px
+      // PM 12-18 裁定 (a)：圖片裡的姓名 OUT（墨色負例），格式化個資（電話）照遮
+      g.save(); g.translate(x + 100, y + 46); g.rotate(0.05); text('收件人：', -80, -14, 12, '#2a2620'); text('黃淑芬', -32, -14, 12, '#2a2620'); text('電話：', -80, 8, 12, '#2a2620'); text('02-2758-3916', -44, 8, 12, RED); g.restore();
+      EXP[pg].push([x + 44, y + 44, 112, 34]); } // 歪斜 3° 的外接矩形，各邊多留 6 px
     // 假證件照片（小字，可能讀不出來）和有顏色的介面卡片（不是圖片）
     { const x = 1350, y = 476; IMG[pg].push([x, y, 150, 92]); const gr = g.createLinearGradient(x, y, x + 150, y + 92); gr.addColorStop(0, '#cfdbe6'); gr.addColorStop(1, '#a9c1cf'); g.fillStyle = gr; g.fillRect(x, y, 150, 92);
       grain(x, y, 150, 92, 260, 0.15); rect(x + 8, y + 18, 40, 52, '#7d8fa0'); g.fillStyle = '#d7e0e8'; g.beginPath(); g.arc(x + 28, y + 36, 9, 0, Math.PI * 2); g.fill(); g.fillRect(x + 16, y + 48, 24, 22);
-      text('居民證', x + 56, y + 8, 10, '#2c3a48', 700); redAt([['姓名 ', 0], ['陳冠宇', 1]], x + 56, y + 32, 10, '#2c3a48'); redAt([['身分證號', 0]], x + 56, y + 52, 9, '#2c3a48'); redAt([['F128473920', 1]], x + 56, y + 66, 10, '#2c3a48'); }
+      text('居民證', x + 56, y + 8, 10, '#2c3a48', 700); redAt([['姓名 ', 0], ['陳冠宇', 0]], x + 56, y + 32, 10, '#2c3a48'); /* PM 12-18 (a)：圖片裡的姓名 OUT */ redAt([['身分證號', 0]], x + 56, y + 52, 9, '#2c3a48'); redAt([['F128473920', 1]], x + 56, y + 66, 10, '#2c3a48'); }
     { const x = 1520, y = 476; rrect(x, y, 370, 92, 8, '#1f6f6a'); text('會員專屬優惠已寄到', x + 16, y + 12, 14, '#e9fbf7', 700);
       redAt([['', 0], ['lai.yuchen@example.com', 1]], x + 16, y + 40, 14, '#e9fbf7'); redAt([['客服回撥 ', 0], ['0972-615-384', 1]], x + 16, y + 64, 13, '#e9fbf7'); }
     // 封面 2 列 × 5

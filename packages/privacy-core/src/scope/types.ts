@@ -6,7 +6,7 @@ import type { Candidate, Rect } from '../types.js';
  * 規則（classify.ts）不改：這一層接在 explain() 後面，只根據它的 decisions、page 和框的幾何，決定哪些遮蔽在 v1 保留。
  * 不在 classify.ts 的 import 閉包內，所以**不影響規則指紋**。版本以 SCOPE_PROFILE 標示。
  */
-export const SCOPE_PROFILE = 'v1.6' as const;
+export const SCOPE_PROFILE = 'v1.7a' as const;
 
 /**
  * 區域種類。field：欄位標籤和值（也包括證件號碼欄頭下的整欄）；notif：通知卡片；chat：聊天清單的一列；profile：個人資料頁或聯絡人、員工、客戶抽屜；
@@ -30,6 +30,11 @@ export type Region = {
   seedBoxIds: string[];
   /** 只有 kind 'field' 有。masked: false 的欄位不算區域：regionOf 不回傳它。v1.1 起只有國籍是 masked: false（PM 12-17：使用者只豁免國籍）。 */
   field?: { type: FieldType; masked: boolean };
+  /**
+   * v1.7a（PM 12-18 D-A1）：chat、conversation、profile 區域裡只遮「字大小」的讀不出字框（特殊字體的人名照遮；貼圖、照片、頭像不遮）。
+   * = 1.6 × 區域內讀得出的框的高度中位數（沒有就用整頁的）。regionOf 對有這個欄位的區域只收 rect.h ≤ 它的框，所以前端 scopeUnreadable 不用改。
+   */
+  maxUnreadableH?: number;
 };
 
 /** v1 在 explain 的遮蔽之外新加的候選理由（不在 REASON_CODES：那是規則的代碼，在規則指紋裡）。 */
@@ -65,14 +70,28 @@ export type ScopeRelease = { boxId: string; reason: string; why: 'outside_region
  * v1.4（PM 12-18 fail-closed）：'out_of_scope' 放行的正面 OUT 類別。plate = 表格裡有車輛欄頭的車牌欄；admin = 第三方後台頁；quote = 報價板；
  * product = 商品頁或商品卡片；people = 人名表格裡和人名同一列的金額。
  */
-export type ScopeOutClass = 'plate' | 'admin' | 'quote' | 'product' | 'people';
+/** v1.7a：login = 登入頁（使用者 12-18：登入頁只遮輸入欄位）：表單外 finance／never 類的遮罩、驗證碼圖片和公告上的誤判、整框是欄位標籤的框。 */
+export type ScopeOutClass = 'plate' | 'admin' | 'quote' | 'product' | 'people' | 'login';
 
 /** v1.4：正面判定 OUT 的區域（整頁的判定 = 整個畫面；個資填寫頁沒有）。前端用 outRegionOf 判斷讀不出字框旁的金額。 */
-export type OutRegion = { kind: 'admin' | 'quote' | 'product_page' | 'people' | 'product_card'; rect: Rect };
+/** v1.7a：login = 登入頁表單外框以外的四條帶狀區域（表單本身不在任何 OUT 區域裡）。 */
+export type OutRegion = { kind: 'admin' | 'quote' | 'product_page' | 'people' | 'product_card' | 'login'; rect: Rect };
 
 export type ScopeResult = {
   profile: typeof SCOPE_PROFILE;
+  /**
+   * 讀不出字的框要遮的區域（前端 scopeUnreadable 用）。v1.7a（使用者 12-18「圖片不用遮」）：只有欄位（輸入）、通知卡片，
+   * 以及帶 maxUnreadableH（只收字大小的框）的 chat、conversation、profile 和個資填寫頁的 page；finance 不在這裡（只在 judgeRegions）。
+   */
   regions: Region[];
+  /** v1.7a：規則遮罩的保留和放行用的區域（= v1.6.1 的 regions，含 page、finance）。scopeFilterCandidates 用它，和 applyScopeV1 同一套判斷。 */
+  judgeRegions: Region[];
+  /** v1.7a：登入頁（使用者 12-18：只遮輸入欄位）。探針 loginPage。 */
+  loginPage: boolean;
+  /** v1.7a：登入頁上放行的 anywhere 類誤判的框（驗證碼圖片、公告上的本人的錢），排序。scopeFilterCandidates 用。 */
+  loginReleaseIds: string[];
+  /** v1.7a：登入頁上整框是欄位標籤的框（「身分證字號」「圖形驗證碼」），排序。web 的行片段投影到標籤框的候選由 scopeFilterCandidates 放行。 */
+  loginLabelIds: string[];
   /** 要送進 planMasks 的規則候選（取代 classify() 的結果）：保留的 explain 遮蔽（span 照 explain；worker 送 planMasks 前仍 stripSpans）+ v1 新候選（沒有 span）。 */
   candidates: Candidate[];
   /** = kind 'notif' 的區域，整卡遮。 */

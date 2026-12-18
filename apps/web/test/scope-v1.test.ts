@@ -194,12 +194,16 @@ describe('v1 scope: probe-only guarantees (QA 12-17)', () => {
     const p = scopeProbe(scope, [], { kept: [], dropped: [] }, new Set(), scope.regions, V.regions[0]!.boxes);
     const leaves: unknown[] = [];
     const walk = (x: unknown) => (x !== null && typeof x === 'object' ? Object.values(x).forEach(walk) : leaves.push(x));
-    walk(p);
+    // v1.7a：loginPage 是唯一的真假值欄位（登入頁與否，不是文字）；其餘葉子照舊只有數字和 profile 代碼
+    const { loginPage, ...rest } = p;
+    expect(typeof loginPage).toBe('boolean');
+    walk(rest);
     expect(leaves.every((x) => typeof x === 'number' || x === scope.profile)).toBe(true);
+    expect(Object.keys(p).sort()).toEqual(['cards', 'lineReleased', 'loginPage', 'outClass', 'outRegions', 'profile', 'regions', 'released', 'unreadableDigitKept', 'unreadableDropped', 'unreadableKept']);
     expect(Object.keys(p.regions).sort()).toEqual(['chat', 'conversation', 'field', 'finance', 'notif', 'page', 'profile']);
     expect(Object.keys(p.released).sort()).toEqual(['button_or_placeholder', 'out_of_scope', 'outside_region', 'public_contact', 'unmasked_field']);
-    expect(Object.keys(p.outRegions).sort()).toEqual(['admin', 'people', 'product_card', 'product_page', 'quote']);
-    expect(Object.keys(p.outClass).sort()).toEqual(['admin', 'people', 'plate', 'product', 'quote']);
+    expect(Object.keys(p.outRegions).sort()).toEqual(['admin', 'login', 'people', 'product_card', 'product_page', 'quote']);
+    expect(Object.keys(p.outClass).sort()).toEqual(['admin', 'login', 'people', 'plate', 'product', 'quote']);
   });
 });
 
