@@ -244,13 +244,13 @@
       </section>
 
       <!-- S7 異常終止 -->
-      <section class="screen" data-screen="terminated" aria-labelledby="s7-title" role="alert" hidden>
+      <section class="screen" data-screen="terminated" aria-labelledby="s7-title" hidden>
         <header class="screen__header">
-          <h1 class="screen__title" id="s7-title" tabindex="-1" data-copy="sender.terminated.title"></h1>
+          <h1 class="screen__title" id="s7-title" tabindex="-1" aria-describedby="terminated-lead" data-copy="sender.terminated.title"></h1>
           <p class="screen__lead" id="terminated-lead" data-copy="sender.terminated.lead"></p>
         </header>
         <div class="screen__body stack">
-          <div class="alert" data-tone="warning">
+          <div class="alert" data-tone="warning" role="alert">
             <svg class="icon" aria-hidden="true"><use href="#i-info" /></svg>
             <p class="alert__title" id="terminated-reason"></p>
             <p class="alert__body" id="terminated-tip" data-copy="sender.terminated.tip"></p>
@@ -264,6 +264,11 @@
             </ul>
           </div>
           <p class="muted" data-copy="sender.terminated.next"></p>
+          <!-- 診斷行（ui-spec S7，sender.diag.*）：在警示方塊外面，進入畫面時不朗讀；沒有數字時整組不顯示 -->
+          <div id="terminated-diag" hidden>
+            <p class="fine-print" id="terminated-diag-label"></p>
+            <p class="fine-print" id="terminated-diag-line"></p>
+          </div>
         </div>
         <div class="screen__actions">
           <button class="btn btn--primary" type="button" data-action="restart" data-copy="sender.terminated.again" data-copy-en="inline"></button>
@@ -284,6 +289,11 @@
               <li class="promise__item"><span class="promise__icon" data-tone="local"><svg class="icon" aria-hidden="true"><use href="#i-filter" /></svg></span><p data-copy="sender.stopped.summary.cleared" data-copy-en="none"></p></li>
               <li class="promise__item"><span class="promise__icon" data-tone="local"><svg class="icon" aria-hidden="true"><use href="#i-stop" /></svg></span><p data-copy="sender.stopped.summary.noRecording" data-copy-en="none"></p></li>
             </ul>
+          </div>
+          <!-- 診斷行（ui-spec S8，sender.diag.*）：沒有數字時整組不顯示 -->
+          <div id="lost-diag" hidden>
+            <p class="fine-print" id="lost-diag-label"></p>
+            <p class="fine-print" id="lost-diag-line"></p>
           </div>
         </div>
         <div class="screen__actions">

@@ -4,7 +4,7 @@
  */
 import { CONFIG, SEMANTIC_MODEL_BUILD } from '../shared/config';
 import { requiredScalePercent } from '../shared/display';
-import { applyCopy, setCopy, setTitle, t } from '../shared/i18n';
+import { applyCopy, setCopy, setTitle, t, tEn } from '../shared/i18n';
 import type { JoinCreds, SignalMsg, TerminateReason } from '../shared/protocol';
 import type { ReleaseStatus } from '../shared/release-status';
 import { getSession } from '../shared/session-api';
@@ -15,6 +15,7 @@ import { captureScreen, type CaptureResult } from './capture';
 import { entryVerdict, senderCloseOutcome, type EntryError } from './entry';
 import { startAfterHeartbeat } from './offer-gate';
 import { SanitizedPipeline, runSelftest, startAnalysisWorker, startSemantic, type FatalReason, type PipelineStats } from './pipeline';
+import type { StopDiag } from './stop-diag';
 import { perfUi, sequentialSelftest, type SelftestOutcome } from './selftest-gate';
 import { newResumeSecret, resumeHash } from './resume';
 import { SenderTransport } from './transport';
@@ -700,11 +701,12 @@ function renderStats(s: PipelineStats): void {
  * 停止順序：關 gate、停原始擷取（pipeline.stop）→ 通知對方 → 停止送出的 track 並關閉連線 → 清除遮蔽畫布。
  * 清除畫布要在送出 track 停止之後，避免把清除動作當成一張新影格送出。
  */
-function stopAll(reason: TerminateReason | null): void {
+function stopAll(reason: TerminateReason | null): StopDiag | null {
   stopDisplayWatch?.();
   stopDisplayWatch = null;
   active = false;
   pipeline?.stop();
+  const diag = pipeline?.stopDiag() ?? null;
   if (reason) sig?.send({ type: 'terminate', reason });
   transport?.close();
   pipeline?.wipe();
@@ -722,12 +724,33 @@ function stopAll(reason: TerminateReason | null): void {
   viewerJoined = false;
   sharingSince = 0;
   releaseStatus = null;
+  return diag;
+}
+
+/**
+ * 停止畫面的診斷行（stop-diag.ts；ui-spec S7、S8，sender.diag.*）。沒有數字時說明句和診斷行整組不顯示。
+ * 要在 showScreen 之前填好：顯示之後才更新內容會被報讀器再唸一次。{page} 用和所在那一行相同的語言。
+ */
+function renderDiag(screen: 'terminated' | 'lost', d: StopDiag | null): void {
+  const box = $(`#${screen}-diag`);
+  box.hidden = d === null;
+  if (!d) return;
+  setCopy($(`#${screen}-diag-label`), 'sender.diag.label');
+  const nums = { captureMs: d.captureMs, analysisMs: d.analysisMs, waitMs: d.waitMs };
+  const page = d.background ? 'sender.diag.page.back' : 'sender.diag.page.front';
+  const line = $(`#${screen}-diag-line`);
+  line.textContent = t('sender.diag.line', { ...nums, page: t(page) });
+  const en = document.createElement('span');
+  en.className = 'en';
+  en.lang = 'en';
+  en.textContent = tEn('sender.diag.line', { ...nums, page: tEn(page) ?? '' }) ?? '';
+  line.append(en);
 }
 
 function endSession(e: EndKind): void {
   if (!active) return;
   // contracts v0.9：還沒送出任何畫面就因速度不足結束 → performance_insufficient；送出過任何一幀 → privacy_failure
-  stopAll(
+  const diag = stopAll(
     e.kind === 'privacy'
       ? e.reason === 'firstFrameTimeout'
         ? 'performance_insufficient'
@@ -768,10 +791,12 @@ function endSession(e: EndKind): void {
         setCopy($('#terminated-tip'), ownTip ? `sender.terminated.tip.${r}` : 'sender.terminated.tip');
       }
       $('#terminated-reason').textContent = `${t('sender.terminated.reason.label')}：${t(`sender.terminated.reason.${e.reason}`)}`;
+      renderDiag('terminated', diag);
       showScreen('terminated');
       setTitle('title.sender.terminated');
       return;
     case 'lost':
+      renderDiag('lost', diag);
       showScreen('lost');
       setTitle('title.sender.stopped');
       return;

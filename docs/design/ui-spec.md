@@ -337,19 +337,35 @@ QA 驗收：
 
 觸發：隱私管線失敗或逾時，前端送出 `terminate{reason:"privacy_failure"}`。**還沒送出任何畫面**就結束（首幀逾時、暖機失敗）時改送 `performance_insufficient`（contracts v0.9）；只要送出過任何一幀，一律用 `privacy_failure`。受測者端 S7 的版面相同，只換導言和原因。
 
-- 用 `role="alert"`，標題取得焦點。
+- 朗讀（2026-12-18 修訂）：
+  - `role="alert"` 放在原因和提示所在的 `.alert[data-tone="warning"]`，**不放在整個 section**。
+  - 標題取得焦點（`tabindex="-1"`），h1 加 `aria-describedby` 指向導言，所以進入畫面時會唸出：標題、導言，以及 alert 裡的原因和提示。
+  - 本次結果卡片、診斷行和按鈕不會被自動朗讀，受測者可以自己往下讀。
+  - 原本整個 section 都是 alert，進入時會把所有內容一次唸完，包括診斷數字，太長也會嚇到人。
 - 標題：`sender.terminated.title`「為保護你的隱私，分享已自動停止」
 - 導言：`sender.terminated.lead`，說明系統選擇停止，而不是送出可能沒遮好的畫面。因頁面縮放或螢幕設定改變而終止時，改用 `sender.terminated.lead.displayChanged`；首幀逾時（S4，15 秒）時改用 `sender.terminated.lead.firstFrameTimeout`；執行期字太小（ADR-013 §7：行數 ≥ 8 時，OCR 片段框高中位數 < 17 px，連續 2 次整頁分析）時改用 `sender.terminated.lead.smallText`、`.reason.smallText`、`.tip.smallText`，管理者端照契約收到 `privacy_failure`。
 - `.alert[data-tone="warning"]`：原因 `sender.terminated.reason.*`，只寫類別，不寫技術細節。
 - `.card.card--emphasis`：同 S6 的三行，但第二行改成「尚未送出的畫面已全部銷毀」。
 - 下一步說明：`sender.terminated.next`，提示要重新自檢；`sender.terminated.tip` 建議關閉耗效能的程式。因縮放改變而終止時，改用 `sender.terminated.tip.displayChanged`。
 - 行動：`.btn--primary`「重新檢查並分享」→ S2。
+- **診斷行**（PM 2026-12-18）：受測者可以把這行唸給管理者聽，用來分辨原因，例如頁面在背景被瀏覽器節流、電腦太忙、網路問題。
+  - 位置：`sender.terminated.tip` 下方、按鈕上方，兩行 `.fine-print`：`sender.diag.label`，再來是 `sender.diag.line`。中英並列（§0）。
+  - **放在任何 `role="alert"` 的元素外面**，進入畫面時不朗讀這些數字。要在 S7、S8 顯示之前就把數字填好，不要在畫面出現後才更新內容。
+  - **顯示條件**：worker 至少回傳過一次分析結果才顯示；沒有的話，兩行整組都不出現。所以首幀逾時不會顯示。
+  - 數字（前端 2026-12-18；都是整數毫秒，只存在記憶體，只顯示在畫面上，不送出、不寫入 storage）：
+    - 以「停止那一刻還在處理的那一幀」為準。停止時沒有任何一幀在處理，就用最後一個完成的幀。
+    - `captureMs`：那一幀從擷取到縮好影像花的時間。停止時還在縮圖的話，就算到停止為止。
+    - `analysisMs`：最近一次 worker 實際回報的分析時間（OCR 加遮蔽判斷），代表平常分析要多久。
+    - `waitMs`：那一幀的總時間減掉 `captureMs` 和 `analysisMs`，最小為 0。也就是 worker 以外的時間：排隊、交回主執行緒，或分析比平常慢的部分。不用 `lastReleaseAgeMs`：因逾時停止時，它的值一定約 2.5 秒，看不出原因。
+    - `{page}`：停止那一刻是 hidden，或停止前 5 秒內曾經 hidden，就用 `.page.back`，否則用 `.page.front`。
+  - 給管理者看的數字對照，放在主持人說明文件，不放在畫面上。
 - **語氣**：不用紅色大標，標題用一般文字色，提示框用 warning，不用 danger。受測者沒有做錯事，也沒有資料外洩。
 
 ### S8 連線中斷 `data-screen="lost"`
 
 - 標題：`sender.lost.title`。導言要說明不會自動重新連線，以及原因。
 - 本次結果卡與 S6 相同。行動：「重新檢查並分享」→ S2。
+- **診斷行**：和 S7 相同（位置在本次結果卡片下方、按鈕上方，條件和數字的定義也相同）。網路斷線時數字也無害，還能幫忙分辨是網路問題，還是電腦太忙（PM 2026-12-18）。
 
 ### 受測者端錯誤總表
 
@@ -1278,6 +1294,17 @@ E0（§4A.4）。只顯示說明，不提供按鈕。唯一的例外是連不上
 | `.safe` | 打開這個頁面不會分享你的畫面。 | Opening this page doesn't share your screen. |
 | `.host` | 如果你是管理者，請建立新的測試，再把新的連結傳給受測者。 | If you're the facilitator, set up a new session and send the participant the new link. |
 | `.host.link` | 建立新的測試 | Set up a new session |
+
+### 5.16 停止畫面的診斷行 `sender.diag.*`
+
+S7、S8 共用（版面和條件見 S7）。`{page}` 填入 `.page.front` 或 `.page.back`，語言要和所在的那一行相同。數字都是整數毫秒，不加千分位。
+
+| key | 繁中 | English |
+|---|---|---|
+| `.label` | 如果管理者問起原因，可以把下面這行唸給管理者聽。這行只有處理時間，不包含你的畫面內容或任何個資。 | If the facilitator asks what happened, you can read them the line below. It only shows processing times, nothing from your screen and no personal information. |
+| `.line` | 擷取 {captureMs} 毫秒・分析 {analysisMs} 毫秒・等待 {waitMs} 毫秒・{page} | Capture {captureMs} ms · Analysis {analysisMs} ms · Wait {waitMs} ms · {page} |
+| `.page.front` | 停止時頁面在前景 | page was in front when it stopped |
+| `.page.back` | 停止時頁面在背景 | page was in the background when it stopped |
 
 ---
 

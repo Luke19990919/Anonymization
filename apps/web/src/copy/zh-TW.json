@@ -374,5 +374,9 @@
   "legacy.action": "請向管理者索取這次測試的新連結。",
   "legacy.safe": "打開這個頁面不會分享你的畫面。",
   "legacy.host": "如果你是管理者，請建立新的測試，再把新的連結傳給受測者。",
-  "legacy.host.link": "建立新的測試"
+  "legacy.host.link": "建立新的測試",
+  "sender.diag.label": "如果管理者問起原因，可以把下面這行唸給管理者聽。這行只有處理時間，不包含你的畫面內容或任何個資。",
+  "sender.diag.line": "擷取 {captureMs} 毫秒・分析 {analysisMs} 毫秒・等待 {waitMs} 毫秒・{page}",
+  "sender.diag.page.front": "停止時頁面在前景",
+  "sender.diag.page.back": "停止時頁面在背景"
 }

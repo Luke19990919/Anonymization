@@ -29,6 +29,7 @@ import { StallGuard } from './stall-guard';
 import { shouldHold } from './incomplete-failclosed';
 import { countLocal } from './local-telemetry';
 import { bitmapFromFrame, openTrackFrames, type TrackFrames } from './frame-source';
+import { StopDiagRecorder, type StopDiag } from './stop-diag';
 import { probeTimeline, type ProbeTimeline, type ProbeWait } from './probe-timeline';
 import type { FromWorker, ToWorker } from './worker-protocol';
 
@@ -244,6 +245,9 @@ export class SanitizedPipeline {
   private readonly video = document.createElement('video');
   /** C1（frame-source.ts）：偵測得到 MediaStreamTrackProcessor 就直接從 track 取幀；null = 照舊用 <video> */
   private readonly frames: TrackFrames<VideoFrame> | null;
+  /** 停止畫面的診斷行（stop-diag.ts）：只有處理時間和是否在背景，只在記憶體裡 */
+  private readonly diag = new StopDiagRecorder();
+  private readonly onVisibility = () => this.diag.visibility(document.hidden, performance.now());
   private readonly ctx: CanvasRenderingContext2D;
   private readonly status = new ReleaseStatusTracker();
   private readonly stall = new StallGuard(DEADLINE_MS);
@@ -293,6 +297,8 @@ export class SanitizedPipeline {
         this.cb.onSourceEnded();
       });
     }
+    this.diag.visibility(document.hidden, performance.now());
+    document.addEventListener('visibilitychange', this.onVisibility);
     worker.addEventListener('error', () => this.fatal('engine'));
     // 語意模型的分享中失敗（ADR-015）：裝置遺失 → gpu；持續失敗升級 → engine。量測建置記下診斷代碼
     worker.addEventListener('message', (e: MessageEvent<FromWorker>) => {
@@ -314,6 +320,11 @@ export class SanitizedPipeline {
 
   get isRunning(): boolean {
     return this.running;
+  }
+
+  /** 停止畫面的診斷行（stop() 之後才有值；worker 一次都沒有回報過時為 null）。 */
+  stopDiag(): StopDiag | null {
+    return this.diag.diag;
   }
 
   /** 距上次放行的毫秒數；尚未放行回傳 -1。 */
@@ -367,6 +378,7 @@ export class SanitizedPipeline {
       }
       const capturedAt = performance.now();
       this.firstCaptureAt ??= capturedAt;
+      this.diag.captured(capturedAt);
       let frame = createFrame(`f${++this.seq}`, capturedAt, 0);
       // 盲區修正（PM 12-18）：capturedAt 在縮圖之前，StallGuard 從這一刻起就要在看（以前縮圖期間沒有任何監視，
       // 縮圖 ≥ 約 2.47 秒時，回來後第一次 tick 一次補滿 30 個時槽）。縮圖本身也受 analysisTimeoutMs 監視器管
@@ -377,6 +389,7 @@ export class SanitizedPipeline {
         const b = await this.captureBitmap(aw, ah, vf);
         if (b === null) return; // 監視中已終止（StallGuard 連續拒絕或監視器逾時）
         bitmap = b;
+        this.diag.scaled(performance.now());
       } catch {
         this.fatal('capture');
         return;
@@ -390,6 +403,7 @@ export class SanitizedPipeline {
       if (this.stall.overdue) {
         bitmap.close();
         this.stall.end();
+        this.diag.finished(performance.now());
         // 量測建置：縮圖本身就逾期的幀（不進 __anonPerf；拒絕已由 StallGuard 記錄）
         if (import.meta.env.VITE_PERF_PROBE === '1') {
           const g = globalThis as { __anonLate?: unknown[] };
@@ -398,6 +412,9 @@ export class SanitizedPipeline {
         continue;
       }
       const result = await this.analyze(frame.frameId, bitmap, dpiScale, capturedAt);
+      // 診斷行：worker 回報的分析時間（逾期才回來的幀也算）；結果回來就算這一幀處理完（null = 已經終止，那一幀算停止時還在處理）
+      if (result?.type === 'sanitized') this.diag.analysed(result.analysisMs);
+      if (result !== null) this.diag.finished(performance.now());
       const alreadyRejected = this.stall.end();
       if (!this.running) {
         if (result?.type === 'sanitized') result.bitmap.close();
@@ -652,6 +669,8 @@ export class SanitizedPipeline {
   /** 關閉 gate、停止原始擷取、結束 worker。不清畫布（見 wipe）。可重複呼叫。 */
   stop(): void {
     this.running = false;
+    this.diag.stop(performance.now());
+    document.removeEventListener('visibilitychange', this.onVisibility);
     if (this.timer !== undefined) window.clearInterval(this.timer);
     this.frames?.stop(); // C1：關閉留住的上一幀、結束等待中的 read()；之後才讀到的幀在 frame-source 裡關閉
     for (const t of this.raw.getTracks()) t.stop();
