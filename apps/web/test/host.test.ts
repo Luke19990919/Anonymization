@@ -22,7 +22,7 @@ import {
 } from '../src/host/flow';
 import { computeFingerprint } from '../src/shared/fingerprint';
 import type { Result, SessionApiError, SessionInfo } from '../src/shared/session-api';
-import { attachStream, getView, showEnd, showReplaced } from '../src/viewer/stage';
+import { attachStream, getView, showEnd, showError, showReplaced } from '../src/viewer/stage';
 
 const ROOT = resolve(import.meta.dirname, '..');
 const read = (p: string) => readFileSync(join(ROOT, p), 'utf8');
@@ -210,6 +210,31 @@ describe('viewer stage on /host (ui-spec §4)', () => {
       expect(n).toBe(1);
     }
   });
+  it('network error (no reconnect in v1) offers "建立新的測試" once; browser error has no button; both are alerts with focus on the title', () => {
+    const v = load();
+    attachStream(v, stream());
+    let n = 0;
+    showError(v, 'network', { newTest: () => n++ });
+    expect(v.stage.querySelector('video')).toBeNull();
+    expect(v.overlayTitle.textContent).toContain('無法連線到服務');
+    expect(v.overlay.getAttribute('role')).toBe('alert');
+    expect(document.activeElement).toBe(v.overlayTitle);
+    const b = v.result.querySelector<HTMLButtonElement>('#btn-new-test')!;
+    expect(b.classList.contains('btn--secondary')).toBe(true);
+    expect(b.textContent).toContain('建立新的測試');
+    b.click();
+    b.click();
+    expect(n).toBe(1);
+    const w = load();
+    showError(w, 'browser', { newTest: () => n++ });
+    expect(w.overlayTitle.textContent).toContain('這個瀏覽器無法觀看');
+    expect(w.result.querySelector('button')).toBeNull();
+    expect(w.overlay.getAttribute('role')).toBe('alert');
+    expect(document.activeElement).toBe(w.overlayTitle);
+    const x = load();
+    showError(x, 'network');
+    expect(x.result.querySelector('button')).toBeNull();
+  });
 });
 
 describe('host page structure and v1 limits (static)', () => {
@@ -229,6 +254,8 @@ describe('host page structure and v1 limits (static)', () => {
     expect(doc.querySelector('#stage [data-leave-note], #stage .alert')).toBeNull();
     // 到期提示在 .viewer 最上方
     expect(doc.querySelector('section[data-screen="view"]')!.firstElementChild!.id).toBe('viewer-expiry');
+    // H1 試跑說明的清單用 alert 的清單樣式（設計師 12-18：不吃瀏覽器預設的 40px 縮排）
+    expect([...doc.querySelectorAll('section[data-screen="create"] .alert ol')].map((o) => o.className)).toEqual(['alert__list']);
   });
   it('hostKey and sessionId stay in memory: no Web Storage, no URL, no history writes; no location.search', () => {
     expect(hostSrc).not.toMatch(/sessionStorage|localStorage|indexedDB|document\.cookie/);

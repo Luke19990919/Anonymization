@@ -14,9 +14,13 @@
     （test/legacy-page.test.ts 檢查；改文案時用 copy-export 之後同步這裡）。
   -->
   <body class="page page--legacy">
+    <svg class="visually-hidden" width="0" height="0" aria-hidden="true" focusable="false">
+      <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3l8 3v6c0 4.5-3.4 8.3-8 9-4.6-.7-8-4.5-8-9V6l8-3z"/><path d="M8.5 12l2.5 2.5 4.5-5"/></symbol>
+    </svg>
     <div class="masthead">
       <header class="topbar">
         <div class="topbar__brand">
+          <svg class="icon" aria-hidden="true"><use href="#i-shield" /></svg>
           <span>畫面去識別化</span>
           <span class="status topbar__badge" data-tone="warning">試用版</span>
         </div>
@@ -34,7 +38,7 @@
         </div>
         <hr />
         <div class="stack" lang="en">
-          <h1 class="screen__title">This link has expired</h1>
+          <h2 class="screen__title">This link has expired</h2>
           <p>This is an old link and no longer works. Each link works for one session only.</p>
           <p>Please ask the facilitator for a new link for this session.</p>
           <p class="fine-print">Opening this page doesn&#x27;t share your screen.</p>

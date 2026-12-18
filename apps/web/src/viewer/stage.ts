@@ -173,15 +173,7 @@ export function showEnd(view: StageView, kind: EndKind, opts: EndOptions = {}): 
   } else if (state === 'terminated') {
     rows.push(para(doc, 'muted', t('viewer.terminated.next')), para(doc, 'fine-print', t('viewer.terminated.copies')));
   }
-  if (opts.newTest) {
-    const btn = doc.createElement('button');
-    btn.type = 'button';
-    btn.className = 'btn btn--secondary';
-    btn.id = 'btn-new-test';
-    setCopy(btn, 'viewer.ended.newTest', undefined, 'inline');
-    btn.addEventListener('click', opts.newTest, { once: true });
-    rows.push(btn);
-  }
+  if (opts.newTest) rows.push(newTestButton(doc, opts.newTest));
   view.result.replaceChildren(...rows);
   if (state !== 'ended') view.overlayTitle.focus();
   return state;
@@ -203,12 +195,29 @@ export function showReplaced(view: StageView): void {
   view.result.replaceChildren(para(doc, 'muted', t('viewer.replaced.body')));
 }
 
-export function showError(view: StageView, kind: ErrorKind): void {
+/** 「建立新的測試」（viewer.ended.newTest，.btn--secondary）：結束畫面和連不上服務的錯誤共用；只觸發一次。 */
+function newTestButton(doc: Document, onClick: () => void): HTMLButtonElement {
+  const btn = doc.createElement('button');
+  btn.type = 'button';
+  btn.className = 'btn btn--secondary';
+  btn.id = 'btn-new-test';
+  setCopy(btn, 'viewer.ended.newTest', undefined, 'inline');
+  btn.addEventListener('click', onClick, { once: true });
+  return btn;
+}
+
+/**
+ * 觀看頁的錯誤（v1 不重連；ui-spec §4「管理者端錯誤」）。network（連不上服務）附「建立新的測試」，讓主持人有下一步；
+ * browser（瀏覽器不支援）不附按鈕：換一個測試也一樣不能看。兩種都和 lost 一樣：role="alert"，焦點移到 overlay 標題（設計師 12-18）。
+ */
+export function showError(view: StageView, kind: ErrorKind, opts: EndOptions = {}): void {
   removeVideo(view.stage);
   view.stage.dataset.state = 'waiting';
   view.spinner.hidden = true;
+  view.overlay.setAttribute('role', 'alert');
   view.overlayTitle.textContent = t(errorKey(kind));
-  view.result.replaceChildren();
+  view.result.replaceChildren(...(opts.newTest && kind === 'network' ? [newTestButton(view.stage.ownerDocument, opts.newTest)] : []));
+  view.overlayTitle.focus();
 }
 
 /** 信令訊息 → 結束種類（沒有結束則回傳 null）。peer-left 前沒收到 terminate 視為 lost。 */

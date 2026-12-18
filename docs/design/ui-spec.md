@@ -405,7 +405,14 @@ QA 驗收：
 - overlay：`.spinner`、標題 `viewer.waiting.title`、說明 `viewer.waiting.body`。
 - 正在連信令時用 `viewer.connecting.title`。
 - **受測者端準備中**（ADR-011 補充 A 的首幀寬限）：已收到受測者的心跳，但 `lastReleaseAgeMs = -1`（還沒放行過任何畫面），而且還沒有 video 時，overlay 改成 `viewer.preparing.title`／`viewer.preparing.body`，保留轉圈圖示。仍是 `data-state="waiting"`，不需要新 CSS。首幀逾時後，管理者端收到 `terminate{reason:"performance_insufficient"}`，見下方「處理速度不足而結束」。
-- `.stage` 下方是 `.card`「觀看須知」（`viewer.guide.*`），共 5 點：看到的是遮蔽後畫面、灰色方塊代表遮蔽、畫面約延遲 1–2 秒、更新變慢的原因、可能多遮（`viewer.guide.5`，第八輪），再加一行請勿截圖或錄影。等待時展開；觀看時收進 `.viewer__meta` 的連結（用 `<details>` 即可）。
+- `.stage` 下方是 `.card`「觀看須知」（`viewer.guide.*`），順序是 1、2、3、5、6、4：
+  - 看到的是遮蔽後畫面（`.1`）；
+  - 灰色方塊是遮罩，以及遮哪些內容（`.2`）；
+  - 畫面約延遲 1–2 秒，以及更新暫停的原因（`.3`）；
+  - 可能多遮（`.5`）；
+  - 測試結束前不要重新整理或關閉分頁（`.6`，v1）；
+  - 最後是請勿截圖或錄影（`.4`）。
+  等待時展開；觀看時收合（用 `<details>` 即可）。
 
 ### 觀看（live）
 
@@ -491,7 +498,11 @@ overlay 內容：
 
 ### 管理者端錯誤
 
-都使用 `waiting` 的版面，換掉 overlay 的標題與說明，不顯示轉圈圖示：
+都使用 `waiting` 的版面，換掉 overlay 的標題與說明，不顯示轉圈圖示。測試沒能開始就結束了，所以和 `lost` 一樣：overlay 用 `role="alert"`，焦點移到 overlay 標題。
+
+- `signaling_unreachable`：overlay 加一顆 `.btn--secondary` `viewer.ended.newTest`，位置和結束畫面相同。v1 不重連，這是唯一的下一步，並拿掉 `beforeunload`。
+- `browser_unsupported`：不加按鈕，換一個測試也沒用。
+
 
 | 代碼 | 文案 key |
 |---|---|
@@ -533,7 +544,7 @@ v1 的範圍比本章其餘各節小。**4A.0–4A.7 是 v1.1 的完整設計**�
 
 **H1 建立測試** `data-screen="create"`：
 - 標題 `host.create.title`，導言 `host.create.lead`。
-- 試跑說明：一則 `.alert[data-tone="info"]`，標題 `host.dryRun.title`，下面一行 `host.dryRun.when`（什麼時候要試跑），`<ol>` 放 `host.dryRun.1`–`.4`，最後一行 `<strong>` `host.dryRun.stop`。放在建立按鈕**上方**，主持人決定要建立練習還是正式測試之前就會看到。
+- 試跑說明：一則 `.alert[data-tone="info"]`，標題 `host.dryRun.title`，下面一行 `host.dryRun.when`（什麼時候要試跑），`<ol class="alert__list">` 放 `host.dryRun.1`–`.4`，最後一行 `<strong>` `host.dryRun.stop`。放在建立按鈕**上方**，主持人決定要建立練習還是正式測試之前就會看到。
 - `.btn--primary` `host.create.cta`。按下後按鈕設 `disabled`、`aria-busy="true"`；請求失敗時顯示 `host.session.network.*`（§4A.8）。
 - 分頁標題 `title.host.create`。H1 不顯示 `host.leaveNote`：這時還沒有建立測試，重新整理不會失去任何東西。
 
@@ -542,7 +553,7 @@ v1 的範圍比本章其餘各節小。**4A.0–4A.7 是 v1.1 的完整設計**�
 - `host.invite.title`、`.lead`、`.note`、`.recheck` 改成 v1 的說法（不提產品類型和測試前檢查）。
 - `host.leaveNote` 的位置見 §4A.8。
 
-**觀看頁結束後**：`ended`、`terminated`、`lost` 的 overlay 加一顆 `.btn--secondary` `viewer.ended.newTest`，回到 H1。
+**觀看頁結束後**：`ended`、`terminated`、`lost`，以及連不上服務的錯誤（`viewer.error.network`，§4「管理者端錯誤」），overlay 加一顆 `.btn--secondary` `viewer.ended.newTest`，回到 H1。
 - 試跑結束後要馬上建立正式測試，所以需要明確的下一步。
 - v1 沒有恢復，回到 H1 就是一次全新的測試。測試已經結束，所以這時 `beforeunload` 已經拿掉了。
 
@@ -751,7 +762,11 @@ z2（表單填寫與編輯）、z3（自由版面）是**版面類型**，不是
 - 重新整理後，頁面從 H1 重新開始，就像第一次打開一樣，不會提到之前的測試。之前傳給受測者的連結會怎樣：
   - 還沒開始分享：受測者在 S4 等不到主持人，會看到 `sender.preparing.error.viewerTimeout`（上表第一列）。
   - 分享中：受測者收到 `peer-left`，進入 S6。
-- 畫面上的提醒（`.fine-print`，一律放在主要內容的上方、步驟列或 `.viewer__meta` 下方，**不放在影片區域內**）：
+- 畫面上的提醒（`.fine-print`）放在主要內容的上方，**不放在影片區域內**：
+  - H3：標題和導言下方、`host.invite.dryRun` 和連結卡片上方；
+  - 觀看頁：到期提醒下方、影片上方。`.viewer__meta` 在影片下方，所以不要放在它下面。
+
+  用哪一句：
   - H3（v1 沒有內建的 H2，改成人工試跑），以及觀看頁還沒開始分享時：`host.leaveNote`。
   - 受測者送出 offer（工作階段轉成 `sharing`）之後：換成 `viewer.live.leaveNote`。不是從第一個畫面才換：受測者準備遮蔽的那段時間，重新整理一樣會結束測試。
   - 觀看須知的 `viewer.guide.6`，在等待時就先提醒。
@@ -775,7 +790,9 @@ z2（表單填寫與編輯）、z3（自由版面）是**版面類型**，不是
 - 讀者可能是受測者，也可能是拿著舊觀看連結的管理者，頁面分不出來。所以主文寫給受測者，最後一行 `legacy.host` 加上連到 `/host` 的 `legacy.host.link`，給管理者看（PM 2026-12-17 核准）。
 - 版面同 E0：品牌列、h1、說明，沒有按鈕。
 - 純靜態：不載入 JS、不讀網址 `#` 後面的內容、不發任何對外請求。分頁標題用 `title.legacy`。
-- 中英文上下並列：`<html lang="zh-Hant-TW">`，英文區塊加 `lang="en"`，中間一條分隔線。
+- 中英文上下並列：`<html lang="zh-Hant-TW">`，英文區塊加 `lang="en"`，中間一條 `<hr>`（`.page--legacy hr`）。
+- 中文標題是 `h1`，英文標題用 `<h2 class="screen__title">`，一頁只有一個 `h1`，外觀相同。
+- 頁首和 E0 一樣，有盾牌圖示、品牌名和「試用版」標籤。圖示直接寫成 inline SVG，不需要 JS。
 - 新格式的連結（`/#s=…`）失效時仍走 E0，不進這一頁。
 
 ---

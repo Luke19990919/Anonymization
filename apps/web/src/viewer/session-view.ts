@@ -78,7 +78,7 @@ export async function startSessionView(sessionId: string, hostKey: string, ev: S
 
   function fail(kind: 'browser' | 'network'): void {
     if (finished) return;
-    showError(view, kind);
+    showError(view, kind, { newTest: ev.onNewTest });
     teardown();
   }
 

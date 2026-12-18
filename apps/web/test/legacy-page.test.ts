@@ -34,6 +34,14 @@ describe('legacy page view.html', () => {
       expect(e, `en ${k}`).toBeGreaterThan(enBlock);
     }
   });
+  it('one h1 (the Chinese title); the English title is an h2 in the lang="en" block; same masthead shield as E0', () => {
+    expect(html.match(/<h1\b/g)).toHaveLength(1);
+    const enBlock = html.indexOf('lang="en"');
+    expect(html.indexOf('<h1')).toBeLessThan(enBlock);
+    expect(html.indexOf('<h2 class="screen__title">')).toBeGreaterThan(enBlock);
+    expect(html).toMatch(/<symbol id="i-shield"/);
+    expect(html).toMatch(/class="topbar__brand">\s*<svg class="icon" aria-hidden="true"><use href="#i-shield" \/><\/svg>/);
+  });
   it('links the facilitator to /host (same origin), twice (zh + en)', () => {
     expect([...html.matchAll(/<a\b[^>]*href="([^"]*)"/g)].map((m) => m[1])).toEqual(['/host', '/host']);
   });
