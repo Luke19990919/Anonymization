@@ -136,6 +136,11 @@ if (BASELINE_ONLY) console.error('*** QA_ALLOW_FRACTIONAL_MASKS=1: BASELINE-ONLY
 }
 const CHROME = process.env.CHROME ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 const SIGNALING = process.env.SIGNALING_ORIGIN ?? '';
+// 雙入口（B2 主持人流程，QA 2026-12-18）：QA_ENTRY=auto（預設）｜host｜legacy。
+// host：主持人頁 /host.html 建立測試（#btn-create → #invite-link 的受測者連結 /#s=…），sender 從受測者連結進來，觀看端由主持人頁的 #btn-view 進入（之後同舊的 #stage video）。
+// legacy：舊流程（sender 首頁 → #btn-next → #room-link → viewer 開 /view.html#…）。auto：/host.html 回 200 且含 btn-create 就用 host，否則 legacy；輸出 out.entry 記下用了哪一個。
+const ENTRY = process.env.QA_ENTRY ?? 'auto';
+if (!['auto', 'host', 'legacy'].includes(ENTRY)) throw new Error(`QA_ENTRY must be auto|host|legacy, got ${ENTRY}`);
 const STRICT_GEOMETRY = argv.includes('--strict-geometry'); // 信令不同源時（例如 ws://127.0.0.1:8787）列為允許的來源
 const SCENARIOS = ['selftest', 'sparse', 'c400', 'c1467', 'scene', 'scroll', 'split', 'flood', 'mislabel', 'usability', 'scroll-dense'];
 // scroll-dense（PM 2026-12-16）：v8 之後才加進 --scenario all；在那之前只能單獨指定
@@ -814,7 +819,28 @@ async function runOnce(scenario, runNo) {
     p.on('crash', () => senderEvents.push(['crash', Date.now() - t0]));
     p.on('close', () => senderEvents.push(['close', Date.now() - t0]));
     p.on('pageerror', (e) => senderEvents.push(['pageerror', Date.now() - t0, String(e?.message ?? e).slice(0, 200)]));
-    await p.goto(BASE + '/');
+    // 雙入口：host 流程先在觀看端的瀏覽器開主持人頁、建立測試，拿受測者連結
+    let entry = ENTRY, hctx = null, h = null, inviteLink = null;
+    if (entry === 'auto') {
+      const r = await fetch(BASE + '/host.html').catch(() => null);
+      entry = r && r.ok && /btn-create/.test(await r.text()) ? 'host' : 'legacy';
+    }
+    if (entry === 'host') {
+      hctx = await vbrowser.newContext();
+      if (BG) await hctx.addInitScript({ content: BG_VIEWER_REC });
+      watch(hctx, 'viewer:');
+      await hctx.addInitScript({ content: `globalThis.__qaNoImages = ${IMG_BLOCK ? 'true' : 'false'};` });
+      h = await hctx.newPage();
+      await h.goto(BASE + '/host.html');
+      const created = async () => h.waitForFunction(() => { const i = document.querySelector('#invite-link'); const n = document.querySelector('#create-network'); return (i && i.value) ? 'ok' : (n && !n.hidden) ? 'net' : false; }, null, { timeout: 30000 }).then((x) => x.jsonValue());
+      await h.click('#btn-create');
+      let st = await created();
+      if (st === 'net') { await h.click('#btn-create-retry'); st = await created(); }
+      if (st !== 'ok') throw new Error(`QA_ENTRY=host: create failed (${st})`);
+      inviteLink = (await h.$eval('#invite-link', (i) => i.value)).replace(/^https?:\/\/[^/]+/, BASE);
+      if (!/#s=/.test(inviteLink)) throw new Error('QA_ENTRY=host: invite link has no #s= fragment');
+    }
+    await p.goto(entry === 'host' ? inviteLink : BASE + '/');
     if (BG) drawLoop = setInterval(() => { p.evaluate(() => globalThis.__qaDraw?.()).catch(() => {}); }, 100);
     // NOTEXT：在第一次產生任何影像之前讀 probeMode
     const probeMode = await p.evaluate(() => globalThis.__anonProbeMode ?? null);
@@ -825,7 +851,8 @@ async function runOnce(scenario, runNo) {
     const s2Checks = () => p.$$eval('.checklist__item', (l) => l.map((e) => `${e.dataset.check}:${e.dataset.state}${e.dataset.diag ? `(${e.dataset.diag})` : ''}`));
     await s2Done();
     const out = { scenario, run: runNo, at: new Date().toISOString(), base: BASE, probeMode, ...(FAKE_NOTEXT ? { fakeNotext: 'QA_FAKE_NOTEXT=1 — harness self-test only, not a verdict' } : {}), ...(BASELINE_ONLY ? { baselineOnly: 'QA_ALLOW_FRACTIONAL_MASKS=1 — pre-v0.10 baseline comparison only, not a v8.1 verdict' } : {}) };
-    outRef = out; out.senderEvents = senderEvents;
+    outRef = out; out.senderEvents = senderEvents; out.entry = entry;
+    if (hctx && IMG_BLOCK) { await hctx.addInitScript({ content: 'globalThis.__qaNoImages = true;' }); await h.evaluate(() => { globalThis.__qaNoImages = true; }); }
     out.checks = await s2Checks();
     // QA_PERF_RETRY=<0–2>（v8.1，預設 0）：「電腦較忙」時照受測者的流程點「再測一次速度」（#btn-retry[data-retry="perf"]）。
     // 只點 perf 那一種，「重新檢查」（data-retry="full"）不自動點。out.checksFirst＝第一次的結果，out.perfRetries＝每次重測前的結果。
@@ -865,15 +892,25 @@ async function runOnce(scenario, runNo) {
     if (scenario === 'selftest' || !canNext) { out.canProceed = canNext; out.crossOrigin = cross; out.telemetry = await p.evaluate(() => globalThis.__anonTelemetry ?? null); return out; }
 
     await p.click('#btn-next');
-    const link = (await p.$eval('#room-link', (i) => i.value)).replace(/^https?:\/\/[^/]+/, BASE);
-    await p.click('#btn-pick');
-    const vctx = await vbrowser.newContext();
-    if (BG) await vctx.addInitScript({ content: BG_VIEWER_REC });
-    watch(vctx, 'viewer:');
-    // viewer 頁：IMG_BLOCK 時從一開始就不產生任何影像（png 欄位一律 null）
-    await vctx.addInitScript({ content: `globalThis.__qaNoImages = ${IMG_BLOCK ? 'true' : 'false'};` });
-    const v = await vctx.newPage();
-    await v.goto(link);
+    let vctx, v;
+    if (entry === 'host') {
+      // host：sender 沒有 #room-link（B2 step 2 起）；sender 開始分享，主持人按 #btn-view 進觀看頁
+      await p.click('#btn-pick');
+      if (IMG_BLOCK) { await hctx.addInitScript({ content: 'globalThis.__qaNoImages = true;' }); await h.evaluate(() => { globalThis.__qaNoImages = true; }); }
+      await h.waitForSelector('#btn-view', { state: 'visible', timeout: 120000 });
+      await h.click('#btn-view');
+      vctx = hctx; v = h;
+    } else {
+      const link = (await p.$eval('#room-link', (i) => i.value)).replace(/^https?:\/\/[^/]+/, BASE);
+      await p.click('#btn-pick');
+      vctx = await vbrowser.newContext();
+      if (BG) await vctx.addInitScript({ content: BG_VIEWER_REC });
+      watch(vctx, 'viewer:');
+      // viewer 頁：IMG_BLOCK 時從一開始就不產生任何影像（png 欄位一律 null）
+      await vctx.addInitScript({ content: `globalThis.__qaNoImages = ${IMG_BLOCK ? 'true' : 'false'};` });
+      v = await vctx.newPage();
+      await v.goto(link);
+    }
     out.viewerGotVideo = await v.waitForFunction(() => { const x = document.querySelector('video'); return x && x.videoWidth > 0; }, null, { timeout: 120000 }).then(() => true, () => false);
     if (BG) {
       await p.focusEmulation(false); // 測試本身：分享開始後 sender 頁變成 hidden
