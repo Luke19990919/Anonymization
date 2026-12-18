@@ -5,14 +5,18 @@
 import { CONFIG, SEMANTIC_MODEL_BUILD } from '../shared/config';
 import { requiredScalePercent } from '../shared/display';
 import { applyCopy, setCopy, setTitle, t } from '../shared/i18n';
-import type { SignalMsg, TerminateReason } from '../shared/protocol';
+import type { JoinCreds, SignalMsg, TerminateReason } from '../shared/protocol';
 import type { ReleaseStatus } from '../shared/release-status';
-import { newRoomId, viewerLink } from '../shared/room';
-import { checkSignalingHealth, connectSignaling, fetchIceServers, type Signaling } from '../shared/signaling';
+import { getSession } from '../shared/session-api';
+import { parseSenderLink } from '../shared/session-link';
+import { checkSignalingHealth, connectSession, fetchSessionIceServers, type Signaling } from '../shared/signaling';
 import { $, el, formatElapsed, setStep, showScreen, type Tone } from '../shared/ui';
 import { captureScreen, type CaptureResult } from './capture';
+import { entryVerdict, senderCloseOutcome, type EntryError } from './entry';
+import { startAfterHeartbeat } from './offer-gate';
 import { SanitizedPipeline, runSelftest, startAnalysisWorker, startSemantic, type FatalReason, type PipelineStats } from './pipeline';
 import { perfUi, sequentialSelftest, type SelftestOutcome } from './selftest-gate';
+import { newResumeSecret, resumeHash } from './resume';
 import { SenderTransport } from './transport';
 import { isChromium, watchDisplay } from '../shared/zoom';
 
@@ -23,11 +27,22 @@ type EndKind =
   | { kind: 'browser' }
   | { kind: 'peerLeft' }
   | { kind: 'privacy'; reason: FatalReason }
-  | { kind: 'lost' };
+  | { kind: 'lost' }
+  /** B2：DO 在 sharing 到期時以 4411 關閉 → S6，導言是時間上限版本 */
+  | { kind: 'timeLimit' }
+  /** B2：S4 加入被拒（4404／4410／4412）→ E0 的錯誤畫面 */
+  | { kind: 'entry'; error: EntryError };
 
 type CheckState = 'pending' | 'running' | 'pass' | 'fail';
 
-let roomId = '';
+/** E0 通過的工作階段（連結的 s=）。B2：不再自己產生房間 */
+let sessionId = '';
+/**
+ * S2 產生的 resumeSecret（128 bit，只在記憶體）和 resumeHash = sha256(secret)。join 帶 resumeHash；
+ * v1 不自動重連（PM 12-17 裁定 1），所以 resumeSecret 不會送出。S6／S7／S8、E0 錯誤和 pagehide 時清掉。
+ */
+let resumeSecret: string | null = null;
+let resumeHashHex = '';
 let worker: Worker | null = null;
 let pipeline: SanitizedPipeline | null = null;
 let transport: SenderTransport | null = null;
@@ -66,7 +81,7 @@ $('#btn-start').addEventListener('click', () => void goSelfcheck());
 // #btn-retry 兩用（ui-spec S2 第 4 項：「重新檢查」和「再測一次速度」不會同時出現）
 $('#btn-retry').addEventListener('click', () => void ($('#btn-retry').dataset.retry === 'perf' ? retryPerf() : goSelfcheck()));
 $('#btn-next').addEventListener('click', goSelect);
-$('#btn-copy').addEventListener('click', () => void copyLink());
+$('#btn-entry-retry').addEventListener('click', () => void runEntry());
 $('#btn-pick').addEventListener('click', () => void pickScreen());
 $('#btn-cancel').addEventListener('click', () => void cancelPreparing());
 $('#btn-stop').addEventListener('click', () => endSession({ kind: 'user' }));
@@ -77,10 +92,12 @@ $('#btn-close').addEventListener('click', () => {
   }, 300);
 });
 for (const b of document.querySelectorAll<HTMLButtonElement>('[data-action="restart"]')) {
-  b.addEventListener('click', () => void goSelfcheck());
+  // 「再分享一次」之類：先重新確認連結（用過的連結 → E0「已失效」），通過才重新自檢
+  b.addEventListener('click', () => void (async () => (await checkEntry()) && goSelfcheck())());
 }
 window.addEventListener('pagehide', () => {
   if (active) endSession({ kind: 'user' });
+  clearResume();
   dropWorker(); // S2／S3 時 worker 還沒交給 pipeline：分頁關閉也要結束（PM 12-16：所有結束路徑都 terminate）
 });
 
@@ -149,6 +166,55 @@ function missingApis(): boolean {
     typeof createImageBitmap === 'undefined' ||
     typeof HTMLCanvasElement.prototype.captureStream !== 'function'
   );
+}
+
+// ───────────── E0 連結檢查（B2） ─────────────
+void runEntry();
+
+/** 打開頁面時：E0 通過才顯示 S1。 */
+async function runEntry(): Promise<void> {
+  if (await checkEntry()) showScreen('disclosure');
+}
+
+/**
+ * ui-spec §4A.8：放行只看伺服器狀態（GET /session/:id），連結上的 d／c 不影響結果。
+ * v1 不比對指紋（ownFingerprint = null）：主持人頁建立後自動 checked，沒有內建的檢查可以失效（PM 12-17）。
+ */
+async function checkEntry(): Promise<boolean> {
+  const btn = $<HTMLButtonElement>('#btn-entry-retry');
+  btn.disabled = true;
+  const link = parseSenderLink(location.hash);
+  const v = entryVerdict(link, link ? await getSession(link.sessionId) : null, null);
+  btn.disabled = false;
+  if (!v.ok) {
+    showEntryError(v.error);
+    return false;
+  }
+  sessionId = v.sessionId;
+  return true;
+}
+
+function showEntryError(error: EntryError): void {
+  clearResume();
+  setCopy($('#e0-title'), `sender.entry.error.${error}.title`, undefined, 'none');
+  setCopy($('#e0-body'), `sender.entry.error.${error}.body`);
+  $('#btn-entry-retry').hidden = error !== 'network';
+  setStep(0);
+  showScreen('entry');
+}
+
+function senderCreds(): JoinCreds {
+  return { role: 'sender', resumeHash: resumeHashHex };
+}
+
+async function newResume(): Promise<void> {
+  resumeSecret = newResumeSecret();
+  resumeHashHex = await resumeHash(resumeSecret);
+}
+
+function clearResume(): void {
+  resumeSecret = null;
+  resumeHashHex = '';
 }
 
 async function goSelfcheck(): Promise<void> {
@@ -300,8 +366,9 @@ async function retryPerf(): Promise<void> {
 async function checkNetwork(): Promise<void> {
   const run = selfcheckNo;
   setCheck('network', 'running', t('sender.selfcheck.network.running'));
-  roomId = newRoomId();
-  const [healthy, ice] = await Promise.all([checkSignalingHealth(), fetchIceServers(roomId)]);
+  await newResume(); // B2 S2：resumeSecret 只在記憶體
+  if (run !== selfcheckNo) return;
+  const [healthy, ice] = await Promise.all([checkSignalingHealth(), fetchSessionIceServers(sessionId, senderCreds())]);
   if (run !== selfcheckNo) return; // 第 5 項途中重新開始：舊的結果不能打開新一輪的「下一步」
   if (!healthy || !ice.ok) return selfcheckFail('network', 'sender.selfcheck.network.fail');
   setCheck('network', 'pass', t('sender.selfcheck.network.pass'));
@@ -398,26 +465,9 @@ function selfcheckAllPass(): boolean {
 function goSelect(): void {
   // 只有目前這一輪自檢全部通過才能進 S3（核心審查 12-16）；否則重新檢查
   if (selfcheckPassedRun !== selfcheckNo || !selfcheckAllPass()) return void goSelfcheck();
-  const link = viewerLink(location.origin, roomId);
-  $<HTMLInputElement>('#room-link').value = link;
-  $<HTMLInputElement>('#room-link-2').value = link;
   $('#select-alert-slot').replaceChildren();
   showScreen('select');
   setStep(3);
-}
-
-async function copyLink(): Promise<void> {
-  const input = $<HTMLInputElement>('#room-link');
-  const btn = $('#btn-copy');
-  try {
-    await navigator.clipboard.writeText(input.value);
-  } catch {
-    input.select();
-    return;
-  }
-  setCopy(btn, 'sender.select.copied', undefined, 'none');
-  $('#copy-announce').textContent = t('sender.select.copied.announce');
-  window.setTimeout(() => setCopy(btn, 'sender.select.copy', undefined, 'none'), 2000);
 }
 
 function detectOs(): 'windows' | 'mac' | null {
@@ -517,10 +567,10 @@ async function startPreparing(r: Extract<CaptureResult, { ok: true }>): Promise<
   }
 
   try {
-    sig = await connectSignaling(roomId, 'sender', {
+    sig = await connectSession(sessionId, senderCreds(), {
       onMessage: (m) => void onSignal(m),
-      onClose: () => {
-        if (active) endSession({ kind: 'lost' });
+      onClose: (code) => {
+        if (active) endSession(senderCloseOutcome(code)); // 加入被拒 → E0；4411 → S6 時間上限；其他 → S8
       },
     });
   } catch {
@@ -569,7 +619,7 @@ async function maybeConnect(): Promise<void> {
   if (!active || !firstReleased || !viewerJoined || transport || !pipeline) return;
   setCheck('connect', 'running', '');
   const p = pipeline;
-  const { iceServers } = await fetchIceServers(roomId);
+  const { iceServers } = await fetchSessionIceServers(sessionId, senderCreds());
   if (!active || pipeline !== p || transport) return;
   transport = new SenderTransport(p.maskedCanvas, iceServers, {
     send: (msg) => sig?.send(msg),
@@ -581,16 +631,21 @@ async function maybeConnect(): Promise<void> {
       } else if (s === 'failed') endSession({ kind: 'lost' });
     },
   });
-  await transport.start().catch(() => endSession({ kind: 'lost' }));
+  const tr = transport;
+  // 契約 §2.4：offer 之前同步送一次 heartbeat（帶 lastReleaseAgeMs）
+  await startAfterHeartbeat(
+    () => sig?.send({ type: 'heartbeat', seq: ++hbSeq, lastReleaseAgeMs: p.lastReleaseAgeMs() }),
+    () => tr.start(),
+  ).catch(() => endSession({ kind: 'lost' }));
 }
 
 async function cancelPreparing(): Promise<void> {
-  // 停止擷取，回到 S3；舊連結作廢，換一個新房間
+  // 停止擷取，回到 S3。B2：同一個連結重新加入（joined 斷線後 DO 回到 checked），換新的 resumeSecret
   stopAll(viewerJoined ? 'user_stop' : null);
   const btn = $<HTMLButtonElement>('#btn-pick');
   btn.setAttribute('aria-busy', 'true');
   btn.disabled = true;
-  roomId = newRoomId();
+  await newResume();
   goSelect();
   try {
     worker = (await startAnalysisWorker(SELFTEST_W, SELFTEST_H)).worker;
@@ -677,19 +732,25 @@ function endSession(e: EndKind): void {
       ? e.reason === 'firstFrameTimeout'
         ? 'performance_insufficient'
         : 'privacy_failure'
-      : e.kind === 'lost'
-        ? null
+      : e.kind === 'lost' || e.kind === 'timeLimit' || e.kind === 'entry'
+        ? null // 連線已經被 DO 關閉，不送 terminate
         : 'user_stop',
   );
   setStep(0);
+  clearResume();
   switch (e.kind) {
+    case 'entry':
+      showEntryError(e.error);
+      return;
     case 'user':
     case 'browser':
-    case 'peerLeft': {
+    case 'peerLeft':
+    case 'timeLimit': {
       const lead = {
         user: 'sender.stopped.lead.user',
         browser: 'sender.stopped.lead.browser',
         peerLeft: 'sender.stopped.lead.peerLeft',
+        timeLimit: 'sender.stopped.lead.timeLimit',
       }[e.kind];
       setCopy($('#stopped-lead'), lead);
       $('#close-fallback').hidden = true;

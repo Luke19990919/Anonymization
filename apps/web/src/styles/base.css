@@ -537,6 +537,23 @@ ul.alert__body {
   list-style: disc;
 }
 
+/* alert 裡的編號步驟（H1 試跑說明，§4A.v1）。
+   ol[class] 的重設會拿掉編號，所以用 ol.alert__list，寫在它後面才蓋得過去。 */
+ol.alert__list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding-left: 1.4em;
+  list-style: decimal;
+}
+
+/* 舊連結頁（§4A.8）：中英文之間的分隔線。間距由 .screen 的 gap 決定 */
+.page--legacy hr {
+  border: 0;
+  border-top: 1px solid var(--color-border);
+  margin: 0;
+}
+
 /* ===================== Status pill ===================== */
 .status {
   display: inline-flex;
@@ -1094,9 +1111,9 @@ main > .steps:not([hidden]) ~ .screen {
 
 /* ===================== Stage（管理者觀看區） ===================== */
 /*
- * data-state: waiting | live | stale | ended | terminated | lost
+ * data-state: waiting | live | stale | ended | terminated | lost | replaced
  * stale：畫面更新延遲（ADR-011 §3），video 保留但壓暗、徽章改成警示，見 ui-spec §4。
- * terminated / lost：前端會從 DOM 移除 video.stage__video；
+ * terminated / lost / replaced：前端會從 DOM 移除 video.stage__video；
  * 下方 CSS 隱藏規則只是第二道保險，不可取代移除。
  */
 .stage {

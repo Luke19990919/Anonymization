@@ -2,7 +2,7 @@
  * 觀看頁：影片區域內不放任何 UI（PM 2026-12-16，ui-spec §2.3）。
  * 起因：使用者 staging 截圖裡「已遮蔽畫面」徽章疊在影片左上角，蓋住受測者的分頁列。
  *
- * 照 src/viewer/stage.ts attachStream 的方式在 #stage 放一個 video（來源是頁內 canvas 的合成畫面，沒有網路、沒有真實畫面），
+ * 在 /host 的 view 畫面（B2 步驟 3），照 src/viewer/stage.ts attachStream 的方式在 #stage 放一個 video（來源是頁內 canvas 的合成畫面，沒有網路、沒有真實畫面），
  * 切到 live、stale（含 stale 說明卡），在影片矩形（與視窗的交集）內取 9 點（四角、四邊中點、中心），
  * elementFromPoint 必須都是 video。.stage::after 的 scrim 是偽元素且 pointer-events: none，命中測試不會回傳它。
  * 另外檢查 live、stale 時 .stage-bar 可見、徽章在影片上方不重疊。
@@ -115,7 +115,12 @@ try {
     p.on('request', (q) => {
       if (!q.url().startsWith(BASE)) fails.push(`${w}x${h}: unexpected request ${new URL(q.url()).origin}`);
     });
-    await p.goto(`${BASE}/view.html#k=stage-clear-test`);
+    // B2 步驟 3：觀看區在 /host 的 view 畫面裡（舊的 view.html 改成靜態舊連結頁）。只切畫面，不建立工作階段、不連信令
+    await p.goto(`${BASE}/host.html`);
+    await p.evaluate(() => {
+      for (const s of document.querySelectorAll('section.screen')) s.hidden = s.dataset.screen !== 'view';
+      document.getElementById('steps').hidden = true;
+    });
     for (const state of ['live', 'stale']) {
       const m = await probe(p, state);
       rows.push({ vp: `${w}x${h}`, state, ...m });

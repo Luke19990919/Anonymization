@@ -9,7 +9,7 @@ import { describe, expect, it } from 'vitest';
 const read = (p: string) => readFileSync(new URL(p, import.meta.url), 'utf8');
 
 describe('masthead', () => {
-  for (const page of ['../index.html', '../view.html']) {
+  for (const page of ['../index.html', '../host.html']) {
     it(`${page.slice(3)}：頁首和橫幅包在同一個 .masthead，頁面上只有一個`, () => {
       // 樣式表和腳本不在這裡載入（happy-dom 會試著抓 localhost 而報錯）；只看結構
       const doc = new DOMParser().parseFromString(read(page).replace(/<link\b[^>]*>|<script\b[\s\S]*?<\/script>/g, ''), 'text/html');
@@ -45,7 +45,7 @@ describe('masthead', () => {
 
 describe('觀看頁：影片區域內不放任何 UI（ui-spec §2.3，PM 12-16）', () => {
   it('徽章在 .stage 前面的 .stage-bar 裡，stale 說明在 .stage 後面；.stage 裡只剩 overlay', () => {
-    const doc = new DOMParser().parseFromString(read('../view.html').replace(/<link\b[^>]*>|<script\b[\s\S]*?<\/script>/g, ''), 'text/html');
+    const doc = new DOMParser().parseFromString(read('../host.html').replace(/<link\b[^>]*>|<script\b[\s\S]*?<\/script>/g, ''), 'text/html');
     const stage = doc.getElementById('stage')!;
     expect(stage.querySelector('.stage__badge, .stage__stale, #stage-badge-text, #stage-stale')).toBeNull();
     const bar = stage.previousElementSibling!;

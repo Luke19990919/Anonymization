@@ -88,7 +88,8 @@ describe('main：所有結束路徑', () => {
     // 第 5 項：await 之後先比對 run token，再改畫面；全部 pass 才記下這一輪通過
     const net = fn(m, 'async function checkNetwork(): Promise<void> {');
     expect(net).toMatch(/^\s*const run = selfcheckNo;/);
-    expect(net).toMatch(/await Promise\.all\(\[checkSignalingHealth\(\), fetchIceServers\(roomId\)\]\);\s*if \(run !== selfcheckNo\) return;/);
+    expect(net).toMatch(/await newResume\(\);[^\n]*\n\s*if \(run !== selfcheckNo\) return;/);
+    expect(net).toMatch(/await Promise\.all\(\[checkSignalingHealth\(\), fetchSessionIceServers\(sessionId, senderCreds\(\)\)\]\);\s*if \(run !== selfcheckNo\) return;/);
     expect(net).toMatch(/if \(!selfcheckAllPass\(\)\) return selfcheckFail\('network', 'sender\.selfcheck\.network\.fail'\);\s*selfcheckPassedRun = run;/);
     expect(net.indexOf('selfcheckPassedRun = run')).toBeLessThan(net.indexOf('next.hidden = false'));
     // goSelect 只接受這一輪全部通過；goSelfcheck 每次換一個 run

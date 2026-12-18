@@ -6,9 +6,15 @@ import { setCopy, t } from '../shared/i18n';
 import type { SignalMsg } from '../shared/protocol';
 import type { StaleView } from '../shared/stale';
 
-export type StageState = 'waiting' | 'live' | 'stale' | 'ended' | 'terminated' | 'lost';
-export type EndKind = 'privacy_failure' | 'performance_insufficient' | 'user_stop' | 'lost';
-export type ErrorKind = 'invalidLink' | 'occupied' | 'browser' | 'network';
+export type StageState = 'waiting' | 'live' | 'stale' | 'ended' | 'terminated' | 'lost' | 'replaced';
+/** time_limit：到達 3 小時上限（4411，或 sharing 的 expiresAt ±60 s 內斷線；ui-spec §4「分享時間上限」）。 */
+export type EndKind = 'privacy_failure' | 'performance_insufficient' | 'user_stop' | 'lost' | 'time_limit';
+/** 管理者端錯誤（ui-spec §4）：舊流程的 invalid_link、room_occupied 隨 B2 刪除（舊連結改成靜態的 view.html）。 */
+export const ERROR_KINDS = ['browser', 'network'] as const;
+export type ErrorKind = (typeof ERROR_KINDS)[number];
+export const errorKey = (kind: ErrorKind): string => `viewer.error.${kind}`;
+/** showEnd 的選項。newTest：v1 在 ended／terminated／lost 加「建立新的測試」（ui-spec §4A.v1）。 */
+export type EndOptions = { newTest?: () => void };
 
 export type StageView = {
   stage: HTMLElement;
@@ -140,14 +146,22 @@ function para(doc: Document, cls: string, text: string): HTMLElement {
 }
 
 /** 結束：先移除畫面，再顯示說明。回傳新的 stage 狀態。 */
-export function showEnd(view: StageView, kind: EndKind): StageState {
+export function showEnd(view: StageView, kind: EndKind, opts: EndOptions = {}): StageState {
   removeVideo(view.stage); // 第一步
   const staleBox = view.stage.ownerDocument.getElementById('stage-stale');
   if (staleBox) staleBox.hidden = true;
   const doc = view.stage.ownerDocument;
   const perf = kind === 'performance_insufficient';
-  const state: StageState = kind === 'privacy_failure' || perf ? 'terminated' : kind === 'user_stop' ? 'ended' : 'lost';
-  const base = perf ? 'viewer.terminated.performance' : state === 'terminated' ? 'viewer.terminated' : state === 'ended' ? 'viewer.ended' : 'viewer.lost';
+  const state: StageState = kind === 'privacy_failure' || perf ? 'terminated' : kind === 'user_stop' || kind === 'time_limit' ? 'ended' : 'lost';
+  const base = perf
+    ? 'viewer.terminated.performance'
+    : kind === 'time_limit'
+      ? 'viewer.ended.timeLimit'
+      : state === 'terminated'
+        ? 'viewer.terminated'
+        : state === 'ended'
+          ? 'viewer.ended'
+          : 'viewer.lost';
   view.stage.dataset.state = state;
   view.spinner.hidden = true;
   view.overlay.setAttribute('role', state === 'ended' ? 'status' : 'alert');
@@ -159,17 +173,51 @@ export function showEnd(view: StageView, kind: EndKind): StageState {
   } else if (state === 'terminated') {
     rows.push(para(doc, 'muted', t('viewer.terminated.next')), para(doc, 'fine-print', t('viewer.terminated.copies')));
   }
+  if (opts.newTest) rows.push(newTestButton(doc, opts.newTest));
   view.result.replaceChildren(...rows);
   if (state !== 'ended') view.overlayTitle.focus();
   return state;
 }
 
-export function showError(view: StageView, kind: ErrorKind): void {
+/**
+ * close code 4000（持有同一個 hostKey 的另一條連線加入；ui-spec §4A.8）：立即移除畫面（含最後一幀），
+ * data-state="replaced"，status（polite）。v1 沒有按鈕，也不自動重連。
+ */
+export function showReplaced(view: StageView): void {
+  removeVideo(view.stage); // 第一步
+  const doc = view.stage.ownerDocument;
+  const staleBox = doc.getElementById('stage-stale');
+  if (staleBox) staleBox.hidden = true;
+  view.stage.dataset.state = 'replaced';
+  view.spinner.hidden = true;
+  view.overlay.setAttribute('role', 'status');
+  setCopy(view.overlayTitle, 'viewer.replaced.title');
+  view.result.replaceChildren(para(doc, 'muted', t('viewer.replaced.body')));
+}
+
+/** 「建立新的測試」（viewer.ended.newTest，.btn--secondary）：結束畫面和連不上服務的錯誤共用；只觸發一次。 */
+function newTestButton(doc: Document, onClick: () => void): HTMLButtonElement {
+  const btn = doc.createElement('button');
+  btn.type = 'button';
+  btn.className = 'btn btn--secondary';
+  btn.id = 'btn-new-test';
+  setCopy(btn, 'viewer.ended.newTest', undefined, 'inline');
+  btn.addEventListener('click', onClick, { once: true });
+  return btn;
+}
+
+/**
+ * 觀看頁的錯誤（v1 不重連；ui-spec §4「管理者端錯誤」）。network（連不上服務）附「建立新的測試」，讓主持人有下一步；
+ * browser（瀏覽器不支援）不附按鈕：換一個測試也一樣不能看。兩種都和 lost 一樣：role="alert"，焦點移到 overlay 標題（設計師 12-18）。
+ */
+export function showError(view: StageView, kind: ErrorKind, opts: EndOptions = {}): void {
   removeVideo(view.stage);
   view.stage.dataset.state = 'waiting';
   view.spinner.hidden = true;
-  view.overlayTitle.textContent = t(`viewer.error.${kind}`);
-  view.result.replaceChildren();
+  view.overlay.setAttribute('role', 'alert');
+  view.overlayTitle.textContent = t(errorKey(kind));
+  view.result.replaceChildren(...(opts.newTest && kind === 'network' ? [newTestButton(view.stage.ownerDocument, opts.newTest)] : []));
+  view.overlayTitle.focus();
 }
 
 /** 信令訊息 → 結束種類（沒有結束則回傳 null）。peer-left 前沒收到 terminate 視為 lost。 */

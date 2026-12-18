@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="zh-Hant-TW">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="referrer" content="no-referrer" />
+    <title>建立測試・畫面去識別化</title>
+    <link rel="stylesheet" href="/src/styles/tokens.css" />
+    <link rel="stylesheet" href="/src/styles/base.css" />
+  </head>
+  <body class="page page--host">
+    <svg class="visually-hidden" width="0" height="0" aria-hidden="true" focusable="false">
+      <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3l8 3v6c0 4.5-3.4 8.3-8 9-4.6-.7-8-4.5-8-9V6l8-3z"/><path d="M8.5 12l2.5 2.5 4.5-5"/></symbol>
+      <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 4l9 16H3z"/><path d="M12 10v4M12 17h.01"/></symbol>
+      <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+      <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></symbol>
+    </svg>
+
+    <!-- ui-spec §2.1：頁首與試用版橫幅包在 .masthead，大視窗一起 sticky。觀看時橫幅換成 common.banner.viewer -->
+    <div class="masthead">
+      <header class="topbar">
+        <div class="topbar__brand">
+          <svg class="icon" aria-hidden="true"><use href="#i-shield" /></svg>
+          <span data-copy="common.brand" data-copy-en="none"></span>
+          <span class="status topbar__badge" data-tone="warning" data-copy="common.badge" data-copy-en="none"></span>
+        </div>
+      </header>
+      <div class="banner" data-tone="warning">
+        <svg class="icon" aria-hidden="true"><use href="#i-alert" /></svg>
+        <p id="banner-text" data-copy="common.banner.host"></p>
+      </div>
+    </div>
+
+    <main>
+      <!-- v1：兩步（ui-spec §4A.v1）。觀看時隱藏 -->
+      <ol class="steps" id="steps" data-copy-aria="a11y.steps">
+        <li class="steps__item" data-copy="host.steps.1" data-copy-en="none"></li>
+        <li class="steps__item" data-copy="host.steps.2" data-copy-en="none"></li>
+      </ol>
+
+      <!-- H1 建立測試（ui-spec §4A.v1）：沒有產品類型選單、沒有內建的 H2；H1 不顯示離開提醒 -->
+      <section class="screen" data-screen="create" aria-labelledby="h1-title" hidden>
+        <header class="screen__header">
+          <h1 class="screen__title" id="h1-title" tabindex="-1" data-copy="host.create.title"></h1>
+          <p class="screen__lead" data-copy="host.create.lead"></p>
+        </header>
+        <div class="screen__body stack">
+          <div class="alert" data-tone="info">
+            <svg class="icon" aria-hidden="true"><use href="#i-info" /></svg>
+            <div class="alert__body stack">
+              <p class="alert__title" data-copy="host.dryRun.title"></p>
+              <p data-copy="host.dryRun.when"></p>
+              <ol class="alert__list">
+                <li data-copy="host.dryRun.1"></li>
+                <li data-copy="host.dryRun.2"></li>
+                <li data-copy="host.dryRun.3"></li>
+                <li data-copy="host.dryRun.4"></li>
+              </ol>
+              <p><strong data-copy="host.dryRun.stop"></strong></p>
+            </div>
+          </div>
+          <!-- 連不上服務（§4A.8）：只重送失敗的那個請求，不會多建立一個測試 -->
+          <div class="alert" data-tone="warning" role="alert" id="create-network" hidden>
+            <svg class="icon" aria-hidden="true"><use href="#i-alert" /></svg>
+            <div class="alert__body stack">
+              <p class="alert__title" data-copy="host.session.network.title"></p>
+              <p data-copy="host.session.network.body"></p>
+              <div><button class="btn btn--secondary" type="button" id="btn-create-retry" data-copy="common.retry" data-copy-en="inline"></button></div>
+            </div>
+          </div>
+        </div>
+        <div class="screen__actions">
+          <button class="btn btn--primary" type="button" id="btn-create" data-copy="host.create.cta" data-copy-en="inline"></button>
+        </div>
+      </section>
+
+      <!-- H3 受測者連結（§4A.3 版面，v1 的改動見 §4A.v1） -->
+      <section class="screen" data-screen="invite" aria-labelledby="h3-title" hidden>
+        <header class="screen__header">
+          <h1 class="screen__title" id="h3-title" tabindex="-1" data-copy="host.invite.title"></h1>
+          <p class="screen__lead" data-copy="host.invite.lead"></p>
+        </header>
+        <div class="screen__body stack">
+          <p class="fine-print" data-leave-note hidden></p>
+          <p class="fine-print" data-copy="host.invite.dryRun"></p>
+          <div class="card">
+            <div class="copyfield">
+              <input class="copyfield__input" id="invite-link" readonly data-copy-aria="a11y.inviteLink" />
+              <button class="btn btn--secondary copyfield__btn" type="button" id="btn-copy-link" data-copy="host.invite.copy" data-copy-en="none"></button>
+            </div>
+            <p class="visually-hidden" role="status" id="copy-announce"></p>
+          </div>
+          <p class="fine-print" data-copy="host.invite.note"></p>
+          <p class="fine-print" data-copy="host.invite.recheck"></p>
+        </div>
+        <div class="screen__actions">
+          <button class="btn btn--primary" type="button" id="btn-view" data-copy="host.invite.cta" data-copy-en="inline"></button>
+        </div>
+      </section>
+
+      <!-- 觀看（ui-spec §4）：stage 的畫面、心跳監控、stale 和「結束時先移除畫面」的順序沿用 viewer/stage.ts -->
+      <section class="screen viewer" data-screen="view" hidden>
+        <!-- 到期前 10 分鐘（§4「分享時間上限」）：不遮住畫面，不做每秒倒數 -->
+        <div class="alert" data-tone="warning" id="viewer-expiry" hidden>
+          <svg class="icon" aria-hidden="true"><use href="#i-clock" /></svg>
+          <div class="alert__body stack">
+            <p class="alert__title" id="viewer-expiry-title"></p>
+            <p data-copy="viewer.expiry.body"></p>
+          </div>
+        </div>
+        <!-- 離開提醒（§4A.8）：不放在影片區域內 -->
+        <p class="fine-print" data-leave-note hidden></p>
+        <!-- video.stage__video 由程式在收到串流時建立；結束時從 DOM 移除。影片區域內不放任何 UI（ui-spec §2.3） -->
+        <div class="stage-bar">
+          <span class="stage__badge"><svg class="icon" aria-hidden="true"><use id="stage-badge-icon" href="#i-shield" /></svg><span id="stage-badge-text" data-copy="viewer.live.badge" data-copy-en="none"></span></span>
+        </div>
+        <div class="stage" id="stage" data-state="waiting">
+          <div class="stage__overlay" id="stage-overlay" role="status">
+            <span class="spinner" id="stage-spinner" aria-hidden="true"></span>
+            <p class="stage__overlay-title" id="overlay-title" tabindex="-1"></p>
+            <div class="result" id="overlay-result"></div>
+          </div>
+        </div>
+        <div class="stage__stale" id="stage-stale" hidden><svg class="icon" aria-hidden="true"><use href="#i-clock" /></svg><p class="stage__stale-title" data-copy="viewer.stale.title" data-copy-en="none"></p><p class="stage__stale-body" data-copy="viewer.stale.body" data-copy-en="none"></p></div>
+        <div class="viewer__meta" id="viewer-meta" hidden>
+          <span class="status" id="viewer-status" data-tone="success" data-live="true"><span class="status__dot"></span><span id="viewer-status-text" data-copy="viewer.live.status" data-copy-en="none"></span></span>
+          <span class="fine-print" id="viewer-elapsed"></span>
+        </div>
+        <details class="card" id="viewer-guide" open>
+          <summary class="card__title" data-copy="viewer.guide.title" data-copy-en="none"></summary>
+          <ul>
+            <li data-copy="viewer.guide.1" data-copy-en="none"></li>
+            <li data-copy="viewer.guide.2" data-copy-en="none"></li>
+            <li data-copy="viewer.guide.3" data-copy-en="none"></li>
+            <li data-copy="viewer.guide.5" data-copy-en="none"></li>
+            <li data-copy="viewer.guide.6" data-copy-en="none"></li>
+            <li data-copy="viewer.guide.4" data-copy-en="none"></li>
+          </ul>
+        </details>
+      </section>
+    </main>
+    <!-- 觀看區的朗讀統一走這個 polite 區域（ui-spec §4 stale、到期提示） -->
+    <p class="visually-hidden" id="viewer-announce" aria-live="polite"></p>
+    <script type="module" src="/src/host/main.ts"></script>
+  </body>
+</html>

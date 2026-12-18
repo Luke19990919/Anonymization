@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { t } from '../src/shared/i18n';
 import { attachStream, endKindForSignal, getView, removeVideo, setStale, showEnd, showPreparing, showWaiting } from '../src/viewer/stage';
 
-const html = readFileSync(resolve(import.meta.dirname, '../view.html'), 'utf8');
+const html = readFileSync(resolve(import.meta.dirname, '../host.html'), 'utf8');
 
 function fakeStream() {
   const tracks = [{ stop: vi.fn() }, { stop: vi.fn() }];
