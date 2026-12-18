@@ -6,7 +6,11 @@
   - ADR-002：Room ID 放在 fragment、connect-src、不用 DataChannel、控制訊息走信令；
   - ADR-003 §4：一個連結一位觀看者；
   - contracts.md §3。
-- 狀態：**PM 2026-12-16 核准**，見 §6 的裁定。狀態機、DO 相容性和憑證做法經核心工程師 review 通過，包含連線半斷時取代舊連線的修正。依 PM 排序，在語意模型之後實作。依 PM 排序，在語意模型接入之後才實作。
+- 狀態：**PM 2026-12-16 核准**，見 §6 的裁定。狀態機、DO 相容性和憑證做法經核心工程師 review 通過，包含連線半斷時取代舊連線的修正。
+- **v2.1（B1 實作，核心 2026-12-17）**：
+  - 納入 12-17 的 PM 裁定和前端的介面（§7）：400 的範圍、expiresAt 單位、分享中取代 viewer 的例外、TURN 的錯誤表和張數上限；
+  - TURN 憑證在工作階段結束時撤銷（ADR-002 補充 A）；
+  - v1 的主持人頁只把 hostKey 放在記憶體。
 
 ## 1. 現況
 
@@ -25,11 +29,17 @@ WebSocket 的角色仍是 `sender`（受測者，送出遮蔽後的畫面）和 
 
 都在信令 Worker 上。CORS 和 Origin 檢查照現有的 `ALLOWED_ORIGINS`。
 
+- **同源 GET 的例外（QA 12-18 發現、PM 12-18 指示）**：瀏覽器發同源的 GET 不帶 `Origin`（POST 和 WebSocket 會帶）。所以只有 `GET /session/:id` 在**沒有** `Origin` 時看 `Sec-Fetch-Site`：`same-origin` 才放行；`cross-site`、`same-site`、`none` 和沒有這個標頭的（非瀏覽器、不支援 Fetch Metadata 的舊瀏覽器）照樣回 `403 forbidden_origin`。有 `Origin` 就只照 `ALLOWED_ORIGINS` 比對。POST 一律要有允許的 `Origin`。
+  - 跨站讀取：放行的回應不帶 `Allow-Origin`，跨站的頁面讀不到。CSRF：GET 不建立狀態（C12）。`Sec-Fetch-Site` 是頁面腳本改不了的標頭；非瀏覽器本來就能偽造 `Origin`，可做的事不變。回應帶 `Vary: Origin, Sec-Fetch-Site`。
+
 | 端點 | 呼叫者 | 內容 | 回應 |
 |---|---|---|---|
-| `POST /session` | 主持人頁（H1 選完產品類型後） | `{ domain }`，只接受設定檔裡白名單內的代碼 | `201 { sessionId, hostKey, expiresAt }`；超過限速回 `429` |
-| `POST /session/:id/checked` | 主持人頁（H2d 確認後） | `{ hostKey, fingerprint }` | `204`；hostKey 錯誤回 `403`；狀態不對回 `409`；不存在或已到期回 `404` |
-| `GET /session/:id` | 受測者頁（E0） | — | `{ state, domain, fingerprint? }`；不存在或已到期回 `404` |
+| `POST /session` | 主持人頁（H1 選完產品類型後；v1 沒有選單，固定送 `general`） | `{ domain }`，只接受 `@anon/privacy-core/session` 的 `isSupportedDomain` | `201 { sessionId, hostKey, expiresAt }`；body 格式錯或 domain 不支援回 `400`；超過限速回 `429` |
+| `POST /session/:id/checked` | 主持人頁（H2d 確認後） | `{ hostKey, fingerprint }` | `204`；body 格式錯（hostKey 不是 32 hex、fingerprint 不是 64 hex）回 `400`；hostKey 錯誤回 `403`；狀態不對回 `409`；不存在或已到期回 `404` |
+| `GET /session/:id` | 受測者頁（E0）、主持人頁 | — | `{ state, domain, fingerprint?, expiresAt }`；不存在或已到期回 `404` |
+
+- 錯誤一律是 JSON `{ "error": "<code>" }`，code 是 `bad_request`、`forbidden`、`conflict`、`not_found`、`rate_limited`、`forbidden_origin`；用戶端只看狀態碼（前端 12-17：400 對應 `bad_request`）。
+- `expiresAt` 一律是 epoch 毫秒，所有狀態都帶（前端 12-17）；GET 的回應只有這四個欄位，多了任何欄位，用戶端都當成 `bad_response`。
 
 - `sessionId` 和 `hostKey` 都是伺服器用 `crypto.getRandomValues` 產生的 128-bit 值。sessionId 沿用 roomId 的格式 `^[0-9a-f]{32}$`。
 - DO 仍用 `idFromName(sessionId)`，**同一個 DO 同時是工作階段和房間**。
@@ -47,7 +57,11 @@ DO storage 只存下列欄位，**沒有任何個資、畫面內容、IP 或使�
 | `fingerprint` | C4 指紋（§2.7） |
 | `hostKeyHash` | sha256(hostKey) |
 | `resumeHash` | sha256(resumeSecret)，sender 第一次 join 時寫入 |
-| `expiresAt`、`deleteAt` | 時間戳 |
+| `expiresAt`、`deleteAt`、`graceAt` | 時間戳（epoch 毫秒）；graceAt 是 sharing 時 sender 斷線的重連期限 |
+| `senderTurnCount`、`viewerTurnCount` | 已發出的 TURN 憑證張數（上限見 §2.5 B6） |
+| `turnCreds` | 已發出、還沒撤銷的 TURN 憑證：username（Cloudflare 產生的不透明字串）和它的到期時間（發出時間 + 11400 s），工作階段結束時撤銷；不回傳、不記錄 |
+
+- 工作階段刪除時如果撤銷失敗，只留下 `revoke`（待撤銷的憑證、重試次數、是否已放棄快速重試）。先每 60 s 重試，最多 3 次；還失敗就改成每 30 min 重試一次，直到最後一張憑證的 TTL 過了為止，之後刪除，不再呼叫 Cloudflare（使用者 12-17 決定，ADR-002 補充 A）。
 
 狀態必須放在 storage，不能只放在記憶體（C13）：DO 休眠後記憶體會清空。現有的 `limiters` 只放在記憶體，休眠時重置是可以接受的。
 
@@ -105,6 +119,7 @@ type JoinMsg =
 ```
 
 - 轉送給對方的 join 會重新序列化成 `{ type: 'join', role }`，**憑證永遠不會轉送出去**。
+- 實作（v2.1）：`validateClientMessage` 的 join 結果維持白名單的 `{ type, role }`，privacy-egress 的白名單測試不變；憑證由 `parseJoinCredentials` 另外取出，格式錯以 `1008` 關閉。
 
 **viewer 的加入條件**
 
@@ -115,6 +130,7 @@ type JoinMsg =
 | 狀態是 `used` | `4410` |
 | 狀態是 `created`、`checked`、`joined` 或 `sharing`，沒有 viewer 在線 | 接受 |
 | 同上，但已經有 viewer 在線 | hostKey 已經驗證成功，所以**取代**舊的 viewer：舊連線以 `4000`（replaced）關閉，接受新的。持有 hostKey 的就是同一位主持人，所以不違反「一個連結一位觀看者」 |
+| `sharing`，已經有 viewer 在線（**例外**，PM 12-16 核准） | 取代舊的 viewer（`4000`），但 sender 收到的是 **`peer-left`**，不是新的 join：分享就此結束（sender terminate → `used`，新的 viewer 收到 peer-left 和 `4410`）。其他狀態照上一列，sender 收到新的 join |
 
 **sender 的加入條件**
 
@@ -137,9 +153,23 @@ type JoinMsg =
   - viewer 必須通過 hostKey 驗證。
   - sender：`checked`、`joined` 時照常發放。`sharing` 時必須帶 resumeSecret，而且比對成功，否則任何拿到連結的人都能在分享中拿到 TURN 憑證。`created`、`used` 時拒發。
   - 憑證一樣不放在 URL query。
+  - **回應（PM 12-17）**：
+
+    | 情況 | 狀態碼 | body |
+    |---|---|---|
+    | body 格式錯（缺欄位、不是 hex、不認得的欄位） | `400` | `bad_request` |
+    | 工作階段不存在或已到期 | `404` | `not_found` |
+    | viewer 沒帶或帶錯 hostKey；viewer 在 `used`；sender 在 `created`、`used`；sender 在 `sharing` 沒帶或帶錯 resumeSecret | `403` | `forbidden`（**所有原因的 body 都一樣**） |
+    | Origin 不允許 | `403` | `forbidden_origin` |
+    | 依 IP 限速，或超過張數上限 | `429` | `rate_limited`，帶 `Retry-After` |
+    | 其他 | `200` | `{ iceServers, turn, ttl? }`；沒有設定 TURN 時只有 STUN（`turn: false`） |
+
+  - **張數上限**：每個工作階段 sender 最多 10 張（PM 12-17），viewer 最多 20 張（核心提案、PM 12-17 核准：v1 的主持人不重連，正常 1–2 張，上限只是讓 storage 和撤銷次數有界）。DO 先保留張數、再呼叫 Cloudflare，所以同時的請求也不會超過。
+  - **撤銷（ADR-002 補充 A，PM 12-17：v1 必備）**：發出去的 username 記在 DO。工作階段轉成 `used` 或到期刪除時，DO 呼叫 Cloudflare 的 `POST /v1/turn/keys/:keyId/credentials/:username/revoke` 逐一撤銷；`404` 當成已撤銷，其他失敗重試（見 §2.3）。產生憑證期間工作階段剛好結束，就立刻撤銷，回 `403`，不發出去。
 - **CORS preflight**：`POST /session`、`POST /session/:id/checked`、`POST /turn-credentials` 都帶 JSON body，瀏覽器會先送 `OPTIONS`。三個端點都要處理 `OPTIONS`，回應 `Access-Control-Allow-Origin`（只回允許的 Origin）、`Allow-Methods: POST`、`Allow-Headers: content-type`。正式回應也要帶 CORS header。
 - **resumeSecret**：受測者頁在 S2 產生 128-bit 的值，只存在分頁記憶體。分頁重新整理或關閉後就沒了，這時視同斷線，到期後轉成 `used`。
-- **主持人分頁重新整理（B9，PM 裁定 4）**：**先嘗試恢復**。
+- **v1（12-25）的主持人頁**（PM 12-17，B2 最小版）：hostKey 和 sessionId **只放在分頁記憶體**，不寫 sessionStorage；不做恢復，分享中重新整理就結束分享。下面的 B9 恢復流程留給 v1.1。DO 端不受影響（取代、4000 照舊）。
+- **主持人分頁重新整理（B9，PM 裁定 4；v1.1）**：**先嘗試恢復**。
   - hostKey 和 sessionId 存在 `sessionStorage`：只在這個分頁有效，關掉分頁就消失。sessionStorage 只放這兩個值，不放其他東西。
   - 重新整理後，先查詢 `GET /session/:id`，再帶 hostKey 以 viewer 身分重新加入。舊的 viewer 連線如果還在，會被取代（4000）。
   - sessionStorage 沒有值，或工作階段已失效（`404`、`4403`、`4410`），才重建工作階段。
@@ -218,8 +248,11 @@ fingerprint = sha256_hex( UTF-8( JSON.stringify([
   - 第一次放行時，heartbeat 在 offer 之前送出；
   - DO 要在收到 `lastReleaseAgeMs ≥ 0` 之後才轉成 `sharing`，收到 `-1` 不轉；
   - 只收到 offer（heartbeat 一直是 -1）也會轉成 `sharing`。
-- **viewer 驗證**：沒有 hostKey 或 hostKey 錯誤，以 `4403` 拒絕；TURN 憑證的 viewer 端也要驗證。
+- **viewer 驗證**：hostKey 錯誤以 `4403` 拒絕，格式錯或沒帶以 `1008` 關閉；`used` 時 hostKey 錯誤仍回 `4403`（先驗證 hostKey，不洩漏狀態）；TURN 憑證的 viewer 端也要驗證。
+- **viewer 取代**：`joined` 時舊 viewer `4000`、sender 收到新的 join；`sharing` 時舊 viewer `4000`、sender 收到 `peer-left`（§2.5 的例外）。
 - **sender 的 TURN 憑證**：`sharing` 時沒帶或帶錯 resumeSecret，就拒發。
+- **TURN 錯誤表、上限、撤銷**（§2.5 B6）：各種 403 的 body 相同；sender 第 11 張、viewer 第 21 張回 `429` 而且不呼叫 Cloudflare；`used`、到期刪除時撤銷全部 username；撤銷失敗會重試；產生期間結束就立刻撤銷。
+- **400**：`POST /session` 的 domain 不支援或多欄位、`/checked` 的 fingerprint 不是 64 hex、`/turn-credentials` 的 body 格式錯。
 - **CORS**：三個 POST 端點的 `OPTIONS` preflight 都正確回應；不允許的 Origin 不回 `Allow-Origin`。
 - **憑證不外洩**：轉送出去的 join 不含 hostKey 和 resumeSecret；URL 不含任何憑證；程式碼沒有任何 log。
 - **限速**：`POST /session` 超過限制回 `429`。
@@ -252,3 +285,15 @@ fingerprint = sha256_hex( UTF-8( JSON.stringify([
    - 主持人頁收到 `4411` 就進 ended（`viewer.ended.timeLimit.*`）。expiresAt 前後 60 秒內關閉的備援照舊保留（裁定 3），和 ui-spec §4A.8 一致。
    - 4411 只在 `sharing` 到期時使用。受測者在 grace 期間（不在線）遇到到期，就收不到 4411；之後重連會拿到 `4404`，照舊進 S8。
 8. **主持人重新整理的畫面**（設計師 12-16，ui-spec §4A.8）：恢復成功時，用 polite 區域朗讀一次 `host.session.restored`。恢復失敗（`404`、`4403`、`4410`）而重建時，回到 H1，顯示 `host.session.rebuilt.title`／`.body`，選了產品類型就隱藏。H2 中途重新整理，從 H2a 重新開始（C6）。E0 對應以 ui-spec §4A.8 的表為準。
+
+## 7. B1 實作時納入的決定（2026-12-17）
+
+| 來源 | 決定 | 寫在 |
+|---|---|---|
+| 前端 16:4x、PM 核准 | 分享中主持人取代 viewer：sender 先收到 peer-left | §2.5 viewer 表 |
+| 前端 16:4x、PM 核准 | expiresAt 用 epoch 毫秒、所有狀態都帶；400 對應 bad_request | §2.2 |
+| PM 17:xx（B1 必備） | TURN 403 body 相同、sender 每個工作階段 10 張（429）、TTL 11400 s ＋ 結束時撤銷 | §2.5 B6、ADR-002 補充 A |
+| PM 17:xx | v1 主持人頁 hostKey、sessionId 只放記憶體 | §2.5 |
+| PM 12-17 | v1 的產品類型固定 `general`（privacy-core `session/domains.ts`，supported） | §2.2 |
+| PM 12-17 | `SESSION_RATE_LIMITER`（namespace 1002）是 Worker 設定，不需要使用者核准 | §2.2 |
+| 核心提案，PM 12-17 核准 | viewer 每個工作階段 20 張 TURN 上限 | §2.5 B6 |

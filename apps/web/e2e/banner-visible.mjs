@@ -54,7 +54,7 @@ const VIEWPORTS = [
   [768, 800], // 剛好進入 sticky（≥ 48rem 寬、≥ 40rem 高），橫幅最容易換行
   [390, 844],
 ];
-const PAGES = ['/', '/view.html'];
+const PAGES = ['/', '/host.html']; // view.html 是沒有橫幅的靜態舊連結頁（B2 步驟 3）
 
 /** 在頁面內量：橫幅文字 9 點、masthead 位置、是否 sticky */
 const measure = (p) =>

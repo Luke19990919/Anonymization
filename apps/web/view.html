@@ -4,60 +4,48 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="referrer" content="no-referrer" />
-    <title>等待分享・畫面去識別化</title>
+    <title>連結已失效・畫面去識別化</title>
     <link rel="stylesheet" href="/src/styles/tokens.css" />
     <link rel="stylesheet" href="/src/styles/base.css" />
   </head>
-  <body class="page page--viewer">
+  <!--
+    舊連結頁（B2；ui-spec §4A.8「舊連結頁」、§5.15）：view.html#room=… 等舊流程的路徑。
+    純靜態：不載入 JS、不讀網址 # 後面的內容、不發任何對外請求。文字和 src/copy 的 legacy.*、title.legacy 相同
+    （test/legacy-page.test.ts 檢查；改文案時用 copy-export 之後同步這裡）。
+  -->
+  <body class="page page--legacy">
     <svg class="visually-hidden" width="0" height="0" aria-hidden="true" focusable="false">
       <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3l8 3v6c0 4.5-3.4 8.3-8 9-4.6-.7-8-4.5-8-9V6l8-3z"/><path d="M8.5 12l2.5 2.5 4.5-5"/></symbol>
-      <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 4l9 16H3z"/><path d="M12 10v4M12 17h.01"/></symbol>
-      <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
     </svg>
-    <!-- ui-spec §2.1：頁首與試用版橫幅包在 .masthead，大視窗一起 sticky（PM 12-16 橫幅被蓋住的修正） -->
     <div class="masthead">
       <header class="topbar">
         <div class="topbar__brand">
           <svg class="icon" aria-hidden="true"><use href="#i-shield" /></svg>
-          <span data-copy="common.brand" data-copy-en="none"></span>
-          <span class="status topbar__badge" data-tone="warning" data-copy="common.badge" data-copy-en="none"></span>
+          <span>畫面去識別化</span>
+          <span class="status topbar__badge" data-tone="warning">試用版</span>
         </div>
       </header>
-      <div class="banner" data-tone="warning">
-        <svg class="icon" aria-hidden="true"><use href="#i-alert" /></svg>
-        <p data-copy="common.banner.viewer"></p>
-      </div>
     </div>
-    <main class="viewer">
-      <!-- video.stage__video 由程式在收到串流時建立；結束時從 DOM 移除 -->
-      <!-- 影片區域內不放任何 UI（PM 12-16，ui-spec §2.3）：徽章在 .stage 上方的 .stage-bar，stale 說明在 .stage 下方 -->
-      <div class="stage-bar">
-        <span class="stage__badge"><svg class="icon" aria-hidden="true"><use id="stage-badge-icon" href="#i-shield" /></svg><span id="stage-badge-text" data-copy="viewer.live.badge" data-copy-en="none"></span></span>
-      </div>
-      <div class="stage" id="stage" data-state="waiting">
-        <div class="stage__overlay" id="stage-overlay" role="status">
-          <span class="spinner" id="stage-spinner" aria-hidden="true"></span>
-          <p class="stage__overlay-title" id="overlay-title" tabindex="-1"></p>
-          <div class="result" id="overlay-result"></div>
+    <main>
+      <section class="screen" aria-labelledby="legacy-title">
+        <div class="stack">
+          <h1 class="screen__title" id="legacy-title">這個連結已失效</h1>
+          <p>這是舊的連結，已經停止使用。每個連結只能用在一次測試。</p>
+          <p>請向管理者索取這次測試的新連結。</p>
+          <p class="fine-print">打開這個頁面不會分享你的畫面。</p>
+          <p>如果你是管理者，請建立新的測試，再把新的連結傳給受測者。</p>
+          <p><a href="/host">建立新的測試</a></p>
         </div>
-      </div>
-      <div class="stage__stale" id="stage-stale" hidden><svg class="icon" aria-hidden="true"><use href="#i-clock" /></svg><p class="stage__stale-title" data-copy="viewer.stale.title" data-copy-en="none"></p><p class="stage__stale-body" data-copy="viewer.stale.body" data-copy-en="none"></p></div>
-      <div class="viewer__meta" id="viewer-meta" hidden>
-        <span class="status" id="viewer-status" data-tone="success" data-live="true"><span class="status__dot"></span><span id="viewer-status-text" data-copy="viewer.live.status" data-copy-en="none"></span></span>
-        <span class="fine-print" id="viewer-elapsed"></span>
-      </div>
-      <details class="card" id="viewer-guide" open>
-        <summary class="card__title" data-copy="viewer.guide.title" data-copy-en="none"></summary>
-        <ul>
-          <li data-copy="viewer.guide.1" data-copy-en="none"></li>
-          <li data-copy="viewer.guide.2" data-copy-en="none"></li>
-          <li data-copy="viewer.guide.3" data-copy-en="none"></li>
-          <li data-copy="viewer.guide.4" data-copy-en="none"></li>
-        </ul>
-      </details>
+        <hr />
+        <div class="stack" lang="en">
+          <h2 class="screen__title">This link has expired</h2>
+          <p>This is an old link and no longer works. Each link works for one session only.</p>
+          <p>Please ask the facilitator for a new link for this session.</p>
+          <p class="fine-print">Opening this page doesn&#x27;t share your screen.</p>
+          <p>If you&#x27;re the facilitator, set up a new session and send the participant the new link.</p>
+          <p><a href="/host">Set up a new session</a></p>
+        </div>
+      </section>
     </main>
-    <!-- 朗讀統一走這個 polite 區域（ui-spec §4 stale 無障礙） -->
-    <p class="visually-hidden" id="viewer-announce" aria-live="polite"></p>
-    <script type="module" src="/src/viewer/main.ts"></script>
   </body>
 </html>

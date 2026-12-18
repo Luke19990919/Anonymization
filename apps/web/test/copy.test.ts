@@ -19,7 +19,7 @@ describe('copy (src/copy/*.json)', () => {
   });
 
   it('every data-copy / data-copy-aria key used in HTML exists', () => {
-    for (const f of ['index.html', 'view.html']) {
+    for (const f of ['index.html', 'host.html']) {
       const html = readFileSync(join(root, f), 'utf8');
       const keys = [...html.matchAll(/data-copy(?:-aria)?="([^"]+)"/g)].map((m) => m[1]!);
       expect(keys.length).toBeGreaterThan(0);

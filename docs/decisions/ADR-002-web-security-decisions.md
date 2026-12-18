@@ -26,7 +26,22 @@
   - host session（B1，網頁版 v1）會加上兩項：
     1. 每個 session 最多發 10 次 sender 憑證；
     2. session 變成 used 或到期時，用 Cloudflare 的 revoke API 撤銷這個 session 發出的所有憑證。
-  - 用量告警照舊。
+  - 費用的後備是帳號層級的預算告警（2026-12-17 設定：任何用量費用 ≥ 1 美元就寄信給帳號擁有者，每天計算一次；Cloudflare 沒有專門針對 TURN 的告警，所以最慢可能晚大約一天才發現）。
 - **使用條件**（QA 核准 threat-model 修改時附的兩個條件）：
-  1. 在 B1 的每個 session 發放上限和結束時撤銷上線之前，11400 秒的 TTL 只能用在有 Cloudflare Access 保護的 staging，不能開放給公開或外部受測者。理由：目前 `/turn-credentials` 只檢查 roomId 格式，任何人自己編一個 32 碼 hex 的 roomId，就能拿到 3 小時的中繼憑證。
+  1. 在 B1 的每個 session 發放上限和結束時撤銷上線之前，11400 秒的 TTL 只能用在有 Cloudflare Access 保護的 staging，不能開放給公開或外部受測者。理由：B1 之前 `/turn-credentials` 只檢查 roomId 格式，任何人自己編一個 32 碼 hex 的 roomId，就能拿到 3 小時的中繼憑證。
+     - **狀態（2026-12-17）**：B1 已經實作這兩項（feat/host-session 0d57028）。**B1 部署到 staging，而且 QA 確認以下兩點以後，這個條件才成立：**
+       - （a）staging 上的 Worker 和 feat/host-session 的建置逐檔相同（sha256）；每個工作階段的上限（sender 10、viewer 20，超過回 429），以及 created、used 狀態回 403，已經用同一份建置在本機 wrangler dev 實測過。
+       - （b）staging 上至少有一個工作階段結束時，Worker log 裡看得到撤銷呼叫成功（Cloudflare 回 2xx）。只有單元測試不算。
+       - 憑證只發給存在的工作階段：viewer 要帶正確的 hostKey；sender 只在 checked、joined 時發，sharing 時要帶 resumeSecret；created、used 一律 403。
+       - 每個工作階段 sender 最多 10 張、viewer 最多 20 張，超過回 429。
+       - 工作階段變成 used 或到期時，撤銷它發出的所有憑證。撤銷失敗先每 60 秒重試，最多 3 次；還失敗就改成每 30 分鐘重試一次，直到最後一張憑證的 TTL（發出時間 + 11400 秒）過了為止。
+     - 部署前（staging 現在跑的還是 B1 之前的 Worker），這個條件照舊。
+     - 撤銷的事件各記一行 JSON，不含任何 ID 或憑證內容：
+       - 撤銷成功（2026-12-18 加上，給上面的（b）驗證用）：`{"event":"turn_revoke_ok","credentials":<Cloudflare 回 2xx 的張數>}`。每次撤銷呼叫有成功的就記一行；回 404（已經過期或撤銷過）的另外記 `"gone":<張數>`，不算進 credentials；待撤銷清單的重試成功時加上 `"attempt":<第幾次，第一次撤銷 = 1>`。（b）看 credentials ≥ 1 的那一行；
+       - 快速重試 3 次都失敗：`{"event":"turn_revoke_gave_up","retries":3,"credentials":<張數>}`（每份待撤銷清單只記一次）；
+       - 之後某次 30 分鐘重試全部成功：`{"event":"turn_revoke_recovered","credentials":<張數>}`；
+       - 重試到 TTL 還沒成功：`{"event":"turn_revoke_expired","credentials":<張數>}`，此後不再呼叫 Cloudflare。
+       因為 §1 關閉了 observability，這些只出現在即時日誌（wrangler tail 或 dashboard 的 Live），不會儲存，也不能觸發告警。要告警得另外開 Workers Logs、Logpush 或 Tail Worker：Workers Logs 會存請求 URL（含 /session/<id>），和 §1 衝突。後備是帳號層級的預算告警（2026-12-17 設定：任何用量費用 ≥ 1 美元就寄信給帳號擁有者，每天計算一次；Cloudflare 沒有專門針對 TURN 的告警，所以最慢可能晚大約一天才發現）。
+     - **放棄以後的處理方式（使用者 2026-12-17 決定）**：只改程式，不新增帳號資源（不用 Tail Worker、Analytics Engine）。DO 在放棄快速重試以後，每 30 分鐘再補撤銷一次，直到最後一張憑證的 TTL 到期為止。效果：Cloudflare 的撤銷 API 只要在 TTL 之前恢復，沒撤銷到的憑證最晚在恢復後 30 分鐘內撤銷；一直沒恢復的，憑證在 TTL 自己失效。
   2. B1 開放給外部受測者之前，**如果使用者核准一把測試用的 TURN key 或 Access service token**，就做一次 25 分鐘的純中繼實測。600 秒如果不會斷，就改回短的 TTL，加上通話中換憑證的機制。沒有核准的話，照 Cloudflare 的建議維持長 TTL，搭配撤銷。
+     - **狀態（2026-12-17）**：使用者已核准測試用的 TURN key（測試前才建立、測完立刻刪除）。A 組 TTL 11400 必跑：純中繼 25 分鐘不能斷。B 組 TTL 600 只是診斷，時間夠才跑，判斷規則同上。計畫在 QA 那邊。

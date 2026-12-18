@@ -62,9 +62,9 @@ describe('StaleTracker (ADR-011 §3, ui-spec §4 stale)', () => {
   });
 });
 
-describe('setStale DOM (view.html)', () => {
+describe('setStale DOM (host.html)', () => {
   beforeEach(() => {
-    const html = readFileSync(resolve(import.meta.dirname, '../view.html'), 'utf8');
+    const html = readFileSync(resolve(import.meta.dirname, '../host.html'), 'utf8');
     document.body.innerHTML = html.slice(html.indexOf('<body'), html.indexOf('</body>')).replace(/<script[\s\S]*?<\/script>/g, '').replace(/^<body[^>]*>/, '');
   });
 

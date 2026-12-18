@@ -30,7 +30,7 @@ CI 的 build job 在一般測試之前先執行。目標目錄還沒有程式碼
 
 - `signaling-protocol.test.ts`：對 `services/signaling/src/protocol.ts` 的 `validateClientMessage` 做黑箱白名單測試（未知型別、夾帶欄位、二進位、過大、角色方向、prototype pollution）。
 - `csp-headers.test.ts`：檢查 `apps/web/public/_headers`（`script-src` 只允許 `'self'` `'wasm-unsafe-eval'`、`connect-src` 不可有萬用字元等；建議值見 `docs/security/threat-model.md` §6），以及 `apps/web` 的 HTML 不載入外部 script／stylesheet。
-- `turn-credentials.test.ts`：TURN 憑證 TTL ≤ 600 秒（ADR-002 §4）。
+- `turn-credentials.test.ts`：TURN 憑證 TTL ≤ 11400 秒（ADR-002 §4、補充 A），而且只有 `turn.ts` 會呼叫 Cloudflare 發憑證；`/turn-credentials` 只收 POST JSON body（host-session v2 §2.5 B6），格式錯誤回 400、URL 帶 ID 一律拒絕、依 IP 限速回 429。
 - `forbidden-files.test.ts`：`.github/scripts/check-forbidden-files.mjs` 的單元測試。
 - `scripts/check-dist-cdn.mjs`（W7 建置產物檢查）：逐檔以 bytes 掃描 `apps/web/dist`（含 `.wasm`、`.map`），出現 CDN／模型託管網域就失敗；CI 在 build 之後執行。單元測試在 `dist-cdn.test.ts`，並確認網域清單與原始碼規則一致。
 

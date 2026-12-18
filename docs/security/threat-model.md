@@ -75,7 +75,7 @@
 
 - 事實：WebRTC 媒體一律 DTLS-SRTP 加密，TURN 只轉送密文，**看不到畫面**。但 TURN 不等於端對端：如果未來改用 SFU 或錄影服務，加密就在那裡終止（架構 §2）。
 - 威脅：TURN 憑證被拿去當免費中繼（費用）；長效憑證外洩。
-- 對策（ADR-002 §4）：`/turn-credentials` 只對格式正確的 roomId 發放，依 IP 限速；Cloudflare TURN key 只放 Worker secret；設定用量告警。TTL 原為 600 秒，2026-12-17 改為 **11400 秒**（3 小時分享上限加 10 分鐘，ADR-002 補充 A），因為通話中沒辦法換憑證。`services/signaling/test/turn.test.ts` 檢查 TTL = 11400 且大於 3 小時。B1（網頁版 v1）加上每個 session 10 次的發放上限，並在 session 結束時撤銷憑證。
+- 對策（ADR-002 §4）：`/turn-credentials` 只對格式正確的 roomId 發放，依 IP 限速；Cloudflare TURN key 只放 Worker secret；費用的後備是帳號層級的預算告警（2026-12-17 設定：任何用量費用 ≥ 1 美元就寄信給帳號擁有者，每天計算一次；Cloudflare 沒有專門針對 TURN 的告警，所以最慢可能晚大約一天才發現，ADR-002 補充 A）。TTL 原為 600 秒，2026-12-17 改為 **11400 秒**（3 小時分享上限加 10 分鐘，ADR-002 補充 A），因為通話中沒辦法換憑證。`services/signaling/test/turn.test.ts` 檢查 TTL = 11400 且大於 3 小時。B1（網頁版 v1）只發憑證給存在的工作階段（viewer 要帶 hostKey），每個工作階段 sender 最多 10 張、viewer 最多 20 張；工作階段結束時撤銷它發出的憑證，撤銷失敗會一直補撤銷到 TTL 到期（ADR-002 補充 A）。
 - **目前發現（2026-12-14）**：`services/signaling/src/turn.ts` 的 `TURN_TTL_SECONDS` 是 900，超過 ADR-002 的 600 秒。
 - 建議驗證：觀看端用 `RTCPeerConnection.getStats()` 確認 `dtlsState: connected`、SRTP cipher 不是 null。
 

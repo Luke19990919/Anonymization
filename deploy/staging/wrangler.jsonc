@@ -14,8 +14,8 @@
     "binding": "ASSETS",
     "html_handling": "auto-trailing-slash",
     "not_found_handling": "404-page",
-    // 只有信令路徑交給 Worker，其他路徑都由靜態檔處理
-    "run_worker_first": ["/room/*", "/turn-credentials", "/health"]
+    // 只有信令路徑交給 Worker，其他路徑都由靜態檔處理（host-session v2 加上 /session 端點）
+    "run_worker_first": ["/room/*", "/session", "/session/*", "/turn-credentials", "/health"]
   },
   "durable_objects": {
     "bindings": [{ "name": "ROOMS", "class_name": "Room" }]
@@ -27,9 +27,13 @@
     "ALLOWED_ORIGINS": "https://set-at-deploy.invalid"
   },
   "ratelimits": [
-    { "name": "TURN_RATE_LIMITER", "namespace_id": "1001", "simple": { "limit": 10, "period": 60 } }
+    { "name": "TURN_RATE_LIMITER", "namespace_id": "1001", "simple": { "limit": 10, "period": 60 } },
+    // POST /session 依 IP 限速（host-session v2 §2.2 B10）；PM 12-17：Worker 設定，不是帳號層級的變更
+    { "name": "SESSION_RATE_LIMITER", "namespace_id": "1002", "simple": { "limit": 10, "period": 60 } }
   ],
-  // ADR-002 §1：信令路徑 /room/<roomId> 含 roomId，不得進日誌。在改成固定路徑之前，一律關閉 observability
+  // privacy-core 的 session 子路徑直接打包原始碼（只有產品類型白名單）
+  "alias": { "@anon/privacy-core/session": "../../packages/privacy-core/src/session/index.ts" },
+  // ADR-002 §1：信令路徑 /room/<roomId>、/session/<sessionId> 含 ID，不得進日誌。在改成固定路徑之前，一律關閉 observability
   "observability": { "enabled": false }
   // 機密：TURN_KEY_ID、TURN_KEY_API_TOKEN 以 wrangler secret put --config deploy/staging/wrangler.jsonc 設定
 }

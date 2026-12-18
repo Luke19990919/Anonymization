@@ -1,6 +1,8 @@
-// GET /turn-credentials?room=<roomId>：Cloudflare Realtime TURN 短效憑證；未設定時只回 STUN。
-// ADR-002 §4：只對格式正確的 roomId 發放、依 IP 限速。TTL 11400 秒（3 小時分享上限 ＋ 10 分鐘，ADR-002 補充 A）。
-import { isOriginAllowed, isValidRoomId } from './protocol';
+// POST /turn-credentials：Cloudflare Realtime TURN 短效憑證；未設定時只回 STUN。
+// host-session-contract v2 §2.5 B6：body {sessionId, role, hostKey?, resumeSecret?}；發不發由工作階段的 DO 依狀態決定，
+// 發出去的 username 存在 DO，工作階段結束（used、到期）時撤銷（ADR-002 補充 A）。依 IP 限速、每個工作階段有張數上限。
+import { isOriginAllowed } from './protocol';
+import { parseTurnBody, readJsonObject, type TurnRequest } from './session';
 
 export type IceServer = { urls: string | string[]; username?: string; credential?: string };
 
@@ -44,23 +46,21 @@ export class MemoryRateLimiter implements RateLimiterLike {
   }
 }
 
+/** DO 的回覆（index.ts 經 RPC 呼叫 Room.issueTurn）。body 已經是要回給用戶端的 JSON。 */
+export type TurnIssueResult = { status: number; body: unknown };
+
 export type TurnDeps = {
-  fetch: typeof fetch;
   limiter: RateLimiterLike;
   now: () => number;
+  /** 交給工作階段的 DO 決定發不發（index.ts：env.ROOMS.get(idFromName(sessionId)).issueTurn(req)） */
+  issue: (req: TurnRequest) => Promise<TurnIssueResult>;
 };
 
 const fallbackLimiter = new MemoryRateLimiter();
 
-export function defaultTurnDeps(env: TurnEnv): TurnDeps {
+export function defaultTurnLimiter(env: TurnEnv): RateLimiterLike {
   const binding = env.TURN_RATE_LIMITER;
-  return {
-    fetch: (...a) => fetch(...a),
-    limiter: binding
-      ? { allow: async (key) => (await binding.limit({ key })).success }
-      : fallbackLimiter,
-    now: () => Date.now(),
-  };
+  return binding ? { allow: async (key) => (await binding.limit({ key })).success } : fallbackLimiter;
 }
 
 export async function getIceServers(
@@ -96,6 +96,38 @@ export async function getIceServers(
   return { iceServers: list, turn: true, ttl: TURN_TTL_SECONDS };
 }
 
+/** 回應裡的 TURN username（去重）。只存在 DO storage，用來撤銷；不記錄。 */
+export function turnUsernames(list: readonly IceServer[]): string[] {
+  return [...new Set(list.map((s) => s.username).filter((u): u is string => typeof u === 'string' && u.length > 0 && u.length <= 512))];
+}
+
+/** 一張憑證的撤銷結果：ok = Cloudflare 回 2xx；gone = 404（已經過期或撤銷過，不用重試）；failed = 其他狀態或網路錯誤（要重試）。 */
+export type RevokeResult = { u: string; result: 'ok' | 'gone' | 'failed' };
+
+/**
+ * 撤銷 TURN 憑證（Cloudflare Realtime：POST /v1/turn/keys/:keyId/credentials/:username/revoke），逐張回傳結果。
+ * 沒有設定 TURN → 空陣列（不呼叫 Cloudflare，全部當成不用撤銷）。不記錄任何值。
+ */
+export async function revokeTurnCredentialsDetailed(env: TurnEnv, usernames: readonly string[], fetchImpl: typeof fetch = fetch): Promise<RevokeResult[]> {
+  if (!env.TURN_KEY_ID || !env.TURN_KEY_API_TOKEN || usernames.length === 0) return [];
+  const out: RevokeResult[] = [];
+  for (const u of usernames) {
+    const url = `https://rtc.live.cloudflare.com/v1/turn/keys/${encodeURIComponent(env.TURN_KEY_ID)}/credentials/${encodeURIComponent(u)}/revoke`;
+    try {
+      const res = await fetchImpl(url, { method: 'POST', headers: { Authorization: `Bearer ${env.TURN_KEY_API_TOKEN}` } });
+      out.push({ u, result: res.ok ? 'ok' : res.status === 404 ? 'gone' : 'failed' });
+    } catch {
+      out.push({ u, result: 'failed' });
+    }
+  }
+  return out;
+}
+
+/** 回傳撤銷失敗、之後要重試的 username（{@link revokeTurnCredentialsDetailed} 的 failed）；沒有設定 TURN → 全部當成不用撤銷。 */
+export async function revokeTurnCredentials(env: TurnEnv, usernames: readonly string[], fetchImpl: typeof fetch = fetch): Promise<string[]> {
+  return (await revokeTurnCredentialsDetailed(env, usernames, fetchImpl)).filter((r) => r.result === 'failed').map((r) => r.u);
+}
+
 export function corsHeaders(req: Request, env: TurnEnv): Record<string, string> {
   const origin = req.headers.get('Origin');
   const h: Record<string, string> = {
@@ -116,47 +148,24 @@ export function json(body: unknown, status: number, extra: Record<string, string
   });
 }
 
-/** body 上限：{"room":"<32 hex>"} 只需要約 45 bytes。 */
+/** body 上限：{"sessionId":32 hex,"role":"viewer","hostKey":32 hex} 約 110 bytes。 */
 export const MAX_TURN_BODY_BYTES = 256;
 
-/** 從 JSON body 讀 room；body 不是物件、room 不是合法字串、或格式錯誤 → null。 */
-async function readRoom(req: Request): Promise<string | null> {
-  let text: string;
-  try {
-    text = await req.text();
-  } catch {
-    return null;
-  }
-  if (text.length > MAX_TURN_BODY_BYTES) return null;
-  let body: unknown;
-  try {
-    body = JSON.parse(text);
-  } catch {
-    return null;
-  }
-  if (typeof body !== 'object' || body === null || Array.isArray(body)) return null;
-  const room = (body as { room?: unknown }).room;
-  return typeof room === 'string' && isValidRoomId(room) ? room : null;
-}
-
-/** /turn-credentials 處理函式（POST，body {"room": "<32 hex>"}）；env 與 deps 可注入，方便測試。 */
-export async function handleTurnCredentials(
-  req: Request,
-  env: TurnEnv,
-  deps: TurnDeps = defaultTurnDeps(env),
-): Promise<Response> {
+/** /turn-credentials 處理函式（POST，body 見 {@link TurnRequest}）；deps 可注入，方便測試。 */
+export async function handleTurnCredentials(req: Request, env: TurnEnv, deps: TurnDeps): Promise<Response> {
   const cors = corsHeaders(req, env);
   if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors });
-  // contracts v0.4：只接受 POST，roomId 放在 JSON body（ADR-002 §1：roomId 不得出現在 URL）
+  // 只接受 POST，sessionId 和憑證都放在 JSON body（ADR-002 §1、契約 §2.5 B7：不得出現在 URL）
   if (req.method !== 'POST') return json({ error: 'method_not_allowed' }, 405, { ...cors, Allow: 'POST, OPTIONS' });
   if (!isOriginAllowed(req.headers.get('Origin'), env.ALLOWED_ORIGINS)) {
     return json({ error: 'forbidden_origin' }, 403, cors);
   }
-  const room = await readRoom(req);
-  if (room === null) return json({ error: 'invalid_room' }, 400, cors);
+  const body = parseTurnBody(await readJsonObject(req, MAX_TURN_BODY_BYTES));
+  if (body === null) return json({ error: 'bad_request' }, 400, cors);
   const ip = req.headers.get('CF-Connecting-IP') ?? 'unknown';
   if (!(await deps.limiter.allow(`turn:${ip}`, deps.now()))) {
     return json({ error: 'rate_limited' }, 429, { ...cors, 'Retry-After': '60' });
   }
-  return json(await getIceServers(env, deps.fetch), 200, cors);
+  const r = await deps.issue(body);
+  return json(r.body, r.status, r.status === 429 ? { ...cors, 'Retry-After': '60' } : cors);
 }
