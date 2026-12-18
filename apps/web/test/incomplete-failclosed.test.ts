@@ -1,7 +1,7 @@
 /** rec 沒跑完的幀的整幀 fail-closed（v8 阻擋項，設計 v3）：(b) 保守遮蔽的範圍、(a) 扣住的判定。 */
 import { describe, expect, it } from 'vitest';
 import { clampRect, coverageBounds, planMasks, rectCoveredByMasks, type Candidate, type TextBox } from '@anon/privacy-core';
-import { b2Relation, conservativeCandidates, HOLD_CONSERVATIVE, isB2Neighbor, shouldHold } from '../src/sender/incomplete-failclosed';
+import { b2Relation, conservativeCandidates, HOLD_CONSERVATIVE, isB2Neighbor, NOSPLIT_MAX_RELATION, noSplitCandidates, shouldHold } from '../src/sender/incomplete-failclosed';
 
 let n = 0;
 const rd = (text: string, x: number, y: number, w: number, h = 24): TextBox => ({ id: `r${++n}`, text, rect: { x, y, w, h }, confidence: 0.97, fontPx: h / 1.5 });
@@ -55,7 +55,7 @@ describe('(b)：rec 沒跑完的幀遮掉所有 det 文字框（PM 12-16 裁定�
     const { boxes } = page();
     expect(conservativeCandidates(boxes, new Set())).toEqual([]);
   });
-  it('budget 與 nosplit 兩種 incomplete 都遮全部（判定只看 skipped 非空，不分原因）', () => {
+  it('conservativeCandidates 本身不分原因都遮全部（worker 從 PM 12-18 起只在 budget 幀呼叫它；nosplit 見下一組）', () => {
     const { boxes, s1 } = page();
     // budget：預算內沒送的框；nosplit：找不到切點的框——在 worker 裡兩者都進 notRecognized
     for (const skipped of [new Set([s1.id]), new Set([boxes[2]!.id])]) expect(conservativeCandidates(boxes, skipped)).toHaveLength(boxes.length);
@@ -65,6 +65,44 @@ describe('(b)：rec 沒跑完的幀遮掉所有 det 文字框（PM 12-16 裁定�
     const src = readFileSync(new URL('../src/sender/incomplete-failclosed.ts', import.meta.url), 'utf8');
     const body = src.slice(src.indexOf('export function conservativeCandidates'), src.indexOf('export function shouldHold'));
     expect(body).not.toMatch(/isB2Neighbor|b2Relation/);
+  });
+});
+
+describe("'nosplit' 幀的 (b)（PM 12-18）：只遮切不開的框和它們的 (b2) 鄰框層級 1–3", () => {
+  // 切不開的寬框 s：右緣 220、下緣 124
+  const layout = () => {
+    const s = sk(100, 100, 120);
+    const right = rd('Kevin Lin', 240, 100, 90); // 層級 1 同列右
+    const left = rd('王小明', 20, 100, 60); // 層級 2 同列左
+    const below = rd('0912 345 678', 100, 140, 120); // 層級 3 正下方
+    const column = rd('台北市信義路', 100, 400, 120); // 只有層級 4 整欄
+    const other = rd('設定', 900, 600, 40);
+    return { s, right, left, below, column, other, boxes: [s, right, left, below, column, other] };
+  };
+  it('層級上限是 3（不含整欄）', () => expect(NOSPLIT_MAX_RELATION).toBe(3));
+  it('前提：四個鄰框的層級依序是 1、2、3、4', () => {
+    const { s, right, left, below, column, other } = layout();
+    expect([right, left, below, column, other].map((r) => b2Relation(s, r))).toEqual([1, 2, 3, 4, null]);
+  });
+  it('遮切不開的框，加上層級 1–3；整欄更下面和不相干的框不遮；每一個都是整框、不帶 span', () => {
+    const { s, right, left, below, boxes } = layout();
+    const c = noSplitCandidates(boxes, new Set([s.id]));
+    expect(c.map((x) => x.boxId).sort()).toEqual([s.id, right.id, left.id, below.id].sort());
+    for (const x of c) expect(x).toEqual({ boxId: x.boxId, category: 'unknown_sensitive', reason: HOLD_CONSERVATIVE, confidence: 1 });
+  });
+  it('沒有切不開的框 → 沒有候選；有好幾個時取聯集', () => {
+    const { boxes, s, right, left, below, column, other } = layout();
+    expect(noSplitCandidates(boxes, new Set())).toEqual([]);
+    const s2 = sk(860, 600, 30); // other（設定）在它右邊同列
+    const c = noSplitCandidates([...boxes, s2], new Set([s.id, s2.id]));
+    expect(c.map((x) => x.boxId).sort()).toEqual([s.id, right.id, left.id, below.id, s2.id, other.id].sort());
+    expect(c.map((x) => x.boxId)).not.toContain(column.id);
+  });
+  it('worker：budget 幀全遮、nosplit 幀用 noSplitCandidates、完整的幀不加 (b)', async () => {
+    const { readFileSync } = await import('node:fs');
+    const src = readFileSync(new URL('../src/sender/analysis.worker.ts', import.meta.url), 'utf8');
+    expect(src).toContain("conservative = incomplete === 'budget' ? conservativeCandidates(boxes, notRecognized) : incomplete === 'nosplit' ? noSplitCandidates(boxes, notRecognized) : [];");
+    expect(src.match(/conservativeCandidates\(/g)).toHaveLength(1);
   });
 });
 

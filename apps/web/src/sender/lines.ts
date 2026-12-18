@@ -286,7 +286,7 @@ export const NEIGHBOR_EXCLUDE_NON_PII = true;
 export type DigitNeighborScan = {
   /** 讀不出字框左右緊貼的數字串候選（同 v8.2；NEIGHBOR_EXCLUDE_NON_PII 時排除金額、時間、日期）。 */
   cands: Candidate[];
-  /** v1：旁邊有號碼形數字串（已排除金額、時間、日期）的讀不出字框——在區域外也照樣整框遮。 */
+  /** v1：旁邊有號碼形數字串（已排除金額、時間、日期）的讀不出字框——在區域外也照樣整框遮。v1.7a：還要是字的大小（F2）。 */
   keptUnreadable: Set<string>;
 };
 
@@ -300,13 +300,15 @@ export function digitNeighborScan(boxes: readonly TextBox[], amounts: AmountCont
   for (const g of lineGroups(boxes)) {
     g.forEach((b, i) => {
       if (!isUnreadable(b)) return;
+      // v1.7a F2（核心 12-18）：只決定讀不出字的框要不要留（keptUnreadable）；鄰接的數字框照舊遮（cands 不變）
+      let sized = false;
       const visit = (n: TextBox | undefined, side: 'tail' | 'head') => {
         if (!n || isUnreadable(n)) return;
         const m = side === 'tail' ? TAIL_RUN.exec(n.text) : HEAD_RUN.exec(n.text);
         if (!m || m[0].trim() === '') return;
         // 金額的排除遇到自己的錢就取消（(b)）；時間、日期照舊排除
         const nonPii = timeDateNumber(n.text, side) || percentNumber(n.text, side) || (amountNumber(n.text, side) && amounts.positiveOut(n) && !ownLabelNear(n, b, g, boxes, amounts.isLabel));
-        if (!nonPii) keptUnreadable.add(b.id);
+        if (!nonPii && textSized(b, n)) sized = true;
         if (nonPii && NEIGHBOR_EXCLUDE_NON_PII) return;
         const start = side === 'tail' ? m.index : 0;
         const end = start + m[0].length;
@@ -316,9 +318,23 @@ export function digitNeighborScan(boxes: readonly TextBox[], amounts: AmountCont
       };
       visit(g[i - 1], 'tail');
       visit(g[i + 1], 'head');
+      // F2：旁邊有號碼形數字串（非金額 OUT、時間、日期、百分比），而且讀不出字的框對那個數字框來說是字的大小
+      if (sized) keptUnreadable.add(b.id);
     });
   }
   return { cands, keptUnreadable };
+}
+
+/**
+ * F2（核心 12-18，v1.7a）：讀不出字的框是「字的大小」——高 ≤ 1.6 × 旁邊數字框的高、寬 ≤ 8 × 自己的高。
+ * 圖片上的紋理框（遊戲封面、橫幅）通常比旁邊的字高得多或寬得多，不再因為旁邊有數字就整框遮。
+ * 字大小的讀不出字框照舊留下（「電話 0912-」｜▒ 這種被切開的號碼，看得到的一側只有幾位數）。
+ * 核心另外提的 F2b（位數合計 ≥ 7）會讓這種號碼的讀不出字部分在區域外露出，沒有放進來（要 PM 接受才做）。
+ */
+export const DIGIT_FRAGMENT_MAX_H_RATIO = 1.6;
+export const DIGIT_FRAGMENT_MAX_W_PER_H = 8;
+function textSized(u: TextBox, n: TextBox): boolean {
+  return u.rect.h <= DIGIT_FRAGMENT_MAX_H_RATIO * n.rect.h && u.rect.w <= DIGIT_FRAGMENT_MAX_W_PER_H * u.rect.h;
 }
 
 /** 讀不出字框旁的數字串候選（v8.2 介面；worker 改用 digitNeighborScan）。 */

@@ -38,7 +38,7 @@ import { SCOPE_V1, amountContext, cardMasks, scopeProbe, scopeUnreadable, withCa
 import { isUnreadable, unreadableCandidates } from './unreadable';
 import { maskProbe, type ProbeMaskInfo } from './mask-probe';
 import { spanBoxIds, spanOffOutcome, stripSpans } from './span-off';
-import { conservativeCandidates } from './incomplete-failclosed';
+import { conservativeCandidates, noSplitCandidates } from './incomplete-failclosed';
 import { REC_SHORT_W, recWidth } from './ppocr';
 import { MaskPaintError, analysisContext, paintMasks, verifyMasks } from './sanitize';
 import { SELFTEST_TARGETS, drawGridScreen, drawSelftestScreen } from './selftest-screen';
@@ -470,7 +470,8 @@ async function analyze(
     const lineCands = stripSpans(lineCandsRaw);
     const neighborCands = stripSpans(neighborCandsRaw);
     // (b) 保守遮蔽（v8 阻擋項）：沒跑完的幀一定帶，和其他候選走同一次 planMasks／verifyMasks
-    conservative = incomplete ? conservativeCandidates(boxes, notRecognized) : [];
+    // 'budget'：全部 det 框；'nosplit'（PM 12-18）：切不開的框 + 它們的 (b2) 鄰框層級 1–3（其他框的 rec 都跑完了）
+    conservative = incomplete === 'budget' ? conservativeCandidates(boxes, notRecognized) : incomplete === 'nosplit' ? noSplitCandidates(boxes, notRecognized) : [];
     if (conservative.length) {
       // 探針與 perf 的 conservativeAdded：(b) 真正多遮的框數＝框數 − 原本就有整框候選的框（只有 span 的框算多遮）
       const whole = new Set([...ruleCands, ...lineCands, ...unreadable, ...neighborCands, ...semanticCands].filter((c) => c.span === undefined).map((c) => c.boxId));
