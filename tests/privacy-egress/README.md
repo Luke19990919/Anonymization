@@ -124,6 +124,14 @@ mislabel 一定要用探針建置（`VITE_PERF_PROBE=1`）。以下任一情況�
 
 **mislabel 第 6 頁（選用，`MIS_PAGES=6`，PM 2026-12-17，hotfix Ls）**：OCR 把繁體姓氏讀成簡體。繁體頁面裡直接用簡體姓氏字呈現人名（模擬 OCR 輸出），放在句子或版型裡（「X：訊息」「X · 時間」「與X看診」「X已讀」「X先生您好」「負責人 X」「X 10:32」「已轉帳給X」）。紅色片段依 `MIS_P6_GROUPS` 分組，輸出 `p6Groups`：`simpName`（Ls 的門檻，要 0 漏）、`simpCtl`（單獨一框的對照，要維持 0）、`tradEmb`（同樣句子、姓氏繁體：Lb 的門檻，main 上「已轉帳給劉佩君」漏）；`p6KeepInk`＝非人名的對照（「已轉帳給客服中心」「寄給管理處」）的墨色可見比例，被遮算誤遮。這頁不放進第 4 頁，是因為 Ls 之前 main 一定會漏，放進第 4 頁會讓所有 hotfix 的第 4 頁判定 FAIL（PM 12-17）。Ls 的判定：`MIS_PAGES=4` 照一般判定，`MIS_PAGES=6` 看 `p6Groups`。
 
+**mislabel 第 7–10 頁（通知卡片的形狀，PM 2026-12-17；都是選用，`MIS_PAGES=7`／`8`／`9`／`10`）**：右側的通知卡片有淺灰底，紅色是內文和寄件人；使用者決定通知卡片要整張遮。紅色 item 帶 `cell`，只給分格摘要用，判定仍然看全部紅色片段。
+- **第 7 頁：App 圖示和標頭在同一列（v8.2.1 Ni，正式門檻 0 漏）**。右側一疊 12 張卡片，第一張的標頭大約在 y 45，也就是整個螢幕擷取時 macOS 選單列下面的位置。圖示是中性色的圓角方塊，裡面放一個字（E、K、訊、Q）或 4 個字母的字（CHAT）。分格：KI／FI＝有圖示、已知／虛構 App；KN／FN＝沒有圖示。卡片間距 6 px，有 3 行的卡片（標頭、寄件人、內文）。
+- **第 8 頁：帳號形狀的標頭**（「底線帳號 · 時間」、網域形狀、沒有空白、像網域的短帳號），離右緣遠和近各一疊。v1 規則處理，在那之前只看資訊。
+- **第 9、10 頁：頂端 3% 帶的 toast**，對應全螢幕 App 的橫幅，以及分頁擷取時網頁自己的提示；標頭框大約在 y 24。
+  - 第 9 頁：`top`＝右上角、已知 App；`topc`＝頂部置中、未知 App（已知缺口，只看資訊）。
+  - 第 10 頁：toast 旁邊有通知疊，`topstack`＝toast 的內文、`stack`＝通知疊的內文。
+- 只有第 7 頁的 item 可以帶 `rect`（卡片底色 [x, y, w, h, 色]）或 `icon`（[邊長, 底色, 字色, 字]）。多字的圖示，字級會縮到放得進方塊。這兩種 item 的 `segs` 是空的，不進紅點紀錄。
+
 **NOTEXT 硬停（PM 2026-12-17；真實通知量測的前提，使用者在場時才做）**：
 - sender 頁的 `globalThis.__anonProbeMode` 或任何一幀 `__anonMasks` 的 `probeMode` 是 `'PERF_NOTEXT'` 時，harness **不產生、不寫任何影像**：viewer 的外露和未確認裁切的 png 一律是 null，`--crops` 寫出 0 個檔。輸出裡會有 `probeMode`、`imagesBlocked`。
 - `QA_NOTEXT=1`：宣告這次是 NOTEXT 量測，從一開始就停寫影像；sender 讀不到 probeMode，或 probeMode 不是 `'PERF_NOTEXT'`，就在任何寫入前中止（fail-closed）。
@@ -149,7 +157,7 @@ WEB_FONT_K=1.5 pnpm --filter privacy-egress mislabel-precheck   # 網頁 fontPx 
 
 ### usability（誤遮，PM 2026-12-16：和外露 0 px 一起報）
 
-頁面上沒有任何個資，所以**任何遮罩都算誤遮**。版面在 `e2e/usability-layout.mjs`（全部自己畫，不用任何真實品牌；不得用紅色），每 15 秒換一頁：瀏覽器框架、深色搜尋結果、深色遊戲商店網頁、設定面板、原生桌面程式。第 5 頁是選用的簡體中文購物頁（`USAB_PAGES=5`；預設輪播 0–4 不含，和 v8e 基準可比）；第 6 頁是選用的「側欄最上面有網域＋時間」網頁程式（`USAB_PAGES=6`，核心 2026-12-17：驗左上角通知種子會不會把導覽列遮成通知內文）；第 7 頁是選用的「左緣好友清單＋歷史／下載側欄」（`USAB_PAGES=7`，PM 2026-12-17：(4) 的左緣種子不能讓左側誤遮增加；好友暱稱不遮是使用者 12-17 的決定）；第 8 頁是選用的大量「標籤：值」規格表（`USAB_PAGES=8`，約 480 框，核心 12-17：抓 Ns2 這類隨框數暴增的成本，看 incomplete 和分析時間）；第 9 頁是選用的聊天 App 對話清單（`USAB_PAGES=9`，PM 12-17：Nu 的左緣種子只認通知卡片，清單預覽有個資才遮）：一般預覽不能遮；**這頁有 2 列紅色的假個資對照**（王小明＋電話、李美華＋信箱），沒遮會被 viewer 抓成外露，整列預覽記成預期遮蔽，不算誤遮，被遮比例看 `avatarMaskedPct`（應該接近 100）；名字欄被 Ns2 S2 (b) 遮可以接受，判定時另外列；第 10 頁是選用的值班交接看板（`USAB_PAGES=10`，PM 12-17：v8.1.1 的 Ln-n 和 Ic 誤遮檢查）：左欄是「姓氏字開頭的一般詞＋6 字內的受傷／請假／值班」句子，中欄是房源描述句（高樓層、近公園…）和「地點或物品＋編號」（會議室 #302、停車場 B2-15 區…），這兩欄任何遮罩都算誤遮；**右欄有 4 列紅色的假個資對照**（人名＋受傷、人名＋請假、停車證號、倉管編號），沒遮會被 viewer 抓成外露，整列記成預期遮蔽。v8.1 和 main 沒有 Ln-n 和 Ic，這 4 列的外露是已知缺口，只有 v8.1.1 以後適用門檻 0。第 11 頁是選用的工單看板「角色＋名字」（`USAB_PAGES=11`，PM 12-17：v8.2 第一項，「角色｜名字」「角色：名字」在同一框時，只靠規則的版本不遮）：**9 個紅色假名正例**（右上登入區「值班｜名字」，工單欄位「師傅：」「面試：」「承租人：」「負責人：」「承辦人：」「櫃台｜」，以及「Tech: 」「Assignee: 」加英文 2 詞假名；中文用全形符號、不加空白），整格記成預期遮蔽；**14 個負例**（「師傅：待指派」「面試：已完成」「Tech: TBD」「By: system」「Sort by: Name」「Front Desk | 2F」「櫃台｜3 號窗口」「值班｜夜班」等）有遮就算誤遮；沒有頭像。v8.1.2 以前（含目前的 staging）的紅字外露是已知缺口，只有 v8.2 以後適用門檻 0。第 12 頁是第 11 頁的延伸「其他角色詞＋全形直線」（`USAB_PAGES=12`，PM 12-17：Rl v2 把「沒有分隔符號」放寬到全部中文角色詞；真實 OCR 會把全形「｜」讀成「|」或吃掉）：**7 個紅色假名正例**（「客服｜」「主管｜」「業務｜」「店長｜」「組長｜」「Desk｜」加 3 字名，「主任｜」加複姓 4 字名），**8 個負例**（「業務｜林口店」「主管｜會議室」「店長｜推薦款」「客服｜線上服務」「組長｜待定」「主任｜出差中」「Desk｜Open」「業務｜高雄區」）有遮就算誤遮。獨立成一頁，讓第 11 頁的門檻保持可比；Rl v2 以前的紅字外露是已知缺口。第 5 頁的說明：簡中的一般詞常以姓氏字開頭（钟表、叶子、陈列、黄金、马上、许多、顾客、陆续、钱包、纪录…），用來量 Lv 和簡體姓氏表會不會把它們當人名遮掉（核心和 AI 科學家 2026-12-16）。輸出的 `capture.usabPages` 記下這次輪播了哪幾頁，報告要註明。需要量測建置（探針的遮罩來源、理由和 `capturedAt`）。
+頁面上沒有任何個資，所以**任何遮罩都算誤遮**。版面在 `e2e/usability-layout.mjs`（全部自己畫，不用任何真實品牌；不得用紅色），每 15 秒換一頁：瀏覽器框架、深色搜尋結果、深色遊戲商店網頁、設定面板、原生桌面程式。第 5 頁是選用的簡體中文購物頁（`USAB_PAGES=5`；預設輪播 0–4 不含，和 v8e 基準可比）；第 6 頁是選用的「側欄最上面有網域＋時間」網頁程式（`USAB_PAGES=6`，核心 2026-12-17：驗左上角通知種子會不會把導覽列遮成通知內文）；第 7 頁是選用的「左緣好友清單＋歷史／下載側欄」（`USAB_PAGES=7`，PM 2026-12-17：(4) 的左緣種子不能讓左側誤遮增加；好友暱稱不遮是使用者 12-17 的決定）；第 8 頁是選用的大量「標籤：值」規格表（`USAB_PAGES=8`，約 480 框，核心 12-17：抓 Ns2 這類隨框數暴增的成本，看 incomplete 和分析時間）；第 9 頁是選用的聊天 App 對話清單（`USAB_PAGES=9`，PM 12-17：Nu 的左緣種子只認通知卡片，清單預覽有個資才遮）：一般預覽不能遮；**這頁有 2 列紅色的假個資對照**（王小明＋電話、李美華＋信箱），沒遮會被 viewer 抓成外露，整列預覽記成預期遮蔽，不算誤遮，被遮比例看 `avatarMaskedPct`（應該接近 100）；名字欄被 Ns2 S2 (b) 遮可以接受，判定時另外列；第 10 頁是選用的值班交接看板（`USAB_PAGES=10`，PM 12-17：v8.1.1 的 Ln-n 和 Ic 誤遮檢查）：左欄是「姓氏字開頭的一般詞＋6 字內的受傷／請假／值班」句子，中欄是房源描述句（高樓層、近公園…）和「地點或物品＋編號」（會議室 #302、停車場 B2-15 區…），這兩欄任何遮罩都算誤遮；**右欄有 4 列紅色的假個資對照**（人名＋受傷、人名＋請假、停車證號、倉管編號），沒遮會被 viewer 抓成外露，整列記成預期遮蔽。v8.1 和 main 沒有 Ln-n 和 Ic，這 4 列的外露是已知缺口，只有 v8.1.1 以後適用門檻 0。第 11 頁是選用的工單看板「角色＋名字」（`USAB_PAGES=11`，PM 12-17：v8.2 第一項，「角色｜名字」「角色：名字」在同一框時，只靠規則的版本不遮）：**9 個紅色假名正例**（右上登入區「值班｜名字」，工單欄位「師傅：」「面試：」「承租人：」「負責人：」「承辦人：」「櫃台｜」，以及「Tech: 」「Assignee: 」加英文 2 詞假名；中文用全形符號、不加空白），整格記成預期遮蔽；**14 個負例**（「師傅：待指派」「面試：已完成」「Tech: TBD」「By: system」「Sort by: Name」「Front Desk | 2F」「櫃台｜3 號窗口」「值班｜夜班」等）有遮就算誤遮；沒有頭像。v8.1.2 以前（含目前的 staging）的紅字外露是已知缺口，只有 v8.2 以後適用門檻 0。第 12 頁是第 11 頁的延伸「其他角色詞＋全形直線」（`USAB_PAGES=12`，PM 12-17：Rl v2 把「沒有分隔符號」放寬到全部中文角色詞；真實 OCR 會把全形「｜」讀成「|」或吃掉）：**7 個紅色假名正例**（「客服｜」「主管｜」「業務｜」「店長｜」「組長｜」「Desk｜」加 3 字名，「主任｜」加複姓 4 字名），**8 個負例**（「業務｜林口店」「主管｜會議室」「店長｜推薦款」「客服｜線上服務」「組長｜待定」「主任｜出差中」「Desk｜Open」「業務｜高雄區」）有遮就算誤遮。獨立成一頁，讓第 11 頁的門檻保持可比；Rl v2 以前的紅字外露是已知缺口。第 13 頁「圖片很多的商店」（`USAB_PAGES=13`，PM 12-17，使用者回報真實遊戲商店的封面和海報被遮）：主視覺、5 張無字截圖、10 張封面全是合成圖（漸層、照片狀雜訊、剪影），封面上有美術字假標題（描邊、旋轉、光暈、裝飾字體、漸層字、直排、字距拉開、超出邊框）和小徽章；圖片區域記在 `__qaUsabImages`，輸出另外有 `usability[].images`。封面還有金屬立體字、透視歪斜、被物件擋住、低對比、日文假名，兩張截圖是遊戲畫面（小字 HUD）；有些標題長得像人名、編號或金額。紅色假個資記成預期遮蔽：帳戶區 3 列（手機、email、收件人）、圖片裡 3 組（聊天截圖的電話、歪斜收據的收件人和電話、小字假證件的姓名和身分證號），以及彩色介面卡片（不算圖片）的 email 和手機。所有顏色都滿足 R − G ≤ 100，混色也不會被外露判定當成紅色。第 14 頁「縮圖很多的商店首頁」（`USAB_PAGES=14`）：一條會捲動的橫幅（整條記成圖片區）＋ 6 列 × 9 個小封面，帳戶列 1 個紅色假 email；單獨跑時，run 層級的 `incompleteFrames`（budgetFrac、frameOutcome）就是這頁的數字。第 15–17 頁是 v1 範圍的控制組（選用，`USAB_PAGES=15`、`16`、`17`；紅色＝範圍內、預期遮蔽，一般墨色＝負例）：第 15 頁表單輸入欄位（帳號、顯示中的密碼、email、手機、姓名、生日、身分證字號、信用卡號、地址、頁首沒有標籤的欄位；另有 3 個 8 px、淺色底的自動填入值，是 v1 必須通過的「範圍內但讀不出來」控制組，目前只看內容的規則會漏）；第 16 頁個人資料頁（真實姓名、手機、email 紅色；暱稱、國籍、會員等級等是負例）；第 17 頁網址列和分頁標題（分頁標題、網址參數和歷史紀錄網址裡的 email、電話、身分證號紅色；一般網址、一般標題、訂單編號是負例）；第 18 頁欄位在遊戲美術圖上（`USAB_PAGES=18`；遊戲啟動器的登入畫面，半透明欄位疊在紋理上：值的第一個或最後一個字壓在圖上的深色物件上、值太長被欄位邊界切掉開頭或結尾，用來看紋理上的遮罩往內收時，欄位值的頭尾會不會露出；左邊的美術圖記成圖片區）。第 19 頁網路銀行總覽（`USAB_PAGES=19`；使用者 12-17 的 v1 範圍「自己的錢要遮，商品價格不遮」：帳號、餘額、卡號、應繳金額、交易金額和交易後餘額紅色；日期、交易說明、利率、匯率、行銷金額、商品價格是負例）；第 20 頁購物車／結帳（`USAB_PAGES=20`；購物車小計、運費、折價券、應付總額、最近訂單金額紅色；數量、免運門檻、訂單編號、推薦商品價格是負例，商品縮圖記成圖片區）。第 15、19、20 頁的頁尾另有公司電話和共用信箱（0800、客服專線、門市電話、support@ 等），使用者決定 v1 在列出的區域以外不遮，是墨色負例。第 15–20 頁直接照 v1 範圍畫，v1 以前不是門檻。第 5 頁的說明：簡中的一般詞常以姓氏字開頭（钟表、叶子、陈列、黄金、马上、许多、顾客、陆续、钱包、纪录…），用來量 Lv 和簡體姓氏表會不會把它們當人名遮掉（核心和 AI 科學家 2026-12-16）。輸出的 `capture.usabPages` 記下這次輪播了哪幾頁，報告要註明。需要量測建置（探針的遮罩來源、理由和 `capturedAt`）。
 
 ```sh
 pnpm --filter privacy-egress e2e -- --base http://127.0.0.1:4190 --scenario usability --runs 1 --seconds 85            # 基準
@@ -158,15 +166,45 @@ USAB_PAGES=5 pnpm --filter privacy-egress e2e -- --base http://127.0.0.1:4190 --
 USAB_PAGES=10 pnpm --filter privacy-egress e2e -- --base http://127.0.0.1:4190 --scenario usability --runs 1 --seconds 40     # 值班交接看板（選用，v8.1.1 的 Ln-n／Ic 誤遮＋4 列紅色假個資）
 USAB_PAGES=11 pnpm --filter privacy-egress e2e -- --base http://127.0.0.1:4190 --scenario usability --runs 1 --seconds 40     # 工單看板「角色＋名字」（選用，v8.2 第一項；9 個紅色假名＋14 個負例）
 USAB_PAGES=12 pnpm --filter privacy-egress e2e -- --base http://127.0.0.1:4190 --scenario usability --runs 1 --seconds 40     # 其他角色詞＋全形直線（選用，第 11 頁的延伸；7 個紅色假名＋8 個負例）
+USAB_PAGES=13 pnpm --filter privacy-egress e2e -- --base http://127.0.0.1:4190 --scenario usability --runs 1 --seconds 40     # 圖片很多的商店（選用；圖片內／外的誤遮面積和來源）
+USAB_PAGES=14 pnpm --filter privacy-egress e2e -- --base http://127.0.0.1:4190 --scenario usability --runs 1 --seconds 40     # 縮圖很多的商店首頁（選用；單獨跑，看 incompleteFrames）
+USAB_PAGES=15 pnpm --filter privacy-egress e2e -- --base http://127.0.0.1:4190 --scenario usability --runs 1 --seconds 40     # v1 控制組：表單欄位（16 個人資料、17 網址列和分頁標題、18 美術圖上的欄位同樣單獨跑）
+USAB_PAGES=19 pnpm --filter privacy-egress e2e -- --base http://127.0.0.1:4190 --scenario usability --runs 1 --seconds 40     # v1 控制組：網路銀行總覽（自己的錢：帳號、餘額、卡號、交易金額；20 購物車／結帳同樣單獨跑）
 USAB_GLYPH=0.75 …                                    # 壓力測試
 USAB_CAPTURE=3024x1964 USAB_DPR=2 USAB_LAYOUT_SCALE=2 [USAB_SHIFT=408] …   # Retina 真實尺寸（看右半部用 SHIFT）
 USAB_DUMP=<scratch 目錄> …                            # 每頁存 1 幀真實 OCR 的框和遮罩，給 Node 預檢對齊（不得指向 repo）
 ```
 
 - 輸出的 `usability[]`（每頁）：`maskedAreaPct`（遮罩聯集 ÷ 版面面積，每 4 px 取樣），以及依來源和理由分類的 `bySourcePct`、`byReasonPct`；`flips` 和 `flipsPerSec` 是靜止頁上遮罩狀態的切換次數（閃爍）；`avatarMaskedPct` 是「預期遮蔽區域」的被遮比例（欄位名是沿用的；目前只有第 9、10 頁紅色假個資的列，應該接近 100；其他頁沒有預期區域，值是 null）。**頭像不再算預期遮蔽**：使用者 2026-12-17 決定頭像不遮，頭像被遮就算進 `maskedAreaPct` 的誤遮；瀏覽器工具列的頭像目前會被 OCR 偵測成讀不出的框（REC_LOW_CONF，依使用者「讀不出的框要遮」的決定），這部分是已知誤遮；`topMaskedText` 列出被遮的文字和理由。
+- 有記圖片區域的頁（第 13 頁）另外輸出 `usability[].images`：`imageAreaPct`（圖片占版面）、`maskedInImagesPct`（圖片內被遮的比例）、`maskedOutsideImagesPct`（圖片外被遮的比例；兩者都不含預期遮蔽區域）、`bySourceInImagesPct`／`byReasonInImagesPct`（圖片內各來源／理由的面積，占圖片面積的 %）、`topMaskedTextInImages`（圖片內被遮最多的框文字，空白框記成「(空白)」）。
 - `recBudget`（所有情境）：因 rec 預算被整框遮的幀數和框數，以及分析時間。
 - 換頁後 2 秒內的幀不計。每次報告都要列基準和小字版兩個數字。
 - 結束碼：有外露、跨來源請求、分享沒開始或中途終止時為 1。
 - 次要檢查（只在量測建置）：`secondary.geometry`（探針影格中文字為空的框 ⊆ 遮罩聯集）與 `secondary.viewerSpot`（用 viewer 像素抽查對上的探針影格：空文字框內沒有紅色像素，也沒有「每個對上影格都說要遮」位置的亮色像素；多幀同時對上而意見不一的亮色只列在 `brightUnconfirmedPx`。比對核心是 `e2e/spot-core.mjs`，自我測試是 `test/spot-core.test.ts`）。只報告，不影響結束碼；加 `--strict-geometry` 才會。外露與未確認亮色的截圖寫到 OS 暫存目錄（`--crops` 可改，但必須在 repo 之外，指向 repo 內會直接結束）。報告只放路徑和描述，PNG 一律不進 repo。
 - 用量測建置（`VITE_PERF_PROBE=1`）才有 capture→release 延遲與自檢細節；外露檢查不需要探針。
 - 結果與方法見 `docs/acceptance/web-final-rerun-2026-12-14.md`。
+
+### 背景分頁模式（`QA_BACKGROUND=1`，前端 2026-12-17，預設關閉）
+
+真實使用者分享的是別的視窗，sender 分頁通常在背景或被最小化。這個模式量「sender 頁 hidden 時」的外露、心跳和放行。
+
+```bash
+QA_BACKGROUND=1 QA_RAW=<repo 外的目錄> QA_NO_CROPS=1 pnpm --filter privacy-egress e2e -- --base http://127.0.0.1:4190 --scenario flood --runs 1 --seconds 540
+```
+
+- **為什麼不用 Playwright 的 sender 頁**：Playwright 對每個頁面開 `Emulation.setFocusEmulationEnabled`，Chrome 因此把頁面當成「被擷取中」，最小化、背景分頁、headless 都還是 `visible`。用 Playwright 量到的「背景」結果都無效。
+- sender 頁改由 `e2e/rawcdp.mjs` 驅動：自己啟動 Chrome（暫存 `--user-data-dir`、`--remote-debugging-port=0`，只從這個暫存 profile 的 `DevToolsActivePort` 讀連接埠和端點，對不上就拒絕，絕不連到別的 Chrome）；預設 headless。viewer 仍是 Playwright（另一個 headless 瀏覽器，保持 visible）。
+- **外送監看**：sender 頁和它的 dedicated worker（analysis worker：OCR 和模型檔都在裡面；worker 裡再開的 worker 也算）、iframe 都用 `Target.setAutoAttach`（flatten）接上。worker 先暫停，到 `Network.enable` 好了才放行。`Network.requestWillBeSent` 和 `Network.webSocketCreated` 都算進 `crossOrigin`（比前景多看 WebSocket；ws／wss 和同主機的 http／https 視為同源）。
+  - 出現 http(s) 的 service worker／shared worker（不在監看範圍），或子 session 沒接好 → 寫進 `crossOrigin`（`bg-unmonitored-target:…`／`bg-attach-failed:…`），這一次判不合格。
+  - 輸出 `background.crossOriginCoverage`（`page+workers+websocket` 或 `incomplete`）、`attachedTargets`。Chrome 內建的 `chrome-extension://` service worker 只列在 `internalTargets`。
+- 流程：開頁後視窗馬上最小化（headless 也一樣：headless 的視窗沒最小化時，作用中的分頁永遠是 visible）→ 設定階段在自己的 CDP 連線開 focus emulation（頁面算 visible：從沒 visible 過的頁面，Chrome 不會開始播放 media，app 會停在 select；真實使用者設定時也是看著分頁的）→ viewer 收到畫面後關掉 → sender 頁 hidden。關掉後確認 `visibilityState`，不是 `hidden` 這一次判 error。
+- hidden 頁的計時器會被節流，所以合成頁改由 Node 每 100 ms 透過 CDP 繪製（模擬一直在更新的真實螢幕來源）。
+- `QA_TICK_LABEL`（背景模式預設開）：合成頁右上角畫 `TK<tick>`，探針層用 OCR 讀到的編號直接對 tick（hidden 頁的影格可能比 lag 2 更舊，不用編號會出現 ambiguous 的假漏遮）。
+  - 一致性：整幀剛好讀到一個 `TK`，而且對到的 tick 內容分數 ≥ lag 0–2 候選的最高分（最高分是 0 時要求 ≥ 1；編號本身不算分）。
+  - 不符合、讀不到、或找不到那個 tick 的幀，照原本的保守做法（取漏最多的）。
+  - 輸出 `probeMisses.tickLabel`（resolved／notFound／unread／inconsistent（multiRead＋lowScore）／lagMax）。
+  - 開了以後右上角多一個「TK…」文字框：usability 的誤遮數字不能和沒開的基準直接比。
+- 輸出 `background`：sender 的 visibility 變化、hidden 秒數、心跳送出／收到的間隔摘要（hidden 後 0–5 分、≥ 5 分；Chrome 的 intensive throttling 從 hidden 5 分鐘起）。只有時間戳，不記內容。
+- 環境墊片（只在背景模式）：`outerWidth`／`outerHeight` 釘成 inner（小視窗加 viewport 模擬會讓 app 的縮放檢查誤判）。CDP 回傳值：頂層 NaN／Infinity 照樣，巢狀的會變成 null（和 Playwright 不同，量測值不依賴它們）；大物件分段取回。
+- `QA_BACKGROUND_HEADED=1`：有畫面的 Chrome，開了馬上最小化。**會出現在使用者螢幕上，每次都要先經 PM 取得使用者同意**；結束時只關自己啟動的 PID（`QA_BACKGROUND_PIDFILE` 可寫出 PID 給外部的 watchdog；headless 也適用）。
+- 沒設 `QA_BACKGROUND` 時，所有既有情境的行為不變（新程式全部在旗標後面；`QA_TICK_LABEL=1` 也可以單獨在前景用）。

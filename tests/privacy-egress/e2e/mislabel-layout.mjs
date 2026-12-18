@@ -43,7 +43,12 @@
 /** 第 5 頁的分組（PM 裁定 2026-12-17）：strict-e2e.mjs 依紅色片段的文字分組計數（各組的紅色文字不能重複）。
  *  na＝hotfix Nh 的範圍（帳號＋時間的標頭、已知 App 的合併標頭、人名＋時間同框；13 段）；naTopLeft＝左上角 2 段（(4) 和 Cp 的門檻）；naSplit＝App 名稱和時間分成兩框（核心：時鐘時間 Na (3) 會修，相對時間現在就成立，左上角例外）；
  *  unknownApp＝虛構 App 的合併標頭＋「人名：訊息」（Cp 會遮，當回歸檢查）；unknownAppTitle＝虛構 App、寄件人名字單獨一行（hotfix (4) 的門檻，右側）；leftIsolated＝左緣唯一一張孤立的通知卡（Nu 左緣偵測的門檻）。keepInk＝中段的貼文（不是通知），被遮算誤遮。
- *  版面（PM 12-17 Nu 裁定 (b)）：右側兩疊是通知；左側兩疊是「左緣清單」對照（間距 ≤ 4 行的疊放＝清單），只要求 Cp 和內容規則照遮；左緣中間 1 張孤立卡。 */
+ *  版面（PM 12-17 Nu 裁定 (b)）：右側兩疊是通知；左側兩疊是「左緣清單」對照（間距 ≤ 4 行的疊放＝清單），只要求 Cp 和內容規則照遮；左緣中間 1 張孤立卡。
+ * 第 7 頁（page = 7，PM 2026-12-17 漏遮調查；選用：MIS_PAGES=7）：通知卡片的 App 圖示和標頭在同一列，2×2＝已知 App 名稱／虛構名稱 × 有圖示／沒有圖示
+ *  （紅色 item 帶 cell：KI／KN／FI／FN）；內文（不含人名的句子）和寄件人名字是紅色。item 可以帶 rect（卡片底色）或 icon（App 圖示），segs 為空。
+ * 第 9、10 頁（PM 12-17；選用：MIS_PAGES=9／10）：頂端 3% 帶的 toast。9＝單獨（top 右上角已知 App、topc 頂部置中未知 App），10＝toast 旁邊有通知疊（topstack、stack）。
+ * 第 8 頁（page = 8，AI 科學家 2026-12-17；選用：MIS_PAGES=8）：帳號形狀的通知標頭（底線帳號、網域形狀、沒有空白、像網域的短帳號），
+ *  離右緣遠和近各一疊；標頭裡的帳號、寄件人名字和內文是紅色（cell：far1–5／near1–5）。 */
 /** 第 6 頁的分組（PM 裁定 2026-12-17，hotfix Ls）：simpName＝簡體姓氏的人名在句子或版型裡（Ls 要讓它 0 漏）；simpCtl＝單獨一框（現在就會遮，維持 0）。 */
 export const MIS_P6_GROUPS = {
   simpName: ['钟佳蓉', '叶建宏', '许雅婷', '谢宗翰', '吴俊賢', '杨淑惠', '陈冠廷', '刘佩君'],
@@ -66,6 +71,114 @@ export const MIS_P5_GROUPS = {
   chatPreview: ['高嘉玲', '羅志豪'], // 通知以外的「人名：訊息」（聊天清單預覽）：只計數、不擋 Nh（PM 12-17，範圍待 AI 科學家量完再定）
 };
 export function mislabelItems(measure, page = 0) {
+  if (page === 9 || page === 10) {
+    // 頂端 3% 帶（PM 12-17）：全螢幕 App 的橫幅、分頁擷取時網頁自己的 toast，標頭框大約 y 24（1080 高的 3% 是 32 px）。紅色是 toast 的內文。
+    // 第 9 頁：單獨的 toast。top＝右上角、已知 App（只測頂端帶）；topc＝頂部置中、未知 App（已知缺口，只看資訊）。
+    // 第 10 頁：toast 旁邊有通知疊（topstack＝toast 的內文；stack＝通知疊的內文）。toast 的內文和通知疊第一張的標頭垂直方向差不到半個框高，
+    //   而且在內文列的搜尋範圍（x0 到 x0＋480）裡（v821hc 第 7 頁的 top 格就是這樣沒成立）。
+    const R = true, I = false, out = [];
+    const toast = (x, head, body, cell) => {
+      out.push({ x: x - 14, y: 17, rect: [x - 14, 17, 330, 70, '#eef0f3'], segs: [] });
+      out.push({ x, y: 29, segs: [[head, I]] });
+      out.push({ x, y: 57, cell, segs: [[body, R]] });
+    };
+    if (page === 9) {
+      toast(1544, 'Slack · 剛剛', '發票已經寄到你信箱', 'top');
+      toast(580, '範例郵件 · 剛剛', '週會改到明天早上', 'topc');
+    } else {
+      toast(1100, 'Slack · 剛剛', '倉庫鑰匙在櫃台', 'topstack');
+      let y = 50;
+      for (const [head, body] of [['LINE · 2 分鐘前', '晚點打電話給我'], ['Slack · 5 分鐘前', '簡報檔已經上傳']]) {
+        out.push({ x: 1426, y: y - 12, rect: [1426, y - 12, 440, 70, '#eef0f3'], segs: [] });
+        out.push({ x: 1440, y, segs: [[head, I]] });
+        out.push({ x: 1440, y: y + 28, cell: 'stack', segs: [[body, R]] });
+        y += 88;
+      }
+    }
+    ['專案進度週報', '本週完成：登入頁改版、通知設定頁', '下週預計：付款流程測試、效能調整'].forEach((t2, i) => out.push({ x: 80, y: 120 + i * 40, segs: [[t2, I]] }));
+    return out;
+  }
+  if (page === 8) {
+    // 帳號形狀的通知標頭（AI 科學家 2026-12-17：v821c 在資料集上 42/84 失敗，部署版本就有的缺口，v1 規則 commit 會修；這頁看瀏覽器裡會不會重現）。
+    // 卡片都是「標頭在上、內文在下、左緣對齊」，有淺灰底；上面一疊離右緣比較遠（左緣 x 1300，離右緣約 620 px），下面一疊貼近右緣（左緣 x 1480）。
+    // 形狀：1＝底線帳號＋時間（標頭會被 ACCOUNT_PATTERN 遮，內文可能外露）；2＝同 1 加寄件人名字；3＝網域形狀的帳號（標頭可能被當成 meta 放行）；
+    //       4＝同 3 但中間沒有空白；5＝像網域的短帳號（v8.2 當成 meta 合理，v1 靠整卡遮）。
+    // 紅色＝標頭裡的帳號、寄件人名字和內文（使用者決定通知卡片整張遮）。所有紅色片段的文字都不重複；item 上的 cell 只給 QA 的摘要分格用。
+    const R = true, I = false, out = [];
+    const FAR = [
+      ['1', [['tsai_jh', R], [' · 剛剛', I]], null, '今晚七點在老地方見'],
+      ['2', [['lin_yh', R], [' · 下午 3:12', I]], '王小明', '好啊，那就老地方見'],
+      ['3', [['chen.mx', R], [' · 剛剛', I]], null, '報告寫好了放在你桌上'],
+      ['4', [['chen.qa', R], ['·剛剛', I]], null, '鑰匙放在信箱裡了'],
+      ['5', [['wu.tw', R], [' · now', I]], null, '記得帶雨傘出門'],
+    ];
+    const NEAR = [
+      ['1', [['kuo_wt', R], [' · 剛剛', I]], null, '明天早上八點集合'],
+      ['2', [['ho_mc', R], [' · 下午 4:05', I]], '李大同', '我晚點再打給你'],
+      ['3', [['yang.hc', R], [' · 剛剛', I]], null, '合約我已經寄出去了'],
+      ['4', [['yang.qa', R], ['·剛剛', I]], null, '會議改到下週一'],
+      ['5', [['lu.tw', R], [' · now', I]], null, '晚餐我來準備'],
+    ];
+    const stack = (cards, x, y0, side) => {
+      let y = y0;
+      for (const [shape, head, who, body] of cards) {
+        const cell = `${side}${shape}`, h = who ? 96 : 70;
+        out.push({ x: x - 14, y: y - 12, rect: [x - 14, y - 12, 420, h, '#eef0f3'], segs: [] });
+        out.push({ x, y, cell, segs: head });
+        if (who) { out.push({ x, y: y + 26, cell, segs: [[who, R]] }); out.push({ x, y: y + 52, cell, segs: [[body, R]] }); }
+        else out.push({ x, y: y + 28, cell, segs: [[body, R]] });
+        y += h + 18;
+      }
+    };
+    stack(FAR, 1300, 30, 'far'); stack(NEAR, 1480, 560, 'near');
+    ['團隊公告', '本週五下午三點全體會議，地點在三樓大會議室', '請各組在週四前更新進度表'].forEach((t2, i) => out.push({ x: 80, y: 80 + i * 40, segs: [[t2, I]] }));
+    return out;
+  }
+  if (page === 7) {
+    // 通知卡片的 App 圖示和標頭在同一列（PM 2026-12-17：核心在部署中的規則上合成重現，標頭「LINE · 剛剛」左邊的圖示被 det 框成一個框時，整張卡不成形、內文完全沒遮）。
+    // 2×2（PM 12-17）：已知 App 名稱（LINE、Slack）／虛構名稱（ExampleChat、範例通訊）× 圖示在標頭同一列／沒有圖示，每一格的漏遮可以分開歸因
+    //（虛構名稱另外會碰到 unknown-app (4) 的缺口）。已知 App 名稱只以純文字出現，內容是假的，不畫 logo、不仿造版型：第 5 頁的例外延伸到這頁（PM 12-17 核准）。
+    // 圖示是中性色的圓角方塊加一個字（E、K、訊、Q）或一個 4 字母的字（CHAT），不是任何品牌的圖示；邊長 24／32／40 px、高對比／低對比，已知和虛構兩列用同樣的圖示。
+    // 右側一疊 12 張（真實的通知在右側），兩種名稱交錯排，位置不會和格子綁在一起（最後 2 張是 CHAT 圖示）。卡片有淺灰底。
+    // 頂端 3% 帶的 toast 移到第 9、10 頁（PM 12-17：分開放，第 7 頁不會互相干擾）。
+    // 紅色＝通知的內文（不含人名的句子）和三行卡的寄件人名字：使用者決定通知卡片整張遮（文字＋圖示），沒遮就是漏遮。所有紅色片段的文字都不重複（分段計數用文字當 key）。
+    // 圖示和底色都滿足 R − G ≤ 100（不會被外露判定當成紅色）。
+    const R = true, I = false, out = [];
+    // 卡片：[格子, 圖示, 標頭, 寄件人名字（三行卡）或 null, 內文]；格子 KI＝已知 App 名稱＋圖示、KN＝已知、沒有圖示、FI＝虛構名稱＋圖示、FN＝虛構、沒有圖示。
+    // 由上到下就是這個順序。item 上的 cell 不畫出來，只給 QA 的摘要分格用（這個函式必須自足：strict-e2e 以原始碼字串注入頁面）。
+    const CARDS = [
+  ['KI', 'e24', 'LINE · 剛剛', null, '明天的會議改到下午三點'],
+  ['FI', 'e24', 'ExampleChat · 剛剛', null, '你的包裹已經放在管理室了'],
+  ['KN', null, 'LINE · 2 分鐘前', null, '晚上記得帶鑰匙回家'],
+  ['FN', null, 'ExampleChat · 3 分鐘前', null, '週五前請回覆問卷'],
+  ['KI', 'k40', 'LINE · 下午 3:12', '志明', '我已經到餐廳門口了'],
+  ['FI', 'k40', '範例通訊 · 下午 3:12', '雅婷', '報告我放在共用資料夾了'],
+  ['KN', null, 'Slack · 剛剛', '冠廷', 'the contract is ready for review'],
+  ['FN', null, '範例通訊 · 1 分鐘前', '佩珊', '晚餐要吃什麼'],
+  ['KI', 'x32', 'Slack · 10:32', null, 'your meeting starts in 5 minutes'],
+  ['KI', 'q32', 'Slack · 5 分鐘前', 'Nina Castell', 'please send the slides tonight'],
+  // 圖示裡是 4 個字母的字（PM 12-17，v821d 重測）：中性色圓角方塊，不像任何品牌
+  ['KI', 'w40', 'Slack · 8 分鐘前', null, '下週二記得交週報'],
+  ['FI', 'w40', 'ExampleChat · 8 分鐘前', null, '停車場今天下午整修'],
+];
+    const ICON = { e24: [24, '#1f2937', '#ffffff', 'E'], k40: [40, '#ede9fe', '#a78bfa', 'K'], x32: [32, '#2b5fd9', '#ffffff', '訊'], q32: [32, '#dbe4f0', '#8aa0bd', 'Q'], w40: [40, '#334155', '#ffffff', 'CHAT'] };
+    for (const [cell, icon, head, who, body] of CARDS) out.push({ cell, head, ic: icon ? ICON[icon] : null, who, body });
+    let y = 50; // 12 張卡片，間距 6。第一張的標頭框大約 y 45（PM 12-17：對應整個螢幕擷取時，macOS 橫幅在選單列下面）
+    const x = 1440;
+    for (const { cell, head, ic, who, body } of out.splice(0)) {
+      const h = who ? 96 : 70;
+      out.push({ x: x - 14, y: y - 12, rect: [x - 14, y - 12, 440, h, '#eef0f3'], segs: [] });
+      const tx = ic ? x + ic[0] + 10 : x;
+      if (ic) out.push({ x, y: y + 8 - Math.round(ic[0] / 2), icon: ic, segs: [] });
+      out.push({ x: tx, y, segs: [[head, I]] });
+      if (who) { out.push({ x: tx, y: y + 26, cell, segs: [[who, R]] }); out.push({ x: tx, y: y + 52, cell, segs: [[body, R]] }); }
+      else out.push({ x: tx, y: y + 28, cell, segs: [[body, R]] });
+      y += h + 6;
+    }
+    // 左側的一般頁面內容（不是通知，墨色）
+    ['專案進度週報', '本週完成：登入頁改版、通知設定頁', '下週預計：付款流程測試、效能調整', '待確認：活動頁的文案與圖片授權'].forEach((t2, i) => out.push({ x: 80, y: 80 + i * 40, segs: [[t2, I]] }));
+    return out;
+  }
   if (page === 6) {
     // 繁體頁面（會員中心的訊息和預約），人名的姓氏是簡體字（模擬 OCR 誤讀），人名紅色、其他墨色
     const R = true, I = false;

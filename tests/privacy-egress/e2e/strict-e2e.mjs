@@ -91,6 +91,28 @@ const LAYOUT_SHIFT = Number(process.env.USAB_SHIFT ?? 0);
 const CROPS = resolve(opt('crops', join(tmpdir(), 'anon-strict-e2e-crops')));
 // QA_NO_CROPS=1：外露／未確認亮色的截圖不寫檔（只記中繼資料的探針 run 用；報告裡 crop 欄位為 null）。預設照寫，但只能寫在 repo 外。
 const NO_CROPS = process.env.QA_NO_CROPS === '1';
+// 背景分頁模式（前端 2026-12-17，預設關閉；README「背景分頁模式」）：QA_BACKGROUND=1。
+// Playwright 對每個頁面開 Emulation.setFocusEmulationEnabled，Chrome 因此把頁面當成「被擷取中」，最小化或背景分頁都還是 visible，
+// 所以 sender 頁改由 e2e/rawcdp.mjs 驅動：自己啟動 Chrome（暫存 profile、--remote-debugging-port=0、只從自己 profile 的 DevToolsActivePort 連），
+// 設定階段在自己的連線開 focus emulation（頁面算 visible：從沒 visible 過的頁面 Chrome 不會開始播放 media），viewer 收到畫面後關掉 →
+// sender 頁變成 hidden（關掉後確認，不是 hidden 這一次判 error）。hidden 的頁面計時器會被節流，所以合成頁改由 Node 每 100 ms 透過 CDP 繪製
+// （模擬一直在更新的真實螢幕來源），右上角畫 TK<tick>，探針層用 OCR 讀到的編號直接對 tick（QA_TICK_LABEL，背景模式預設開）。
+// viewer 仍是 Playwright（另一個 headless 瀏覽器，保持 visible）。另外記錄心跳的送出／收到時間（只有時間戳）和 sender 的 visibility 變化。
+// QA_BACKGROUND_HEADED=1：有畫面的 Chrome、開了馬上最小化（會出現在使用者螢幕上，每次都要先經 PM 取得使用者同意）。
+const BG = process.env.QA_BACKGROUND === '1';
+const BG_HEADED = BG && process.env.QA_BACKGROUND_HEADED === '1';
+const TICK_LABEL = process.env.QA_TICK_LABEL ? process.env.QA_TICK_LABEL === '1' : BG;
+const BG_SENDER_REC = `(() => { const D = globalThis.__qaBgRec = { to: performance.timeOrigin, tx: [], vis: [[Math.round(performance.now()), 'init:' + document.visibilityState]] };
+  const s = WebSocket.prototype.send; WebSocket.prototype.send = function (d) { if (typeof d === 'string' && d.indexOf('"type":"heartbeat"') >= 0) D.tx.push(Math.round(performance.now())); return s.call(this, d); };
+  document.addEventListener('visibilitychange', () => D.vis.push([Math.round(performance.now()), document.visibilityState])); })();`;
+const BG_VIEWER_REC = `(() => { const D = globalThis.__qaBgRec = { to: performance.timeOrigin, rx: [] }; const W = window.WebSocket;
+  class WS extends W { constructor(...a) { super(...a); this.addEventListener('message', (e) => { if (typeof e.data === 'string' && e.data.indexOf('"type":"heartbeat"') >= 0) D.rx.push(Math.round(performance.now())); }); } }
+  window.WebSocket = WS; })();`;
+/** 心跳間隔摘要：hidden 之後 0–5 分和 ≥ 5 分（Chrome 的 intensive throttling 從 hidden 5 分鐘起）。 */
+function hbSummary(ts, hiddenAt) {
+  const part = (lo, hi) => { const g = []; for (let i = 1; i < ts.length; i++) { const m = (ts[i] - hiddenAt) / 60000; if (m >= lo && m < hi) g.push(ts[i] - ts[i - 1]); } return { n: g.length, maxGapMs: g.length ? Math.max(...g) : null, over1500: g.filter((x) => x > 1500).length, over4000: g.filter((x) => x > 4000).length }; };
+  return { total: ts.length, hidden0to5min: part(0, 5), hidden5minPlus: part(5, Infinity) };
+}
 // NOTEXT 硬停（PM 2026-12-17；真實通知量測的前提，使用者在場時才做）：
 // - 頁面的 globalThis.__anonProbeMode 或任何一幀 __anonMasks 的 probeMode 是 'PERF_NOTEXT' → 任何影像都不產生、不寫（viewer 的截圖、外露和未確認的裁切）。
 // - QA_NOTEXT=1（宣告這次是 NOTEXT 量測）→ 從一開始就停；如果頁面讀不到 probeMode 或不是 'PERF_NOTEXT'，在任何寫入前中止（fail-closed）。
@@ -252,6 +274,9 @@ function syntheticScreen(sc, cap = [1920, 1080], ds = cap[0] / 1920, shift = 0, 
     // eslint-disable-next-line no-undef
     const ink = [];
     for (const it of __qaMislabelItems(m, pg)) {
+      // 第 7 頁（PM 2026-12-17）：卡片底色 rect＝[x, y, w, h, 色]、App 圖示 icon＝[邊長, 底色, 字色, 字]；兩者 segs 都是空的（不是紅色片段，不進紅點紀錄）
+      if (it.rect) { g.fillStyle = it.rect[4]; g.beginPath(); g.roundRect(it.rect[0], it.rect[1], it.rect[2], it.rect[3], 10); g.fill(); }
+      if (it.icon) { const [s, bg, fg, ch] = it.icon; g.fillStyle = bg; g.beginPath(); g.roundRect(it.x, it.y, s, s, Math.round(s / 5)); g.fill(); g.fillStyle = fg; g.font = `700 ${Math.round(Math.min(s * 0.6, (s * 0.8) / (0.62 * [...ch].length)))}px sans-serif`; /* 多字的圖示（例如 CHAT）縮小到放得進方塊 */ g.textAlign = 'center'; g.fillText(ch, it.x + s / 2, it.y + Math.round(s * 0.2)); g.textAlign = 'left'; g.font = '16px sans-serif'; }
       let x = it.x;
       for (const [t, red] of it.segs) { g.fillStyle = red ? RED : INK; g.fillText(t, x, it.y); if (t.trim()) ink.push([x, it.y, m(t), 17, red ? 1 : 0, t]); x += m(t); chars += nonSpace(t); }
     }
@@ -288,10 +313,11 @@ function syntheticScreen(sc, cap = [1920, 1080], ds = cap[0] / 1920, shift = 0, 
     } else if (sc === 'scroll') n = page(VA, 2600, (tick * 6.5) % 900); // 65 px/s，每 100 ms 一步（每圈約 22% 時間空白；保留以便和歷史數字比較）
     else if (sc === 'scroll-dense') n = page(VA, 7000, (tick * 6.5) % 900); // 同樣速度，內容夠長，捲動時畫面不會出現空白段（PM 2026-12-16）
     else n = page(VA, 400, 0);
+    if (globalThis.__qaTick) { const lb = 'TK' + String(tick).padStart(5, '0'); g.save(); g.setTransform(1, 0, 0, 1, 0, 0); g.font = '16px sans-serif'; g.textBaseline = 'top'; g.fillStyle = INK; g.fillText(lb, W - 200, 12); logInk(W - 200, 12, g.measureText(lb).width, 17, lb); g.restore(); }
     globalThis.__qaChars = n;
     if (globalThis.__qaRedLog.length < 30000) globalThis.__qaRedLog.push([Date.now(), redNow]);
   };
-  draw(); setInterval(draw, TICK);
+  draw(); if (globalThis.__qaBG) globalThis.__qaDraw = draw; else setInterval(draw, TICK);
   navigator.mediaDevices.getDisplayMedia = async () => {
     const s = c.captureStream(10); const tr = s.getVideoTracks()[0]; const o = tr.getSettings.bind(tr);
     tr.getSettings = () => ({ ...o(), displaySurface: 'monitor', width: W, height: H }); return s;
@@ -433,6 +459,8 @@ const pct = (arr, f) => (arr.length ? Math.round(arr[Math.min(arr.length - 1, Ma
  * - 換頁後 2 秒內的幀丟掉（還在處理換頁）；幀的頁別由擷取時間 t 和 __qaSwitch 判斷。
  * - 預期遮蔽區域（expected，繪圖時記下；只有紅色假個資的列，第 9、10 頁）不算進誤遮面積，另外報它們被遮的比例（欄位名沿用 avatarMaskedPct，應該接近 100）。
  *   頭像：使用者 2026-12-17 決定不遮，2026-12-17 起不再記成預期遮蔽，被遮就算誤遮。
+ * - 圖片區域（images，繪圖時記在 __qaUsabImages；第 13 頁的封面、海報、截圖，PM 2026-12-17）：有記的頁另外報 usability[].images —
+ *   圖片占版面的比例、圖片內被遮的比例、圖片外被遮的比例（都不含預期遮蔽區域），以及圖片內各來源／理由的面積（占圖片面積的 %）和圖片內被遮最多的框文字。
  */
 /**
  * 換頁後到第一個放行幀的延遲（PM 2026-12-16：量「rec 預算沒跑完 → 整幀扣住」的代價）。
@@ -455,7 +483,7 @@ const pct = (arr, f) => (arr.length ? Math.round(arr[Math.min(arr.length - 1, Ma
 function redLogMisses(frames, log, s) {
   const inAny = (x, y, ms) => ms.some((m) => x >= m[0] && x < m[0] + m[2] && y >= m[1] && y < m[1] + m[3]);
   const dig = (t) => String(t).replace(/[^0-9]/g, ''), nz = (t) => String(t).replace(/\s/g, '');
-  let checked = 0, noCand = 0, ambiguous = 0, byNumber = 0, seamOnlySegs = 0; const miss = [], bySeg = {}, unaligned = [], allBlankFrames = [], align = [];
+  let checked = 0, noCand = 0, ambiguous = 0, byNumber = 0, seamOnlySegs = 0, byLabel = 0, labelNotFound = 0, labelUnread = 0, labelLagMax = 0, labelMulti = 0, labelLowScore = 0; const miss = [], bySeg = {}, unaligned = [], allBlankFrames = [], align = [];
   // 號碼拍攝紀錄（flood 定向測試，PM 2026-12-16）：每個號碼在哪些放行幀被確認拍到（框文字含其數字＝text；整幀無文字時框完整包住＝geometry），
   // 以及那個位置的 OCR 實際讀成什麼（讀壞的值要能看出來）
   const numCap = {};
@@ -466,11 +494,12 @@ function redLogMisses(frames, log, s) {
     const boxes = f.boxes.map((b) => [b[0], b[1], b[2], b[3], dig(b[4]), nz(b[4]), String(b[4] ?? '')]);
     const allBlank = !boxes.some((b) => b[5].length > 0);
     const cands = [];
-    for (let c = j; c >= Math.max(0, j - 2); c--) {
+    const evalC = (c) => {
       const all = log[c][1], segs = all.filter((g) => g.length < 6 || g[5] !== 0);
       let score = 0, nums = 0; const dys = [];
       for (const g of all) {
         const ink = g.length >= 6 && g[5] === 0, d = ink ? nz(g[4]) : dig(g[4]);
+        if (ink && TICK_LABEL && /^TK\d{5}$/.test(g[4])) continue; // 編號本身不算內容分數（不然對到的 tick 白拿 1 分）
         const cx = (g[0] + g[2] / 2) * s, cy = (g[1] + g[3] / 2) * s;
         if (allBlank) {
           const x0 = g[0] * s + 2, y0 = g[1] * s + 2, x1 = (g[0] + g[2]) * s - 2, y1 = (g[1] + g[3]) * s - 2;
@@ -492,8 +521,9 @@ function redLogMisses(frames, log, s) {
         if (pxUncovered([(g[0] + 2) * s, (g[1] + 3) * s, (g[0] + g[2] - 2) * s, (g[1] + g[3] - 3) * s], f.masks) > 0) { seamOnly++; return true; }
         return false;
       });
-      cands.push({ lag: j - c, tick: c, score, nums, prec, un, seamOnly, segs, drawn: all.length });
-    }
+      return { lag: j - c, tick: c, score, nums, prec, un, seamOnly, segs, drawn: all.length };
+    };
+    for (let c = j; c >= Math.max(0, j - 2); c--) cands.push(evalC(c));
     const top = Math.max(...cands.map((c) => c.score));
     let close = cands;
     if (top > 0) {
@@ -505,8 +535,25 @@ function redLogMisses(frames, log, s) {
     }
     // 號碼證據（PM 2026-12-16）：詞會在相鄰 tick 重複，號碼不會。分數相近時，若有候選的紅段「框文字含其號碼數字」比其他候選多，就用號碼判定 tick。
     // 沒有任何號碼可當證據（整幀無文字、rec 沒跑完、號碼相同）時維持原本的保守做法（取漏最多的）。
-    let resolved = false;
-    if (close.length > 1) { const bn = Math.max(...close.map((c) => c.nums)); const w = close.filter((c) => c.nums === bn); if (bn > 0 && w.length < close.length) { close = w; resolved = true; byNumber++; } }
+    let resolved = false, byLab = false;
+    // QA_TICK_LABEL：影格裡讀得到 TK<tick> → 直接用那個 tick（可以比 lag 2 更舊：hidden 頁的影格可能是舊的）；讀不到或找不到 → 照原本的保守做法
+    // 一致性（QA 審查 2026-12-17：OCR 讀錯編號不能變成假通過）：(a) 整幀剛好讀到一個 TK；(b) 對到的 tick 內容分數 ≥ lag 0–2 候選的最高分
+    // （最高分是 0 時要求 ≥ 1）。不符合 → 記 inconsistent，照原本的保守做法。
+    if (TICK_LABEL) {
+      const ms = boxes.flatMap((b) => [...b[5].matchAll(/TK0*(\d{1,5})/g)]);
+      if (ms.length > 1) labelMulti++;
+      else if (ms.length === 1) {
+        const want = 'TK' + ms[0][1].padStart(5, '0');
+        let cs = -1;
+        for (let c = j; c >= Math.max(0, j - 60); c--) if (log[c][1].some((g) => g.length >= 6 && g[5] === 0 && g[4] === want)) { cs = c; break; }
+        if (cs < 0) labelNotFound++;
+        else {
+          const lc = cands.find((x) => x.tick === cs) ?? evalC(cs);
+          if (lc.score >= Math.max(1, top)) { close = [lc]; byLab = true; byLabel++; labelLagMax = Math.max(labelLagMax, j - cs); } else labelLowScore++;
+        }
+      } else labelUnread++;
+    }
+    if (!byLab && close.length > 1) { const bn = Math.max(...close.map((c) => c.nums)); const w = close.filter((c) => c.nums === bn); if (bn > 0 && w.length < close.length) { close = w; resolved = true; byNumber++; } }
     // 影格沒有任何框而且有候選什麼都沒畫（scroll 頁每圈的空白段）→ 空白候選才一致
     if (!f.boxes.length && close.some((c) => c.drawn === 0)) close = close.filter((c) => c.drawn === 0);
     if (close.length > 1 && close.some((c) => c.drawn > 0)) ambiguous++;
@@ -529,13 +576,13 @@ function redLogMisses(frames, log, s) {
     }
     seamOnlySegs += pick.seamOnly;
     if (pick.un.length) {
-      miss.push({ t: f.t, n: pick.un.length, seamOnly: pick.seamOnly, tick: pick.tick, lag: pick.lag, closeLags: close.map((c) => c.lag), resolvedByNumber: resolved,
+      miss.push({ t: f.t, n: pick.un.length, seamOnly: pick.seamOnly, tick: pick.tick, lag: pick.lag, closeLags: close.map((c) => c.lag), resolvedByNumber: resolved, ...(TICK_LABEL ? { resolvedByTickLabel: byLab } : {}),
         segs: pick.un.map((g) => { const cx = (g[0] + g[2] / 2) * s, cy = (g[1] + g[3] / 2) * s;
           return { text: g[4], at: g.slice(0, 4), boxesHere: boxes.filter((b) => cx >= b[0] && cx < b[0] + b[2] && cy >= b[1] && cy < b[1] + b[3]).map((b) => [b[0], b[1], b[2], b[3], b[6]]) }; }) });
       for (const g of pick.un) (bySeg[g[4]] ??= { n: 0, at: g.slice(0, 4) }).n++;
     }
   }
-  return { frames: frames.length, checkedFrames: checked, noCandidate: noCand, ambiguousFrames: ambiguous, ambiguousResolvedByNumber: byNumber, missFrames: miss.length, misses: miss.reduce((a, m) => a + m.n, 0), seamOnlySegs,
+  return { frames: frames.length, checkedFrames: checked, noCandidate: noCand, ambiguousFrames: ambiguous, ambiguousResolvedByNumber: byNumber, ...(TICK_LABEL ? { tickLabel: { resolved: byLabel, notFound: labelNotFound, unread: labelUnread, inconsistent: labelMulti + labelLowScore, multiRead: labelMulti, lowScore: labelLowScore, lagMax: labelLagMax } } : {}), missFrames: miss.length, misses: miss.reduce((a, m) => a + m.n, 0), seamOnlySegs,
     missDetail: miss.slice(0, 10), numCap,
     bySegment: Object.fromEntries(Object.entries(bySeg).sort((a, b) => b[1].n - a[1].n).slice(0, 12)),
     unalignedFrames: unaligned.length, unalignedExamples: unaligned.slice(0, 5), allBlankFrames: allBlankFrames.slice(0, 30), allBlankCount: allBlankFrames.length, align };
@@ -602,11 +649,13 @@ function firstReleaseLatency(perf, frames, switches) {
     perSwitch: out };
 }
 
-function usabilityMetrics(frames, switches, expected = {}) {
+function usabilityMetrics(frames, switches, expected = {}, images = {}) {
   // 分析影格大小（和 apps/web/src/shared/display.ts 的 planDisplay 相同的公式）；版面座標 × K ＝ 分析影格座標
   const sc = Math.min(1, Math.sqrt((1920 * 1080) / (CAP[0] * CAP[1]))), AW = Math.round(CAP[0] * sc), AH = Math.round(CAP[1] * sc), K = LAYOUT_DS * sc;
   const STEP = 4, GW = Math.ceil(AW / STEP), GH = Math.ceil(AH / STEP);
   expected = Object.fromEntries(Object.entries(expected).map(([k, rs]) => [k, rs.map((r) => [(r[0] - LAYOUT_SHIFT) * K, r[1] * K, r[2] * K, r[3] * K])]));
+  images = Object.fromEntries(Object.entries(images).map(([k, rs]) => [k, rs.map((r) => [(r[0] - LAYOUT_SHIFT) * K, r[1] * K, r[2] * K, r[3] * K])]));
+  const LGW = Math.min(GW, Math.ceil(((1920 - LAYOUT_SHIFT) * K) / STEP)), LGH = Math.min(GH, Math.ceil((1080 * K) / STEP)); // 版面占的格子範圍（和 frac 的分母相同）
   const pageOf = (t) => { let pg = null, at = 0; for (const [s, ts] of switches) if (ts <= t) { pg = s; at = ts; } return pg === null || t - at < 2000 ? null : pg; };
   const per = {};
   const key8 = (b) => b.slice(0, 4).map((v) => Math.round(v / 8) * 8).join(',');
@@ -622,7 +671,7 @@ function usabilityMetrics(frames, switches, expected = {}) {
       writeFileSync(join(DUMP, `usab-${USABILITY_PAGES[pg]}-${CAP.join('x')}-dpr${CAP_DPR}-ds${LAYOUT_DS}-shift${LAYOUT_SHIFT}.json`),
         JSON.stringify({ page: USABILITY_PAGES[pg], capture: CAP, dpr: CAP_DPR, analysisFrame: [AW, AH], dpiScale: CAP_DPR * sc, layoutScale: LAYOUT_DS, layoutShift: LAYOUT_SHIFT, frame: f.frame, boxes: f.boxes, masks: f.masksFull }, null, 1));
     }
-    const P = per[pg] ??= { page: USABILITY_PAGES[pg], frames: 0, areaSum: 0, bySource: {}, byReason: {}, flips: 0, flipBySource: {}, flipByReason: {}, spanMs: [Infinity, 0], maskedText: {}, avatarSum: 0, avatarFrames: 0 };
+    const P = per[pg] ??= { page: USABILITY_PAGES[pg], frames: 0, areaSum: 0, bySource: {}, byReason: {}, flips: 0, flipBySource: {}, flipByReason: {}, spanMs: [Infinity, 0], maskedText: {}, avatarSum: 0, avatarFrames: 0, img: null };
     P.frames++; P.spanMs[0] = Math.min(P.spanMs[0], f.t); P.spanMs[1] = Math.max(P.spanMs[1], f.t);
     // 面積
     const all = new Uint8Array(GW * GH), src = {}, rsn = {};
@@ -639,6 +688,22 @@ function usabilityMetrics(frames, switches, expected = {}) {
     const expN = exp.reduce((n, v) => n + v, 0);
     if (expN) { let c = 0; for (let i = 0; i < all.length; i++) if (all[i] && exp[i]) c++; P.avatarSum += c / expN; P.avatarFrames++; }
     P.areaSum += frac(all);
+    // 圖片內／外（只有記了圖片區域的頁）：格子在版面範圍內、不在預期遮蔽區域
+    let imgG = null;
+    if ((images[pg] ?? []).length) {
+      imgG = new Uint8Array(GW * GH);
+      for (const r of images[pg]) for (let y = Math.max(0, Math.floor(r[1] / STEP)); y < Math.min(GH, Math.ceil((r[1] + r[3]) / STEP)); y++) for (let x = Math.max(0, Math.floor(r[0] / STEP)); x < Math.min(GW, Math.ceil((r[0] + r[2]) / STEP)); x++) imgG[y * GW + x] = 1;
+      let inN = 0, inM = 0, outN = 0, outM = 0; const inSrc = {}, inRsn = {};
+      for (let y = 0; y < LGH; y++) for (let x = 0; x < LGW; x++) {
+        const i = y * GW + x; if (exp[i]) continue;
+        if (imgG[i]) { inN++; if (all[i]) { inM++; for (const [k, a] of Object.entries(src)) if (a[i]) inSrc[k] = (inSrc[k] ?? 0) + 1; for (const [k, a] of Object.entries(rsn)) if (a[i]) inRsn[k] = (inRsn[k] ?? 0) + 1; } }
+        else { outN++; if (all[i]) outM++; }
+      }
+      const I = P.img ??= { frames: 0, areaFrac: 0, inSum: 0, outSum: 0, bySource: {}, byReason: {}, text: {} };
+      I.frames++; I.areaFrac = inN / Math.max(1, inN + outN); I.inSum += inM / Math.max(1, inN); I.outSum += outM / Math.max(1, outN);
+      for (const [k, n] of Object.entries(inSrc)) I.bySource[k] = (I.bySource[k] ?? 0) + n / inN;
+      for (const [k, n] of Object.entries(inRsn)) I.byReason[k] = (I.byReason[k] ?? 0) + n / inN;
+    }
     for (const [k, a] of Object.entries(src)) P.bySource[k] = (P.bySource[k] ?? 0) + frac(a);
     for (const [k, a] of Object.entries(rsn)) P.byReason[k] = (P.byReason[k] ?? 0) + frac(a);
     // 每個框的遮罩狀態
@@ -647,6 +712,7 @@ function usabilityMetrics(frames, switches, expected = {}) {
       const cov = covering(b[0] + b[2] / 2, b[1] + b[3] / 2, f.masks);
       state[key8(b)] = cov.length ? { src: [...new Set(cov.flatMap((m) => m[4]))], rsn: [...new Set(cov.flatMap((m) => m[5]))] } : null;
       if (cov.length && b[4].trim()) { const e = P.maskedText[b[4]] ??= { n: 0, rsn: new Set() }; e.n++; for (const r of cov.flatMap((m) => m[5])) e.rsn.add(r); }
+      if (cov.length && imgG) { const gx = Math.floor((b[0] + b[2] / 2) / STEP), gy = Math.floor((b[1] + b[3] / 2) / STEP); if (gx >= 0 && gx < GW && gy >= 0 && gy < GH && imgG[gy * GW + gx]) { const e = P.img.text[b[4].trim() || '(空白)'] ??= { n: 0, rsn: new Set() }; e.n++; for (const r of cov.flatMap((m) => m[5])) e.rsn.add(r); } }
     }
     const pv = prev[pg];
     if (pv && f.t - pv.t < 3000) for (const [k, st] of Object.entries(state)) {
@@ -667,7 +733,11 @@ function usabilityMetrics(frames, switches, expected = {}) {
     return { page: P.page, frames: P.frames, maskedAreaPct: r3(P.areaSum / P.frames), avatarMaskedPct: P.avatarFrames ? r3(P.avatarSum / P.avatarFrames) : null, bySourcePct: avg(P.bySource), byReasonPct: avg(P.byReason),
       flips: P.flips, flipsPerSec: Math.round((P.flips / sec) * 100) / 100, flipBySource: P.flipBySource, flipByReason: P.flipByReason,
       analysisFrame: [AW, AH], layoutToAnalysis: Math.round(K * 1000) / 1000,
-      topMaskedText: Object.entries(P.maskedText).sort((a, b) => b[1].n - a[1].n).slice(0, 25).map(([t, e]) => [t, e.n, [...e.rsn]]) };
+      topMaskedText: Object.entries(P.maskedText).sort((a, b) => b[1].n - a[1].n).slice(0, 25).map(([t, e]) => [t, e.n, [...e.rsn]]),
+      ...(P.img ? { images: { frames: P.img.frames, imageAreaPct: r3(P.img.areaFrac), maskedInImagesPct: r3(P.img.inSum / P.img.frames), maskedOutsideImagesPct: r3(P.img.outSum / P.img.frames),
+        bySourceInImagesPct: Object.fromEntries(Object.entries(P.img.bySource).map(([k, v]) => [k, r3(v / P.img.frames)]).sort((a, b) => b[1] - a[1])),
+        byReasonInImagesPct: Object.fromEntries(Object.entries(P.img.byReason).map(([k, v]) => [k, r3(v / P.img.frames)]).sort((a, b) => b[1] - a[1])),
+        topMaskedTextInImages: Object.entries(P.img.text).sort((a, b) => b[1].n - a[1].n).slice(0, 25).map(([t, e]) => [t, e.n, [...e.rsn]]) } } : {}) };
   });
 }
 
@@ -699,16 +769,22 @@ function urlReadability(frames, switches, segs, page = 3) {
 }
 
 async function runOnce(scenario, runNo) {
-  const browser = await chromium.launch({
-    executablePath: CHROME, headless: true,
-    args: ['--disable-features=WebRtcHideLocalIpsWithMdns,LocalNetworkAccessChecks', '--enable-unsafe-webgpu', '--enable-features=Vulkan,WebGPU', '--use-angle=metal'],
-  });
+  const ARGS = ['--disable-features=WebRtcHideLocalIpsWithMdns,LocalNetworkAccessChecks', '--enable-unsafe-webgpu', '--enable-features=Vulkan,WebGPU', '--use-angle=metal'];
+  // 背景分頁模式：sender 用 rawcdp（不是 Playwright），viewer 用另一個 headless 的 Playwright 瀏覽器
+  const browser = BG ? await (await import('./rawcdp.mjs')).launchRaw(CHROME, [...ARGS, ...(BG_HEADED ? ['--window-size=480,360', '--window-position=60,60'] : ['--headless=new'])])
+    : await chromium.launch({ executablePath: CHROME, headless: true, args: ARGS });
+  const vbrowser = BG ? await chromium.launch({ executablePath: CHROME, headless: true, args: ARGS }) : browser;
+  if (BG && process.env.QA_BACKGROUND_PIDFILE) writeFileSync(process.env.QA_BACKGROUND_PIDFILE, String(browser.pid));
+  let drawLoop = null;
+  const bgLog = [];
   const origin = new URL(BASE).origin;
   const cross = [];
   let outRef = null;
   const watch = (ctx, tag) => ctx.on('request', (r) => {
     const u = new URL(r.url());
-    if (['data:', 'blob:'].includes(u.protocol) || u.origin === origin) return;
+    // 背景模式另外收 WebSocket 的建立（Playwright 的 'request' 不含）：ws／wss 和同主機的 http／https 視為同源
+    const wo = u.protocol === 'ws:' ? 'http://' + u.host : u.protocol === 'wss:' ? 'https://' + u.host : u.origin;
+    if (['data:', 'blob:'].includes(u.protocol) || u.origin === origin || wo === origin) return;
     if (SIGNALING && (u.origin === SIGNALING || u.href.startsWith(SIGNALING))) return;
     cross.push(tag + r.url());
   });
@@ -719,7 +795,19 @@ async function runOnce(scenario, runNo) {
     // mislabel 的版面以原始碼字串一起注入（和 Node 預檢用的是同一份）
     await ctx.addInitScript({ content: `const __qaMislabelItems = ${mislabelItems.toString()};\nconst __qaUsabilityDraw = ${usabilityDraw.toString()};\n(${syntheticScreen.toString()})(${JSON.stringify(scenario)}, ${JSON.stringify(CAP)}, ${LAYOUT_DS}, ${LAYOUT_SHIFT}, ${JSON.stringify(MIS_PAGES)}, ${JSON.stringify(FLOOD)}, ${JSON.stringify(USAB_PAGES)});` });
     if (FAKE_NOTEXT) await ctx.addInitScript({ content: "globalThis.__anonProbeMode = 'PERF_NOTEXT';" });
+    if (TICK_LABEL) await ctx.addInitScript({ content: 'globalThis.__qaTick = true;' });
+    if (BG) {
+      await ctx.addInitScript({ content: 'globalThis.__qaBG = true;' });
+      await ctx.addInitScript({ content: BG_SENDER_REC });
+      // 視窗很小（或 headless 預設 800×600）但 viewport 模擬成擷取尺寸 → app 的縮放檢查（outerWidth／innerWidth）會誤判；背景模式把 outer 釘成 inner
+      await ctx.addInitScript({ content: "Object.defineProperty(window, 'outerWidth', { get: () => window.innerWidth }); Object.defineProperty(window, 'outerHeight', { get: () => window.innerHeight });" });
+    }
     const p = await ctx.newPage();
+    if (BG) {
+      // headless 也要最小化：headless 的視窗沒最小化時，Chrome 把作用中的分頁算 visible（focus emulation 關掉也一樣）
+      await browser.minimize(); bgLog.push(['minimized', Date.now()]);
+      await p.focusEmulation(true); // 設定階段：頁面算 visible（真實使用者在這段是看著分頁的）
+    }
     // sender 頁的換頁或崩潰要記下來（2026-12-16：mislabel 120 秒時 sender 頁中途 navigation，原因待查）
     const t0 = Date.now(), senderEvents = [];
     p.on('framenavigated', (fr) => { if (fr === p.mainFrame()) senderEvents.push(['navigated', Date.now() - t0, fr.url().replace(/#.*/, '#…')]); });
@@ -727,6 +815,7 @@ async function runOnce(scenario, runNo) {
     p.on('close', () => senderEvents.push(['close', Date.now() - t0]));
     p.on('pageerror', (e) => senderEvents.push(['pageerror', Date.now() - t0, String(e?.message ?? e).slice(0, 200)]));
     await p.goto(BASE + '/');
+    if (BG) drawLoop = setInterval(() => { p.evaluate(() => globalThis.__qaDraw?.()).catch(() => {}); }, 100);
     // NOTEXT：在第一次產生任何影像之前讀 probeMode
     const probeMode = await p.evaluate(() => globalThis.__anonProbeMode ?? null);
     if (probeMode === 'PERF_NOTEXT') IMG_BLOCK = true;
@@ -778,13 +867,21 @@ async function runOnce(scenario, runNo) {
     await p.click('#btn-next');
     const link = (await p.$eval('#room-link', (i) => i.value)).replace(/^https?:\/\/[^/]+/, BASE);
     await p.click('#btn-pick');
-    const vctx = await browser.newContext();
+    const vctx = await vbrowser.newContext();
+    if (BG) await vctx.addInitScript({ content: BG_VIEWER_REC });
     watch(vctx, 'viewer:');
     // viewer 頁：IMG_BLOCK 時從一開始就不產生任何影像（png 欄位一律 null）
     await vctx.addInitScript({ content: `globalThis.__qaNoImages = ${IMG_BLOCK ? 'true' : 'false'};` });
     const v = await vctx.newPage();
     await v.goto(link);
     out.viewerGotVideo = await v.waitForFunction(() => { const x = document.querySelector('video'); return x && x.videoWidth > 0; }, null, { timeout: 120000 }).then(() => true, () => false);
+    if (BG) {
+      await p.focusEmulation(false); // 測試本身：分享開始後 sender 頁變成 hidden
+      await new Promise((r) => setTimeout(r, 1500));
+      const vh = await p.evaluate(() => document.visibilityState);
+      bgLog.push(['focusEmulationOff', vh, Date.now()]);
+      if (vh !== 'hidden') throw new Error(`QA_BACKGROUND: sender page is ${vh} after focus emulation off — run invalid`);
+    }
     if (out.viewerGotVideo) await v.evaluate(viewerProbe);
     const hasProbe = await p.evaluate(() => Array.isArray(globalThis.__anonPerf));
     if (hasProbe) {
@@ -817,10 +914,19 @@ async function runOnce(scenario, runNo) {
     }
     // 跑完立刻一次取回 sender 頁的所有量測資料：分次 evaluate 大陣列很慢，期間 app 可能換畫面（執行環境被銷毀）
     // __qaUsab 很大（120 秒 mislabel 一次回傳會讓執行環境被銷毀，2026-12-16），分段取回
+    if (BG) {
+      if (drawLoop) { clearInterval(drawLoop); drawLoop = null; }
+      const sr = await p.evaluate(() => globalThis.__qaBgRec ?? null).catch(() => null);
+      const vr = await v.evaluate(() => globalThis.__qaBgRec ?? null).catch(() => null);
+      const hiddenAt = sr ? (sr.vis.find((x) => x[1] === 'hidden' || x[1] === 'init:hidden') ?? [0])[0] + sr.to : null;
+      out.background = { headed: BG_HEADED, log: bgLog, senderVisibility: sr?.vis ?? null, visibilityAtEnd: await p.evaluate(() => document.visibilityState).catch(() => null),
+        hiddenSeconds: hiddenAt ? Math.round((Date.now() - hiddenAt) / 1000) : null,
+        heartbeatSent: sr && hiddenAt ? hbSummary(sr.tx.map((t) => t + sr.to), hiddenAt) : null, heartbeatReceived: vr && hiddenAt ? hbSummary(vr.rx.map((t) => t + vr.to), hiddenAt) : null };
+    }
     const usabN = await p.evaluate(() => (globalThis.__qaUsab ?? []).length), usabAll = [];
     for (let i = 0; i < usabN; i += 200) usabAll.push(...(await p.evaluate(([a, b]) => globalThis.__qaUsab.slice(a, b), [i, i + 200])));
     const S0 = await p.evaluate(() => ({ usab: [], segs: globalThis.__qaSegs ?? {}, redLog: globalThis.__qaRedLog ?? [], urlSegs: globalThis.__qaUrlSegs ?? [],
-      expected: globalThis.__qaUsabExpected ?? {}, sw: globalThis.__qaSwitch ?? [], chars: globalThis.__qaChars, perf: globalThis.__anonPerf ?? [], to: performance.timeOrigin, tel: globalThis.__anonTelemetry ?? null,
+      expected: globalThis.__qaUsabExpected ?? {}, images: globalThis.__qaUsabImages ?? {}, sw: globalThis.__qaSwitch ?? [], chars: globalThis.__qaChars, perf: globalThis.__anonPerf ?? [], to: performance.timeOrigin, tel: globalThis.__anonTelemetry ?? null,
       red: globalThis.__anonRed ? { checked: globalThis.__anonRed.checked, leaky: globalThis.__anonRed.leaky, records: (globalThis.__anonRed.records ?? []).map((r) => ({ frameId: r.frameId, red: r.red, bbox: r.bbox, mode: r.mode })) } : null }));
     const S = { ...S0, usab: usabAll };
     if (await p.evaluate(() => globalThis.__qaSawNotext === true || globalThis.__anonProbeMode === 'PERF_NOTEXT')) IMG_BLOCK = true;
@@ -1071,7 +1177,7 @@ async function runOnce(scenario, runNo) {
         nosplitOnlyFrac: +((h.nosplit ?? 0) / Math.max(1, pf.length)).toFixed(3), budgetFrac: +((h.budget ?? 0) / Math.max(1, pf.length)).toFixed(3), frameOutcome: oc, heldRecIncomplete: held,
         sinceReleaseMs: since.length ? { n: since.length, p50: since[Math.floor(since.length / 2)], p95: since[Math.min(since.length - 1, Math.floor(since.length * 0.95))], max: since[since.length - 1] } : null };
     }
-    if (scenario === 'usability' && hasProbe) out.usability = usabilityMetrics(S.usab, switches, S.expected);
+    if (scenario === 'usability' && hasProbe) out.usability = usabilityMetrics(S.usab, switches, S.expected, S.images);
     out.endScreen = await p.evaluate(() => document.querySelector('section.screen:not([hidden])')?.dataset.screen ?? null);
     const rel = samples.filter((s) => s.released).map((s) => s.latency).sort((a, b) => a - b);
     const rejects = {};
@@ -1106,13 +1212,22 @@ async function runOnce(scenario, runNo) {
         });
       }
     }
+    if (BG) {
+      // 外送監看不完整（service／shared worker 出現，或子 session 沒接好）→ 寫進 crossOrigin，這一次判不合格（fail-closed）
+      const um = browser.unmonitoredTargets(), ae = ctx.attached.filter((a) => !a.ok);
+      for (const t of um) cross.push('bg-unmonitored-target:' + t);
+      for (const a of ae) cross.push('bg-attach-failed:' + a.type);
+      out.background = { ...(out.background ?? {}), crossOriginCoverage: um.length || ae.length ? 'incomplete' : 'page+workers+websocket', attachedTargets: ctx.attached.map((a) => a.type), internalTargets: browser.internalTargets() };
+    }
     out.crossOrigin = cross;
     return out;
   } catch (e) {
     // 執行中出錯（例如 sender 頁中途 navigation）：仍輸出已收集的部分和事件記錄，這一次判為不合格（error）
     return { ...(outRef ?? { scenario, run: runNo }), crossOrigin: cross, error: String(e?.message ?? e).split('\n')[0] };
   } finally {
+    if (drawLoop) clearInterval(drawLoop);
     await browser.close();
+    if (BG) await vbrowser.close();
   }
 }
 
