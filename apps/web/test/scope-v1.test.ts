@@ -42,8 +42,10 @@ function webPlan(boxes: TextBox[], ctx: Parameters<typeof explain>[1]): { masks:
   const unreadable = scopeUnreadable(unreadableCandidates(boxes), boxes, scope.regions, scan.keptUnreadable).kept;
   const line = stripSpans(scopeFilterCandidates(lineCandidates(boxes, ctx), boxes, scope).kept);
   const cands: Candidate[] = stripSpans([...scope.candidates, ...line, ...unreadable, ...scan.cands]);
-  const main = planMasks(boxes, cands, 1, FRAME);
-  return { masks: withCardMasks(main, cardMasks(scope.notifCards, 1, FRAME)), cards: scope.notifCards };
+  // 用 fixture 的影格大小（和 worker 一樣用真實影格），不用固定的 FRAME：1920×1080 的幀會被截到 1280 寬
+  const frame = { width: ctx.frameWidth, height: ctx.frameHeight };
+  const main = planMasks(boxes, cands, 1, frame);
+  return { masks: withCardMasks(main, cardMasks(scope.notifCards, 1, frame)), cards: scope.notifCards };
 }
 
 describe('v1 scope: digit-run neighbour exception (core vectors digitNeighbor, 28 cases, v1.4)', () => {
