@@ -466,6 +466,9 @@ const pct = (arr, f) => (arr.length ? Math.round(arr[Math.min(arr.length - 1, Ma
  *   頭像：使用者 2026-12-17 決定不遮，2026-12-17 起不再記成預期遮蔽，被遮就算誤遮。
  * - 圖片區域（images，繪圖時記在 __qaUsabImages；第 13 頁的封面、海報、截圖，PM 2026-12-17）：有記的頁另外報 usability[].images —
  *   圖片占版面的比例、圖片內被遮的比例、圖片外被遮的比例（都不含預期遮蔽區域），以及圖片內各來源／理由的面積（占圖片面積的 %）和圖片內被遮最多的框文字。
+ * - 元件區（zones，繪圖時記在 __qaUsabZones[頁] = {類別: [矩形…]}；第 21 頁，QA 2026-12-18，使用者 staging 實測回報的誤遮）：有記的頁另外報 usability[].zones —
+ *   每個類別（favicon、書籤名稱、書籤名稱開頭、擴充圖示、logo、頭像、側欄圖示、游標、分享提示列、封面標題…）的 items（元件數）、maskedAreaPct（被遮面積占該類別面積的 %）、
+ *   itemsTouchedPct（至少一格被遮的元件比例，例如「書籤名稱開頭被 favicon 的遮罩吃掉」）。都不含預期遮蔽的格子。
  */
 /**
  * 換頁後到第一個放行幀的延遲（PM 2026-12-16：量「rec 預算沒跑完 → 整幀扣住」的代價）。
@@ -654,12 +657,13 @@ function firstReleaseLatency(perf, frames, switches) {
     perSwitch: out };
 }
 
-function usabilityMetrics(frames, switches, expected = {}, images = {}) {
+function usabilityMetrics(frames, switches, expected = {}, images = {}, zones = {}) {
   // 分析影格大小（和 apps/web/src/shared/display.ts 的 planDisplay 相同的公式）；版面座標 × K ＝ 分析影格座標
   const sc = Math.min(1, Math.sqrt((1920 * 1080) / (CAP[0] * CAP[1]))), AW = Math.round(CAP[0] * sc), AH = Math.round(CAP[1] * sc), K = LAYOUT_DS * sc;
   const STEP = 4, GW = Math.ceil(AW / STEP), GH = Math.ceil(AH / STEP);
   expected = Object.fromEntries(Object.entries(expected).map(([k, rs]) => [k, rs.map((r) => [(r[0] - LAYOUT_SHIFT) * K, r[1] * K, r[2] * K, r[3] * K])]));
   images = Object.fromEntries(Object.entries(images).map(([k, rs]) => [k, rs.map((r) => [(r[0] - LAYOUT_SHIFT) * K, r[1] * K, r[2] * K, r[3] * K])]));
+  zones = Object.fromEntries(Object.entries(zones).map(([k, z]) => [k, Object.fromEntries(Object.entries(z).map(([n, rs]) => [n, rs.map((r) => [(r[0] - LAYOUT_SHIFT) * K, r[1] * K, r[2] * K, r[3] * K])]))]));
   const LGW = Math.min(GW, Math.ceil(((1920 - LAYOUT_SHIFT) * K) / STEP)), LGH = Math.min(GH, Math.ceil((1080 * K) / STEP)); // 版面占的格子範圍（和 frac 的分母相同）
   const pageOf = (t) => { let pg = null, at = 0; for (const [s, ts] of switches) if (ts <= t) { pg = s; at = ts; } return pg === null || t - at < 2000 ? null : pg; };
   const per = {};
@@ -676,7 +680,7 @@ function usabilityMetrics(frames, switches, expected = {}, images = {}) {
       writeFileSync(join(DUMP, `usab-${USABILITY_PAGES[pg]}-${CAP.join('x')}-dpr${CAP_DPR}-ds${LAYOUT_DS}-shift${LAYOUT_SHIFT}.json`),
         JSON.stringify({ page: USABILITY_PAGES[pg], capture: CAP, dpr: CAP_DPR, analysisFrame: [AW, AH], dpiScale: CAP_DPR * sc, layoutScale: LAYOUT_DS, layoutShift: LAYOUT_SHIFT, frame: f.frame, boxes: f.boxes, masks: f.masksFull }, null, 1));
     }
-    const P = per[pg] ??= { page: USABILITY_PAGES[pg], frames: 0, areaSum: 0, bySource: {}, byReason: {}, flips: 0, flipBySource: {}, flipByReason: {}, spanMs: [Infinity, 0], maskedText: {}, avatarSum: 0, avatarFrames: 0, img: null };
+    const P = per[pg] ??= { page: USABILITY_PAGES[pg], frames: 0, areaSum: 0, bySource: {}, byReason: {}, flips: 0, flipBySource: {}, flipByReason: {}, spanMs: [Infinity, 0], maskedText: {}, avatarSum: 0, avatarFrames: 0, img: null, zones: null };
     P.frames++; P.spanMs[0] = Math.min(P.spanMs[0], f.t); P.spanMs[1] = Math.max(P.spanMs[1], f.t);
     // 面積
     const all = new Uint8Array(GW * GH), src = {}, rsn = {};
@@ -711,6 +715,22 @@ function usabilityMetrics(frames, switches, expected = {}, images = {}) {
     }
     for (const [k, a] of Object.entries(src)) P.bySource[k] = (P.bySource[k] ?? 0) + frac(a);
     for (const [k, a] of Object.entries(rsn)) P.byReason[k] = (P.byReason[k] ?? 0) + frac(a);
+    // 元件區（zones，第 21 頁，QA 12-18）：每個元件類別被遮的面積比例（不含預期遮蔽格子），以及「至少有一格被遮」的元件比例
+    if (zones[pg] && Object.keys(zones[pg]).length) {
+      const Z = P.zones ??= {};
+      for (const [n, rs] of Object.entries(zones[pg])) {
+        const e = Z[n] ??= { frames: 0, areaSum: 0, touchedSum: 0, items: rs.length };
+        let cells = 0, hit = 0, touched = 0;
+        for (const r of rs) {
+          let any = false;
+          for (let y = Math.max(0, Math.floor(r[1] / STEP)); y < Math.min(GH, Math.ceil((r[1] + r[3]) / STEP)); y++) for (let x = Math.max(0, Math.floor(r[0] / STEP)); x < Math.min(GW, Math.ceil((r[0] + r[2]) / STEP)); x++) {
+            const i = y * GW + x; if (exp[i]) continue; cells++; if (all[i]) { hit++; any = true; }
+          }
+          if (any) touched++;
+        }
+        e.frames++; e.areaSum += hit / Math.max(1, cells); e.touchedSum += touched / Math.max(1, rs.length);
+      }
+    }
     // 每個框的遮罩狀態
     const state = {};
     for (const b of f.boxes) {
@@ -742,7 +762,8 @@ function usabilityMetrics(frames, switches, expected = {}, images = {}) {
       ...(P.img ? { images: { frames: P.img.frames, imageAreaPct: r3(P.img.areaFrac), maskedInImagesPct: r3(P.img.inSum / P.img.frames), maskedOutsideImagesPct: r3(P.img.outSum / P.img.frames),
         bySourceInImagesPct: Object.fromEntries(Object.entries(P.img.bySource).map(([k, v]) => [k, r3(v / P.img.frames)]).sort((a, b) => b[1] - a[1])),
         byReasonInImagesPct: Object.fromEntries(Object.entries(P.img.byReason).map(([k, v]) => [k, r3(v / P.img.frames)]).sort((a, b) => b[1] - a[1])),
-        topMaskedTextInImages: Object.entries(P.img.text).sort((a, b) => b[1].n - a[1].n).slice(0, 25).map(([t, e]) => [t, e.n, [...e.rsn]]) } } : {}) };
+        topMaskedTextInImages: Object.entries(P.img.text).sort((a, b) => b[1].n - a[1].n).slice(0, 25).map(([t, e]) => [t, e.n, [...e.rsn]]) } } : {}),
+      ...(P.zones ? { zones: Object.fromEntries(Object.entries(P.zones).map(([n, e]) => [n, { items: e.items, maskedAreaPct: r3(e.areaSum / e.frames), itemsTouchedPct: r3(e.touchedSum / e.frames) }])) } : {}) };
   });
 }
 
@@ -963,7 +984,7 @@ async function runOnce(scenario, runNo) {
     const usabN = await p.evaluate(() => (globalThis.__qaUsab ?? []).length), usabAll = [];
     for (let i = 0; i < usabN; i += 200) usabAll.push(...(await p.evaluate(([a, b]) => globalThis.__qaUsab.slice(a, b), [i, i + 200])));
     const S0 = await p.evaluate(() => ({ usab: [], segs: globalThis.__qaSegs ?? {}, redLog: globalThis.__qaRedLog ?? [], urlSegs: globalThis.__qaUrlSegs ?? [],
-      expected: globalThis.__qaUsabExpected ?? {}, images: globalThis.__qaUsabImages ?? {}, sw: globalThis.__qaSwitch ?? [], chars: globalThis.__qaChars, perf: globalThis.__anonPerf ?? [], to: performance.timeOrigin, tel: globalThis.__anonTelemetry ?? null,
+      expected: globalThis.__qaUsabExpected ?? {}, images: globalThis.__qaUsabImages ?? {}, zones: globalThis.__qaUsabZones ?? {}, sw: globalThis.__qaSwitch ?? [], chars: globalThis.__qaChars, perf: globalThis.__anonPerf ?? [], to: performance.timeOrigin, tel: globalThis.__anonTelemetry ?? null,
       red: globalThis.__anonRed ? { checked: globalThis.__anonRed.checked, leaky: globalThis.__anonRed.leaky, records: (globalThis.__anonRed.records ?? []).map((r) => ({ frameId: r.frameId, red: r.red, bbox: r.bbox, mode: r.mode })) } : null }));
     const S = { ...S0, usab: usabAll };
     if (await p.evaluate(() => globalThis.__qaSawNotext === true || globalThis.__anonProbeMode === 'PERF_NOTEXT')) IMG_BLOCK = true;
@@ -1214,7 +1235,7 @@ async function runOnce(scenario, runNo) {
         nosplitOnlyFrac: +((h.nosplit ?? 0) / Math.max(1, pf.length)).toFixed(3), budgetFrac: +((h.budget ?? 0) / Math.max(1, pf.length)).toFixed(3), frameOutcome: oc, heldRecIncomplete: held,
         sinceReleaseMs: since.length ? { n: since.length, p50: since[Math.floor(since.length / 2)], p95: since[Math.min(since.length - 1, Math.floor(since.length * 0.95))], max: since[since.length - 1] } : null };
     }
-    if (scenario === 'usability' && hasProbe) out.usability = usabilityMetrics(S.usab, switches, S.expected, S.images);
+    if (scenario === 'usability' && hasProbe) out.usability = usabilityMetrics(S.usab, switches, S.expected, S.images, S.zones);
     out.endScreen = await p.evaluate(() => document.querySelector('section.screen:not([hidden])')?.dataset.screen ?? null);
     const rel = samples.filter((s) => s.released).map((s) => s.latency).sort((a, b) => a - b);
     const rejects = {};

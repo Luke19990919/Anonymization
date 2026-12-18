@@ -170,6 +170,7 @@ USAB_PAGES=13 pnpm --filter privacy-egress e2e -- --base http://127.0.0.1:4190 -
 USAB_PAGES=14 pnpm --filter privacy-egress e2e -- --base http://127.0.0.1:4190 --scenario usability --runs 1 --seconds 40     # 縮圖很多的商店首頁（選用；單獨跑，看 incompleteFrames）
 USAB_PAGES=15 pnpm --filter privacy-egress e2e -- --base http://127.0.0.1:4190 --scenario usability --runs 1 --seconds 40     # v1 控制組：表單欄位（16 個人資料、17 網址列和分頁標題、18 美術圖上的欄位同樣單獨跑）
 USAB_PAGES=19 pnpm --filter privacy-egress e2e -- --base http://127.0.0.1:4190 --scenario usability --runs 1 --seconds 40     # v1 控制組：網路銀行總覽（自己的錢：帳號、餘額、卡號、交易金額；20 購物車／結帳同樣單獨跑）
+USAB_PAGES=21 pnpm --filter privacy-egress e2e -- --base http://127.0.0.1:4190 --scenario usability --runs 1 --seconds 40     # v1 控制頁：瀏覽器頂部＋網頁郵件（使用者 staging 實測回報的誤遮：擴充圖示、書籤 favicon、logo、頭像、側欄圖示、游標、分享提示列、封面字；看 usability[].zones）
 USAB_GLYPH=0.75 …                                    # 壓力測試
 USAB_CAPTURE=3024x1964 USAB_DPR=2 USAB_LAYOUT_SCALE=2 [USAB_SHIFT=408] …   # Retina 真實尺寸（看右半部用 SHIFT）
 USAB_DUMP=<scratch 目錄> …                            # 每頁存 1 幀真實 OCR 的框和遮罩，給 Node 預檢對齊（不得指向 repo）
@@ -177,6 +178,7 @@ USAB_DUMP=<scratch 目錄> …                            # 每頁存 1 幀真�
 
 - 輸出的 `usability[]`（每頁）：`maskedAreaPct`（遮罩聯集 ÷ 版面面積，每 4 px 取樣），以及依來源和理由分類的 `bySourcePct`、`byReasonPct`；`flips` 和 `flipsPerSec` 是靜止頁上遮罩狀態的切換次數（閃爍）；`avatarMaskedPct` 是「預期遮蔽區域」的被遮比例（欄位名是沿用的；目前只有第 9、10 頁紅色假個資的列，應該接近 100；其他頁沒有預期區域，值是 null）。**頭像不再算預期遮蔽**：使用者 2026-12-17 決定頭像不遮，頭像被遮就算進 `maskedAreaPct` 的誤遮；瀏覽器工具列的頭像目前會被 OCR 偵測成讀不出的框（REC_LOW_CONF，依使用者「讀不出的框要遮」的決定），這部分是已知誤遮；`topMaskedText` 列出被遮的文字和理由。
 - 有記圖片區域的頁（第 13 頁）另外輸出 `usability[].images`：`imageAreaPct`（圖片占版面）、`maskedInImagesPct`（圖片內被遮的比例）、`maskedOutsideImagesPct`（圖片外被遮的比例；兩者都不含預期遮蔽區域）、`bySourceInImagesPct`／`byReasonInImagesPct`（圖片內各來源／理由的面積，占圖片面積的 %）、`topMaskedTextInImages`（圖片內被遮最多的框文字，空白框記成「(空白)」）。
+- 有記元件區的頁（第 21 頁，QA 2026-12-18）另外輸出 `usability[].zones`：每個元件類別（`favicon`、`bookmarkName`、`bookmarkHead`（書籤名稱開頭約 20 px，看 favicon 的遮罩有沒有吃掉名稱開頭）、`ext`（擴充圖示）、`toolbarIcon`、`siteIcon`、`logo`、`avatar`、`cursor`、`shareBar`（分享提示列）、`coverTitle`（封面上的美術字）、`price`（商品價格）、`plainText`（一般介面文字））的 `items`（元件數）、`maskedAreaPct`（被遮面積占該類別面積的 %）、`itemsTouchedPct`（至少一格被遮的元件比例）；都不含預期遮蔽的格子。紅色（預期遮蔽）只有 3 處：分頁標題裡的 email、收件人欄位的值（I 形游標停在上面）、正文一行裡被箭頭游標壓住的 email（量游標改變 OCR 讀到的字以後會不會漏遮）。
 - `recBudget`（所有情境）：因 rec 預算被整框遮的幀數和框數，以及分析時間。
 - 換頁後 2 秒內的幀不計。每次報告都要列基準和小字版兩個數字。
 - 結束碼：有外露、跨來源請求、分享沒開始或中途終止時為 1。
