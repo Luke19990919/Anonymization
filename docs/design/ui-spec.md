@@ -331,7 +331,10 @@ QA 驗收：
   - 原始畫面沒有離開你的電腦
   - 尚未送出的畫面已從記憶體清除
   - 本次未啟用錄影
-- 行動：`.btn--primary`「開始新的分享」（回到 S2），`.btn--secondary`「關閉這個分頁」（呼叫 `window.close()`，失敗時改為提示文字）。
+- 下一步說明：`sender.newLink.text`（`<p>` 一般內文，中英並列），放在本次結果卡片下方、動作區上方。
+- 行動：只有 `.btn--secondary`「關閉這個分頁」（`sender.stopped.close`；呼叫 `window.close()`，失敗時在同一個畫面顯示 `sender.stopped.closeFallback`）。
+  - **不提供「開始新的分享」**（2026-12-18，A 版）：每個連結只能用在一次測試，分享過的測試在 E0 一定會被判定失效，所以這個按鈕永遠不會成功。S7、S8 也一樣。
+- **結束畫面不被蓋掉**（S6、S7、S8 都適用）：進入結束畫面之後，再收到的信令關閉（例如 4404、4410）都不換畫面，也不跳到 E0。受測者要能留在原本的畫面上，看說明和診斷行。
 
 ### S7 異常終止 `data-screen="terminated"`
 
@@ -346,8 +349,8 @@ QA 驗收：
 - 導言：`sender.terminated.lead`，說明系統選擇停止，而不是送出可能沒遮好的畫面。因頁面縮放或螢幕設定改變而終止時，改用 `sender.terminated.lead.displayChanged`；首幀逾時（S4，15 秒）時改用 `sender.terminated.lead.firstFrameTimeout`；執行期字太小（ADR-013 §7：行數 ≥ 8 時，OCR 片段框高中位數 < 17 px，連續 2 次整頁分析）時改用 `sender.terminated.lead.smallText`、`.reason.smallText`、`.tip.smallText`，管理者端照契約收到 `privacy_failure`。
 - `.alert[data-tone="warning"]`：原因 `sender.terminated.reason.*`，只寫類別，不寫技術細節。
 - `.card.card--emphasis`：同 S6 的三行，但第二行改成「尚未送出的畫面已全部銷毀」。
-- 下一步說明：`sender.terminated.next`，提示要重新自檢；`sender.terminated.tip` 建議關閉耗效能的程式。因縮放改變而終止時，改用 `sender.terminated.tip.displayChanged`。
-- 行動：`.btn--primary`「重新檢查並分享」→ S2。
+- 下一步說明：`sender.newLink.text`（`<p>` 一般內文，中英並列），放在本次結果卡片下方、診斷行上方，不放進 alert。`sender.terminated.tip` 建議關閉耗效能的程式，下次用新的連結時一樣有用。因縮放改變而終止時，改用 `sender.terminated.tip.displayChanged`。
+- 行動：只有 `.btn--secondary`「關閉這個分頁」，同 S6。不提供「重新檢查並分享」，理由同 S6。
 - **診斷行**（PM 2026-12-18）：受測者可以把這行唸給管理者聽，用來分辨原因，例如頁面在背景被瀏覽器節流、電腦太忙、網路問題。
   - 位置：`sender.terminated.tip` 下方、按鈕上方，兩行 `.fine-print`：`sender.diag.label`，再來是 `sender.diag.line`。中英並列（§0）。
   - **放在任何 `role="alert"` 的元素外面**，進入畫面時不朗讀這些數字。要在 S7、S8 顯示之前就把數字填好，不要在畫面出現後才更新內容。
@@ -364,7 +367,7 @@ QA 驗收：
 ### S8 連線中斷 `data-screen="lost"`
 
 - 標題：`sender.lost.title`。導言要說明不會自動重新連線，以及原因。
-- 本次結果卡與 S6 相同。行動：「重新檢查並分享」→ S2。
+- 本次結果卡與 S6 相同。下一步說明 `sender.newLink.text` 放在卡片下方、診斷行上方。行動：只有「關閉這個分頁」，同 S6。
 - **診斷行**：和 S7 相同（位置在本次結果卡片下方、按鈕上方，條件和數字的定義也相同）。網路斷線時數字也無害，還能幫忙分辨是網路問題，還是電腦太忙（PM 2026-12-18）。
 
 ### 受測者端錯誤總表
@@ -1043,7 +1046,6 @@ python3 -I docs/design/tools/copy-export.py --check  # 只檢查 JSON 是否和 
 | `.summary.local` | 原始畫面沒有離開你的電腦 | Your original screen never left this computer |
 | `.summary.cleared` | 尚未送出的畫面已從記憶體清除 | Unsent frames have been cleared from memory |
 | `.summary.noRecording` | 本次未啟用錄影 | Recording was not enabled for this session |
-| `.again` | 開始新的分享 | Start a new session |
 | `.close` | 關閉這個分頁 | Close this tab |
 | `.closeFallback` | 現在可以直接關閉這個分頁。 | You can close this tab now. |
 
@@ -1067,10 +1069,8 @@ python3 -I docs/design/tools/copy-export.py --check  # 只檢查 JSON 是否和 
 | `.lead.firstFrameTimeout` | 第一次辨識你的螢幕超過 15 秒仍未完成，這台電腦的處理速度不足以安全遮蔽，所以分享沒有開始。沒有送出任何畫面。 | Reading your screen the first time took more than 15 seconds, so this computer isn't fast enough to mask safely and sharing didn't start. Nothing was sent. |
 | `.lead.displayChanged` | 分享途中，這個頁面的縮放或螢幕設定改變了。系統無法再確認螢幕上的字夠大、能被正確遮蔽，所以停止了分享，而不是送出可能沒遮好的畫面。 | Page zoom or display settings changed while sharing. The system could no longer confirm that on-screen text was large enough to mask correctly, so it stopped sharing instead of sending frames that might not be masked. |
 | `.summary.destroyed` | 尚未送出的畫面已全部銷毀 | All unsent frames have been destroyed |
-| `.next` | 如果要再試一次，需要重新完成環境檢查。 | To try again, run the system check first. |
 | `.tip` | 關閉其他耗用效能的程式（例如影片或遊戲），可能會有幫助。 | Closing other heavy apps (video, games) may help. |
 | `.tip.displayChanged` | 重新分享前，請把頁面縮放重設為 100%（Windows 按 Ctrl + 0，macOS 按 ⌘ Command + 0），並讓這個視窗留在要測試的螢幕上。分享期間不要再縮放或移動到其他螢幕。 | Before sharing again, reset page zoom to 100% (Ctrl + 0 on Windows, ⌘ Command + 0 on macOS) and keep this window on the screen you'll test. Don't zoom or move it to another screen while sharing. |
-| `.again` | 重新檢查並分享 | Check again and share |
 
 （`.summary.local` 和 `.summary.noRecording` 沿用 S6。）
 
@@ -1080,7 +1080,6 @@ python3 -I docs/design/tools/copy-export.py --check  # 只檢查 JSON 是否和 
 |---|---|---|
 | `.title` | 連線中斷，分享已結束 | Connection lost; sharing has ended |
 | `.lead` | 網路連線中斷了。為了安全，系統不會自動重新連線。 | The connection dropped. For safety, it won't reconnect automatically. |
-| `.again` | 重新檢查並分享 | Check again and share |
 
 ### 5.11 管理者頁 `viewer.*`
 
@@ -1120,11 +1119,11 @@ python3 -I docs/design/tools/copy-export.py --check  # 只檢查 JSON 是否和 
 | `.expiry.body` | 每次分享最長 3 小時，到期會自動結束，不能延長。需要繼續測試的話，請在結束後建立新的測試，再把新的連結傳給受測者。 | Each session lasts up to 3 hours and ends automatically; it can't be extended. To keep testing, set up a new session afterwards and send the participant the new link. |
 | `.terminated.title` | 分享因隱私處理異常而結束 | Sharing ended due to a privacy-processing error |
 | `.terminated.body` | 受測者電腦上的遮蔽處理無法安全完成，系統已自動停止分享並移除畫面。 | Masking on the participant's computer couldn't complete safely, so sharing was stopped and the view removed. |
-| `.terminated.next` | 這個頁面不會自動重新連線。如需繼續，請受測者重新完成環境檢查後，開始新的分享。 | This page won't reconnect automatically. To continue, the participant must rerun the system check and start a new session. |
+| `.terminated.next` | 這個頁面不會自動重新連線。如需繼續，請建立新的測試，再把新的連結傳給受測者。 | This page won't reconnect automatically. To continue, set up a new session and send the participant the new link. |
 | `.terminated.copies` | 如果你在分享期間另外截圖或錄影，請依專案規範刪除。 | If you captured or recorded anything separately, delete it according to project policy. |
 | `.terminated.performance.title` | 受測者電腦處理速度不足，未送出任何畫面 | The participant's computer was too slow; no screen was sent |
 | `.terminated.performance.body` | 受測者電腦無法在時限內完成第一次遮蔽處理，所以分享在開始前就結束了。你這裡沒有收到任何畫面。 | The participant's computer couldn't finish masking the first screen in time, so sharing ended before it started. You haven't received any screen. |
-| `.terminated.performance.next` | 這個頁面不會自動重新連線。可以請受測者關閉其他耗用效能的程式，重新完成環境檢查後開始新的分享，或改用另一台電腦。 | This page won't reconnect automatically. Ask the participant to close other heavy apps, rerun the system check and start a new session, or use another computer. |
+| `.terminated.performance.next` | 這個頁面不會自動重新連線。如需繼續，請建立新的測試，再把新的連結傳給受測者；在那之前，受測者可以先關閉其他耗用效能的程式，或改用另一台電腦。 | This page won't reconnect automatically. To continue, set up a new session and send the participant the new link. Before that, they can close other demanding programs or switch to another computer. |
 | `.lost.title` | 連線中斷，畫面已移除 | Connection lost; view removed |
 | `.lost.body` | 與受測者的連線中斷。為了安全，系統不會自動重新連線，也不會保留最後一個畫面。 | The connection to the participant dropped. For safety, it won't reconnect or keep the last frame. |
 | `.replaced.title` | 這個測試已在另一個分頁開啟 | This session is open in another tab |
@@ -1305,6 +1304,14 @@ S7、S8 共用（版面和條件見 S7）。`{page}` 填入 `.page.front` 或 `.
 | `.line` | 擷取 {captureMs} 毫秒・分析 {analysisMs} 毫秒・等待 {waitMs} 毫秒・{page} | Capture {captureMs} ms · Analysis {analysisMs} ms · Wait {waitMs} ms · {page} |
 | `.page.front` | 停止時頁面在前景 | page was in front when it stopped |
 | `.page.back` | 停止時頁面在背景 | page was in the background when it stopped |
+
+### 5.17 結束畫面的下一步 `sender.newLink.*`
+
+S6、S7、S8 共用（位置見 §3 S6）。前半句和 E0 的 `sender.entry.error.expired.body` 一致。
+
+| key | 繁中 | English |
+|---|---|---|
+| `.text` | 每個連結只能用在一次測試。如果要繼續，請管理者建立新的測試，再把新的連結傳給你。 | Each link works for one session only. To continue, ask the facilitator to set up a new session and send you the new link. |
 
 ---
 

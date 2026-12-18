@@ -392,9 +392,12 @@ describe('C1 static screen (PM 12-18): no new frame for REPEAT_AFTER_MS → the 
   });
 
   it('waits for the rest of REPEAT_AFTER_MS, and a new frame arriving meanwhile is handed over instead (not a repeat)', async () => {
+    // 真實計時器：R 取 200 ms，機器忙（例如同時有 harness 在跑）時，5 ms 的等待和縮圖也不會吃掉整個 R。
+    // 精確的節奏由上面的假時鐘測試鎖住，這裡只確認真的計時器會等。
+    const R = 200;
     const kit = new Kit();
     const c = controllable();
-    const frames = new TrackFrames(c.reader, 40);
+    const frames = new TrackFrames(c.reader, R);
     await flush();
     await c.push(kit.frame());
     await scale(((await frames.next()) as { frame: FakeFrame }).frame);
@@ -403,16 +406,18 @@ describe('C1 static screen (PM 12-18): no new frame for REPEAT_AFTER_MS → the 
     await sleep(5);
     expect(settled).toBe(false);
     const b = kit.frame();
+    // t0 在 b 送進去之前取：b 交出的時間 ≥ t0，所以重送最早在 t0 + R。
+    // 不能在 scale(r.frame) 之後才取：縮圖慢於 R 時重送已經到期，會立刻回來（12-18 突變 N7 那次的假失敗）。
+    const t0 = performance.now();
     await c.push(b);
     const r = (await p) as { frame: FakeFrame; repeat: boolean };
     expect(r.repeat).toBe(false);
     expect(r.frame.source).toBe(b);
     await scale(r.frame);
-    // 再來沒有新幀：大約 40 ms 後重送
-    const t0 = performance.now();
+    // 再來沒有新幀：b 交出後約 R 重送
     const r2 = (await frames.next()) as { frame: FakeFrame; repeat: boolean };
     expect(r2.repeat).toBe(true);
-    expect(performance.now() - t0).toBeGreaterThanOrEqual(30);
+    expect(performance.now() - t0).toBeGreaterThanOrEqual(R - 10);
     await scale(r2.frame);
     frames.stop();
     expect(kit.open()).toEqual([]);
