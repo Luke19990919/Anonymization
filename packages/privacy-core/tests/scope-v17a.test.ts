@@ -167,6 +167,77 @@ describe('v1.7a 登入頁：QA 第 25 頁的兩種誤判（PM 12-18）', () => {
   });
 });
 
+describe('v1.7a 登入頁：QA 第 22–25 頁 loginPage 全部 false 的修正（12-18 19:xx）', () => {
+  // 第 22 頁：導覽的「信用卡優惠」（other）和說明連結「忘記使用者代號/密碼？」被算成標籤 → 7 個 > 5（L5）。
+  // 第 25 頁：橫幅「再送 500 點」被切成「500點」判成 UNLABELED_HERO_AMOUNT（L3）。連結和選項字判成 PASSWORD_LABEL_ADJ 被遮
+  type Dec = ReturnType<typeof explain>['decisions'][number];
+  const fake = (id: string, reason: string, category: Category = 'account'): Dec => ({ boxId: id, action: 'mask', reason, category, confidence: 0.7, boxRole: 'content' });
+  const runFake = (boxes: TextBox[], extra: Dec[]) => {
+    const { decisions, page } = explain(boxes, CTX);
+    const ids = new Set(extra.map((d) => d.boxId));
+    return applyScopeV1(boxes, [...decisions.filter((d) => !ids.has(d.boxId)), ...extra], page, CTX);
+  };
+  const P22 = [
+    ...LOGIN,
+    T('nav6', '信用卡優惠', 480, 20, 90),
+    T('help', '忘記使用者代號/密碼？', 800, 500, 170), T('first', '首次登入設定', 990, 500, 100),
+    T('opt1', '快速交易（選填）', 800, 540, 130), T('opt2', '台幣轉帳', 800, 580, 70),
+    T('pts', '500點', 300, 640, 70, 40),
+  ];
+  const mis = [fake('pts', 'UNLABELED_HERO_AMOUNT', 'balance'), fake('opt1', 'PASSWORD_LABEL_ADJ', 'password_field'), fake('opt2', 'PASSWORD_LABEL_ADJ', 'password_field'), fake('first', 'PASSWORD_LABEL_ADJ', 'password_field')];
+
+  it('導覽標籤和說明連結不算進 L5 的標籤數；點數不算本人的錢 → 是登入頁', () => {
+    expect(runFake(P22, mis).loginPage).toBe(true);
+  });
+  it('說明連結右邊的框不是欄位的值；點數框放行；4 個輸入欄位照遮', () => {
+    const s = runFake(P22, mis);
+    const m = masked(s);
+    for (const id of ['pts', 'help', 'nav6']) expect(m.has(id), id).toBe(false);
+    expect(s.fieldValues.some((v) => v.boxId === 'first')).toBe(false);
+    expect(s.loginReleaseIds.includes('pts')).toBe(true);
+    for (const id of ['val_id', 'val_uc', 'val_cap', 'ft_phone', 'ft_mail']) expect(m.has(id), id).toBe(true);
+  });
+  it('這一版只修判定：連結、選項字上的「欄位旁」遮罩（PASSWORD_LABEL_ADJ）照遮，不在 loginReleaseIds（放行留到 v1.7b）', () => {
+    const s = runFake(P22, mis);
+    for (const id of ['first', 'opt1', 'opt2']) {
+      expect(s.loginReleaseIds.includes(id), id).toBe(false);
+      expect(masked(s).has(id), id).toBe(true);
+    }
+  });
+  it('欄位外有英數字或遮蔽點的框（可能是值）→ PASSWORD_LABEL_ADJ 照遮；讀不出字的也照遮', () => {
+    const boxes = [...P22, T('v1', 'Ab12x', 800, 620, 60), T('v2', '••••••', 900, 620, 60), U('v3', 1000, 620, 60, 20)];
+    const s = runFake(boxes, [...mis, fake('v1', 'PASSWORD_LABEL_ADJ', 'password_field'), fake('v2', 'PASSWORD_LABEL_ADJ', 'password_field'), fake('v3', 'PASSWORD_LABEL_ADJ', 'password_field')]);
+    expect(s.loginPage).toBe(true);
+    for (const id of ['v1', 'v2', 'v3']) {
+      expect(s.loginReleaseIds.includes(id), id).toBe(false);
+      expect(masked(s).has(id), id).toBe(true);
+    }
+  });
+  it('反例：有類型的欄位標籤 6 個（加上手機、email）→ 不是登入頁', () => {
+    const boxes = [...P22, T('lab_ph', '手機號碼', 800, 620, 80), T('lab_em', '電子郵件', 800, 660, 80)];
+    expect(runFake(boxes, mis).loginPage).toBe(false);
+  });
+  it('反例：「您的紅利點數 12,345點」（有本人的詞）→ 不算誤判，不是登入頁', () => {
+    const boxes = [...P22, T('own_pts', '您的紅利點數 12,345點', 300, 700, 200)];
+    expect(runFake(boxes, [...mis, fake('own_pts', 'BALANCE_LABEL_INLINE', 'balance')]).loginPage).toBe(false);
+  });
+  it('反例（gate35 z3_modal）：「Log in」+「Password:」+ 冒號結尾的 other 標籤（車牌 ×2、會議號碼）→ 標籤 > 5，不是登入頁，車牌照遮', () => {
+    const boxes = [
+      T('m_login', 'Log in', 100, 40, 60), T('m_staff', 'Staff no.:', 100, 120, 90), T('m_staff_v', 'EMP-9142', 220, 120, 90),
+      T('m_plate1', 'License plate:', 100, 160, 110), T('m_plate1_v', '9O71-JS', 230, 160, 80),
+      T('m_mail', 'Email:', 100, 200, 60), T('m_mail_v', 'amy_novak870@example.com', 220, 200, 220),
+      T('m_meet', 'Meeting number:', 100, 240, 130), T('m_meet_v', '089 4442 5994', 250, 240, 120),
+      T('m_pw', 'Password:', 100, 280, 90), T('m_pw_v', '091896', 220, 280, 70),
+      T('m_plate2', 'License plate:', 100, 320, 110), T('m_plate2_v', 'BXU-8805', 230, 320, 90),
+      T('m_phone', 'Phone:', 100, 360, 60), T('m_phone_v', '0975 540 272', 220, 360, 120),
+    ];
+    const s = run(boxes).scope;
+    expect(s.loginPage).toBe(false);
+    for (const id of ['m_plate1_v', 'm_plate2_v', 'm_mail_v', 'm_phone_v', 'm_pw_v']) expect(masked(s).has(id), id).toBe(true);
+    expect(s.released.some((r) => r.outClass === 'login')).toBe(false);
+  });
+});
+
 describe('v1.7a 登入頁：web 行片段投影到標籤框（前端 12-18 診斷）', () => {
   // web 的 lineCandidates 把「身分證字號」「A123456789」串成一行判成 ID_TW_CHECKSUM（沒有 span），投影到行片段裡的每一個框
   const proj = (ids: string[], reason: string, category: Category): Candidate[] => ids.map((id) => ({ boxId: id, category, reason, confidence: 0.9 }));

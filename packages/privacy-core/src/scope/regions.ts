@@ -350,6 +350,8 @@ function detectFields(ix: Ix, decisions: ReadonlyMap<string, Decision>, cache: L
     if (whole) {
       isLabel.add(b);
       labelIds?.add(b.id);
+      // v1.7a：登入頁上的說明連結（「忘記使用者代號/密碼？」）不是欄位標籤，右邊的框不是它的值（也不是別的標籤的值）
+      if (login && HELP_LINK_RE.test(compact(text))) continue;
       // v1.7a：登入頁只認登入欄位的標籤（導覽的「信用卡」被認成標籤時，右邊的「存款」「轉帳」會變成它的值被遮；12-18 重現）
       if (login && !LOGIN_FIELD_TYPES.has(whole.type)) continue;
       labels.push({ box: b, info: whole });
@@ -752,9 +754,11 @@ const DATE_ONLY_RE = /^(?:(?:19|20)\d{2}\s?[\/\-.年]\s?\d{1,2}\s?[\/\-.月]\s?\
 /** 登入頁上，規則判成本人的錢、但其實是行銷、公告或日期的框。 */
 /** 公告、行銷字裡如果有這些詞，可能真的是本人的錢（「通知：您的帳戶餘額 NT$ 52,310」）→ 不算誤判，照 v1.6.1 判斷。 */
 const OWN_WORD_RE = /餘額|結餘|可用|您的|你的|本人|帳戶|帳號|戶名/;
+/** 只有點數或哩程的框（QA 第 25 頁：橫幅「再送 500 點」被切成「500點」，判成 UNLABELED_HERO_AMOUNT）：不是錢。 */
+const POINTS_ONLY_RE = /^[+＋]?\s*[\d,，.]+\s*(?:點|点|pts?|points?|哩程|里程|miles?)$/i;
 const ownMoneyMisfire = (text: string): boolean => {
   const t = nfkc(text);
-  return DATE_ONLY_RE.test(t) || ((MARKETING_RE.test(t) || ANNOUNCE_RE.test(t)) && !OWN_WORD_RE.test(t));
+  return DATE_ONLY_RE.test(t) || POINTS_ONLY_RE.test(t) || ((MARKETING_RE.test(t) || ANNOUNCE_RE.test(t)) && !OWN_WORD_RE.test(t));
 };
 /** PM 12-18：整框完全是欄位標籤才放行；有任何值的字元（數字、@）就照遮（「驗證碼(4碼)」也照遮）。 */
 const LABEL_VALUE_CHAR_RE = /[0-9０-９@＠]/;
@@ -762,6 +766,13 @@ const LABEL_VALUE_CHAR_RE = /[0-9０-９@＠]/;
 const CAPTCHA_LABEL_RE = /驗證碼|檢查碼|認證碼|captcha|verificationcode|securitycode/;
 /** 驗證碼圖片被 OCR 讀成的樣子（QA 第 25 頁：「0000」）：3–8 個英數字，沒有其他字。 */
 const CAPTCHA_SHAPE_RE = /^[0-9a-z]{3,8}$/;
+/**
+ * 說明連結（「忘記使用者代號/密碼？」「Forgot password?」）：詞庫認得裡面的「使用者代號」「密碼」，但它不是欄位標籤。
+ * QA 第 22 頁（12-18）：它被算成第 6、7 個標籤，L5（標籤 > 5）讓整頁不算登入頁。
+ */
+const HELP_LINK_RE = /忘記|forgot|[?？]$/;
+/** 冒號結尾（標籤的樣子）：L5 用它分開導覽字和 other 類的欄位標籤。 */
+const LABEL_COLON_RE = /[:：]\s*$/;
 /** L3：規則判成本人的錢的遮罩。 */
 const OWN_MONEY_REASONS: ReadonlySet<string> = new Set(['BALANCE_LABEL_INLINE', 'BALANCE_LABEL_ADJ', 'AVAILABLE_CREDIT', 'UNLABELED_ACCOUNT_CARD', 'UNLABELED_HERO_AMOUNT', 'BALANCE_COLUMN_HEADER']);
 /** 登入頁的欄位類型（身分證、使用者代號或帳號、密碼和驗證碼、手機、email、生日、卡號）。 */
@@ -791,7 +802,10 @@ function detectLoginPage(ix: Ix, decisions: ReadonlyMap<string, Decision>, cache
       const l = asLabel(cache, b.text ?? '');
       if (l) {
         if (l.type === 'name' || l.type === 'address') return false; // L5：註冊頁、KYC
-        labels++;
+        // L5 的標籤數：有類型的欄位標籤，加上冒號結尾的 other 標籤（「車牌：」「會議號碼：」）。
+        // 不算：沒有冒號的 other（導覽的「信用卡」「信用卡優惠」，QA 第 22 頁 12-18 算成 7 個）和說明連結。
+        // gate35（12-18 22:5x）：只算有類型的會讓 z3_modal 的混合彈窗（「Log in」+「Password:」+ 兩個「License plate:」）變成登入頁，車牌被放行
+        if (!HELP_LINK_RE.test(c) && (l.type !== 'other' || LABEL_COLON_RE.test(b.text ?? ''))) labels++;
       }
     }
   }

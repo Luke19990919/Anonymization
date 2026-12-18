@@ -18210,6 +18210,1930 @@
    }
   },
   {
+   "name": "v17a_login_page_nav_and_help_links",
+   "why": "QA 第 22 頁（12-18）：導覽有「信用卡」「信用卡優惠」，表單下面有說明連結「忘記使用者代號/密碼？」「首次登入設定」和選項「快速交易（選填）」「台幣轉帳」。L5 的標籤數只算有類型的欄位標籤（不算導覽的 other 和說明連結），所以仍然是登入頁；說明連結右邊的框不是值。4 個輸入欄位和頁尾的個人手機、email 照遮。這一版只修判定：連結、選項字上的「欄位旁」遮罩（PASSWORD_LABEL_ADJ）照遮，放行留到 v1.7b（gate34：放行規則放掉了 z3_floating 的通知框）。",
+   "ctx": {
+    "frameWidth": 1280,
+    "frameHeight": 800
+   },
+   "boxes": [
+    {
+     "id": "nav1",
+     "text": "信用卡",
+     "confidence": 0.97,
+     "fontPx": 16,
+     "rect": {
+      "x": 120,
+      "y": 20,
+      "w": 60,
+      "h": 20
+     }
+    },
+    {
+     "id": "nav2",
+     "text": "存款",
+     "confidence": 0.97,
+     "fontPx": 16,
+     "rect": {
+      "x": 200,
+      "y": 20,
+      "w": 40,
+      "h": 20
+     }
+    },
+    {
+     "id": "nav3",
+     "text": "轉帳",
+     "confidence": 0.97,
+     "fontPx": 16,
+     "rect": {
+      "x": 260,
+      "y": 20,
+      "w": 40,
+      "h": 20
+     }
+    },
+    {
+     "id": "nav4",
+     "text": "繳費",
+     "confidence": 0.97,
+     "fontPx": 16,
+     "rect": {
+      "x": 320,
+      "y": 20,
+      "w": 40,
+      "h": 20
+     }
+    },
+    {
+     "id": "nav5",
+     "text": "紅利點數",
+     "confidence": 0.97,
+     "fontPx": 16,
+     "rect": {
+      "x": 380,
+      "y": 20,
+      "w": 80,
+      "h": 20
+     }
+    },
+    {
+     "id": "promo1",
+     "text": "活存最高 5%",
+     "confidence": 0.97,
+     "fontPx": 16,
+     "rect": {
+      "x": 100,
+      "y": 120,
+      "w": 160,
+      "h": 20
+     }
+    },
+    {
+     "id": "promo2",
+     "text": "外幣定存 美元 6 個月",
+     "confidence": 0.97,
+     "fontPx": 16,
+     "rect": {
+      "x": 100,
+      "y": 180,
+      "w": 220,
+      "h": 20
+     }
+    },
+    {
+     "id": "logo",
+     "text": "",
+     "confidence": 0,
+     "fontPx": 16,
+     "rect": {
+      "x": 20,
+      "y": 14,
+      "w": 80,
+      "h": 36
+     }
+    },
+    {
+     "id": "banner",
+     "text": "",
+     "confidence": 0,
+     "fontPx": 16,
+     "rect": {
+      "x": 100,
+      "y": 240,
+      "w": 520,
+      "h": 260
+     }
+    },
+    {
+     "id": "icon1",
+     "text": "",
+     "confidence": 0,
+     "fontPx": 16,
+     "rect": {
+      "x": 120,
+      "y": 540,
+      "w": 48,
+      "h": 48
+     }
+    },
+    {
+     "id": "lab_id",
+     "text": "身分證字號",
+     "confidence": 0.97,
+     "fontPx": 16,
+     "rect": {
+      "x": 800,
+      "y": 200,
+      "w": 100,
+      "h": 20
+     }
+    },
+    {
+     "id": "val_id",
+     "text": "A123456789",
+     "confidence": 0.97,
+     "fontPx": 16,
+     "rect": {
+      "x": 920,
+      "y": 200,
+      "w": 130,
+      "h": 20
+     }
+    },
+    {
+     "id": "lab_uc",
+     "text": "使用者代號",
+     "confidence": 0.97,
+     "fontPx": 16,
+     "rect": {
+      "x": 800,
+      "y": 260,
+      "w": 100,
+      "h": 20
+     }
+    },
+    {
+     "id": "val_uc",
+     "text": "kx72mq9",
+     "confidence": 0.97,
+     "fontPx": 16,
+     "rect": {
+      "x": 920,
+      "y": 260,
+      "w": 90,
+      "h": 20
+     }
+    },
+    {
+     "id": "lab_pw",
+     "text": "密碼",
+     "confidence": 0.97,
+     "fontPx": 16,
+     "rect": {
+      "x": 800,
+      "y": 320,
+      "w": 40,
+      "h": 20
+     }
+    },
+    {
+     "id": "val_pw",
+     "text": "",
+     "confidence": 0,
+     "fontPx": 16,
+     "rect": {
+      "x": 920,
+      "y": 320,
+      "w": 110,
+      "h": 20
+     }
+    },
+    {
+     "id": "lab_cap",
+     "text": "圖形驗證碼",
+     "confidence": 0.97,
+     "fontPx": 16,
+     "rect": {
+      "x": 800,
+      "y": 380,
+      "w": 100,
+      "h": 20
+     }
+    },
+    {
+     "id": "val_cap",
+     "text": "4821",
+     "confidence": 0.97,
+     "fontPx": 16,
+     "rect": {
+      "x": 920,
+      "y": 380,
+      "w": 50,
+      "h": 20
+     }
+    },
+    {
+     "id": "cap_img",
+     "text": "",
+     "confidence": 0,
+     "fontPx": 16,
+     "rect": {
+      "x": 1100,
+      "y": 372,
+      "w": 110,
+      "h": 36
+     }
+    },
+    {
+     "id": "btn",
+     "text": "登入",
+     "confidence": 0.97,
+     "fontPx": 16,
+     "rect": {
+      "x": 940,
+      "y": 450,
+      "w": 60,
+      "h": 20
+     }
+    },
+    {
+     "id": "ft_phone",
+     "text": "0935-271-846",
+     "confidence": 0.97,
+     "fontPx": 16,
+     "rect": {
+      "x": 100,
+      "y": 720,
+      "w": 140,
+      "h": 20
+     }
+    },
+    {
+     "id": "ft_mail",
+     "text": "wu.chenghan@example.com",
+     "confidence": 0.97,
+     "fontPx": 16,
+     "rect": {
+      "x": 300,
+      "y": 720,
+      "w": 240,
+      "h": 20
+     }
+    },
+    {
+     "id": "nav6",
+     "text": "信用卡優惠",
+     "confidence": 0.97,
+     "fontPx": 16,
+     "rect": {
+      "x": 480,
+      "y": 20,
+      "w": 90,
+      "h": 20
+     }
+    },
+    {
+     "id": "help",
+     "text": "忘記使用者代號/密碼？",
+     "confidence": 0.97,
+     "fontPx": 16,
+     "rect": {
+      "x": 800,
+      "y": 500,
+      "w": 170,
+      "h": 20
+     }
+    },
+    {
+     "id": "first",
+     "text": "首次登入設定",
+     "confidence": 0.97,
+     "fontPx": 16,
+     "rect": {
+      "x": 990,
+      "y": 500,
+      "w": 100,
+      "h": 20
+     }
+    },
+    {
+     "id": "opt1",
+     "text": "快速交易（選填）",
+     "confidence": 0.97,
+     "fontPx": 16,
+     "rect": {
+      "x": 800,
+      "y": 540,
+      "w": 130,
+      "h": 20
+     }
+    },
+    {
+     "id": "opt2",
+     "text": "台幣轉帳",
+     "confidence": 0.97,
+     "fontPx": 16,
+     "rect": {
+      "x": 800,
+      "y": 580,
+      "w": 70,
+      "h": 20
+     }
+    }
+   ],
+   "unreadable": [
+    "logo",
+    "banner",
+    "icon1",
+    "val_pw",
+    "cap_img"
+   ],
+   "must": {
+    "mask": [
+     "val_id",
+     "val_uc",
+     "val_cap",
+     "ft_phone",
+     "ft_mail"
+    ],
+    "keep": [
+     "nav1",
+     "nav2",
+     "nav6",
+     "promo1",
+     "promo2",
+     "lab_id",
+     "lab_uc",
+     "lab_pw",
+     "lab_cap",
+     "btn",
+     "help"
+    ],
+    "unreadableInRegion": [
+     "val_pw"
+    ],
+    "unreadableOutside": [
+     "logo",
+     "banner",
+     "icon1",
+     "cap_img"
+    ]
+   },
+   "expect": {
+    "profile": "v1.7a",
+    "regions": [
+     {
+      "id": "field#0",
+      "kind": "field",
+      "rect": {
+       "x": 790,
+       "y": 194,
+       "w": 490,
+       "h": 66
+      },
+      "seedBoxIds": [
+       "lab_id"
+      ],
+      "field": {
+       "type": "id",
+       "masked": true
+      }
+     },
+     {
+      "id": "field#1",
+      "kind": "field",
+      "rect": {
+       "x": 790,
+       "y": 254,
+       "w": 490,
+       "h": 66
+      },
+      "seedBoxIds": [
+       "lab_uc"
+      ],
+      "field": {
+       "type": "account",
+       "masked": true
+      }
+     },
+     {
+      "id": "field#2",
+      "kind": "field",
+      "rect": {
+       "x": 790,
+       "y": 314,
+       "w": 490,
+       "h": 66
+      },
+      "seedBoxIds": [
+       "lab_pw"
+      ],
+      "field": {
+       "type": "password",
+       "masked": true
+      }
+     },
+     {
+      "id": "field#3",
+      "kind": "field",
+      "rect": {
+       "x": 790,
+       "y": 374,
+       "w": 305,
+       "h": 76
+      },
+      "seedBoxIds": [
+       "lab_cap"
+      ],
+      "field": {
+       "type": "password",
+       "masked": true
+      }
+     }
+    ],
+    "judgeRegions": [
+     {
+      "id": "field#0",
+      "kind": "field",
+      "rect": {
+       "x": 790,
+       "y": 194,
+       "w": 490,
+       "h": 66
+      },
+      "seedBoxIds": [
+       "lab_id"
+      ],
+      "field": {
+       "type": "id",
+       "masked": true
+      }
+     },
+     {
+      "id": "field#1",
+      "kind": "field",
+      "rect": {
+       "x": 790,
+       "y": 254,
+       "w": 490,
+       "h": 66
+      },
+      "seedBoxIds": [
+       "lab_uc"
+      ],
+      "field": {
+       "type": "account",
+       "masked": true
+      }
+     },
+     {
+      "id": "field#2",
+      "kind": "field",
+      "rect": {
+       "x": 790,
+       "y": 314,
+       "w": 490,
+       "h": 66
+      },
+      "seedBoxIds": [
+       "lab_pw"
+      ],
+      "field": {
+       "type": "password",
+       "masked": true
+      }
+     },
+     {
+      "id": "field#3",
+      "kind": "field",
+      "rect": {
+       "x": 790,
+       "y": 374,
+       "w": 305,
+       "h": 76
+      },
+      "seedBoxIds": [
+       "lab_cap"
+      ],
+      "field": {
+       "type": "password",
+       "masked": true
+      }
+     }
+    ],
+    "loginPage": true,
+    "loginReleaseIds": [],
+    "loginLabelIds": [
+     "help",
+     "lab_cap",
+     "lab_id",
+     "lab_pw",
+     "lab_uc",
+     "nav1",
+     "nav6"
+    ],
+    "candidates": [
+     {
+      "boxId": "first",
+      "category": "password_field",
+      "reason": "PASSWORD_LABEL_ADJ",
+      "confidence": 0.85
+     },
+     {
+      "boxId": "ft_mail",
+      "category": "email",
+      "reason": "EMAIL_PATTERN",
+      "confidence": 0.97
+     },
+     {
+      "boxId": "ft_phone",
+      "category": "phone",
+      "reason": "PHONE_MOBILE",
+      "confidence": 0.97
+     },
+     {
+      "boxId": "val_cap",
+      "category": "password_field",
+      "reason": "PASSWORD_LABEL_ADJ",
+      "confidence": 0.85
+     },
+     {
+      "boxId": "val_id",
+      "category": "id_number",
+      "reason": "ID_TW_CHECKSUM",
+      "confidence": 0.97
+     },
+     {
+      "boxId": "val_pw",
+      "category": "input_field",
+      "reason": "SCOPE_FIELD_VALUE",
+      "confidence": 1
+     },
+     {
+      "boxId": "val_uc",
+      "category": "account",
+      "reason": "LABEL_ADJ_ACCOUNT",
+      "confidence": 0.85
+     }
+    ],
+    "notifCards": [],
+    "released": [],
+    "fieldValues": [
+     {
+      "boxId": "val_id",
+      "regionId": "field#0"
+     },
+     {
+      "boxId": "val_uc",
+      "regionId": "field#1"
+     },
+     {
+      "boxId": "val_pw",
+      "regionId": "field#2"
+     },
+     {
+      "boxId": "val_cap",
+      "regionId": "field#3"
+     }
+    ],
+    "nameBoxIds": [],
+    "outRegions": [
+     {
+      "kind": "login",
+      "rect": {
+       "x": 0,
+       "y": 0,
+       "w": 1280,
+       "h": 174
+      }
+     },
+     {
+      "kind": "login",
+      "rect": {
+       "x": 0,
+       "y": 470,
+       "w": 1280,
+       "h": 330
+      }
+     },
+     {
+      "kind": "login",
+      "rect": {
+       "x": 0,
+       "y": 174,
+       "w": 770,
+       "h": 296
+      }
+     }
+    ]
+   }
+  },
+  {
+   "name": "v17a_six_typed_labels_not_login",
+   "why": "反例（12-18）：同一頁再加「手機號碼」「電子郵件」兩個有類型的欄位標籤，共 6 個 > 5（L5）→ 不是登入頁，照 v1.6.1 的欄位處理。輸入欄位照遮，驗證碼圖片在欄位區域內也照遮。",
+   "ctx": {
+    "frameWidth": 1280,
+    "frameHeight": 800
+   },
+   "boxes": [
+    {
+     "id": "nav1",
+     "text": "信用卡",
+     "confidence": 0.97,
+     "fontPx": 16,
+     "rect": {
+      "x": 120,
+      "y": 20,
+      "w": 60,
+      "h": 20
+     }
+    },
+    {
+     "id": "nav2",
+     "text": "存款",
+     "confidence": 0.97,
+     "fontPx": 16,
+     "rect": {
+      "x": 200,
+      "y": 20,
+      "w": 40,
+      "h": 20
+     }
+    },
+    {
+     "id": "nav3",
+     "text": "轉帳",
+     "confidence": 0.97,
+     "fontPx": 16,
+     "rect": {
+      "x": 260,
+      "y": 20,
+      "w": 40,
+      "h": 20
+     }
+    },
+    {
+     "id": "nav4",
+     "text": "繳費",
+     "confidence": 0.97,
+     "fontPx": 16,
+     "rect": {
+      "x": 320,
+      "y": 20,
+      "w": 40,
+      "h": 20
+     }
+    },
+    {
+     "id": "nav5",
+     "text": "紅利點數",
+     "confidence": 0.97,
+     "fontPx": 16,
+     "rect": {
+      "x": 380,
+      "y": 20,
+      "w": 80,
+      "h": 20
+     }
+    },
+    {
+     "id": "promo1",
+     "text": "活存最高 5%",
+     "confidence": 0.97,
+     "fontPx": 16,
+     "rect": {
+      "x": 100,
+      "y": 120,
+      "w": 160,
+      "h": 20
+     }
+    },
+    {
+     "id": "promo2",
+     "text": "外幣定存 美元 6 個月",
+     "confidence": 0.97,
+     "fontPx": 16,
+     "rect": {
+      "x": 100,
+      "y": 180,
+      "w": 220,
+      "h": 20
+     }
+    },
+    {
+     "id": "logo",
+     "text": "",
+     "confidence": 0,
+     "fontPx": 16,
+     "rect": {
+      "x": 20,
+      "y": 14,
+      "w": 80,
+      "h": 36
+     }
+    },
+    {
+     "id": "banner",
+     "text": "",
+     "confidence": 0,
+     "fontPx": 16,
+     "rect": {
+      "x": 100,
+      "y": 240,
+      "w": 520,
+      "h": 260
+     }
+    },
+    {
+     "id": "icon1",
+     "text": "",
+     "confidence": 0,
+     "fontPx": 16,
+     "rect": {
+      "x": 120,
+      "y": 540,
+      "w": 48,
+      "h": 48
+     }
+    },
+    {
+     "id": "lab_id",
+     "text": "身分證字號",
+     "confidence": 0.97,
+     "fontPx": 16,
+     "rect": {
+      "x": 800,
+      "y": 200,
+      "w": 100,
+      "h": 20
+     }
+    },
+    {
+     "id": "val_id",
+     "text": "A123456789",
+     "confidence": 0.97,
+     "fontPx": 16,
+     "rect": {
+      "x": 920,
+      "y": 200,
+      "w": 130,
+      "h": 20
+     }
+    },
+    {
+     "id": "lab_uc",
+     "text": "使用者代號",
+     "confidence": 0.97,
+     "fontPx": 16,
+     "rect": {
+      "x": 800,
+      "y": 260,
+      "w": 100,
+      "h": 20
+     }
+    },
+    {
+     "id": "val_uc",
+     "text": "kx72mq9",
+     "confidence": 0.97,
+     "fontPx": 16,
+     "rect": {
+      "x": 920,
+      "y": 260,
+      "w": 90,
+      "h": 20
+     }
+    },
+    {
+     "id": "lab_pw",
+     "text": "密碼",
+     "confidence": 0.97,
+     "fontPx": 16,
+     "rect": {
+      "x": 800,
+      "y": 320,
+      "w": 40,
+      "h": 20
+     }
+    },
+    {
+     "id": "val_pw",
+     "text": "",
+     "confidence": 0,
+     "fontPx": 16,
+     "rect": {
+      "x": 920,
+      "y": 320,
+      "w": 110,
+      "h": 20
+     }
+    },
+    {
+     "id": "lab_cap",
+     "text": "圖形驗證碼",
+     "confidence": 0.97,
+     "fontPx": 16,
+     "rect": {
+      "x": 800,
+      "y": 380,
+      "w": 100,
+      "h": 20
+     }
+    },
+    {
+     "id": "val_cap",
+     "text": "4821",
+     "confidence": 0.97,
+     "fontPx": 16,
+     "rect": {
+      "x": 920,
+      "y": 380,
+      "w": 50,
+      "h": 20
+     }
+    },
+    {
+     "id": "cap_img",
+     "text": "",
+     "confidence": 0,
+     "fontPx": 16,
+     "rect": {
+      "x": 1100,
+      "y": 372,
+      "w": 110,
+      "h": 36
+     }
+    },
+    {
+     "id": "btn",
+     "text": "登入",
+     "confidence": 0.97,
+     "fontPx": 16,
+     "rect": {
+      "x": 940,
+      "y": 450,
+      "w": 60,
+      "h": 20
+     }
+    },
+    {
+     "id": "ft_phone",
+     "text": "0935-271-846",
+     "confidence": 0.97,
+     "fontPx": 16,
+     "rect": {
+      "x": 100,
+      "y": 720,
+      "w": 140,
+      "h": 20
+     }
+    },
+    {
+     "id": "ft_mail",
+     "text": "wu.chenghan@example.com",
+     "confidence": 0.97,
+     "fontPx": 16,
+     "rect": {
+      "x": 300,
+      "y": 720,
+      "w": 240,
+      "h": 20
+     }
+    },
+    {
+     "id": "nav6",
+     "text": "信用卡優惠",
+     "confidence": 0.97,
+     "fontPx": 16,
+     "rect": {
+      "x": 480,
+      "y": 20,
+      "w": 90,
+      "h": 20
+     }
+    },
+    {
+     "id": "help",
+     "text": "忘記使用者代號/密碼？",
+     "confidence": 0.97,
+     "fontPx": 16,
+     "rect": {
+      "x": 800,
+      "y": 500,
+      "w": 170,
+      "h": 20
+     }
+    },
+    {
+     "id": "first",
+     "text": "首次登入設定",
+     "confidence": 0.97,
+     "fontPx": 16,
+     "rect": {
+      "x": 990,
+      "y": 500,
+      "w": 100,
+      "h": 20
+     }
+    },
+    {
+     "id": "opt1",
+     "text": "快速交易（選填）",
+     "confidence": 0.97,
+     "fontPx": 16,
+     "rect": {
+      "x": 800,
+      "y": 540,
+      "w": 130,
+      "h": 20
+     }
+    },
+    {
+     "id": "opt2",
+     "text": "台幣轉帳",
+     "confidence": 0.97,
+     "fontPx": 16,
+     "rect": {
+      "x": 800,
+      "y": 580,
+      "w": 70,
+      "h": 20
+     }
+    },
+    {
+     "id": "lab_ph",
+     "text": "手機號碼",
+     "confidence": 0.97,
+     "fontPx": 16,
+     "rect": {
+      "x": 800,
+      "y": 620,
+      "w": 80,
+      "h": 20
+     }
+    },
+    {
+     "id": "lab_em",
+     "text": "電子郵件",
+     "confidence": 0.97,
+     "fontPx": 16,
+     "rect": {
+      "x": 800,
+      "y": 660,
+      "w": 80,
+      "h": 20
+     }
+    }
+   ],
+   "unreadable": [
+    "logo",
+    "banner",
+    "icon1",
+    "val_pw",
+    "cap_img"
+   ],
+   "must": {
+    "mask": [
+     "val_id",
+     "val_uc",
+     "val_cap",
+     "ft_phone",
+     "ft_mail"
+    ],
+    "keep": [
+     "nav1",
+     "promo1",
+     "btn"
+    ],
+    "unreadableInRegion": [
+     "val_pw",
+     "cap_img"
+    ],
+    "unreadableOutside": [
+     "logo",
+     "banner",
+     "icon1"
+    ]
+   },
+   "expect": {
+    "profile": "v1.7a",
+    "regions": [
+     {
+      "id": "field#0",
+      "kind": "field",
+      "rect": {
+       "x": 110,
+       "y": 14,
+       "w": 490,
+       "h": 76
+      },
+      "seedBoxIds": [
+       "nav1"
+      ],
+      "field": {
+       "type": "other",
+       "masked": true
+      }
+     },
+     {
+      "id": "field#1",
+      "kind": "field",
+      "rect": {
+       "x": 470,
+       "y": 14,
+       "w": 580,
+       "h": 76
+      },
+      "seedBoxIds": [
+       "nav6"
+      ],
+      "field": {
+       "type": "other",
+       "masked": true
+      }
+     },
+     {
+      "id": "field#2",
+      "kind": "field",
+      "rect": {
+       "x": 790,
+       "y": 194,
+       "w": 490,
+       "h": 66
+      },
+      "seedBoxIds": [
+       "lab_id"
+      ],
+      "field": {
+       "type": "id",
+       "masked": true
+      }
+     },
+     {
+      "id": "field#3",
+      "kind": "field",
+      "rect": {
+       "x": 790,
+       "y": 254,
+       "w": 490,
+       "h": 66
+      },
+      "seedBoxIds": [
+       "lab_uc"
+      ],
+      "field": {
+       "type": "account",
+       "masked": true
+      }
+     },
+     {
+      "id": "field#4",
+      "kind": "field",
+      "rect": {
+       "x": 790,
+       "y": 314,
+       "w": 490,
+       "h": 66
+      },
+      "seedBoxIds": [
+       "lab_pw"
+      ],
+      "field": {
+       "type": "password",
+       "masked": true
+      }
+     },
+     {
+      "id": "field#5",
+      "kind": "field",
+      "rect": {
+       "x": 790,
+       "y": 374,
+       "w": 490,
+       "h": 76
+      },
+      "seedBoxIds": [
+       "lab_cap"
+      ],
+      "field": {
+       "type": "password",
+       "masked": true
+      }
+     },
+     {
+      "id": "field#6",
+      "kind": "field",
+      "rect": {
+       "x": 790,
+       "y": 494,
+       "w": 490,
+       "h": 76
+      },
+      "seedBoxIds": [
+       "help"
+      ],
+      "field": {
+       "type": "account",
+       "masked": true
+      }
+     },
+     {
+      "id": "field#7",
+      "kind": "field",
+      "rect": {
+       "x": 790,
+       "y": 614,
+       "w": 490,
+       "h": 46
+      },
+      "seedBoxIds": [
+       "lab_ph"
+      ],
+      "field": {
+       "type": "phone",
+       "masked": true
+      }
+     },
+     {
+      "id": "field#8",
+      "kind": "field",
+      "rect": {
+       "x": 790,
+       "y": 654,
+       "w": 490,
+       "h": 76
+      },
+      "seedBoxIds": [
+       "lab_em"
+      ],
+      "field": {
+       "type": "email",
+       "masked": true
+      }
+     }
+    ],
+    "judgeRegions": [
+     {
+      "id": "field#0",
+      "kind": "field",
+      "rect": {
+       "x": 110,
+       "y": 14,
+       "w": 490,
+       "h": 76
+      },
+      "seedBoxIds": [
+       "nav1"
+      ],
+      "field": {
+       "type": "other",
+       "masked": true
+      }
+     },
+     {
+      "id": "field#1",
+      "kind": "field",
+      "rect": {
+       "x": 470,
+       "y": 14,
+       "w": 580,
+       "h": 76
+      },
+      "seedBoxIds": [
+       "nav6"
+      ],
+      "field": {
+       "type": "other",
+       "masked": true
+      }
+     },
+     {
+      "id": "field#2",
+      "kind": "field",
+      "rect": {
+       "x": 790,
+       "y": 194,
+       "w": 490,
+       "h": 66
+      },
+      "seedBoxIds": [
+       "lab_id"
+      ],
+      "field": {
+       "type": "id",
+       "masked": true
+      }
+     },
+     {
+      "id": "field#3",
+      "kind": "field",
+      "rect": {
+       "x": 790,
+       "y": 254,
+       "w": 490,
+       "h": 66
+      },
+      "seedBoxIds": [
+       "lab_uc"
+      ],
+      "field": {
+       "type": "account",
+       "masked": true
+      }
+     },
+     {
+      "id": "field#4",
+      "kind": "field",
+      "rect": {
+       "x": 790,
+       "y": 314,
+       "w": 490,
+       "h": 66
+      },
+      "seedBoxIds": [
+       "lab_pw"
+      ],
+      "field": {
+       "type": "password",
+       "masked": true
+      }
+     },
+     {
+      "id": "field#5",
+      "kind": "field",
+      "rect": {
+       "x": 790,
+       "y": 374,
+       "w": 490,
+       "h": 76
+      },
+      "seedBoxIds": [
+       "lab_cap"
+      ],
+      "field": {
+       "type": "password",
+       "masked": true
+      }
+     },
+     {
+      "id": "field#6",
+      "kind": "field",
+      "rect": {
+       "x": 790,
+       "y": 494,
+       "w": 490,
+       "h": 76
+      },
+      "seedBoxIds": [
+       "help"
+      ],
+      "field": {
+       "type": "account",
+       "masked": true
+      }
+     },
+     {
+      "id": "field#7",
+      "kind": "field",
+      "rect": {
+       "x": 790,
+       "y": 614,
+       "w": 490,
+       "h": 46
+      },
+      "seedBoxIds": [
+       "lab_ph"
+      ],
+      "field": {
+       "type": "phone",
+       "masked": true
+      }
+     },
+     {
+      "id": "field#8",
+      "kind": "field",
+      "rect": {
+       "x": 790,
+       "y": 654,
+       "w": 490,
+       "h": 76
+      },
+      "seedBoxIds": [
+       "lab_em"
+      ],
+      "field": {
+       "type": "email",
+       "masked": true
+      }
+     },
+     {
+      "id": "finance#0",
+      "kind": "finance",
+      "rect": {
+       "x": 0,
+       "y": 0,
+       "w": 1280,
+       "h": 800
+      },
+      "seedBoxIds": [
+       "nav1",
+       "nav2",
+       "nav3",
+       "nav4",
+       "nav5",
+       "nav6",
+       "opt2",
+       "promo1",
+       "promo2"
+      ]
+     }
+    ],
+    "loginPage": false,
+    "loginReleaseIds": [],
+    "loginLabelIds": [],
+    "candidates": [
+     {
+      "boxId": "first",
+      "category": "password_field",
+      "reason": "PASSWORD_LABEL_ADJ",
+      "confidence": 0.85
+     },
+     {
+      "boxId": "ft_mail",
+      "category": "email",
+      "reason": "EMAIL_PATTERN",
+      "confidence": 0.97
+     },
+     {
+      "boxId": "ft_phone",
+      "category": "phone",
+      "reason": "PHONE_MOBILE",
+      "confidence": 0.97
+     },
+     {
+      "boxId": "val_cap",
+      "category": "password_field",
+      "reason": "PASSWORD_LABEL_ADJ",
+      "confidence": 0.85
+     },
+     {
+      "boxId": "val_id",
+      "category": "id_number",
+      "reason": "ID_TW_CHECKSUM",
+      "confidence": 0.97
+     },
+     {
+      "boxId": "val_pw",
+      "category": "input_field",
+      "reason": "SCOPE_FIELD_VALUE",
+      "confidence": 1
+     },
+     {
+      "boxId": "val_uc",
+      "category": "account",
+      "reason": "LABEL_ADJ_ACCOUNT",
+      "confidence": 0.85
+     }
+    ],
+    "notifCards": [],
+    "released": [],
+    "fieldValues": [
+     {
+      "boxId": "nav2",
+      "regionId": "field#0"
+     },
+     {
+      "boxId": "nav3",
+      "regionId": "field#0"
+     },
+     {
+      "boxId": "nav4",
+      "regionId": "field#0"
+     },
+     {
+      "boxId": "nav5",
+      "regionId": "field#0"
+     },
+     {
+      "boxId": "val_id",
+      "regionId": "field#2"
+     },
+     {
+      "boxId": "val_uc",
+      "regionId": "field#3"
+     },
+     {
+      "boxId": "val_pw",
+      "regionId": "field#4"
+     },
+     {
+      "boxId": "val_cap",
+      "regionId": "field#5"
+     },
+     {
+      "boxId": "first",
+      "regionId": "field#6"
+     }
+    ],
+    "nameBoxIds": [],
+    "outRegions": []
+   }
+  },
+  {
+   "name": "v17a_mixed_modal_colon_labels_not_login",
+   "why": "反例（gate35 12-18 22:5x，z3_modal tune 的形狀）：彈窗有「Log in」和「Password:」，但還有冒號結尾的 other 標籤（License plate: ×2、Meeting number:）。L5 算有類型的標籤 + 冒號結尾的 other 標籤 > 5 → 不是登入頁，車牌和其他值照遮。",
+   "ctx": {
+    "frameWidth": 1280,
+    "frameHeight": 800
+   },
+   "boxes": [
+    {
+     "id": "m_login",
+     "text": "Log in",
+     "confidence": 0.97,
+     "fontPx": 16,
+     "rect": {
+      "x": 100,
+      "y": 40,
+      "w": 60,
+      "h": 20
+     }
+    },
+    {
+     "id": "m_staff",
+     "text": "Staff no.:",
+     "confidence": 0.97,
+     "fontPx": 16,
+     "rect": {
+      "x": 100,
+      "y": 120,
+      "w": 90,
+      "h": 20
+     }
+    },
+    {
+     "id": "m_staff_v",
+     "text": "EMP-9142",
+     "confidence": 0.97,
+     "fontPx": 16,
+     "rect": {
+      "x": 220,
+      "y": 120,
+      "w": 90,
+      "h": 20
+     }
+    },
+    {
+     "id": "m_plate1",
+     "text": "License plate:",
+     "confidence": 0.97,
+     "fontPx": 16,
+     "rect": {
+      "x": 100,
+      "y": 160,
+      "w": 110,
+      "h": 20
+     }
+    },
+    {
+     "id": "m_plate1_v",
+     "text": "9O71-JS",
+     "confidence": 0.97,
+     "fontPx": 16,
+     "rect": {
+      "x": 230,
+      "y": 160,
+      "w": 80,
+      "h": 20
+     }
+    },
+    {
+     "id": "m_mail",
+     "text": "Email:",
+     "confidence": 0.97,
+     "fontPx": 16,
+     "rect": {
+      "x": 100,
+      "y": 200,
+      "w": 60,
+      "h": 20
+     }
+    },
+    {
+     "id": "m_mail_v",
+     "text": "amy_novak870@example.com",
+     "confidence": 0.97,
+     "fontPx": 16,
+     "rect": {
+      "x": 220,
+      "y": 200,
+      "w": 220,
+      "h": 20
+     }
+    },
+    {
+     "id": "m_meet",
+     "text": "Meeting number:",
+     "confidence": 0.97,
+     "fontPx": 16,
+     "rect": {
+      "x": 100,
+      "y": 240,
+      "w": 130,
+      "h": 20
+     }
+    },
+    {
+     "id": "m_meet_v",
+     "text": "089 4442 5994",
+     "confidence": 0.97,
+     "fontPx": 16,
+     "rect": {
+      "x": 250,
+      "y": 240,
+      "w": 120,
+      "h": 20
+     }
+    },
+    {
+     "id": "m_pw",
+     "text": "Password:",
+     "confidence": 0.97,
+     "fontPx": 16,
+     "rect": {
+      "x": 100,
+      "y": 280,
+      "w": 90,
+      "h": 20
+     }
+    },
+    {
+     "id": "m_pw_v",
+     "text": "091896",
+     "confidence": 0.97,
+     "fontPx": 16,
+     "rect": {
+      "x": 220,
+      "y": 280,
+      "w": 70,
+      "h": 20
+     }
+    },
+    {
+     "id": "m_plate2",
+     "text": "License plate:",
+     "confidence": 0.97,
+     "fontPx": 16,
+     "rect": {
+      "x": 100,
+      "y": 320,
+      "w": 110,
+      "h": 20
+     }
+    },
+    {
+     "id": "m_plate2_v",
+     "text": "BXU-8805",
+     "confidence": 0.97,
+     "fontPx": 16,
+     "rect": {
+      "x": 230,
+      "y": 320,
+      "w": 90,
+      "h": 20
+     }
+    },
+    {
+     "id": "m_phone",
+     "text": "Phone:",
+     "confidence": 0.97,
+     "fontPx": 16,
+     "rect": {
+      "x": 100,
+      "y": 360,
+      "w": 60,
+      "h": 20
+     }
+    },
+    {
+     "id": "m_phone_v",
+     "text": "0975 540 272",
+     "confidence": 0.97,
+     "fontPx": 16,
+     "rect": {
+      "x": 220,
+      "y": 360,
+      "w": 120,
+      "h": 20
+     }
+    }
+   ],
+   "unreadable": [],
+   "must": {
+    "mask": [
+     "m_plate1_v",
+     "m_plate2_v",
+     "m_mail_v",
+     "m_phone_v",
+     "m_pw_v"
+    ],
+    "keep": [
+     "m_login"
+    ],
+    "unreadableInRegion": [],
+    "unreadableOutside": []
+   },
+   "expect": {
+    "profile": "v1.7a",
+    "regions": [
+     {
+      "id": "field#0",
+      "kind": "field",
+      "rect": {
+       "x": 90,
+       "y": 114,
+       "w": 580,
+       "h": 46
+      },
+      "seedBoxIds": [
+       "m_staff"
+      ],
+      "field": {
+       "type": "account",
+       "masked": true
+      }
+     },
+     {
+      "id": "field#1",
+      "kind": "field",
+      "rect": {
+       "x": 90,
+       "y": 154,
+       "w": 600,
+       "h": 46
+      },
+      "seedBoxIds": [
+       "m_plate1"
+      ],
+      "field": {
+       "type": "other",
+       "masked": true
+      }
+     },
+     {
+      "id": "field#2",
+      "kind": "field",
+      "rect": {
+       "x": 90,
+       "y": 194,
+       "w": 550,
+       "h": 76
+      },
+      "seedBoxIds": [
+       "m_mail"
+      ],
+      "field": {
+       "type": "email",
+       "masked": true
+      }
+     },
+     {
+      "id": "field#3",
+      "kind": "field",
+      "rect": {
+       "x": 90,
+       "y": 274,
+       "w": 580,
+       "h": 46
+      },
+      "seedBoxIds": [
+       "m_pw"
+      ],
+      "field": {
+       "type": "password",
+       "masked": true
+      }
+     },
+     {
+      "id": "field#4",
+      "kind": "field",
+      "rect": {
+       "x": 90,
+       "y": 314,
+       "w": 600,
+       "h": 46
+      },
+      "seedBoxIds": [
+       "m_plate2"
+      ],
+      "field": {
+       "type": "other",
+       "masked": true
+      }
+     },
+     {
+      "id": "field#5",
+      "kind": "field",
+      "rect": {
+       "x": 90,
+       "y": 354,
+       "w": 550,
+       "h": 76
+      },
+      "seedBoxIds": [
+       "m_phone"
+      ],
+      "field": {
+       "type": "phone",
+       "masked": true
+      }
+     }
+    ],
+    "judgeRegions": [
+     {
+      "id": "field#0",
+      "kind": "field",
+      "rect": {
+       "x": 90,
+       "y": 114,
+       "w": 580,
+       "h": 46
+      },
+      "seedBoxIds": [
+       "m_staff"
+      ],
+      "field": {
+       "type": "account",
+       "masked": true
+      }
+     },
+     {
+      "id": "field#1",
+      "kind": "field",
+      "rect": {
+       "x": 90,
+       "y": 154,
+       "w": 600,
+       "h": 46
+      },
+      "seedBoxIds": [
+       "m_plate1"
+      ],
+      "field": {
+       "type": "other",
+       "masked": true
+      }
+     },
+     {
+      "id": "field#2",
+      "kind": "field",
+      "rect": {
+       "x": 90,
+       "y": 194,
+       "w": 550,
+       "h": 76
+      },
+      "seedBoxIds": [
+       "m_mail"
+      ],
+      "field": {
+       "type": "email",
+       "masked": true
+      }
+     },
+     {
+      "id": "field#3",
+      "kind": "field",
+      "rect": {
+       "x": 90,
+       "y": 274,
+       "w": 580,
+       "h": 46
+      },
+      "seedBoxIds": [
+       "m_pw"
+      ],
+      "field": {
+       "type": "password",
+       "masked": true
+      }
+     },
+     {
+      "id": "field#4",
+      "kind": "field",
+      "rect": {
+       "x": 90,
+       "y": 314,
+       "w": 600,
+       "h": 46
+      },
+      "seedBoxIds": [
+       "m_plate2"
+      ],
+      "field": {
+       "type": "other",
+       "masked": true
+      }
+     },
+     {
+      "id": "field#5",
+      "kind": "field",
+      "rect": {
+       "x": 90,
+       "y": 354,
+       "w": 550,
+       "h": 76
+      },
+      "seedBoxIds": [
+       "m_phone"
+      ],
+      "field": {
+       "type": "phone",
+       "masked": true
+      }
+     }
+    ],
+    "loginPage": false,
+    "loginReleaseIds": [],
+    "loginLabelIds": [],
+    "candidates": [
+     {
+      "boxId": "m_mail_v",
+      "category": "email",
+      "reason": "EMAIL_PATTERN",
+      "confidence": 0.97
+     },
+     {
+      "boxId": "m_meet_v",
+      "category": "phone",
+      "reason": "PHONE_LANDLINE",
+      "confidence": 0.97
+     },
+     {
+      "boxId": "m_phone_v",
+      "category": "phone",
+      "reason": "PHONE_MOBILE",
+      "confidence": 0.97
+     },
+     {
+      "boxId": "m_plate1_v",
+      "category": "personal_info",
+      "reason": "LABEL_ADJ_PII_OTHER",
+      "confidence": 0.85
+     },
+     {
+      "boxId": "m_plate2_v",
+      "category": "personal_info",
+      "reason": "PLATE_PATTERN",
+      "confidence": 0.7
+     },
+     {
+      "boxId": "m_pw_v",
+      "category": "phone",
+      "reason": "PHONE_MASKED",
+      "confidence": 0.97
+     },
+     {
+      "boxId": "m_staff_v",
+      "category": "personal_info",
+      "reason": "PLATE_PATTERN",
+      "confidence": 0.7
+     }
+    ],
+    "notifCards": [],
+    "released": [],
+    "fieldValues": [
+     {
+      "boxId": "m_staff_v",
+      "regionId": "field#0"
+     },
+     {
+      "boxId": "m_plate1_v",
+      "regionId": "field#1"
+     },
+     {
+      "boxId": "m_mail_v",
+      "regionId": "field#2"
+     },
+     {
+      "boxId": "m_pw_v",
+      "regionId": "field#3"
+     },
+     {
+      "boxId": "m_plate2_v",
+      "regionId": "field#4"
+     },
+     {
+      "boxId": "m_phone_v",
+      "regionId": "field#5"
+     }
+    ],
+    "nameBoxIds": [],
+    "outRegions": []
+   }
+  },
+  {
    "name": "v17a_logged_in_bank_not_login",
    "why": "同一頁加上「帳戶總覽」和「登出」：已登入的頁面不是登入頁（L3、L4），照 v1.6.1 處理；但 v1.7a 的圖片照樣不遮（讀不出字的框只在欄位和通知卡片裡）。",
    "ctx": {
