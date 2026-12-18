@@ -70,10 +70,14 @@
  *     負例：數量、免運門檻、訂單編號、日期、狀態、推薦商品的價格；商品縮圖記成圖片區。
  *     第 15、19、20 頁的頁尾另有公司電話和共用信箱（0800、客服專線、門市電話、support@、noreply@、info@）：使用者 12-17 決定 v1 不遮（列出的區域以外），墨色負例。
  *     第 15–20 頁是 v1 控制頁，直接照 v1 範圍畫（QA_SCOPE 只影響第 0–14 頁和 mislabel）。
+ * 21 瀏覽器頂部＋網頁郵件程式（QA 2026-12-18；選用，USAB_PAGES=21，v1 控制頁）：PM 轉達使用者在 staging 實測時回報的誤遮——擴充圖示、書籤列的 favicon
+ *     （遮罩還吃掉書籤名稱開頭一兩個字）、網站 logo、帳號頭像、側欄圖示、滑鼠游標、分享提示列的文字、封面圖上的字。這頁把這些元件畫在一起，位置記在 __qaUsabZones，
+ *     harness 報每一類的被遮面積和「至少一格被遮」的元件比例。紅色（預期遮蔽）：分頁標題裡的 email、收件人欄位（有框的輸入欄位，I 形游標停在值上）、
+ *     正文一行裡被箭頭游標壓住的 email（游標改變 OCR 讀到的字，量會不會因此漏遮）。游標另外放在空白處、書籤列上、資料夾名稱上（手指）。其他全是負例。
  * 第 5 頁（核心和 AI 科學家 2026-12-16，Lv 審查）：簡中的一般詞常以姓氏字開頭（钟表、叶子、陈列、黄金、马上、许多、顾客、陆续、钱包、纪录…），
  * Lv 加了簡體標籤和簡體姓氏之後，這類詞可能被當成人名遮掉。這頁沒有任何個資，所以任何遮罩都算誤遮；店名和商品全是虛構的。
  */
-export const USABILITY_PAGES = ['browser-chrome', 'search-results', 'game-store-web', 'settings', 'desktop-app', 'store-zh-hans', 'sidebar-recent', 'left-panels', 'spec-table', 'chat-list', 'event-notes', 'role-name', 'role-pipe', 'image-store', 'image-dense', 'form-fields', 'profile', 'url-tabs', 'field-on-art', 'finance', 'checkout'];
+export const USABILITY_PAGES = ['browser-chrome', 'search-results', 'game-store-web', 'settings', 'desktop-app', 'store-zh-hans', 'sidebar-recent', 'left-panels', 'spec-table', 'chat-list', 'event-notes', 'role-name', 'role-pipe', 'image-store', 'image-dense', 'form-fields', 'profile', 'url-tabs', 'field-on-art', 'finance', 'checkout', 'browser-top'];
 
 export function usabilityDraw(g, W, H, pg) {
   let chars = 0;
@@ -209,6 +213,111 @@ const avatar = (x, y, s, seed) => {
   };
   const pageBg = (col) => rect(0, 0, W, H, col);
 
+  if (pg === 21) {
+    // 瀏覽器頂部＋網頁郵件程式（QA 2026-12-18；PM 轉達使用者在 staging 實測時回報的誤遮：擴充圖示、書籤列的 favicon（遮罩還吃掉書籤名稱開頭一兩個字）、
+    // 網站 logo、帳號頭像、側欄圖示、滑鼠游標、分享提示列的文字、封面圖上的字）。品牌、網站、遊戲名都是虛構的。
+    // v1 控制頁（選用，USAB_PAGES=21）：紅色＝範圍內、預期遮蔽（分頁標題裡的 email、收件人欄位的值、正文裡被箭頭游標壓住的 email）；其他全是負例，被遮算誤遮。
+    // 各元件的位置記在 __qaUsabZones[21]，harness 報每一類被遮的面積比例和「至少一格被遮」的元件比例（usability[].zones）。
+    const RED = '#e00000', ink = '#202124', dim = '#5f6368', line = '#dadce0', hint = '#80868b', bar = '#dfe3e8', bar2 = '#f1f3f5', blue = '#0b57d0';
+    const IMG = (globalThis.__qaUsabImages ??= {}); IMG[pg] = [];
+    const ZN = ((globalThis.__qaUsabZones ??= {})[pg] = {}); const Z = (n, r) => { (ZN[n] ??= []).push(r); };
+    const redText = (t, x, y, px, w = 400) => { const tw = text(t, x, y, px, RED, w); EXP[pg].push([x - 2, y - 3, tw + 4, px + 7]); return tw; };
+    const plain = (t, x, y, px, col, w = 400) => { const tw = text(t, x, y, px, col, w); Z('plainText', [x, y - 1, tw, px + 3]); return tw; };
+    // 多色 favicon 的另外三種（字母方塊、雙色半圓、長條圖）；kind 0–3 用前端的 favicon()
+    const fav = (x, y, s, k) => {
+      if (k < 4) { favicon(x, y, s, k); return; }
+      g.save();
+      if (k === 4 || k === 7) { rrect(x, y, s, s, s * .22, k === 4 ? '#1a73e8' : '#188038'); g.fillStyle = '#ffffff'; g.font = `700 ${Math.round(s * .72)}px sans-serif`; g.textBaseline = 'middle'; g.textAlign = 'center'; g.fillText(k === 4 ? 'P' : 'N', x + s / 2, y + s / 2 + 1); g.textAlign = 'left'; }
+      else if (k === 5) { g.fillStyle = '#f2b33d'; g.beginPath(); g.arc(x + s / 2, y + s / 2, s * .48, Math.PI / 2, Math.PI * 1.5); g.fill(); g.fillStyle = '#2fa36b'; g.beginPath(); g.arc(x + s / 2, y + s / 2, s * .48, -Math.PI / 2, Math.PI / 2); g.fill(); }
+      else { [['#4a8fe7', .55], ['#2fa36b', .85], ['#8a6fd1', .35]].forEach(([c, h], i) => rect(x + s * (.08 + i * .32), y + s * (1 - h), s * .24, s * h, c)); }
+      g.restore();
+    };
+    // 游標（getDisplayMedia 擷取螢幕或視窗時會把游標畫進畫面）：箭頭、手指、I 形，黑白加淡陰影，約 18×26 px
+    const cursor = (kind, x, y) => {
+      g.save(); g.shadowColor = 'rgba(0,0,0,0.35)'; g.shadowBlur = 3; g.shadowOffsetY = 1; g.lineJoin = 'round'; g.lineCap = 'round';
+      if (kind === 'arrow') {
+        g.beginPath(); [[0, 0], [0, 21], [5, 16], [9, 25], [12.5, 23.5], [8.5, 15], [15, 15]].forEach(([a, b], i) => (i ? g.lineTo(x + a, y + b) : g.moveTo(x + a, y + b))); g.closePath();
+        g.strokeStyle = '#ffffff'; g.lineWidth = 3; g.stroke(); g.shadowColor = 'transparent'; g.fillStyle = '#000000'; g.fill();
+      } else if (kind === 'hand') {
+        rrect(x + 5, y, 6.5, 14, 3.2, '#ffffff', '#000000'); rrect(x + 1, y + 9, 18, 15, 5, '#ffffff', '#000000'); rrect(x + 5, y + 2, 6.5, 10, 3.2, '#ffffff');
+        g.strokeStyle = '#000000'; g.lineWidth = 1; [9.5, 13.5].forEach((d) => { g.beginPath(); g.moveTo(x + d + 1.5, y + 11); g.lineTo(x + d + 1.5, y + 16); g.stroke(); });
+      } else {
+        const seg = (w, col) => { g.strokeStyle = col; g.lineWidth = w; g.beginPath(); g.moveTo(x - 3.5, y); g.lineTo(x + 3.5, y); g.moveTo(x, y); g.lineTo(x, y + 20); g.moveTo(x - 3.5, y + 20); g.lineTo(x + 3.5, y + 20); g.stroke(); };
+        seg(3.2, '#ffffff'); g.shadowColor = 'transparent'; seg(1.3, '#000000');
+      }
+      g.restore();
+    };
+    pageBg('#ffffff');
+    // 分頁列：作用中的分頁標題含 email（紅色，v1 的 [format] 整框遮）
+    rect(0, 0, W, 44, bar); icon('traffic', 14, 2, 40, dim); Z('toolbarIcon', [14, 2, 40, 40]);
+    const tabs = [[4, [['收件匣 (0) - ', false], ['chen.minghui@example.com', true], [' - Lumora 郵件', false]]], [6, [['星港戰紀 - 遊戲商店', false]]], [0, [['新分頁', false]]]];
+    let tx = 90; tabs.forEach(([k, segs], i) => {
+      font(13); const tw = segs.reduce((a, [t]) => a + g.measureText(t).width, 0), w = tw + 60; rrect(tx, 6, w, 38, 8, i === 0 ? bar2 : null);
+      fav(tx + 10, 16, 16, k); Z('favicon', [tx + 10, 16, 16, 16]);
+      let x = tx + 34; for (const [t, red] of segs) x += red ? redText(t, x, 17, 13) : plain(t, x, 17, 13, ink);
+      icon('x', tx + w - 22, 17, 14, dim); Z('toolbarIcon', [tx + w - 22, 17, 14, 14]); tx += w + 4;
+    });
+    icon('plus', tx + 6, 14, 18, dim); Z('toolbarIcon', [tx + 6, 14, 18, 18]);
+    // 工具列：網址列（沒有個資）、星號、5 個彩色擴充圖示（有徽章）、拼圖、頭像、選單
+    rect(0, 44, W, 48, bar2);
+    ['back', 'fwd', 'reload', 'home'].forEach((k, i) => { icon(k, 14 + i * 40, 56, 24, dim); Z('toolbarIcon', [14 + i * 40, 56, 24, 24]); });
+    rrect(180, 51, 1320, 34, 17, '#e8eaed'); icon('shield', 194, 58, 20, dim); plain('mail.example/inbox', 224, 60, 14, ink); icon('star', 1466, 56, 24, dim); Z('toolbarIcon', [1466, 56, 24, 24]);
+    [[200, '3'], [140, ''], [45, '12'], [170, ''], [95, '!']].forEach(([h, b], i) => { ext(1530 + i * 46, 56, 26, h, b); Z('ext', [1530 + i * 46, 56, 34, 30]); });
+    icon('puzzle', 1768, 56, 24, dim); Z('toolbarIcon', [1768, 56, 24, 24]); avatarX(1808, 54, 28, 7); Z('avatar', [1808, 54, 28, 28]); icon('kebab', 1856, 56, 24, dim); Z('toolbarIcon', [1856, 56, 24, 24]);
+    // 書籤列：12 個書籤，favicon 在名稱左邊 6 px（使用者回報 favicon 的遮罩吃掉名稱開頭，例如「x Factory」）
+    rect(0, 92, W, 32, bar2); rect(0, 123, W, 1, line); icon('grid', 14, 98, 20, dim); Z('toolbarIcon', [14, 98, 20, 20]);
+    let bx = 48;
+    [[4, 'Pixel Factory'], [7, '程式碼倉庫'], [1, 'Nimbus 文件'], [6, '每日新聞'], [5, '雲端相簿'], [2, '旅遊筆記'], [0, '食譜收藏'], [3, 'Dev 手冊'], [6, '線上課程'], [5, '記帳本'], [3, '影音平台'], [2, '天氣']].forEach(([k, t]) => {
+      fav(bx, 100, 16, k); Z('favicon', [bx, 100, 16, 16]);
+      const tw = text(t, bx + 22, 100, 13, ink); Z('bookmarkName', [bx + 22, 99, tw, 16]); Z('bookmarkHead', [bx + 22, 99, Math.min(tw, 20), 16]);
+      bx += 22 + tw + 22;
+    });
+    icon('chev', 1830, 98, 20, dim); plain('其他書籤', 1852, 100, 13, ink);
+    // 網站頁首：選單、logo（彩色標誌＋字標）、搜尋框、說明／設定／應用程式／通知圖示、頭像
+    rect(0, 188, W, 1, line); icon('menu', 20, 142, 28, dim); Z('siteIcon', [20, 142, 28, 28]);
+    g.save(); ['#4a8fe7', '#2fa36b', '#f2b33d', '#8a6fd1'].forEach((c, i) => { g.fillStyle = c; g.beginPath(); g.ellipse(84 + Math.cos(i * Math.PI / 2) * 7, 156 + Math.sin(i * Math.PI / 2) * 7, 9, 5, i * Math.PI / 2, 0, Math.PI * 2); g.fill(); }); g.restore();
+    const lw = text('Lumora', 104, 142, 24, '#4d5156', 500); Z('logo', [70, 138, lw + 40, 36]);
+    rrect(300, 134, 720, 44, 22, '#eaf1fb'); icon('search', 318, 144, 24, dim); Z('siteIcon', [318, 144, 24, 24]); plain('搜尋郵件', 356, 148, 16, hint); icon('menu', 980, 144, 24, dim); Z('siteIcon', [980, 144, 24, 24]);
+    ['bell', 'gear', 'grid4'].forEach((k, i) => { icon(k, 1700 + i * 48, 144, 26, dim); Z('siteIcon', [1700 + i * 48, 144, 26, 26]); });
+    avatarX(1850, 136, 40, 7); Z('avatar', [1850, 136, 40, 40]);
+    // 左側：只有圖示的導覽列，和有圖示的資料夾清單
+    ['chat', 'user', 'grid4', 'download', 'star', 'gear'].forEach((k, i) => { icon(k, 22, 214 + i * 60, 28, dim); Z('siteIcon', [22, 214 + i * 60, 28, 28]); });
+    rrect(84, 204, 150, 52, 16, '#c2e7ff'); icon('plus', 100, 218, 24, ink); Z('siteIcon', [100, 218, 24, 24]); plain('撰寫', 136, 220, 16, ink, 600);
+    [['download', '收件匣'], ['star', '已加星號'], ['chev', '已傳送'], ['check', '草稿'], ['x', '垃圾桶'], ['bell', '重要郵件']].forEach(([k, t], i) => {
+      const y = 286 + i * 38; icon(k, 98, y, 20, dim); Z('siteIcon', [98, y, 20, 20]); plain(t, 132, y + 1, 15, ink, i === 0 ? 700 : 400);
+    });
+    plain('2', 272, 400, 13, dim);
+    // 主要區域：空的收件匣（一般文字保留），下面一行正文裡的 email 被箭頭游標壓住（紅色，內容規則照遮）
+    icon('check', 316, 204, 22, dim); icon('reload', 360, 204, 22, dim); icon('kebab', 404, 204, 22, dim); ['check', 'reload', 'kebab'].forEach((k, i) => Z('siteIcon', [316 + i * 44, 204, 22, 22]));
+    plain('第 0 封，共 0 封', 1420, 206, 13, dim);
+    g.save(); g.strokeStyle = '#bdc1c6'; g.lineWidth = 3; g.strokeRect(880, 330, 160, 110); g.beginPath(); g.moveTo(880, 330); g.lineTo(960, 392); g.lineTo(1040, 330); g.stroke(); g.restore();
+    plain('收件匣是空的', 890, 470, 24, ink, 500); plain('新郵件會出現在這裡。', 888, 508, 15, dim);
+    const fw = plain('轉寄設定：新郵件會自動轉寄到 ', 560, 600, 15, dim); const ew = redText('chen.minghui@example.com', 560 + fw, 600, 15);
+    cursor('arrow', 560 + fw + ew * 0.42, 596);
+    cursor('arrow', 760, 700); Z('cursor', [758, 698, 19, 30]);
+    cursor('arrow', 1700, 98); Z('cursor', [1698, 96, 19, 30]);
+    cursor('hand', 176, 362); Z('cursor', [175, 361, 21, 26]);
+    // 撰寫視窗：收件人欄位（有框的輸入欄位）的值是紅色，I 形游標停在值上（v1 整個欄位照遮）
+    rrect(1180, 560, 420, 440, 10, '#ffffff', line); rrect(1180, 560, 420, 40, 10, '#f2f6fc'); plain('新郵件', 1196, 572, 14, ink, 600);
+    ['down', 'x'].forEach((k, i) => { icon(k, 1540 + i * 30, 570, 20, dim); Z('siteIcon', [1540 + i * 30, 570, 20, 20]); });
+    plain('收件人', 1196, 622, 14, dim); rrect(1252, 612, 332, 34, 4, '#ffffff', line); const vw = redText('lin.yating88@example.com', 1262, 621, 14); cursor('ibeam', 1262 + vw * 0.6, 618);
+    plain('主旨', 1196, 668, 14, dim); rrect(1252, 658, 332, 34, 4, '#ffffff', line); plain('主旨', 1262, 667, 14, hint);
+    rrect(1196, 708, 388, 230, 4, '#ffffff', line); plain('撰寫內容…', 1208, 720, 14, hint);
+    rrect(1196, 950, 88, 36, 18, blue); plain('傳送', 1222, 958, 15, '#ffffff', 600);
+    ['download', 'chat', 'star'].forEach((k, i) => { icon(k, 1300 + i * 36, 956, 22, dim); Z('siteIcon', [1300 + i * 36, 956, 22, 22]); });
+    // 右側：推薦遊戲的封面（圖片區，封面上是美術字標題），下面是名稱和價格（商品價格不遮）
+    plain('推薦遊戲', 1656, 208, 15, ink, 600);
+    [['星港戰紀', 'NT$ 590', 41], ['NEON DRIFT', 'NT$ 420', 42], ['霧之森', '免費', 44]].forEach(([t, price, seed], i) => {
+      const y = 240 + i * 196; thumb(1656, y, 240, 120, seed, false); IMG[pg].push([1656, y, 240, 120]);
+      logoText(t, 1672, y + 38, 30); font(30, 900); Z('coverTitle', [1668, y + 34, Math.min(228, g.measureText(t).width + 10), 42]);
+      plain(t, 1656, y + 130, 14, ink, 600); const pw = text(price, 1656, y + 152, 13, dim); Z('price', [1656, y + 151, pw, 16]);
+    });
+    // 分享提示列（瀏覽器在分享畫面時浮在下方）：一般文字，被遮算誤遮
+    g.save(); g.shadowColor = 'rgba(0,0,0,0.25)'; g.shadowBlur = 10; rrect(640, 1010, 640, 50, 12, '#ffffff', '#c4c7c5'); g.restore();
+    icon('lens', 656, 1022, 24, blue); text('share.example 正在分享你的畫面。', 692, 1026, 14, ink); rrect(1046, 1018, 104, 34, 17, blue); text('停止分享', 1068, 1026, 14, '#ffffff', 600); text('隱藏', 1186, 1026, 14, blue, 600);
+    Z('shareBar', [640, 1010, 640, 50]);
+    return chars;
+  }
   if (pg === 0 || pg === 1) {
     // 瀏覽器框架（第 0 頁淺色、第 1 頁深色）：分頁列、網址列、工具列圖示、擴充圖示、書籤列
     const dark = pg === 1, bar = dark ? '#2b2d31' : '#dfe3e8', bar2 = dark ? '#35373c' : '#f1f3f5', ink = dark ? '#e3e3e3' : '#202124', dim = dark ? '#9aa0a6' : '#5f6368';
