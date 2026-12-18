@@ -28,6 +28,7 @@ import { SmallTextGuard } from './small-text';
 import { StallGuard } from './stall-guard';
 import { shouldHold } from './incomplete-failclosed';
 import { countLocal } from './local-telemetry';
+import { bitmapFromFrame, openTrackFrames, type TrackFrames } from './frame-source';
 import { probeTimeline, type ProbeTimeline, type ProbeWait } from './probe-timeline';
 import type { FromWorker, ToWorker } from './worker-protocol';
 
@@ -241,6 +242,8 @@ export class SanitizedPipeline {
   readonly maskedCanvas: HTMLCanvasElement;
 
   private readonly video = document.createElement('video');
+  /** C1（frame-source.ts）：偵測得到 MediaStreamTrackProcessor 就直接從 track 取幀；null = 照舊用 <video> */
+  private readonly frames: TrackFrames<VideoFrame> | null;
   private readonly ctx: CanvasRenderingContext2D;
   private readonly status = new ReleaseStatusTracker();
   private readonly stall = new StallGuard(DEADLINE_MS);
@@ -275,9 +278,14 @@ export class SanitizedPipeline {
     if (!ctx) throw new Error('no_2d_context');
     this.ctx = ctx;
 
-    this.video.muted = true;
-    this.video.playsInline = true;
-    this.video.srcObject = raw;
+    // C1：偵測得到 processor 就從 track 直接取幀，<video> 不接來源、不播放；偵測不到照舊用 <video>（行為 0 差異）
+    this.frames = openTrackFrames(raw);
+    if (import.meta.env.VITE_PERF_PROBE === '1') (globalThis as { __anonCaptureSource?: string }).__anonCaptureSource = this.frames ? 'processor' : 'video';
+    if (!this.frames) {
+      this.video.muted = true;
+      this.video.playsInline = true;
+      this.video.srcObject = raw;
+    }
     for (const t of raw.getVideoTracks()) {
       t.addEventListener('ended', () => {
         if (!this.running) return;
@@ -299,7 +307,7 @@ export class SanitizedPipeline {
   }
 
   async start(): Promise<void> {
-    await this.video.play();
+    if (!this.frames) await this.video.play();
     this.timer = window.setInterval(() => this.tick(), 500);
     void this.loop();
   }
@@ -324,19 +332,51 @@ export class SanitizedPipeline {
   private async loop(): Promise<void> {
     const { analysisWidth: aw, analysisHeight: ah, dpiScale } = this.plan;
     while (this.running) {
-      const vw = this.video.videoWidth;
-      const vh = this.video.videoHeight;
-      if (!vw || !vh) {
-        await new Promise((r) => setTimeout(r, 50));
-        continue;
+      // C1：先等下一個 VideoFrame。等待期間不算任何一幀（capturedAt 從拿到幀才開始，StallGuard 不看）。
+      // 畫面靜止、擷取不送新幀時，frame-source.ts 重送上一幀的 clone（和 <video> 路徑重縮同一張畫面相同），一樣走完整分析和 release gate
+      let vf: VideoFrame | null = null;
+      let vw: number;
+      let vh: number;
+      if (this.frames) {
+        const readAt = import.meta.env.VITE_PERF_PROBE === '1' ? performance.now() : 0;
+        const got = await this.frames.next();
+        if (got.kind !== 'frame') {
+          this.framesDone(got.kind);
+          return;
+        }
+        vf = got.frame;
+        if (!this.running) {
+          vf.close();
+          return;
+        }
+        vw = vf.displayWidth;
+        vh = vf.displayHeight;
+        // 量測建置：每次等幀花了多久、是不是重送、最新一幀多舊、期間到了幾個新幀、當時是不是背景（定 REPEAT_AFTER_MS、看背景會不會變慢）
+        if (import.meta.env.VITE_PERF_PROBE === '1') {
+          const g = globalThis as { __anonReads?: unknown[] };
+          const at = performance.now();
+          g.__anonReads = [...(g.__anonReads ?? []).slice(-199), { t: at, wait: Math.round(at - readAt), repeat: got.repeat, age: this.frames.latestAgeMs(), arrived: this.frames.takeArrived(), hidden: document.hidden }];
+        }
+      } else {
+        vw = this.video.videoWidth;
+        vh = this.video.videoHeight;
+        if (!vw || !vh) {
+          await new Promise((r) => setTimeout(r, 50));
+          continue;
+        }
       }
       const capturedAt = performance.now();
       this.firstCaptureAt ??= capturedAt;
       let frame = createFrame(`f${++this.seq}`, capturedAt, 0);
+      // 盲區修正（PM 12-18）：capturedAt 在縮圖之前，StallGuard 從這一刻起就要在看（以前縮圖期間沒有任何監視，
+      // 縮圖 ≥ 約 2.47 秒時，回來後第一次 tick 一次補滿 30 個時槽）。縮圖本身也受 analysisTimeoutMs 監視器管
+      this.stall.begin(frame);
       let bitmap: ImageBitmap;
       try {
         // 縮放成分析影格；輸出影格就是分析影格（ADR-004）
-        bitmap = await createImageBitmap(this.video, { resizeWidth: aw, resizeHeight: ah, resizeQuality: 'high' });
+        const b = await this.captureBitmap(aw, ah, vf);
+        if (b === null) return; // 監視中已終止（StallGuard 連續拒絕或監視器逾時）
+        bitmap = b;
       } catch {
         this.fatal('capture');
         return;
@@ -346,7 +386,17 @@ export class SanitizedPipeline {
         bitmap.close();
         return;
       }
-      this.stall.begin(frame);
+      // 縮圖期間這一幀已經被判逾期（拒絕已記錄）：結果反正要丟，不送分析，直接擷取下一幀
+      if (this.stall.overdue) {
+        bitmap.close();
+        this.stall.end();
+        // 量測建置：縮圖本身就逾期的幀（不進 __anonPerf；拒絕已由 StallGuard 記錄）
+        if (import.meta.env.VITE_PERF_PROBE === '1') {
+          const g = globalThis as { __anonLate?: unknown[] };
+          g.__anonLate = [...(g.__anonLate ?? []).slice(-199), { t: bmpAt, type: 'bitmap-overdue', bmp: Math.round(bmpAt - capturedAt), hidden: document.hidden }];
+        }
+        continue;
+      }
       const result = await this.analyze(frame.frameId, bitmap, dpiScale, capturedAt);
       const alreadyRejected = this.stall.end();
       if (!this.running) {
@@ -481,6 +531,46 @@ export class SanitizedPipeline {
     }
   }
 
+  /** StallGuard 的一次檢查（ADR-010 §6）：逾期的分析中影格和之後的擷取時槽記為拒絕。回傳 false 表示已經終止。 */
+  private stallTick(): boolean {
+    for (const f of this.stall.tick(performance.now(), this.stats.released === 0)) {
+      this.onRejected(f, false);
+      if (!this.running) return false;
+    }
+    return true;
+  }
+
+  /**
+   * 縮圖（createImageBitmap）期間的監視（PM 12-18 盲區）：和等待 worker 時一樣，每 33 ms 一次 StallGuard 檢查，
+   * 加上 analysisTimeoutMs 監視器（縮圖卡住 → 和 worker 卡死一樣以逾時結束）。
+   * 回傳點陣圖；已經終止（StallGuard 或監視器）時回傳 null。逾時後才回來的點陣圖直接關閉。createImageBitmap 的例外照舊往外丟（fatal 'capture'）。
+   * C1：有 VideoFrame 時由 bitmapFromFrame 縮圖，它在縮圖結束後關閉這一幀（成功、失敗、監視器先結束都一樣）；沒有時照舊縮 <video>。
+   */
+  private async captureBitmap(aw: number, ah: number, vf: VideoFrame | null): Promise<ImageBitmap | null> {
+    let timer = 0;
+    let stallTimer = 0;
+    const watchdog = new Promise<null>((resolve) => {
+      timer = window.setTimeout(() => {
+        this.fatal(this.timeoutReason());
+        resolve(null);
+      }, ANALYSIS_TIMEOUT_MS);
+      stallTimer = window.setInterval(() => {
+        if (!this.stallTick()) resolve(null);
+      }, 33);
+    });
+    const pending = vf
+      ? bitmapFromFrame(vf, { resizeWidth: aw, resizeHeight: ah, resizeQuality: 'high' })
+      : createImageBitmap(this.video, { resizeWidth: aw, resizeHeight: ah, resizeQuality: 'high' });
+    try {
+      const r = await Promise.race([pending, watchdog]);
+      if (r === null) void pending.then((b) => b.close(), () => undefined);
+      return r;
+    } finally {
+      window.clearTimeout(timer);
+      window.clearInterval(stallTimer);
+    }
+  }
+
   private analyze(
     frameId: string,
     bitmap: ImageBitmap,
@@ -507,10 +597,7 @@ export class SanitizedPipeline {
           lag = Math.max(lag, t - lastTick - 33);
           lastTick = t;
         }
-        for (const f of this.stall.tick(performance.now(), this.stats.released === 0)) {
-          this.onRejected(f, false);
-          if (!this.running) return done(null);
-        }
+        if (!this.stallTick()) return done(null);
       }, 33);
       const onMsg = (e: MessageEvent<FromWorker>) => {
         const d = e.data;
@@ -529,6 +616,20 @@ export class SanitizedPipeline {
         [bitmap],
       );
     });
+  }
+
+  /**
+   * C1：processor 的串流不再給幀。stop() 造成的 → 什麼都不做；track 已結束（使用者在瀏覽器按停止分享）→ 和 'ended' 事件同一條路；
+   * track 還在卻讀不到（讀取錯誤或串流自己關閉）→ capture。
+   */
+  private framesDone(kind: 'stopped' | 'ended' | 'error'): void {
+    if (!this.running || kind === 'stopped') return;
+    if (kind === 'error' || this.raw.getVideoTracks().some((t) => t.readyState === 'live')) {
+      this.fatal('capture');
+      return;
+    }
+    this.stop();
+    this.cb.onSourceEnded();
   }
 
   /** 逾時類終止：還沒放行過任何影格 → firstFrameTimeout（沒有送出任何畫面）。 */
@@ -552,6 +653,7 @@ export class SanitizedPipeline {
   stop(): void {
     this.running = false;
     if (this.timer !== undefined) window.clearInterval(this.timer);
+    this.frames?.stop(); // C1：關閉留住的上一幀、結束等待中的 read()；之後才讀到的幀在 frame-source 裡關閉
     for (const t of this.raw.getTracks()) t.stop();
     this.video.pause();
     this.video.srcObject = null;

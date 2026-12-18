@@ -10,6 +10,8 @@
  * 分析中影格尚未逾期時，期間的擷取時槽只是被較新的影格取代，不產生判定，
  * 所以「慢但在期限內」（例如 1.3 s）的正常運作不會被誤判終止。
  *
+ * 監視從擷取時間（capturedAt，縮圖之前）開始：pipeline 在 createImageBitmap 之前就 begin()，縮圖期間也 tick（PM 12-18 盲區修正）。
+ *
  * ADR-011 補充 A：首幀寬限。還沒有任何影格放行（S4，沒有送出任何畫面）時，tick(now, true) 不產生任何拒絕，
  * 只由 analysisTimeoutMs（15 s）監視器把關；超過就以逾時結束，送出 0 幀。
  * 一旦有影格放行，就回到上述語意，換頁也不給寬限。
@@ -58,6 +60,11 @@ export class StallGuard {
     }
     if (slots > 0) this.lastSlotAt += slots * this.slotMs;
     return out;
+  }
+
+  /** 分析中（或縮圖中）的影格已經被判為逾期拒絕（PM 12-18：縮圖期間就逾期的幀不送分析）。 */
+  get overdue(): boolean {
+    return this.inflight !== null && this.inflightRejected;
   }
 
   /** 分析結果回來了。回傳 true 表示這幀已經被判為逾期拒絕，結果必須丟棄。 */
