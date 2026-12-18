@@ -1,0 +1,739 @@
+import type { Rect, TextBox } from '../types.js';
+import type { Decision, PageAnalysis } from '../policy/classify.js';
+import type { PageContext } from '../policy/context.js';
+import { isFieldLabel } from '../policy/field-label.js';
+import { PII_LABELS, type PiiField } from '../policy/lexicon.js';
+import { compact, findTerm, latinFullName, looksLikeName } from '../policy/text.js';
+import type { FieldType, Region, RegionKind } from './types.js';
+import { isCompanyLineLabel } from './contact.js';
+import { detectFinancePage, makeMoneyIx, ownMoneyBoxes, type FinancePage, type MoneyIx } from './money.js';
+
+/**
+ * v1 區域偵測（設計 §3）。純函式：同樣的 boxes、decisions、page、ctx 產出同樣的結果，和輸入順序無關（排序固定）。
+ * 幾何單位都是分析影格像素；h 指相關框的高。
+ *
+ * 效能（前端 12-17 bench：768 框時和 explain 一樣慢）：每個框的 NFKC、時間形狀、標頭形狀只算一次；「附近的框」一律用依 y 排序的索引
+ * （bandY）查，不掃全部的框。標籤判斷依文字快取（表格欄頭常重複）。
+ */
+
+const right = (r: Rect): number => r.x + r.w;
+const bottom = (r: Rect): number => r.y + r.h;
+const midY = (r: Rect): number => r.y + r.h / 2;
+const midX = (r: Rect): number => r.x + r.w / 2;
+const unionR = (a: Rect, b: Rect): Rect => {
+  const x0 = Math.min(a.x, b.x), y0 = Math.min(a.y, b.y);
+  return { x: x0, y: y0, w: Math.max(right(a), right(b)) - x0, h: Math.max(bottom(a), bottom(b)) - y0 };
+};
+const clampR = (r: Rect, W: number, H: number): Rect => {
+  const x0 = Math.max(0, r.x), y0 = Math.max(0, r.y);
+  const x1 = Math.min(W, right(r)), y1 = Math.min(H, bottom(r));
+  return { x: x0, y: y0, w: Math.max(0, x1 - x0), h: Math.max(0, y1 - y0) };
+};
+/** 垂直重疊 ÷ 較矮的框高（同一列的判斷）。 */
+const vOverlap = (a: Rect, b: Rect): number => (Math.min(bottom(a), bottom(b)) - Math.max(a.y, b.y)) / Math.max(1e-9, Math.min(a.h, b.h));
+const sameRow = (a: Rect, b: Rect): boolean => vOverlap(a, b) >= 0.5;
+const xOverlaps = (a: Rect, x0: number, x1: number): boolean => a.x < x1 && x0 < right(a);
+const nfkc = (s: string): string => s.normalize('NFKC').trim();
+const byIdCmp = (a: TextBox, b: TextBox): number => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+
+// ---------------------------------------------------------------------------------------------
+// regionOf
+// ---------------------------------------------------------------------------------------------
+
+/**
+ * 框屬於哪個區域：框的中心在區域內，或和區域的重疊面積 ≥ 0.5 × 框面積 → 依 regions 的順序回傳第一個符合的 id；沒有 → null。
+ * masked: false 的欄位（國籍）不算。邊界取寬的（寧可算在區域內）。
+ */
+export function regionOf(box: Pick<TextBox, 'rect'>, regions: readonly Region[]): string | null {
+  const b = box.rect;
+  const cx = midX(b), cy = midY(b);
+  const area = b.w * b.h;
+  for (const r of regions) {
+    if (r.field && !r.field.masked) continue;
+    const q = r.rect;
+    if (cx >= q.x && cx <= right(q) && cy >= q.y && cy <= bottom(q)) return r.id;
+    if (area > 0) {
+      const ix = Math.min(right(b), right(q)) - Math.max(b.x, q.x);
+      const iy = Math.min(bottom(b), bottom(q)) - Math.max(b.y, q.y);
+      if (ix > 0 && iy > 0 && ix * iy >= 0.5 * area) return r.id;
+    }
+  }
+  return null;
+}
+
+// ---------------------------------------------------------------------------------------------
+// 索引
+// ---------------------------------------------------------------------------------------------
+
+type Ix = {
+  boxes: readonly TextBox[];
+  /** 依 rect.y（再依 x、id）排序。 */
+  byY: TextBox[];
+  ys: number[];
+  maxH: number;
+  text: Map<TextBox, string>;
+  isTime: Map<TextBox, boolean>;
+  headerLike: Map<TextBox, boolean>;
+  medFont: number;
+  W: number;
+  H: number;
+};
+
+const median = (v: number[]): number => {
+  if (!v.length) return 0;
+  const s = v.slice().sort((a, b) => a - b);
+  const m = s.length >> 1;
+  return s.length % 2 ? (s[m] as number) : ((s[m - 1] as number) + (s[m] as number)) / 2;
+};
+
+function makeIx(boxes: readonly TextBox[], W: number, H: number): Ix {
+  const byY = boxes.slice().sort((a, b) => a.rect.y - b.rect.y || a.rect.x - b.rect.x || byIdCmp(a, b));
+  const text = new Map<TextBox, string>();
+  const isTime = new Map<TextBox, boolean>();
+  const headerLikeM = new Map<TextBox, boolean>();
+  let maxH = 0;
+  for (const b of boxes) {
+    const t = nfkc(b.text ?? '');
+    text.set(b, t);
+    isTime.set(b, t !== '' && TIME_RE.test(t));
+    headerLikeM.set(b, headerLikeText(t));
+    if (b.rect.h > maxH) maxH = b.rect.h;
+  }
+  return { boxes, byY, ys: byY.map((b) => b.rect.y), maxH, text, isTime, headerLike: headerLikeM, medFont: median(boxes.map((b) => b.fontPx).filter((v) => Number.isFinite(v) && v > 0)), W, H };
+}
+
+/** rect.y 落在 [y0, y1] 的框（依 y 排序）。 */
+function bandY(ix: Ix, y0: number, y1: number): TextBox[] {
+  const ys = ix.ys;
+  let lo = 0, hi = ys.length;
+  while (lo < hi) {
+    const m = (lo + hi) >> 1;
+    if ((ys[m] as number) < y0) lo = m + 1;
+    else hi = m;
+  }
+  const out: TextBox[] = [];
+  for (let i = lo; i < ys.length && (ys[i] as number) <= y1; i++) out.push(ix.byY[i] as TextBox);
+  return out;
+}
+/** 可能和 r 同一列的框（上緣在 (r.y − maxH, r.y + r.h) 內）。 */
+const rowCands = (ix: Ix, r: Rect): TextBox[] => bandY(ix, r.y - ix.maxH, r.y + r.h);
+/** 下緣在 [y0, y1] 內的框。 */
+const bandBottom = (ix: Ix, y0: number, y1: number): TextBox[] => bandY(ix, y0 - ix.maxH, y1).filter((o) => bottom(o.rect) >= y0 && bottom(o.rect) <= y1);
+const tx = (ix: Ix, b: TextBox): string => ix.text.get(b) ?? '';
+
+// ---------------------------------------------------------------------------------------------
+// 欄位標籤
+// ---------------------------------------------------------------------------------------------
+
+const PII_FIELD_TYPE: Record<PiiField, FieldType> = {
+  id: 'id', phone: 'phone', email: 'email', account: 'account', card: 'card', password: 'password', name: 'name',
+  address: 'address', birthday: 'birthday', pii_other: 'other', health_finding: 'other', health_narrative: 'other', body_measure: 'other',
+};
+/** pii_other 裡其實是人名或證號的詞。 */
+const PII_OTHER_OVERRIDE: Record<string, FieldType> = { 配偶: 'name', 緊急聯絡: 'name', 健保卡號: 'id' };
+/** 使用者 12-17：國籍不是個資（v1 唯一不遮的欄位類型）。 */
+const NATIONALITY_RE = /國籍|国籍|nationality|citizenship/;
+
+/** PII_LABELS 沒有、field-label.ts 認得的說法：依序比對緊湊形式（小寫、去空白標點）。 */
+const EXTRA_TYPE_RES: ReadonlyArray<readonly [FieldType, RegExp]> = [
+  // PM 12-17：護照、居留證、證件號碼的標籤一律當身分證號（外籍員工表格的護照號碼規則判成 ACCOUNT_SHAPE，真值是證號）
+  // 12-18（gate 第 2 輪 a）：SSN、ITIN、Emp. ID
+  ['id', /身分|身份|證號|证号|證件|证件|護照|护照|居留|學號|員編|員工編號|工號|studentid|employeeid|staffid|^empid$|^empno$|passport|nationalid|idno|idnumber|residencepermit|^arc(?:no|number)?$|documentno|documentnumber|visano|^ssn$|^itin$|socialsecurity|taxpayerid/],
+  ['password', /驗證碼|認證碼|授權碼|取件碼|付款碼|otp|passcode|securitycode|onetimecode|verificationcode|authcode|confirmationcode/],
+  ['card', /卡號|卡末|尾號|後[四4三3]碼|末[三3]碼|last4|lastfour|endingin|cardending/],
+  ['account', /帳號|帳戶|賬號|戶號|account|username|userid|loginid|會員編號|會員號|memberid/],
+  ['phone', /手機|電話|分機|phone|mobile|tel|^ext$|^extension$/],
+  ['email', /email|e-mail|信箱|郵件/],
+  ['address', /地址|住址|address|戶籍/],
+  ['name', /姓名|名字|fullname|firstname|lastname|^name$/],
+  ['birthday', /生日|出生|birthday|dateofbirth|dob/],
+];
+/** v1 要遮值的欄位類型。PM 12-17（gate 第 1 輪）：使用者說輸入欄位「所有類型」都遮，只有國籍例外，所以 'other' 也遮。 */
+const MASKED_TYPES: ReadonlySet<FieldType> = new Set(['account', 'password', 'email', 'phone', 'address', 'id', 'card', 'name', 'birthday', 'other', 'unlabeled']);
+
+const DECOR_RE = /[（(](?:必填|選填|required|optional)[)）]|\b(?:required|optional)\b|[\s:：*＊]/gi;
+const LABEL_PREFIX_RE = /^(?:first|last|full|given|family|user|login|mobile|home|work|your|行動|手機|聯絡|住家|公司|戶籍|通訊|登入|使用者|會員|新|舊|確認|再次輸入|重新輸入|你的|您的)/;
+const LABEL_SUFFIX_RE = /(?:號碼|地址|address|number|no|id|name|名稱|資訊|欄位|號|碼)$/;
+// v1.4：英文的 enter／type 後面要接 your、a、the、here、to（「Type 2 diabetes」是病名，不是 placeholder）
+const PLACEHOLDER_RE = /^(?:請輸入|請填寫|請選擇|請設定|輸入|選擇|(?:enter|type)\s+(?:your|a|an|the|here|to)\b|e\.g\.|例如|ex[:.])/i;
+/** 按鈕字（設計 §3.4）：整框比對（NFKC、去空白、不分大小寫）。 */
+const BUTTON_RE = /^(?:上一步|下一步|下一頁|上一頁|送出|提交|確認|確定|取消|返回|登入|登出|註冊|繼續|儲存|完成|next|back|submit|continue|cancel|save|signin|login|logout|signup|register|done|ok)$/i;
+
+export function isButtonText(text: string): boolean {
+  return BUTTON_RE.test(nfkc(text).replace(/\s+/g, ''));
+}
+export function isPlaceholderText(text: string): boolean {
+  return PLACEHOLDER_RE.test(nfkc(text));
+}
+
+type LabelInfo = { type: FieldType; term: string };
+
+/** 日期類的標頭（「居留期限」「護照效期」「ARC expiry」）不是證號欄，即使含「居留」「護照」。 */
+const DATE_WORD_RE = /期限|到期|效期|有效|日期|expir|validuntil|validthru|date/;
+
+/** 標籤的欄位類型（不判斷是不是標籤）。 */
+function labelType(text: string): LabelInfo {
+  const c = compact(text);
+  const nat = NATIONALITY_RE.exec(c);
+  if (nat) return { type: 'nationality', term: nat[0] };
+  const info = labelType0(text, c);
+  return info.type === 'id' && DATE_WORD_RE.test(c) ? { type: 'other', term: '' } : info;
+}
+
+function labelType0(text: string, c: string): LabelInfo {
+  for (const [field, terms] of PII_LABELS) {
+    const t = findTerm(text, terms);
+    if (t !== undefined) return { type: PII_OTHER_OVERRIDE[t] ?? PII_FIELD_TYPE[field], term: t };
+  }
+  for (const [type, re] of EXTRA_TYPE_RES) {
+    const m = re.exec(c);
+    if (m) return { type, term: m[0] };
+  }
+  return { type: 'other', term: '' };
+}
+
+/** 文字「只是標籤」：拿掉標籤詞、裝飾、常見的前後綴之後剩 ≤ 2 個字（「帳號詳細資料」不算，「Email address」「行動電話號碼」算）。 */
+function labelOnly(text: string, info: LabelInfo): boolean {
+  let c = compact(nfkc(text).replace(DECOR_RE, ''));
+  if (info.term && c.includes(info.term)) c = c.replace(info.term, '');
+  else if (!info.term) return c.length <= 6;
+  c = c.replace(LABEL_PREFIX_RE, '').replace(LABEL_SUFFIX_RE, '');
+  return c.length <= 2;
+}
+
+/** 依文字快取的標籤判斷（一次 analyzeRegions 內）。 */
+type LabelCache = { label: Map<string, LabelInfo | null>; inline: Map<string, LabelInfo | null> };
+
+/** v1.2：頁面或區段名稱（「帳戶總覽」「交易明細」「帳號設定」「會員中心」）不是欄位標籤：銀行頁頂部連結「帳戶總覽｜轉帳」的「轉帳」不是帳號的值。 */
+const SECTION_WORD_RE = /(?:總覽|明細|紀錄|記錄|設定|管理|中心|總表|清單|列表|overview|summary|settings|history|center)$/;
+
+/** 整框是欄位標籤 → 類型；不是 → null。 */
+function asLabel(cache: LabelCache, t: string): LabelInfo | null {
+  let v = cache.label.get(t);
+  if (v !== undefined) return v;
+  v = null;
+  if (SECTION_WORD_RE.test(compact(t))) {
+    cache.label.set(t, v);
+    return v;
+  }
+  if (isFieldLabel(t)) {
+    const info = labelType(t);
+    if (labelOnly(t, info)) v = info;
+  }
+  if (!v) v = compoundLabel(t);
+  cache.label.set(t, v);
+  return v;
+}
+
+/** 單獨一段是不是標籤：field-label.ts 認得，或 EXTRA_TYPE_RES 的詞（SSN、ARC no. 這類 field-label.ts 沒有的）。 */
+function partLabel(p: string): LabelInfo | null {
+  const info = labelType(p);
+  if ((isFieldLabel(p) || info.type !== 'other') && labelOnly(p, info)) return info;
+  return null;
+}
+
+/**
+ * 12-18（gate 第 2 輪 a）：中英並列或斜線並列的表頭（「護照號碼 Passport no.」「姓名 Name」「SSN / ITIN」）。每一段單獨都要是標籤
+ * （「Name 王小明」的第二段是值，不算）；類型取第一個不是 'other' 的段，有國籍就是國籍。
+ */
+const CL_HAN = '[\\p{Script=Han}（）()·・]+';
+const CL_LAT = "[A-Za-z][A-Za-z0-9 .#&'’-]*";
+const CL_HAN_LAT = new RegExp(`^(${CL_HAN})\\s*[\\/／|｜]?\\s*(${CL_LAT})$`, 'u');
+const CL_LAT_HAN = new RegExp(`^(${CL_LAT}?)\\s*[\\/／|｜]?\\s*(${CL_HAN})$`, 'u');
+const CL_HAS_HAN = /\p{Script=Han}/u;
+
+function compoundLabel(t: string): LabelInfo | null {
+  const s = nfkc(t).trim();
+  if (!s || s.length > 40) return null;
+  const slash = /[\/／|｜]/.test(s);
+  // 快速排除：沒有斜線，又不是「中文＋拉丁字母」混在一起的框
+  if (!slash && !(CL_HAS_HAN.test(s) && /[A-Za-z]/.test(s))) return null;
+  const bi = CL_HAN_LAT.exec(s) ?? CL_LAT_HAN.exec(s);
+  const parts = bi ? [bi[1] as string, bi[2] as string] : slash ? s.split(/\s*[\/／|｜]\s*/).filter(Boolean) : [];
+  if (parts.length < 2 || parts.length > 3) return null;
+  const infos = parts.map((x) => partLabel(x.trim()));
+  if (infos.some((i) => i === null)) return null;
+  const all = infos as LabelInfo[];
+  return all.find((i) => i.type === 'nationality') ?? all.find((i) => i.type !== 'other') ?? (all[0] as LabelInfo);
+}
+
+/** 單框「標籤：值」或「標籤 值」：回傳標籤資訊；不是 → null。 */
+function inlineField(cache: LabelCache, t: string): LabelInfo | null {
+  let v = cache.inline.get(t);
+  if (v !== undefined) return v;
+  v = null;
+  if (t.length <= 60) {
+    const m = /^(.{1,16}?)\s*[:：]\s*(\S.*)$/.exec(t) ?? /^(\S{1,8})\s+(\S.*)$/.exec(t);
+    if (m) v = asLabel(cache, m[1] as string);
+  }
+  cache.inline.set(t, v);
+  return v;
+}
+
+// ---------------------------------------------------------------------------------------------
+// 嚴格名字形狀（PM 裁定 2：個人頁的顯示名稱）
+// ---------------------------------------------------------------------------------------------
+
+const COMPOUND_SURNAMES = ['歐陽', '司馬', '上官', '諸葛', '東方', '皇甫', '尉遲', '公孫', '慕容', '長孫', '夏侯', '令狐', '司徒', '端木', '南宮', '西門', '軒轅', '呼延', '宇文', '澹臺', '張簡', '范姜'];
+
+/** 中文 3 字（常見姓氏＋不在常用詞表）、複姓 4 字，或英文「名 姓」。 */
+export function strictNameShape(text: string): boolean {
+  const t = nfkc(text);
+  if (/^[一-鿿]{3}$/.test(t)) return looksLikeName(t);
+  if (/^[一-鿿]{4}$/.test(t)) return COMPOUND_SURNAMES.some((s) => t.startsWith(s));
+  return latinFullName(t);
+}
+
+// ---------------------------------------------------------------------------------------------
+// 偵測
+// ---------------------------------------------------------------------------------------------
+
+const TIME_RE =
+  /^(?:(?:上午|下午|早上|晚上|中午|凌晨|am|pm)\s*)?\d{1,2}[:：]\d{2}(?:\s*(?:am|pm))?$|^(?:昨天|前天|今天|剛剛|星期[一二三四五六日天]|[週周][一二三四五六日]|\d{1,2}\/\d{1,2}|\d{1,2}月\d{1,2}日|\d+\s*(?:分鐘|小時|天)前|now|yesterday|mon|tue|wed|thu|fri|sat|sun|\d+\s*[mhd])$/i;
+const PROFILE_CUE_RE = /^(?:個人資料|個人檔案|個人資訊|基本資料|會員資料|會員中心|帳戶資料|帳號資料|我的帳戶|我的帳號|帳戶設定|帳號設定|profile|myprofile|myaccount|accountsettings|personalinfo|personalinformation|personaldetails|accountinfo)$/;
+const PERSONAL_TYPES: ReadonlySet<FieldType> = new Set(['name', 'phone', 'email', 'birthday', 'address', 'id', 'account']);
+/** 對話窗格的輸入列（placeholder）。 */
+const COMPOSER_RE = /^(?:輸入訊息|傳送訊息|輸入文字|寫訊息|發送訊息|说点什么|message|type a message|write a message|send a message|aa)(?:…|\.\.\.)?$/i;
+/** 對話窗格標頭的狀態列（只在畫面上方 30% 認）。 */
+const THREAD_STATUS_RE = /^(?:上線中|在線上|正在輸入|最後上線|last seen|typing|\d+\s*(?:位成員|members?\b|人在線|online\b))/i;
+
+export type ScopeCandidateKind = 'field_value' | 'chat_preview' | 'profile_name' | 'own_money';
+
+export type RegionAnalysis = {
+  regions: Region[];
+  /** 被選成某個欄位的值的框 → 欄位區域 id（masked 與否都記，用來判斷 FORM_* 的歸屬）。 */
+  fieldValues: { boxId: string; regionId: string }[];
+  /** v1 新候選的框（理由見 SCOPE_REASONS）。 */
+  scopeBoxes: { boxId: string; kind: ScopeCandidateKind }[];
+  /** v1.4：金融頁判斷的結果和索引（applyScopeV1 的金額正面 OUT 判定、outRegions 用）。 */
+  money?: { page: FinancePage; ix: MoneyIx };
+  /**
+   * v1.5 (c)：後台頁拿掉的金融區域（整頁或摘要區塊）。不給前端（讀不出字的框不因此遮），只給 applyScopeV1 的判斷用，
+   * 讓規則遮罩的保留和放行和 v1.4 完全相同。
+   */
+  financeKeep?: Rect[];
+};
+
+type Draft = { kind: RegionKind; rect: Rect; seeds: string[]; field?: { type: FieldType; masked: boolean }; values?: string[]; scope?: { ids: string[]; kind: ScopeCandidateKind }; labelH?: number };
+
+/** 欄位：標籤框、單框「標籤：值」、證件號碼欄頭下的整欄，以及沒有標籤的輸入框（FORM_* 決定的框，不在任何標籤區域內）。 */
+/** 新候選（SCOPE_FIELD_VALUE）：要遮的類型；'other'（職業、性別、部門…）只在個資表單頁（isPiiForm）加，其他頁只保留規則本來的遮（展示用的「狀態：已出貨」不新增遮蔽）。 */
+/** v1.2：公司線標籤（客服電話、服務專線、總機…）的欄位在個資表單頁以外不新增候選（使用者 12-17：公司聯絡方式在區域外放行）。 */
+const newCands = (type: FieldType, piiForm: boolean, label = ''): boolean => MASKED_TYPES.has(type) && (type !== 'other' || piiForm) && (piiForm || !isCompanyLineLabel(label));
+
+function detectFields(ix: Ix, decisions: ReadonlyMap<string, Decision>, cache: LabelCache, piiForm: boolean): Draft[] {
+  const { W, H } = ix;
+  const out: Draft[] = [];
+  const labels: { box: TextBox; info: LabelInfo }[] = [];
+  const isLabel = new Set<TextBox>();
+  // 頁面標題（字級 ≥ 1.3 × 中位數：「註冊帳號」「帳戶設定」）不是欄位標籤
+  const titleFont = 1.3 * ix.medFont;
+  for (const b of ix.byY) {
+    const text = tx(ix, b);
+    if (!text || isPlaceholderText(text) || (titleFont > 0 && b.fontPx >= titleFont)) continue;
+    // 12-18（a）：整框是標籤（「Email address」「護照號碼 Passport no.」）先認，不拆成「標籤 值」，否則標籤自己會被當成值遮掉
+    const whole = asLabel(cache, b.text ?? '');
+    if (whole) {
+      labels.push({ box: b, info: whole });
+      isLabel.add(b);
+      continue;
+    }
+    const inl = inlineField(cache, text);
+    if (inl) {
+      const masked = MASKED_TYPES.has(inl.type);
+      const pad = 0.3 * b.rect.h;
+      out.push({ kind: 'field', rect: clampR({ x: b.rect.x - pad, y: b.rect.y - pad, w: b.rect.w + 2 * pad, h: b.rect.h + 2 * pad }, W, H), seeds: [b.id], field: { type: inl.type, masked }, values: [b.id], labelH: Math.max(1, b.rect.h), ...(newCands(inl.type, piiForm, text) ? { scope: { ids: [b.id], kind: 'field_value' as const } } : {}) });
+      continue;
+    }
+  }
+  const usable = (o: TextBox): boolean => !isLabel.has(o);
+  const xSort = (a: TextBox, b: TextBox): number => a.rect.x - b.rect.x || byIdCmp(a, b);
+  for (const { box: lb, info } of labels) {
+    const L = lb.rect, h = Math.max(1, L.h);
+    const row = rowCands(ix, L).filter((o) => o !== lb && sameRow(o.rect, L));
+    const rowLabels = row.filter((o) => isLabel.has(o) && o.rect.x >= right(L) - 0.25 * h);
+    // 值的範圍取寬（輸入框常比值長，右端有眼睛、清除圖示）：區域只決定「哪裡可以遮」，要遮什麼還是看規則和讀不讀得出來
+    const rightEnd = Math.min(right(L) + 24 * h, W, ...rowLabels.map((o) => o.rect.x));
+    // 表格欄頭：正下方 10h 內最近的 3 個左緣對齊的框都不是標籤 → 不是欄位，下方不算值的範圍（標籤在上、輸入框在下的直式表單，對齊的框裡會有下一個標籤）
+    const belowBand = bandY(ix, bottom(L) - 0.25 * h, bottom(L) + 10 * h);
+    const aligned = belowBand.filter((o) => o !== lb && o.rect.y >= bottom(L) && o.rect.y < bottom(L) + 10 * h && Math.abs(o.rect.x - L.x) <= h).slice(0, 3);
+    const column = aligned.length >= 3 && aligned.every((o) => !isLabel.has(o));
+    const bx0 = L.x - 0.5 * h, bx1 = L.x + Math.max(L.w, 24 * h);
+    const belowLabels = belowBand.filter((o) => o !== lb && isLabel.has(o) && o.rect.y <= bottom(L) + 2.5 * h && xOverlaps(o.rect, bx0, bx1));
+    const belowEnd = Math.min(bottom(L) + 2.5 * h, H, ...belowLabels.map((o) => o.rect.y));
+    // 值：右側同列最近的框起，連續（間距 ≤ 1.5h）的一串；右側沒有 → 下方最近的一列
+    const run = (first: TextBox, limitX: number): TextBox[] => {
+      const r = rowCands(ix, first.rect).filter((o) => usable(o) && o !== first && sameRow(o.rect, first.rect) && o.rect.x >= first.rect.x && o.rect.x < limitX).sort(xSort);
+      const vals = [first];
+      for (const o of r) {
+        if (o.rect.x - right((vals[vals.length - 1] as TextBox).rect) > 1.5 * h) break;
+        vals.push(o);
+      }
+      return vals;
+    };
+    let values: TextBox[] = [];
+    // 12-18（gate 第 2 輪 b）：表格欄頭的右邊是下一個欄頭（詞庫沒有的「英文名」「等級」「居留期限」），不是值
+    const rightCands = column ? [] : row.filter((o) => usable(o) && o.rect.x >= right(L) - 0.25 * h && o.rect.x < rightEnd).sort(xSort);
+    if (rightCands.length) values = run(rightCands[0] as TextBox, rightEnd);
+    else if (!column) {
+      const belowCands = belowBand
+        .filter((o) => usable(o) && o !== lb && o.rect.y < belowEnd && xOverlaps(o.rect, bx0, bx1))
+        .sort((a, b) => a.rect.y - b.rect.y || xSort(a, b));
+      if (belowCands.length) values = run(belowCands[0] as TextBox, bx1);
+    }
+    // placeholder、按鈕字不是值（空欄位）；遇到就停
+    const cut = values.findIndex((v) => isPlaceholderText(tx(ix, v)) || isButtonText(tx(ix, v)));
+    if (cut >= 0) values = values.slice(0, cut);
+    let rect: Rect = column ? L : unionR(L, { x: right(L), y: L.y - 0.3 * h, w: Math.max(0, rightEnd - right(L)), h: L.h + 0.6 * h });
+    if (!column) rect = unionR(rect, { x: bx0, y: bottom(L), w: bx1 - bx0, h: Math.max(0, belowEnd - bottom(L)) });
+    for (const v of values) rect = unionR(rect, v.rect);
+    const masked = MASKED_TYPES.has(info.type);
+    const ids = values.map((v) => v.id);
+    out.push({ kind: 'field', rect: clampR(rect, W, H), seeds: [lb.id], field: { type: info.type, masked }, values: ids, labelH: h, ...(newCands(info.type, piiForm, tx(ix, lb)) && ids.length ? { scope: { ids, kind: 'field_value' as const } } : {}) });
+    // 證件號碼欄頭（PM 12-17）：欄頭下方連續（間距 ≤ 3h、最多 40 列）和欄頭 x 範圍重疊的格子整欄算區域（只保留規則的遮，不新增候選）
+    if (column && info.type === 'id') {
+      const cells = bandY(ix, bottom(L) - 0.25 * h, bottom(L) + 120 * h).filter((o) => o !== lb && xOverlaps(o.rect, L.x - h, right(L) + h));
+      let colRect: Rect = L;
+      let edge = bottom(L);
+      let n = 0;
+      for (const c of cells) {
+        if (c.rect.y - edge > 3 * h || n >= 40) break;
+        if (isLabel.has(c) && asLabel(cache, c.text ?? '')?.type !== 'id') break;
+        colRect = unionR(colRect, c.rect);
+        edge = Math.max(edge, bottom(c.rect));
+        n++;
+      }
+      if (n) out.push({ kind: 'field', rect: clampR({ x: colRect.x - 0.5 * h, y: colRect.y, w: colRect.w + h, h: colRect.h + 0.3 * h }, W, H), seeds: [lb.id], field: { type: 'id', masked: true }, values: [] });
+    }
+  }
+  // 沒有標籤的輸入框（fail-closed）
+  const valueOf = new Set(out.flatMap((d) => d.values ?? []));
+  const maskedFieldRegions: Region[] = out.filter((r) => r.field?.masked).map((r, k) => ({ id: String(k), kind: 'field', rect: r.rect, seedBoxIds: [], field: r.field as NonNullable<Draft['field']> }));
+  for (const b of ix.byY) {
+    const d = decisions.get(b.id);
+    if (!d || d.action !== 'mask' || (d.reason !== 'FORM_PAGE_INPUT' && d.reason !== 'FORM_KNOWN_INPUT_FIELD')) continue;
+    if (valueOf.has(b.id) || isLabel.has(b) || isButtonText(tx(ix, b)) || isPlaceholderText(tx(ix, b))) continue;
+    if (regionOf(b, maskedFieldRegions) !== null) continue;
+    out.push({ kind: 'field', rect: b.rect, seeds: [b.id], field: { type: 'unlabeled', masked: true }, values: [b.id] });
+    maskedFieldRegions.push({ id: String(maskedFieldRegions.length), kind: 'field', rect: b.rect, seedBoxIds: [], field: { type: 'unlabeled', masked: true } });
+  }
+  return out;
+}
+
+/** 尾端是時間片語的短框（通知標頭：「LINE · 下午 3:12」「範例通訊·剛剛」「wei.447 · 2 分鐘前」）。 */
+const NOTIF_HEADER_TAIL_RE = /(?:(?:上午|下午|早上|晚上|中午|凌晨|am|pm)\s*)?\d{1,2}[:：]\d{2}(?:\s*(?:am|pm))?$|(?:剛剛|現在|now|昨天|yesterday|\d+\s*(?:秒|分鐘|分|小時|天)前|\d+\s*(?:sec|min|mins|minutes?|h|hr|hrs|hours?|d|days?)\s*ago)$/i;
+const tailTrim = (t: string): string => t.replace(/[.,;)\]」]+$/, '');
+
+/** 通知標頭形狀：短（緊湊 ≤ 24 字）、尾端是時間片語、前面還有非時間的標題（App、網域、帳號、人名）。 */
+function headerLikeText(t0: string): boolean {
+  const t = tailTrim(t0);
+  if (!t || compact(t).length > 24) return false;
+  const m = NOTIF_HEADER_TAIL_RE.exec(t);
+  if (!m) return false;
+  return /[\p{L}]/u.test(t.slice(0, m.index).replace(/(?:上午|下午|早上|晚上|中午|凌晨|am|pm)\s*$/i, ''));
+}
+/** 群的正上方補標頭用：尾端是時間片語的短框（前面可以沒有標題）。 */
+const timeTailed = (t: string): boolean => compact(t).length <= 24 && NOTIF_HEADER_TAIL_RE.test(tailTrim(t));
+
+/**
+ * 角落卡片的內文（Nh(3)、Nu(4) 的卡片在 explain 的輸出裡看不出來時的近似）：已遮的框，位置在右側（x ≥ 0.55W、y ≥ 0.03H）或下方
+ * （y ≥ 0.6H），往上是左緣對齊（±1h）、行距 ≤ 1h 的連續行（最多 4 行），最上面一行的正上方（間距 ≤ 0.8h、x 重疊）是通知標頭形狀的框；
+ * 標頭不能在時間欄裡（上下 4 行內有左緣對齊的另一個標頭形狀的框：聊天清單、表格）。回傳內文、中間的行、標頭那一列的框。
+ */
+function cornerCardBodies(ix: Ix, decisions: ReadonlyMap<string, Decision>, done: ReadonlySet<string>): string[] {
+  const { W, H } = ix;
+  const out: string[] = [];
+  const corner = (r: Rect): boolean => (r.x >= 0.55 * W && r.y >= 0.03 * H) || r.y >= 0.6 * H;
+  const headers = ix.byY.filter((o) => ix.headerLike.get(o));
+  if (!headers.length) return out;
+  for (const b of ix.byY) {
+    if (done.has(b.id) || decisions.get(b.id)?.action !== 'mask' || !corner(b.rect)) continue;
+    const h = Math.max(1, b.rect.h);
+    const lines: TextBox[] = [b];
+    let top = b;
+    let head: TextBox | undefined;
+    for (let k = 0; k < 4 && !head; k++) {
+      const above = bandBottom(ix, top.rect.y - 0.8 * h, top.rect.y + 0.2 * h)
+        .filter((o) => o !== top && xOverlaps(o.rect, b.rect.x - 3 * h, right(b.rect)))
+        .sort((x, y) => bottom(y.rect) - bottom(x.rect) || x.rect.x - y.rect.x || byIdCmp(x, y));
+      head = above.find((o) => ix.headerLike.get(o));
+      if (head) break;
+      const next = above.find((o) => Math.abs(o.rect.x - b.rect.x) <= h);
+      if (!next) break;
+      lines.push(next);
+      top = next;
+    }
+    if (!head) continue;
+    const hd = head;
+    if (headers.some((o) => o !== hd && Math.abs(o.rect.x - hd.rect.x) <= 10 && Math.abs(midY(o.rect) - midY(hd.rect)) < 4 * hd.rect.h)) continue;
+    out.push(...lines.map((l) => l.id), hd.id);
+    for (const o of rowCands(ix, hd.rect)) if (o !== hd && sameRow(o.rect, hd.rect) && xOverlaps(o.rect, b.rect.x - 3 * h, right(b.rect) + 3 * h)) out.push(o.id);
+  }
+  return out;
+}
+
+/** explain 的頁面分析，加上 AI 科學家要加的 0-diff 欄位（所有被接受的通知卡片的標頭和內文框；還沒有時是 undefined）。 */
+export type PageAnalysisV1 = PageAnalysis & { notificationCardBoxIds?: readonly string[] };
+
+/**
+ * 通知卡片：種子 = page.notificationBoxIds ∪ page.notificationCardBoxIds ∪ 理由是 NOTIF_TEXT／NOTIF_REGION_TEXT 的框（Nh(3)、Nu(4) 的卡片
+ * 不在 notificationBoxIds 裡）∪ 角落卡片的近似，依距離分群；群的正上方 1 行內、尾端是時間片語的短框當標頭補進來。
+ * 外接矩形左右外擴 3h、上下 0.75h（12-17 卡片原型）。
+ */
+function detectNotifCards(ix: Ix, decisions: ReadonlyMap<string, Decision>, page: PageAnalysisV1): Draft[] {
+  const { W, H } = ix;
+  const ids = new Set([...page.notificationBoxIds, ...(page.notificationCardBoxIds ?? [])]);
+  for (const [id, d] of decisions) if (d.action === 'mask' && (d.reason === 'NOTIF_TEXT' || d.reason === 'NOTIF_REGION_TEXT')) ids.add(id);
+  // 近似（PM 12-17 同意，notificationCardBoxIds 進來前）：explain 已經遮了、在角落、正上方是通知標頭形狀的框 → 也當種子。
+  // 只讓本來就遮的框保持遮（卡片整張遮的範圍除外），不會比 v8.2 少遮
+  for (const b of cornerCardBodies(ix, decisions, ids)) ids.add(b);
+  const nb = ix.byY.filter((b) => ids.has(b.id));
+  if (!nb.length) return [];
+  const parent = nb.map((_, i) => i);
+  const find = (i: number): number => {
+    while (parent[i] !== i) i = parent[i] = parent[parent[i] as number] as number;
+    return i;
+  };
+  // nb 依 y 排序：b 的上緣離 a 的下緣超過 1.2 × maxH 以後，同列和上下相鄰都不可能成立
+  for (let i = 0; i < nb.length; i++)
+    for (let j = i + 1; j < nb.length; j++) {
+      const a = (nb[i] as TextBox).rect, b = (nb[j] as TextBox).rect;
+      if (b.y - bottom(a) > 1.2 * ix.maxH) break;
+      const h = Math.max(a.h, b.h);
+      const rowNear = sameRow(a, b) && Math.max(a.x, b.x) - Math.min(right(a), right(b)) <= 3 * h;
+      const colNear = (xOverlaps(a, b.x, right(b)) || Math.abs(a.x - b.x) <= 2 * h) && Math.max(a.y, b.y) - Math.min(bottom(a), bottom(b)) <= 1.2 * h;
+      if (rowNear || colNear) parent[find(j)] = find(i);
+    }
+  const groups = new Map<number, TextBox[]>();
+  nb.forEach((b, i) => {
+    const g = find(i);
+    const arr = groups.get(g);
+    if (arr) arr.push(b);
+    else groups.set(g, [b]);
+  });
+  const out: Draft[] = [];
+  for (const g0 of groups.values()) {
+    const g = g0.slice();
+    let bb = g.map((b) => b.rect).reduce(unionR);
+    const h = median(g.map((b) => b.rect.h));
+    // 標頭：群的正上方（間距 ≤ 0.8h）、和群的 x 範圍重疊、尾端是時間片語的短框，連同它同一列、卡片 x 範圍內的框
+    const head = bandBottom(ix, bb.y - 0.8 * h, bb.y + 0.2 * h)
+      .filter((o) => !ids.has(o.id) && xOverlaps(o.rect, bb.x - 3 * h, right(bb)) && timeTailed(tx(ix, o)))
+      .sort((a, b) => b.rect.y - a.rect.y || a.rect.x - b.rect.x || byIdCmp(a, b))[0];
+    if (head) {
+      g.push(head);
+      for (const o of rowCands(ix, head.rect)) if (o !== head && !ids.has(o.id) && sameRow(o.rect, head.rect) && xOverlaps(o.rect, bb.x - 3 * h, right(bb) + 3 * h)) g.push(o);
+      bb = g.map((b) => b.rect).reduce(unionR);
+    }
+    out.push({ kind: 'notif', rect: clampR({ x: bb.x - 3 * h, y: bb.y - 0.75 * h, w: bb.w + 6 * h, h: bb.h + 1.5 * h }, W, H), seeds: [...new Set(g.map((b) => b.id))].sort() });
+  }
+  return out;
+}
+
+/** 聊天清單：每列 = 標題 T、同列右側的時間 K、T 下方左緣對齊的預覽 P；至少 2 列左緣對齊、列距相近（設計 §3.3）。 */
+function detectChatRows(ix: Ix, notif: ReadonlySet<string>): Draft[] {
+  const { W, H } = ix;
+  const isTime = (b: TextBox): boolean => ix.isTime.get(b) === true;
+  type Row = { t: TextBox; k: TextBox; p: TextBox };
+  const rows: Row[] = [];
+  if (!ix.boxes.some(isTime)) return [];
+  for (const t of ix.byY) {
+    const tt = tx(ix, t);
+    if (!tt || tt.length > 24 || isTime(t) || notif.has(t.id)) continue;
+    const h = Math.max(1, t.rect.h);
+    const k = rowCands(ix, t.rect)
+      .filter((o) => o !== t && isTime(o) && sameRow(o.rect, t.rect) && o.rect.x >= right(t.rect) && o.rect.x - right(t.rect) <= 25 * h)
+      .sort((a, b) => a.rect.x - b.rect.x || byIdCmp(a, b))[0];
+    if (!k) continue;
+    const p = bandY(ix, bottom(t.rect) - 0.2 * h, bottom(t.rect) + 1.6 * h)
+      .filter((o) => o !== t && o !== k && !isTime(o) && tx(ix, o).length >= 2 && Math.abs(o.rect.x - t.rect.x) <= h)
+      .sort((a, b) => a.rect.y - b.rect.y || a.rect.x - b.rect.x || byIdCmp(a, b))[0];
+    if (!p) continue;
+    rows.push({ t, k, p });
+  }
+  // 依 T 的左緣分欄，欄內依 y 排序，找列距相近（最大 ÷ 最小 ≤ 1.6）的連續段，長度 ≥ 2 才算清單
+  rows.sort((a, b) => a.t.rect.x - b.t.rect.x || a.t.rect.y - b.t.rect.y || byIdCmp(a.t, b.t));
+  const cols: Row[][] = [];
+  for (const r of rows) {
+    const c = cols.find((cc) => Math.abs((cc[0] as Row).t.rect.x - r.t.rect.x) <= r.t.rect.h);
+    if (c) c.push(r);
+    else cols.push([r]);
+  }
+  const chosen: Row[] = [];
+  const threads: Draft[] = [];
+  for (const c of cols) {
+    c.sort((a, b) => a.t.rect.y - b.t.rect.y || byIdCmp(a.t, b.t));
+    let s = 0;
+    while (s < c.length - 1) {
+      let e = s + 1;
+      let lo = Infinity, hi = 0;
+      while (e < c.length) {
+        const pitch = (c[e] as Row).t.rect.y - (c[e - 1] as Row).t.rect.y;
+        const nlo = Math.min(lo, pitch), nhi = Math.max(hi, pitch);
+        if (pitch <= 0 || nhi / nlo > 1.6 || (c[e] as Row).t.rect.y < bottom((c[e - 1] as Row).p.rect)) break;
+        lo = nlo, hi = nhi, e++;
+      }
+      if (e - s >= 2) {
+        const seg = c.slice(s, e);
+        // 12-18（gate 第 2 輪 d）：≥ 3 列而且 ≥ 60% 的發送者相同 → 是同一個人的對話串（客服對話、簡訊對話），不是聊天清單：
+        // 對話窗格（不放行 v8.2 的遮），不加預覽候選（整個氣泡遮是 v1.1）
+        const names = new Map<string, number>();
+        for (const r of seg) names.set(compact(tx(ix, r.t)), (names.get(compact(tx(ix, r.t))) ?? 0) + 1);
+        const top = Math.max(...names.values());
+        if (seg.length >= 3 && top >= 0.6 * seg.length) {
+          const x0 = Math.min(...seg.map((r) => r.t.rect.x - 4 * Math.max(1, r.t.rect.h)));
+          threads.push({ kind: 'conversation', rect: clampR({ x: x0, y: 0, w: W - x0, h: H }, W, H), seeds: seg.map((r) => r.t.id).sort() });
+        } else chosen.push(...seg);
+      }
+      s = e > s + 1 ? e : s + 1;
+    }
+  }
+  return [...chosen.map((r) => {
+    const pad = 0.2 * r.t.rect.h;
+    const rect = unionR(unionR(r.t.rect, r.k.rect), r.p.rect);
+    return { kind: 'chat' as const, rect: clampR({ x: rect.x - pad, y: rect.y - pad, w: rect.w + 2 * pad, h: rect.h + 2 * pad }, W, H), seeds: [r.t.id, r.p.id], scope: { ids: [r.p.id], kind: 'chat_preview' as const } };
+  }), ...threads];
+}
+
+/**
+ * 個人資料區（PM 裁定 2；PM 12-17 gate 第 1 輪核准不需要標題）。錨點是下面兩種之一：
+ * 1. 個人頁標題（「個人資料」「My account」…）；
+ * 2. 大字（≥ 1.15 × 中位數字級）而且通過嚴格名字形狀的顯示名稱（員工、客戶抽屜、聯絡人頁）。
+ * 錨點下方 30 個錨點字高內、水平 20 個錨點字高內，至少 2 個個人欄位（姓名、電話、email、生日、地址、證號、帳號）→ 錨點和那些欄位的
+ * 標籤、值的外接矩形（左右外擴 1h、上方延伸 4h、下方 1h）是 profile 區域；裡面通過嚴格名字形狀的大字 → SCOPE_PROFILE_NAME。
+ */
+function detectProfile(ix: Ix, fields: readonly Draft[]): Draft[] {
+  const { W, H } = ix;
+  const personal = fields.filter((f) => f.field?.masked && PERSONAL_TYPES.has(f.field.type) && f.labelH !== undefined);
+  if (personal.length < 1) return [];
+  const byId = new Map(ix.boxes.map((b) => [b.id, b]));
+  const inField = new Set(fields.flatMap((f) => [...f.seeds, ...(f.values ?? [])]));
+  const bigName = (b: TextBox): boolean => b.fontPx >= 1.15 * ix.medFont && strictNameShape(tx(ix, b));
+  const anchors = ix.byY.filter((b) => PROFILE_CUE_RE.test(compact(tx(ix, b))) || (!inField.has(b.id) && bigName(b)));
+  const out: Draft[] = [];
+  const used = new Set<Draft>();
+  for (const a of anchors) {
+    const ah = Math.max(1, a.rect.h);
+    const near = personal.filter((f) => {
+      if (used.has(f)) return false;
+      const lb = byId.get(f.seeds[0] as string) as TextBox;
+      return lb.rect.y >= a.rect.y - 2 * ah && lb.rect.y <= bottom(a.rect) + 30 * ah && Math.abs(lb.rect.x - a.rect.x) <= 20 * ah;
+    });
+    // 12-18（gate 第 2 輪 c）：聯絡人詳細頁只有一個認得的欄位（「mobile」，其他是 home、spouse、handle）。大字姓名正下方
+    // （8 個錨點字高內、左緣差 ≤ 2 個字高）緊接著電話或 email 欄位，也算 profile
+    const contact = near.length === 1 && bigName(a) && (near[0]?.field?.type === 'phone' || near[0]?.field?.type === 'email') && (() => {
+      const lb = byId.get(near[0]?.seeds[0] as string) as TextBox;
+      return lb.rect.y >= bottom(a.rect) && lb.rect.y <= bottom(a.rect) + 8 * ah && Math.abs(lb.rect.x - a.rect.x) <= 2 * ah;
+    })();
+    if (near.length < 2 && !contact) continue;
+    for (const f of near) used.add(f);
+    let rect = a.rect;
+    // 標籤和值的框（不用欄位區域：它往右延伸 24h，會把旁邊的內容包進來）
+    for (const f of near) for (const id of [...f.seeds, ...(f.values ?? [])]) {
+      const b = byId.get(id);
+      if (b) rect = unionR(rect, b.rect);
+    }
+    // 12-18（c）：往下延伸到錨點那一欄的連續內容（左緣差 ≤ 2 個字高、間距 ≤ 3 個字高、最多 30 個錨點字高）：詞庫沒有的欄位
+    // （spouse、handle）也在面板裡。區域只保留規則本來的遮，不新增候選，所以延伸只會少放行
+    {
+      let edge = bottom(rect);
+      for (const b of bandY(ix, edge - ah, bottom(a.rect) + 30 * ah)) {
+        if (b.rect.y < edge - ah || Math.abs(b.rect.x - a.rect.x) > 2 * ah) continue;
+        if (b.rect.y - edge > 3 * ah) break;
+        rect = unionR(rect, b.rect);
+        edge = Math.max(edge, bottom(b.rect));
+      }
+    }
+    rect = clampR({ x: rect.x - ah, y: rect.y - 4 * ah, w: rect.w + 2 * ah, h: rect.h + 4 * ah + ah }, W, H);
+    const names = bandY(ix, rect.y - ix.maxH, bottom(rect)).filter((b) => {
+      if (inField.has(b.id)) return false;
+      const cx = midX(b.rect), cy = midY(b.rect);
+      return cx >= rect.x && cx <= right(rect) && cy >= rect.y && cy <= bottom(rect) && bigName(b);
+    });
+    out.push({ kind: 'profile', rect, seeds: [a.id], ...(names.length ? { scope: { ids: names.map((b) => b.id).sort(), kind: 'profile_name' as const } } : {}) });
+  }
+  return out;
+}
+
+/**
+ * 對話窗格（PM 12-17：對話視窗裡不放行任何 v8.2 的遮蔽）。線索：畫面下半部的輸入列 placeholder（「輸入訊息」「Type a message」「Aa」），
+ * 或畫面上方 30% 的對話狀態列（「上線中」「last seen」「12 位成員」）。窗格 = 線索左緣往左 4h 到影格右緣、整個影格高（分欄的聊天 App 對話在右邊）。
+ * 不產生候選（整個氣泡遮是 v1.1）。
+ */
+function detectConversation(ix: Ix): Draft[] {
+  const { W, H } = ix;
+  const cues = ix.byY.filter((b) => {
+    const t = tx(ix, b);
+    if (t.length > 24) return false;
+    return (b.rect.y >= 0.5 * H && COMPOSER_RE.test(t)) || (b.rect.y < 0.3 * H && THREAD_STATUS_RE.test(t));
+  });
+  if (!cues.length) return [];
+  const x0 = Math.min(...cues.map((c) => c.rect.x - 4 * Math.max(1, c.rect.h)));
+  return [{ kind: 'conversation', rect: clampR({ x: x0, y: 0, w: W - x0, h: H }, W, H), seeds: cues.map((c) => c.id).sort() }];
+}
+
+const KIND_ORDER: Record<RegionKind, number> = { field: 0, notif: 1, chat: 2, profile: 3, conversation: 4, page: 5, finance: 6 };
+
+/** 完整分析（regions ＋ 欄位值歸屬 ＋ v1 新候選的框）。applyScopeV1 用；前端只需要 detectRegions 或 applyScopeV1 的結果。 */
+export function analyzeRegions(boxes: readonly TextBox[], decisions: readonly Decision[], page: PageAnalysisV1, ctx: PageContext): RegionAnalysis {
+  const W = ctx.frameWidth, H = ctx.frameHeight;
+  const ix = makeIx(boxes, W, H);
+  const dmap = new Map(decisions.map((d) => [d.boxId, d]));
+  const cache: LabelCache = { label: new Map(), inline: new Map() };
+  // 個資表單頁：explain 的 isPiiForm，而且 explain 遮了至少一個表單輸入框（FORM_*）。只有 isPiiForm 不夠：商店頁的「會員帳號」連結
+  // ＋頁尾「客服電話」＋搜尋 placeholder 就會成立，整頁變區域會 over-mask（前端 12-17，fixture store_page_footer_phone_and_account_link）
+  const piiForm = page.isPiiForm === true && decisions.some((d) => d.action === 'mask' && (d.reason === 'FORM_PAGE_INPUT' || d.reason === 'FORM_KNOWN_INPUT_FIELD'));
+  const fields = detectFields(ix, dmap, cache, piiForm);
+  const notif = detectNotifCards(ix, dmap, page);
+  const chats = detectChatRows(ix, new Set(page.notificationBoxIds));
+  const profile = detectProfile(ix, fields);
+  const convo = detectConversation(ix);
+  // PM 12-17：個資表單頁整頁算輸入區域
+  const formPage: Draft[] = piiForm ? [{ kind: 'page', rect: { x: 0, y: 0, w: W, h: H }, seeds: [] }] : [];
+  // v1.2（使用者 12-17「自己的錢要遮」）：金融或消費頁整頁算區域；規則留著的一般金額裡，自己的錢加 SCOPE_OWN_MONEY 候選（money.ts）
+  const mix = makeMoneyIx(boxes);
+  // v1.3 C：人名欄要真的是人名（規則遮成 NAME_*、LABEL_ADJ_NAME 的框）
+  const names = new Set(decisions.filter((d) => d.action === 'mask' && (d.reason.startsWith('NAME_') || d.reason === 'LABEL_ADJ_NAME')).map((d) => d.boxId));
+  const fin0 = detectFinancePage(mix, names);
+  // v1.5 (c)：頁面上有本人的錢的標籤緊鄰單一金額（帳單的「本期應繳 NT$ …」）→ 不算純後台，照 v1.4（PM 12-18：IN:money 不能比 v1.4 少遮）
+  const fin: FinancePage = fin0.backOffice && ownMoneyBoxes(mix, dmap, false, [], false).length
+    ? { ...fin0, backOffice: false, finance: fin0.financeOrig, blocks: fin0.blocksOrig }
+    : fin0;
+  // v1.3 A：整頁不是金融頁時，摘要區塊（小計、運費、總計…）各自是 'finance' 區域
+  const financePage: Draft[] = fin.finance
+    ? [{ kind: 'finance', rect: { x: 0, y: 0, w: W, h: H }, seeds: fin.seeds }]
+    : fin.blocks.map((rect) => ({ kind: 'finance' as const, rect, seeds: [] }));
+  const drafts = [...fields, ...notif, ...chats, ...profile, ...convo, ...formPage, ...financePage].sort(
+    (a, b) => KIND_ORDER[a.kind] - KIND_ORDER[b.kind] || a.rect.y - b.rect.y || a.rect.x - b.rect.x || ((a.seeds[0] ?? '') < (b.seeds[0] ?? '') ? -1 : (a.seeds[0] ?? '') > (b.seeds[0] ?? '') ? 1 : a.rect.w - b.rect.w || a.rect.h - b.rect.h),
+  );
+  const count: Record<RegionKind, number> = { field: 0, notif: 0, chat: 0, profile: 0, conversation: 0, page: 0, finance: 0 };
+  const regions: Region[] = [];
+  const fieldValues: RegionAnalysis['fieldValues'] = [];
+  const scopeBoxes: RegionAnalysis['scopeBoxes'] = [];
+  const seenScope = new Set<string>();
+  for (const d of drafts) {
+    const id = `${d.kind}#${count[d.kind]++}`;
+    const r: Region = { id, kind: d.kind, rect: d.rect, seedBoxIds: d.seeds };
+    if (d.field) r.field = d.field;
+    regions.push(r);
+    for (const v of d.values ?? []) fieldValues.push({ boxId: v, regionId: id });
+    for (const v of d.scope?.ids ?? []) {
+      if (seenScope.has(v)) continue;
+      seenScope.add(v);
+      scopeBoxes.push({ boxId: v, kind: (d.scope as NonNullable<Draft['scope']>).kind });
+    }
+  }
+  // v1.5 (c)：後台頁（fin.backOffice）不加自己的錢；finance、blocks 在 detectFinancePage 已經清掉
+  for (const v of ownMoneyBoxes(mix, dmap, fin.finance, fin.finance ? [] : fin.blocks, fin.admin || fin.backOffice)) {
+    if (seenScope.has(v)) continue;
+    seenScope.add(v);
+    scopeBoxes.push({ boxId: v, kind: 'own_money' });
+  }
+  const financeKeep: Rect[] = fin.backOffice ? (fin.financeOrig ? [{ x: 0, y: 0, w: W, h: H }] : fin.blocksOrig) : [];
+  return { regions, fieldValues, scopeBoxes, money: { page: fin, ix: mix }, financeKeep };
+}
+
+/** 區域（設計 §3）。和 applyScopeV1(...).regions 相同。 */
+export function detectRegions(boxes: readonly TextBox[], decisions: readonly Decision[], page: PageAnalysisV1, ctx: PageContext): Region[] {
+  return analyzeRegions(boxes, decisions, page, ctx).regions;
+}
