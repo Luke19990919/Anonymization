@@ -50,6 +50,8 @@ export function regionOf(box: Pick<TextBox, 'rect'>, regions: readonly Region[])
   const area = b.w * b.h;
   for (const r of regions) {
     if (r.field && !r.field.masked) continue;
+    // v1.7a D-A1：帶 maxUnreadableH 的區域（chat、conversation、profile；只在 ScopeResult.regions）只收字大小的框，貼圖、照片、頭像不算在裡面
+    if (r.maxUnreadableH !== undefined && !(b.h <= r.maxUnreadableH)) continue;
     const q = r.rect;
     if (cx >= q.x && cx <= right(q) && cy >= q.y && cy <= bottom(q)) return r.id;
     if (area > 0) {
@@ -314,6 +316,14 @@ export type RegionAnalysis = {
   financeKeep?: Rect[];
   /** v1.6.1 (i)：只給 judge 的金融判斷（規則的金額遮罩照整頁保留），不算區域、不算聯絡方式的區域 */
   financeJudge?: Rect[];
+  /** v1.7a：登入頁（L1–L6） */
+  login?: boolean;
+  /** v1.7a：登入頁表單外的 OUT 帶狀區域 */
+  loginOut?: Rect[];
+  /** v1.7a：登入頁上放行的 anywhere 類誤判（驗證碼圖片、公告上的本人的錢），排序 */
+  loginRelease?: string[];
+  /** v1.7a：登入頁上整框是欄位標籤的框（web 的行片段把「身分證字號 A123456789」整行判成 ID、投影到標籤框），排序 */
+  loginLabels?: string[];
 };
 
 type Draft = { kind: RegionKind; rect: Rect; seeds: string[]; field?: { type: FieldType; masked: boolean }; values?: string[]; scope?: { ids: string[]; kind: ScopeCandidateKind }; labelH?: number };
@@ -323,7 +333,7 @@ type Draft = { kind: RegionKind; rect: Rect; seeds: string[]; field?: { type: Fi
 /** v1.2：公司線標籤（客服電話、服務專線、總機…）的欄位在個資表單頁以外不新增候選（使用者 12-17：公司聯絡方式在區域外放行）。 */
 const newCands = (type: FieldType, piiForm: boolean, label = ''): boolean => MASKED_TYPES.has(type) && (type !== 'other' || piiForm) && (piiForm || !isCompanyLineLabel(label));
 
-function detectFields(ix: Ix, decisions: ReadonlyMap<string, Decision>, cache: LabelCache, piiForm: boolean): Draft[] {
+function detectFields(ix: Ix, decisions: ReadonlyMap<string, Decision>, cache: LabelCache, piiForm: boolean, login = false, captchaImages?: Set<string>, labelIds?: Set<string>): Draft[] {
   const { W, H } = ix;
   const out: Draft[] = [];
   const labels: { box: TextBox; info: LabelInfo }[] = [];
@@ -334,14 +344,19 @@ function detectFields(ix: Ix, decisions: ReadonlyMap<string, Decision>, cache: L
     const text = tx(ix, b);
     if (!text || isPlaceholderText(text) || (titleFont > 0 && b.fontPx >= titleFont)) continue;
     // 12-18（a）：整框是標籤（「Email address」「護照號碼 Passport no.」）先認，不拆成「標籤 值」，否則標籤自己會被當成值遮掉
-    const whole = asLabel(cache, b.text ?? '');
+    // v1.7a D-L3：登入頁專用的帳號標籤（「使用者代號」）
+    const loginAcct = login && LOGIN_ACCOUNT_LABEL_RE.test(compact(text)) ? { type: 'account' as const, term: compact(text) } : null;
+    const whole = loginAcct ?? asLabel(cache, b.text ?? '');
     if (whole) {
-      labels.push({ box: b, info: whole });
       isLabel.add(b);
+      labelIds?.add(b.id);
+      // v1.7a：登入頁只認登入欄位的標籤（導覽的「信用卡」被認成標籤時，右邊的「存款」「轉帳」會變成它的值被遮；12-18 重現）
+      if (login && !LOGIN_FIELD_TYPES.has(whole.type)) continue;
+      labels.push({ box: b, info: whole });
       continue;
     }
     const inl = inlineField(cache, text);
-    if (inl) {
+    if (inl && !(login && !LOGIN_FIELD_TYPES.has(inl.type))) {
       const masked = MASKED_TYPES.has(inl.type);
       const pad = 0.3 * b.rect.h;
       out.push({ kind: 'field', rect: clampR({ x: b.rect.x - pad, y: b.rect.y - pad, w: b.rect.w + 2 * pad, h: b.rect.h + 2 * pad }, W, H), seeds: [b.id], field: { type: inl.type, masked }, values: [b.id], labelH: Math.max(1, b.rect.h), ...(newCands(inl.type, piiForm, text) ? { scope: { ids: [b.id], kind: 'field_value' as const } } : {}) });
@@ -374,20 +389,63 @@ function detectFields(ix: Ix, decisions: ReadonlyMap<string, Decision>, cache: L
       return vals;
     };
     let values: TextBox[] = [];
+    // v1.7a D-L1（PM 12-18）：登入頁的欄位只框輸入框本身。值（第一串）之後，同一列的下一串如果是讀不出字的框，或不含英數的框
+    // （驗證碼圖片、「換一張」、眼睛圖示），區域的右端就截在它的左緣；含英數的框一律當成值的一部分（值被切成兩段時不外露）
+    let cutX = Infinity;
+    // 驗證碼欄（QA 第 25 頁）：圖片常被 OCR 讀成「0000」這種英數字。驗證碼只有 4–6 個字，打進去的值不會被切成相隔很遠的兩段，
+    // 所以第二串不論內容都截掉；第二串是驗證碼形狀（或讀不出字）的框記成驗證碼圖片（judge 在登入頁放行）
+    const captcha = login && CAPTCHA_LABEL_RE.test(compact(tx(ix, lb)));
+    const trimAfter = (vals: readonly TextBox[], cands: readonly TextBox[]): void => {
+      if (!login || !vals.length) return;
+      const last = vals[vals.length - 1] as TextBox;
+      const next = cands.find((o) => o.rect.x > right(last.rect) && sameRow(o.rect, last.rect) && !vals.includes(o));
+      if (!next) return;
+      if (captcha) {
+        cutX = Math.min(cutX, next.rect.x - 0.25 * h);
+        if (captchaImages && (unreadableBox(next) || CAPTCHA_SHAPE_RE.test(compact(next.text ?? '')))) captchaImages.add(next.id);
+      } else if (unreadableBox(next) || !/[0-9A-Za-z]/.test(nfkc(next.text ?? ''))) cutX = Math.min(cutX, next.rect.x - 0.25 * h);
+    };
+    // 驗證碼欄的輸入框還沒填（QA 第 25 頁）：右邊第一個框就是圖片。圖片的樣子：讀不出字，或驗證碼形狀而且高 ≥ 1.4 × 標籤高
+    // （打進去的字和標籤差不多高）。遇到就截在它左緣，它和之後的框都不算值；一樣高的圖片分不出來，照舊當成值遮（多遮，不漏）
+    const imageLike = (o: TextBox): boolean => unreadableBox(o) || (CAPTCHA_SHAPE_RE.test(compact(o.text ?? '')) && o.rect.h >= 1.4 * h);
+    const splitImage = (cands: TextBox[]): TextBox[] => {
+      if (!captcha) return cands;
+      const k = cands.findIndex(imageLike);
+      if (k < 0) return cands;
+      const img = cands[k] as TextBox;
+      cutX = Math.min(cutX, img.rect.x - 0.25 * h);
+      captchaImages?.add(img.id);
+      return cands.slice(0, k);
+    };
     // 12-18（gate 第 2 輪 b）：表格欄頭的右邊是下一個欄頭（詞庫沒有的「英文名」「等級」「居留期限」），不是值
     const rightCands = column ? [] : row.filter((o) => usable(o) && o.rect.x >= right(L) - 0.25 * h && o.rect.x < rightEnd).sort(xSort);
-    if (rightCands.length) values = run(rightCands[0] as TextBox, rightEnd);
-    else if (!column) {
+    let below = false;
+    if (rightCands.length) {
+      const keep = splitImage(rightCands);
+      if (keep.length) {
+        values = run(keep[0] as TextBox, Math.min(rightEnd, cutX));
+        trimAfter(values, keep);
+      }
+    } else if (!column) {
       const belowCands = belowBand
         .filter((o) => usable(o) && o !== lb && o.rect.y < belowEnd && xOverlaps(o.rect, bx0, bx1))
         .sort((a, b) => a.rect.y - b.rect.y || xSort(a, b));
-      if (belowCands.length) values = run(belowCands[0] as TextBox, bx1);
+      if (belowCands.length) {
+        const keep = splitImage(belowCands.filter((o) => sameRow(o.rect, (belowCands[0] as TextBox).rect)).sort(xSort));
+        if (captcha ? keep.length : true) {
+          values = run((captcha ? keep[0] : belowCands[0]) as TextBox, Math.min(bx1, cutX));
+          below = true;
+          trimAfter(values, keep);
+        }
+      }
     }
     // placeholder、按鈕字不是值（空欄位）；遇到就停
     const cut = values.findIndex((v) => isPlaceholderText(tx(ix, v)) || isButtonText(tx(ix, v)));
     if (cut >= 0) values = values.slice(0, cut);
-    let rect: Rect = column ? L : unionR(L, { x: right(L), y: L.y - 0.3 * h, w: Math.max(0, rightEnd - right(L)), h: L.h + 0.6 * h });
-    if (!column) rect = unionR(rect, { x: bx0, y: bottom(L), w: bx1 - bx0, h: Math.max(0, belowEnd - bottom(L)) });
+    const rEnd = below ? rightEnd : Math.min(rightEnd, Math.max(right(L), cutX));
+    const bEnd = Math.min(bx1, Math.max(bx0, cutX)); // 橫式版面的下方帶也截（高的驗證碼圖片可能伸進下方帶）
+    let rect: Rect = column ? L : unionR(L, { x: right(L), y: L.y - 0.3 * h, w: Math.max(0, rEnd - right(L)), h: L.h + 0.6 * h });
+    if (!column) rect = unionR(rect, { x: bx0, y: bottom(L), w: bEnd - bx0, h: Math.max(0, belowEnd - bottom(L)) });
     for (const v of values) rect = unionR(rect, v.rect);
     const masked = MASKED_TYPES.has(info.type);
     const ids = values.map((v) => v.id);
@@ -674,6 +732,98 @@ function detectConversation(ix: Ix): Draft[] {
   return [{ kind: 'conversation', rect: clampR({ x: x0, y: 0, w: W - x0, h: H }, W, H), seeds: cues.map((c) => c.id).sort() }];
 }
 
+// ---------------------------------------------------------------------------------------------
+// v1.7a 登入頁（使用者 12-18：登入頁只遮身分證字號、使用者代號、密碼、圖形驗證碼的輸入框；設計 core/login/LOGIN-DESIGN.md §2、§8）
+// ---------------------------------------------------------------------------------------------
+
+/** L1 密碼欄的標籤（整框，緊湊形式）。「忘記密碼」「確認密碼」不算。 */
+const LOGIN_PW_RE = /^(?:登入|使用者|網銀|網路銀行|會員|交易)?密碼$|^(?:password|passcode|pin|pincode)$/;
+/** L2 登入按鈕或標題（整框，緊湊形式）。「上次登入時間」「登出」不算。 */
+const LOGIN_CUE_RE = /^(?:立即|會員|網銀|網路銀行|個人網路銀行|個人網銀|企業網銀|帳戶)?(?:登入|登錄)(?:網銀|網路銀行|會員)?$|^(?:login|signin|logon)$/;
+const LOGOUT_RE = /^(?:登出|logout|signout|logoff)$/;
+/** L5 註冊或改密碼頁的線索（包含比對）。 */
+const LOGIN_NOT_RE = /確認密碼|再次輸入密碼|重新輸入密碼|新密碼|舊密碼|原密碼|變更密碼|修改密碼|confirmpassword|newpassword|currentpassword|repeatpassword/;
+/** L3 帳戶檢視的詞（QA 12-18：不含活存、定存這類產品名稱）。同一框有行銷字就不算。 */
+const ACCOUNT_VIEW_RE = /帳戶總覽|我的帳戶|存款總覽|資產總覽|我的資產|可用餘額|帳戶餘額|錢包餘額|交易明細|交易紀錄|交易記錄|近期交易|本期應繳|我的訂單|購買紀錄|消費紀錄|myaccounts|accountsummary|availablebalance|accountbalance|walletbalance|transactionhistory|recenttransactions/;
+const MARKETING_RE = /[%％]|最高|利率|年息|優惠|加碼|享|送|回饋|活動|專案|限時|立即|申辦|了解更多|點我|免費/;
+/** QA 第 25 頁（12-18）：公告列表（「定存利率牌告」「客服專線維護時段」、日期）被規則判成 BALANCE_LABEL_INLINE。這種語境不是本人的錢。 */
+const ANNOUNCE_RE = /牌告|公告|維護|時段|服務時間|暫停|異動|最新消息|注意事項|說明|通知|辦法|利率|匯率/;
+const DATE_ONLY_RE = /^(?:(?:19|20)\d{2}\s?[\/\-.年]\s?\d{1,2}\s?[\/\-.月]\s?\d{1,2}日?|\d{1,2}\/\d{1,2})(?:\s*\d{1,2}:\d{2})?(?:\s*(?:[~～\-–至]|\(|（).*)?$/;
+/** 登入頁上，規則判成本人的錢、但其實是行銷、公告或日期的框。 */
+/** 公告、行銷字裡如果有這些詞，可能真的是本人的錢（「通知：您的帳戶餘額 NT$ 52,310」）→ 不算誤判，照 v1.6.1 判斷。 */
+const OWN_WORD_RE = /餘額|結餘|可用|您的|你的|本人|帳戶|帳號|戶名/;
+const ownMoneyMisfire = (text: string): boolean => {
+  const t = nfkc(text);
+  return DATE_ONLY_RE.test(t) || ((MARKETING_RE.test(t) || ANNOUNCE_RE.test(t)) && !OWN_WORD_RE.test(t));
+};
+/** PM 12-18：整框完全是欄位標籤才放行；有任何值的字元（數字、@）就照遮（「驗證碼(4碼)」也照遮）。 */
+const LABEL_VALUE_CHAR_RE = /[0-9０-９@＠]/;
+/** 驗證碼欄的標籤（D-L1：輸入框右邊的圖片）。 */
+const CAPTCHA_LABEL_RE = /驗證碼|檢查碼|認證碼|captcha|verificationcode|securitycode/;
+/** 驗證碼圖片被 OCR 讀成的樣子（QA 第 25 頁：「0000」）：3–8 個英數字，沒有其他字。 */
+const CAPTCHA_SHAPE_RE = /^[0-9a-z]{3,8}$/;
+/** L3：規則判成本人的錢的遮罩。 */
+const OWN_MONEY_REASONS: ReadonlySet<string> = new Set(['BALANCE_LABEL_INLINE', 'BALANCE_LABEL_ADJ', 'AVAILABLE_CREDIT', 'UNLABELED_ACCOUNT_CARD', 'UNLABELED_HERO_AMOUNT', 'BALANCE_COLUMN_HEADER']);
+/** 登入頁的欄位類型（身分證、使用者代號或帳號、密碼和驗證碼、手機、email、生日、卡號）。 */
+const LOGIN_FIELD_TYPES: ReadonlySet<FieldType> = new Set(['id', 'account', 'password', 'phone', 'email', 'birthday', 'card']);
+/** 登入頁專用的帳號標籤（D-L3：只在登入頁生效；「代號」單獨出現時常不是個資）。 */
+const LOGIN_ACCOUNT_LABEL_RE = /^(?:使用者|用戶|登入|網銀|會員)代號$|^使用者名稱$|^(?:usercode|username|loginid)$/;
+
+/** 帳戶檢視的詞（非行銷語境）：L3 和 v1.7a 的「強證據」共用。 */
+function accountViewCue(ix: Ix): boolean {
+  return ix.byY.some((b) => {
+    const c = compact(tx(ix, b));
+    return c.length > 0 && c.length <= 12 && ACCOUNT_VIEW_RE.test(c) && !MARKETING_RE.test(nfkc(b.text ?? ''));
+  });
+}
+
+/** L1–L6 全部成立才是登入頁；任何一條不成立 → 照 v1.6.1（fail-closed）。 */
+function detectLoginPage(ix: Ix, decisions: ReadonlyMap<string, Decision>, cache: LabelCache, fin: FinancePage, convo: number): boolean {
+  if (convo > 0) return false; // L6
+  let pw = false, cue = false, labels = 0;
+  for (const b of ix.byY) {
+    const c = compact(tx(ix, b));
+    if (!c) continue;
+    if (LOGOUT_RE.test(c) || LOGIN_NOT_RE.test(c)) return false; // L4、L5
+    if (c.length <= 10 && LOGIN_PW_RE.test(c)) pw = true;
+    if (c.length <= 10 && LOGIN_CUE_RE.test(c)) cue = true;
+    if (c.length <= 12) {
+      const l = asLabel(cache, b.text ?? '');
+      if (l) {
+        if (l.type === 'name' || l.type === 'address') return false; // L5：註冊頁、KYC
+        labels++;
+      }
+    }
+  }
+  const textOf = new Map(ix.boxes.map((b) => [b.id, b.text ?? '']));
+  for (const d of decisions.values()) {
+    if (d.action !== 'mask') continue;
+    // L3：本人的錢的規則遮罩（公告、行銷字、日期上的誤判不算，QA 第 25 頁）
+    if (OWN_MONEY_REASONS.has(d.reason) && !ownMoneyMisfire(textOf.get(d.boxId) ?? '')) return false;
+    if (d.reason === 'PASSWORD_DOTS' || d.reason === 'PASSWORD_LABEL_ADJ') pw = true;
+  }
+  if (!pw || !cue || labels > 5) return false; // L1、L2、L5
+  // L3：帳戶檢視的詞、摘要區塊、購物車和結帳頁
+  return !accountViewCue(ix) && fin.blocksOrig.length === 0 && !fin.cartOnly;
+}
+
+/** 讀不出字的框（和前端 apps/web/src/sender/unreadable.ts 相同：空字串或信心 < 0.6）。 */
+const unreadableBox = (b: TextBox): boolean => (b.text ?? '').trim() === '' || !(b.confidence >= 0.6);
+
+/** 登入頁的 OUT 區域：表單外框 F（登入欄位區域的聯集，四周加 1 個字高）以外的四條帶狀區域。沒有欄位 → 沒有 OUT（fail-closed）。 */
+export function loginOutBands(fields: readonly Rect[], W: number, H: number, pad: number): Rect[] {
+  if (!fields.length) return [];
+  let F = fields[0] as Rect;
+  for (const r of fields.slice(1)) F = unionR(F, r);
+  F = clampR({ x: F.x - pad, y: F.y - pad, w: F.w + 2 * pad, h: F.h + 2 * pad }, W, H);
+  const out: Rect[] = [];
+  if (F.y > 0) out.push({ x: 0, y: 0, w: W, h: F.y });
+  if (bottom(F) < H) out.push({ x: 0, y: bottom(F), w: W, h: H - bottom(F) });
+  if (F.x > 0) out.push({ x: 0, y: F.y, w: F.x, h: F.h });
+  if (right(F) < W) out.push({ x: right(F), y: F.y, w: W - right(F), h: F.h });
+  return out;
+}
+
 const KIND_ORDER: Record<RegionKind, number> = { field: 0, notif: 1, chat: 2, profile: 3, conversation: 4, page: 5, finance: 6 };
 
 /** 完整分析（regions ＋ 欄位值歸屬 ＋ v1 新候選的框）。applyScopeV1 用；前端只需要 detectRegions 或 applyScopeV1 的結果。 */
@@ -685,29 +835,35 @@ export function analyzeRegions(boxes: readonly TextBox[], decisions: readonly De
   // 個資表單頁：explain 的 isPiiForm，而且 explain 遮了至少一個表單輸入框（FORM_*）。只有 isPiiForm 不夠：商店頁的「會員帳號」連結
   // ＋頁尾「客服電話」＋搜尋 placeholder 就會成立，整頁變區域會 over-mask（前端 12-17，fixture store_page_footer_phone_and_account_link）
   const piiForm = page.isPiiForm === true && decisions.some((d) => d.action === 'mask' && (d.reason === 'FORM_PAGE_INPUT' || d.reason === 'FORM_KNOWN_INPUT_FIELD'));
-  const fields = detectFields(ix, dmap, cache, piiForm);
-  const notif = detectNotifCards(ix, dmap, page);
-  const chats = detectChatRows(ix, new Set(page.notificationBoxIds));
-  const profile = detectProfile(ix, fields);
-  const convo = detectConversation(ix);
-  // PM 12-17：個資表單頁整頁算輸入區域
-  const formPage: Draft[] = piiForm ? [{ kind: 'page', rect: { x: 0, y: 0, w: W, h: H }, seeds: [] }] : [];
   // v1.2（使用者 12-17「自己的錢要遮」）：金融或消費頁整頁算區域；規則留著的一般金額裡，自己的錢加 SCOPE_OWN_MONEY 候選（money.ts）
   const mix = makeMoneyIx(boxes);
   // v1.3 C：人名欄要真的是人名（規則遮成 NAME_*、LABEL_ADJ_NAME 的框）
   const names = new Set(decisions.filter((d) => d.action === 'mask' && (d.reason.startsWith('NAME_') || d.reason === 'LABEL_ADJ_NAME')).map((d) => d.boxId));
   const fin0 = detectFinancePage(mix, names);
+  const convo = detectConversation(ix);
+  // v1.7a：登入頁（L1–L6）。登入頁的欄位值照填寫頁的規則加候選（使用者打的值）
+  const login = detectLoginPage(ix, dmap, cache, fin0, convo.length);
+  const captchaImages = new Set<string>();
+  const labelIds = new Set<string>();
+  const fields = detectFields(ix, dmap, cache, piiForm || login, login, captchaImages, labelIds);
+  const notif = detectNotifCards(ix, dmap, page);
+  const chats = detectChatRows(ix, new Set(page.notificationBoxIds));
+  const profile = detectProfile(ix, fields);
+  // PM 12-17：個資表單頁整頁算輸入區域（v1.7a：只給 judge；登入頁沒有）
+  const formPage: Draft[] = piiForm && !login ? [{ kind: 'page', rect: { x: 0, y: 0, w: W, h: H }, seeds: [] }] : [];
   // v1.5 (c)：頁面上有本人的錢的標籤緊鄰單一金額（帳單的「本期應繳 NT$ …」）→ 不算純後台，照 v1.4（PM 12-18：IN:money 不能比 v1.4 少遮）
   const fin: FinancePage = fin0.backOffice && ownMoneyBoxes(mix, dmap, false, [], false).length
     ? { ...fin0, backOffice: false, finance: fin0.financeOrig && !fin0.storePage, blocks: fin0.blocksOrig }
     : fin0;
   // v1.3 A：整頁不是金融頁時，摘要區塊（小計、運費、總計…）各自是 'finance' 區域
   // v1.5 (c)：後台頁（fin.backOffice）不加自己的錢；finance、blocks 在 detectFinancePage 已經清掉
-  const own = ownMoneyBoxes(mix, dmap, fin.finance, fin.finance ? [] : fin.blocks, fin.admin || fin.backOffice);
+  // 12-18 試做的「弱證據金融頁不加」會漏掉稅務頁這類沒有帳戶檢視詞的本人金額（向量 money_tax_page_kv_name_not_people_table），
+  // 導覽列的判斷要另外做而且要過 gate → 移到 v1.7b。v1.7a 的金融頁只是不再遮讀不出字的框（A），自己的錢和 v1.6.1 相同。
+  const own = login ? [] : ownMoneyBoxes(mix, dmap, fin.finance, fin.finance ? [] : fin.blocks, fin.admin || fin.backOffice);
   // v1.6.1 (i)：購物車、結帳頁（cartOnly）的區域 = 摘要區塊 + 每個自己的錢的框（左右 1h、上下 0.3h）；判斷規則遮罩用的整頁另外給 judge（financeJudge，不算聯絡方式的區域）
   const byIdBox = new Map(boxes.map((b) => [b.id, b]));
   const ownRects = (): Rect[] => own.map((id) => byIdBox.get(id)).filter((b): b is TextBox => !!b).map((b) => { const hh = Math.max(1, b.rect.h); return clampR({ x: b.rect.x - hh, y: b.rect.y - 0.3 * hh, w: b.rect.w + 2 * hh, h: b.rect.h + 0.6 * hh }, W, H); });
-  const financePage: Draft[] = fin.finance && fin.cartOnly
+  const financePage: Draft[] = login ? [] : fin.finance && fin.cartOnly
     ? [...fin.blocks, ...ownRects()].map((rect) => ({ kind: 'finance' as const, rect, seeds: [] }))
     : fin.finance
     ? [{ kind: 'finance', rect: { x: 0, y: 0, w: W, h: H }, seeds: fin.seeds }]
@@ -738,9 +894,23 @@ export function analyzeRegions(boxes: readonly TextBox[], decisions: readonly De
     scopeBoxes.push({ boxId: v, kind: 'own_money' });
   }
   // v1.5 (c)／v1.6 (b)：後台頁、商店頁拿掉的金融區域照樣給 judge（規則遮罩的保留和放行和 v1.5 相同）
-  const financeKeep: Rect[] = fin.backOffice || (fin.storePage && fin.financeOrig) ? (fin.financeOrig ? [{ x: 0, y: 0, w: W, h: H }] : fin.blocksOrig) : [];
-  const financeJudge: Rect[] = fin.finance && fin.cartOnly ? [{ x: 0, y: 0, w: W, h: H }] : [];
-  return { regions, fieldValues, scopeBoxes, money: { page: fin, ix: mix }, financeJudge, financeKeep };
+  const financeKeep: Rect[] = login ? [] : fin.backOffice || (fin.storePage && fin.financeOrig) ? (fin.financeOrig ? [{ x: 0, y: 0, w: W, h: H }] : fin.blocksOrig) : [];
+  const financeJudge: Rect[] = login ? [] : fin.finance && fin.cartOnly ? [{ x: 0, y: 0, w: W, h: H }] : [];
+  // v1.7a：登入頁表單外的 OUT 帶狀區域（給前端的數字片段例外）
+  const medH = median(boxes.map((b) => b.rect.h).filter((v) => Number.isFinite(v) && v > 0));
+  const loginOut = login ? loginOutBands(regions.filter((r) => r.kind === 'field' && r.field?.masked !== false).map((r) => r.rect), W, H, Math.max(1, medH)) : [];
+  // v1.7a：登入頁上要放行的 anywhere 類誤判（PM 12-18，QA 第 25 頁）：驗證碼圖片（被讀成「0000」、判成 LABEL_ADJ_*），
+  // 以及公告、行銷字、日期上的本人的錢的遮罩（登入頁 L3 已經排除真的本人的錢）。只放區域外的框
+  const loginRelease: string[] = [];
+  if (login) {
+    for (const d of decisions) {
+      if (d.action !== 'mask') continue;
+      const b = ix.boxes.find((x) => x.id === d.boxId);
+      if (!b || regionOf(b, regions) !== null) continue;
+      if ((captchaImages.has(d.boxId) && d.reason.startsWith('LABEL_ADJ_')) || (OWN_MONEY_REASONS.has(d.reason) && ownMoneyMisfire(b.text ?? ''))) loginRelease.push(d.boxId);
+    }
+  }
+  return { regions, fieldValues, scopeBoxes, money: { page: fin, ix: mix }, financeJudge, financeKeep, login, loginOut, loginRelease: [...new Set(loginRelease)].sort(), loginLabels: login ? [...labelIds].filter((id) => !LABEL_VALUE_CHAR_RE.test(ix.boxes.find((b) => b.id === id)?.text ?? '0')).sort() : [] };
 }
 
 /** 區域（設計 §3）。和 applyScopeV1(...).regions 相同。 */
