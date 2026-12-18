@@ -264,7 +264,12 @@ function watchInflight(): void {
  */
 const NOTEXT = import.meta.env.VITE_PERF_PROBE === '1' && import.meta.env.VITE_PERF_NOTEXT === '1';
 /** 量測模式標記：harness 依此判斷是否 NOTEXT（NOTEXT 時任何影像寫入都要硬停，QA 12-17）。 */
-const PROBE_MODE = NOTEXT ? 'PERF_NOTEXT' : 'full';
+/**
+ * 輕量探針（PM／QA 12-18 逾時調查）：VITE_PERF_PROBE=1 加 VITE_PERF_LIGHT=1。不送 probeBoxes、probeMasks（框和遮罩的大陣列在 analysisMs 之後才組、
+ * 要結構化複製到主執行緒），只留計時（probeRec、probeStages、probeClock、probeMs）。用來對照完整探針本身造成多少 worker 外的 gap；沒有遮罩資料，不能做漏遮判定。
+ */
+const LIGHT = import.meta.env.VITE_PERF_PROBE === '1' && import.meta.env.VITE_PERF_LIGHT === '1';
+const PROBE_MODE = LIGHT ? 'PERF_LIGHT' : NOTEXT ? 'PERF_NOTEXT' : 'full';
 /**
  * NOTEXT 的遮罩來源只分兩類（PM 12-17）：notif = 通知卡片（未來的 notif-card# 合成框）或通知文字規則（category notification_text）蓋到；other = 其他。
  * 真實通知的評分只需要「卡片有沒有被蓋到」和「卡片外有沒有遮」，不留 rule／unreadable／model 這些細分。
@@ -294,6 +299,8 @@ const boxWhy = new Map<string, string>();
 let probeInfo: ProbeMaskInfo[] | undefined;
 /** 量測建置：這一幀的 v1 範圍計數（scope-v1.ts scopeProbe；只有計數）。 */
 let probeScope: ScopeProbe | undefined;
+/** 量測建置：這一幀各階段的耗時（ms）（QA 12-18：逾時重現要逐幀分得出 classify／scope／planMasks／卡片） */
+let probeStages: { classify: number; scope: number; plan: number; cards: number } | undefined;
 /** 量測建置：這一幀花在探針（maskOrigins、spanOutcome、maskProbe）上的時間，算在 analysisMs 裡；QA 用 analysisMs − probeMs 對照正式建置（PM 12-16） */
 let probeMs: number | undefined;
 
@@ -316,6 +323,7 @@ async function analyze(
   if (import.meta.env.VITE_PERF_PROBE === '1') {
     probeRec = undefined;
     probeMs = undefined;
+    probeStages = undefined;
   }
   const rctx = ctx2d(rawCanvas);
   rctx.drawImage(source, 0, 0);
@@ -387,6 +395,7 @@ async function analyze(
     let semanticCands: Candidate[] = [];
     let scope: ScopeResult | null = null;
     if (import.meta.env.VITE_PERF_PROBE === '1') probeScope = undefined;
+    const ct0 = import.meta.env.VITE_PERF_PROBE === '1' ? { ...classifyTiming } : null;
     if (SEMANTIC_MODEL_BUILD) {
       // 模型的 rule／rid 特徵要 explain() 的完整判定；規則候選由同一份判定導出（和 classify() 相同，見 candidates.ts）
       const { decisions, page } = explain(boxes, pageCtx);
@@ -471,10 +480,21 @@ async function analyze(
     // 安全保證（span 止血）：送進 planMasks 的每個候選都沒有 span
     const cands = stripSpans([...ruleCands, ...extra, ...semanticCands]);
     // contracts v0.8／ADR-010：帶 luma → planMasks 以 refineToInk 校正框到真實字形
+    const tPlan = import.meta.env.VITE_PERF_PROBE === '1' ? performance.now() : 0;
     masks = planMasks(boxes, cands, dpiScale, { width: w, height: h }, { luma });
+    const tCards = import.meta.env.VITE_PERF_PROBE === '1' ? performance.now() : 0;
     // v1 通知卡片整卡遮：另外一次 planMasks（不帶 ink、不共用框清單，見 scope-v1.ts），接在後面
     const cards = scope ? cardMasks(scope.notifCards, dpiScale, { width: w, height: h }) : [];
     masks = withCardMasks(masks, cards);
+    if (import.meta.env.VITE_PERF_PROBE === '1' && ct0) {
+      const tEnd = performance.now();
+      probeStages = {
+        classify: Math.round(classifyTiming.classify - ct0.classify),
+        scope: Math.round(classifyTiming.scope - ct0.scope),
+        plan: Math.round(tCards - tPlan),
+        cards: Math.round(tEnd - tCards),
+      };
+    }
     if (import.meta.env.VITE_PERF_PROBE === '1') {
       const tp = performance.now();
       origins = maskOrigins(masks, { rule: ruleCands, extra, semantic: semanticCands, unkIds: new Set(unkMaskedIds) });
@@ -577,20 +597,23 @@ async function onFrame(m: Extract<ToWorker, { type: 'frame' }>): Promise<void> {
         ...(r.escalateFailMs !== undefined ? { escalateFailMs: r.escalateFailMs } : {}),
         ...(r.unkBoxes !== undefined ? { unkBoxes: r.unkBoxes, unkMasked: r.unkMasked } : {}),
         ...(r.medianBoxH !== undefined ? { medianBoxH: r.medianBoxH } : {}),
-        ...(import.meta.env.VITE_PERF_PROBE === '1' ? { probeBoxes: lastBoxes.map(probeBoxRow), probeMode: PROBE_MODE } : {}),
+        ...(import.meta.env.VITE_PERF_PROBE === '1' ? { probeBoxes: LIGHT ? [] : lastBoxes.map(probeBoxRow), probeMode: PROBE_MODE } : {}),
         ...(import.meta.env.VITE_PERF_PROBE === '1' && probeRec ? { probeRec } : {}),
         ...(import.meta.env.VITE_PERF_PROBE === '1' && probeMs !== undefined ? { probeMs: Math.round(probeMs * 10) / 10 } : {}),
         ...(import.meta.env.VITE_PERF_PROBE === '1' && probeScope ? { probeScope } : {}),
+        ...(import.meta.env.VITE_PERF_PROBE === '1' && probeStages ? { probeStages } : {}),
         // 第 6 欄：理由代碼；第 7 欄：逐框特徵（不含文字）。前 5 欄不變，QA 既有的讀法照常可用
-        ...(import.meta.env.VITE_PERF_PROBE === '1'
+        ...(import.meta.env.VITE_PERF_PROBE === '1' && !LIGHT
           ? { probeMasks: r.masks.map((k, i) => [k.rect.x, k.rect.y, k.rect.w, k.rect.h, r.origins?.[i] ?? [], NOTEXT ? [] : (probeInfo?.[i]?.reasons ?? []), NOTEXT ? [] : (probeInfo?.[i]?.boxes ?? [])]) }
           : {}),
+        // 最後一個欄位：在 probeBoxes／probeMasks 組好之後才取時間（probe-timeline.ts 的 wBuilt）
+        ...(import.meta.env.VITE_PERF_PROBE === '1' ? { probeClock: { in: performance.timeOrigin + t0, built: performance.timeOrigin + performance.now() } } : {}),
       },
       [r.bitmap],
     );
   } catch (e) {
     const rj = e instanceof Reject ? e : new Reject('PIPELINE_FAULT', true);
-    post({ type: 'rejected', frameId: m.frameId, reason: rj.reason, fatal: rj.fatal, ...(rj.detail ? { detail: rj.detail } : {}) });
+    post({ type: 'rejected', frameId: m.frameId, reason: rj.reason, fatal: rj.fatal, ...(rj.detail ? { detail: rj.detail } : {}), ...(import.meta.env.VITE_PERF_PROBE === '1' ? { probeClock: { in: performance.timeOrigin + t0, built: performance.timeOrigin + performance.now() } } : {}) });
   } finally {
     bitmap.close();
   }

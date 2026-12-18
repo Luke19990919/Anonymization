@@ -28,6 +28,7 @@ import { SmallTextGuard } from './small-text';
 import { StallGuard } from './stall-guard';
 import { shouldHold } from './incomplete-failclosed';
 import { countLocal } from './local-telemetry';
+import { probeTimeline, type ProbeTimeline, type ProbeWait } from './probe-timeline';
 import type { FromWorker, ToWorker } from './worker-protocol';
 
 export type PipelineStats = {
@@ -108,6 +109,10 @@ type PerfSample = {
   conservativeAdded?: number;
   /** 幾何放行：每條擋下的框數、RELEASED 放行的框數 */
   release?: Record<string, number>;
+  /** worker 各階段耗時（analysis.worker.ts 的階段計時，QA 12-18） */
+  stages?: { classify: number; scope: number; plan: number; cards: number };
+  /** 擷取到放行的時間點（probe-timeline.ts，PM／QA 12-18 逾時調查） */
+  tl?: ProbeTimeline;
 };
 const perfProbe: PerfSample[] | null = import.meta.env.VITE_PERF_PROBE === '1' ? [] : null;
 if (perfProbe) (globalThis as { __anonPerf?: PerfSample[] }).__anonPerf = perfProbe;
@@ -116,6 +121,9 @@ if (perfProbe) (globalThis as { __anonPerf?: PerfSample[] }).__anonPerf = perfPr
  * 頁面一載入就有，harness 在寫任何影像（裁切、整幀截圖、紅色檢查圖）之前先讀它，NOTEXT 時硬停（QA 12-17）。
  */
 if (perfProbe) (globalThis as { __anonProbeMode?: string }).__anonProbeMode = import.meta.env.VITE_PERF_NOTEXT === '1' ? 'PERF_NOTEXT' : 'full';
+/** 輕量探針（VITE_PERF_LIGHT=1，PM／QA 12-18）：不存 __anonMasks、不做 probeRedCheck，只留 __anonPerf 的計時；harness 看到 PERF_LIGHT 不能做漏遮判定 */
+const probeLight = import.meta.env.VITE_PERF_PROBE === '1' && import.meta.env.VITE_PERF_LIGHT === '1';
+if (probeLight) (globalThis as { __anonProbeMode?: string }).__anonProbeMode = 'PERF_LIGHT';
 /** 量測建置可放寬 deadline 與逾時，只為檢查遮蔽覆蓋率（VITE_PERF_DEADLINE_MS）；正式建置一律用 CONFIG。 */
 const probeDeadline = perfProbe ? Number(import.meta.env.VITE_PERF_DEADLINE_MS) : NaN;
 const DEADLINE_MS = probeDeadline > 0 ? probeDeadline : CONFIG.frameDeadlineMs;
@@ -250,6 +258,8 @@ export class SanitizedPipeline {
   private semanticBusy = false;
   /** 量測建置：最近一次交給 worker 的 rec 預算（ms） */
   private lastRecBudgetMs = 0;
+  /** 量測建置：上一次等待 worker 的時間點（probe-timeline.ts） */
+  private probeWait: ProbeWait = { post: 0, msg: 0, lag: 0 };
   private stats: PipelineStats = { released: 0, rejected: 0, lastLatencyMs: null, p95Ms: null, status: 'normal', unreadableBoxes: 0, held: 0 };
 
   constructor(
@@ -331,6 +341,7 @@ export class SanitizedPipeline {
         this.fatal('capture');
         return;
       }
+      const bmpAt = import.meta.env.VITE_PERF_PROBE === '1' ? performance.now() : 0;
       if (!this.running) {
         bitmap.close();
         return;
@@ -345,6 +356,12 @@ export class SanitizedPipeline {
       if (alreadyRejected && result !== null) {
         // 已被 StallGuard 判為逾期並記錄過：結果丟棄，不再判定第二次
         if (result.type === 'sanitized') result.bitmap.close();
+        // 量測建置：逾期幀最後花了多久、時間花在哪（不進 __anonPerf，不影響 QA 既有的拒絕計數）
+        if (import.meta.env.VITE_PERF_PROBE === '1') {
+          const g = globalThis as { __anonLate?: unknown[] };
+          const at = performance.now();
+          g.__anonLate = [...(g.__anonLate ?? []).slice(-199), { t: at, latency: at - capturedAt, type: result.type, ...(result.type === 'sanitized' ? { analysisMs: Math.round(result.analysisMs), boxes: result.boxes, incomplete: result.incomplete, ...(result.probeStages ? { stages: result.probeStages } : {}) } : {}), tl: probeTimeline(capturedAt, performance.timeOrigin, bmpAt, this.probeWait, result.probeClock, result.type === 'sanitized' ? result.analysisMs : undefined, at, undefined, document.hidden) }];
+        }
         continue;
       }
       if (result === null) {
@@ -354,7 +371,7 @@ export class SanitizedPipeline {
       if (result.type === 'rejected') {
         if (result.detail) countLocal(result.detail);
         frame = reject(frame, result.reason);
-        this.onRejected(frame, result.fatal);
+        this.onRejected(frame, result.fatal, import.meta.env.VITE_PERF_PROBE === '1' ? { tl: probeTimeline(capturedAt, performance.timeOrigin, bmpAt, this.probeWait, result.probeClock, undefined, performance.now(), undefined, document.hidden) } : undefined);
         continue;
       }
       // ADR-013 §7：中位框高連續 2 次整頁分析 < 17 px → 終止（這一幀也不放行）
@@ -389,12 +406,13 @@ export class SanitizedPipeline {
           sinceReleaseMs: this.lastReleaseAt === null ? -1 : Math.round(holdNow - this.lastReleaseAt),
           ...(firstIncompleteSinceRelease !== undefined ? { firstIncompleteSinceRelease } : {}),
           mode: result.mode, rows: +result.ocrRowFraction.toFixed(2), analysisMs: Math.round(result.analysisMs), budgetMasked: result.budgetMaskedBoxes, boxes: result.boxes,
-          ...(result.probeMs !== undefined ? { probeMs: result.probeMs } : {}),
+          ...(result.probeMs !== undefined ? { probeMs: result.probeMs } : {}), ...(import.meta.env.VITE_PERF_PROBE === '1' && result.probeStages ? { stages: result.probeStages } : {}),
+          ...(import.meta.env.VITE_PERF_PROBE === '1' ? { tl: probeTimeline(capturedAt, performance.timeOrigin, bmpAt, this.probeWait, result.probeClock, result.analysisMs, holdNow, undefined, document.hidden) } : {}),
         });
         this.stats.held += 1;
         continue;
       }
-      if (perfProbe)
+      if (perfProbe && !probeLight)
         (globalThis as { __anonMasks?: unknown[] }).__anonMasks = [
           ...((globalThis as { __anonMasks?: unknown[] }).__anonMasks ?? []).slice(-3),
           // capturedAt：擷取時間的 epoch ms（QA usability：依時間分頁、丟掉換頁後的幀、算閃爍）
@@ -412,7 +430,7 @@ export class SanitizedPipeline {
         ...(perfProbe ? model : {}),
         ...(perfProbe
           ? { cap: [vw, vh] as [number, number], ana: [aw, ah] as [number, number], scale: +this.plan.scale.toFixed(4), dpiScale: +dpiScale.toFixed(4), recBudgetMs: this.lastRecBudgetMs, ...(result.probeRec ? { rec: result.probeRec } : {}),
-              ...(result.probeMs !== undefined ? { probeMs: result.probeMs } : {}),
+              ...(result.probeMs !== undefined ? { probeMs: result.probeMs } : {}), ...(import.meta.env.VITE_PERF_PROBE === '1' && result.probeStages ? { stages: result.probeStages } : {}),
               incomplete: result.incomplete, skipped: result.skippedBoxes, frameOutcome: (result.incomplete ? 'fallback' : 'normal') as 'fallback' | 'normal',
               releaseGapMs: this.lastReleaseAt === null ? -1 : Math.round(holdNow - this.lastReleaseAt),
               ...(firstIncompleteSinceRelease !== undefined ? { firstIncompleteSinceRelease } : {}),
@@ -425,12 +443,13 @@ export class SanitizedPipeline {
         : ({ decision: 'REJECTED', frame: reject(frame, 'STALE_VERSION') } as const);
       if (decision.decision === 'RELEASED' && this.running) {
         this.ctx.drawImage(result.bitmap, 0, 0);
-        if (perfProbe) probeRedCheck(this.ctx, result, frame.frameId);
+        const drawnAt = import.meta.env.VITE_PERF_PROBE === '1' ? performance.now() : 0;
+        if (perfProbe && !probeLight) probeRedCheck(this.ctx, result, frame.frameId);
         result.bitmap.close();
-        this.onReleased(now, now - capturedAt, probeInfo);
+        this.onReleased(now, now - capturedAt, import.meta.env.VITE_PERF_PROBE === '1' ? { ...probeInfo, tl: probeTimeline(capturedAt, performance.timeOrigin, bmpAt, this.probeWait, result.probeClock, result.analysisMs, now, drawnAt, document.hidden) } : probeInfo);
       } else {
         result.bitmap.close();
-        this.onRejected(decision.frame, false, probeInfo);
+        this.onRejected(decision.frame, false, import.meta.env.VITE_PERF_PROBE === '1' ? { ...probeInfo, tl: probeTimeline(capturedAt, performance.timeOrigin, bmpAt, this.probeWait, result.probeClock, result.analysisMs, now, undefined, document.hidden) } : probeInfo);
       }
     }
   }
@@ -469,15 +488,25 @@ export class SanitizedPipeline {
     capturedAt: number,
   ): Promise<Extract<FromWorker, { type: 'sanitized' | 'rejected' }> | null> {
     return new Promise((resolve) => {
+      // 量測建置：postMessage 的時間、等待期間主執行緒的最大事件迴圈延遲（probe-timeline.ts）
+      let postAt = 0;
+      let lastTick = 0;
+      let lag = 0;
       const done = (v: Extract<FromWorker, { type: 'sanitized' | 'rejected' }> | null) => {
         window.clearTimeout(timeout);
         window.clearInterval(stallTimer);
         this.worker.removeEventListener('message', onMsg);
+        if (import.meta.env.VITE_PERF_PROBE === '1') this.probeWait = { post: postAt, msg: performance.now(), lag };
         resolve(v);
       };
       // analysisTimeoutMs 只是卡死監視器；逾期影格由 StallGuard 依 release gate 拒絕並計入連續門檻（ADR-010 §6）
       const timeout = window.setTimeout(() => done(null), ANALYSIS_TIMEOUT_MS);
       const stallTimer = window.setInterval(() => {
+        if (import.meta.env.VITE_PERF_PROBE === '1') {
+          const t = performance.now();
+          lag = Math.max(lag, t - lastTick - 33);
+          lastTick = t;
+        }
         for (const f of this.stall.tick(performance.now(), this.stats.released === 0)) {
           this.onRejected(f, false);
           if (!this.running) return done(null);
@@ -492,6 +521,7 @@ export class SanitizedPipeline {
       const now = performance.now();
       const budgetMs = Math.max(0, capturedAt + REC_BUDGET_MS - now);
       if (perfProbe) this.lastRecBudgetMs = Math.round(budgetMs);
+      if (import.meta.env.VITE_PERF_PROBE === '1') postAt = lastTick = now;
       // 第八輪：語意模型的時限（CONFIG.semanticDeadlineMs，同樣從擷取時間起算）；旗標關閉時不送
       const modelBudgetMs = SEMANTIC_MODEL_BUILD ? Math.max(0, capturedAt + SEMANTIC_DEADLINE_MS - now) : undefined;
       this.worker.postMessage(

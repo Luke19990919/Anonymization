@@ -10,7 +10,8 @@ import { fileURLToPath } from 'node:url';
 /** 量測建置才有的標記：探針全域、故障注入、UNBOUND。 */
 // REC_FAULT／rec_fault／halfbudget／random30：rec 跳過的故障注入（PM 12-16，量測建置限定）
 // probeScope：v1 範圍的探針計數（QA 12-17：正式建置不得出現；worker 裡的每一處都包在 VITE_PERF_PROBE 常數裡）
-export const PROBE_MARKERS = ['UNBOUND', 'VITE_PERF', '__anon', 'probe_fault', 'PROBE_FAULT', 'semantic-missing', 'REC_FAULT', 'rec_fault', 'halfbudget', 'random30', 'REC_SWEEP', 'PERF_NOTEXT', 'probeScope'];
+// probeStages、probeClock、PERF_LIGHT：逐幀的階段耗時與 F1、worker 的時間點、輕量探針模式（QA 12-18；同樣只在量測建置）
+export const PROBE_MARKERS = ['UNBOUND', 'VITE_PERF', '__anon', 'probe_fault', 'PROBE_FAULT', 'semantic-missing', 'REC_FAULT', 'rec_fault', 'halfbudget', 'random30', 'REC_SWEEP', 'PERF_NOTEXT', 'probeScope', 'probeStages', 'probeClock', 'PERF_LIGHT'];
 
 const walk = (d) => readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(join(d, e.name)) : [join(d, e.name)]));
 
