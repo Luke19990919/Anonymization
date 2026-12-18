@@ -4,7 +4,8 @@ import type { PageContext } from '../policy/context.js';
 import { personRecordIds, publicContactJudge, type ContactJudge } from './contact.js';
 import { inProductCard, productCardRects, type FinancePage, type MoneyIx } from './money.js';
 import { reasonClassV1 } from './reasons-v1.js';
-import { analyzeRegions, isButtonText, isPlaceholderText, regionOf, type PageAnalysisV1, type ScopeCandidateKind } from './regions.js';
+import { compact } from '../policy/text.js';
+import { analyzeRegions, hasDigitRun, isButtonText, isPlaceholderText, regionOf, type PageAnalysisV1, type ScopeCandidateKind } from './regions.js';
 import { SCOPE_PROFILE, SCOPE_REASONS, type OutRegion, type Region, type ScopeOutClass, type ScopeRelease, type ScopeResult } from './types.js';
 
 /**
@@ -110,13 +111,16 @@ type Judge = {
   login: boolean;
   /** v1.7a：登入頁上放行的框：anywhere 類誤判（驗證碼圖片、公告上的本人的錢；regions.ts 已確認在區域外），以及整框是欄位標籤的框。 */
   loginRelease: ReadonlySet<string>;
+  /** v1.7a.1 D-B1：本人帳戶頁（見 accountPageOut）。 */
+  accountPage: boolean;
 };
 /**
  * money 是 analyzeRegions 的金融頁判斷；沒有（scopeFilterCandidates）或 form（個資填寫頁：輸入欄位的值永遠是 IN，PM 12-18）時，金額一律照規則遮。
  */
-const makeJudge = (boxes: readonly TextBox[], regions: readonly Region[], owner: Owner, names?: ReadonlySet<string>, money?: { page: FinancePage; ix: MoneyIx; form: boolean }, plates: ReadonlySet<string> = new Set(), personal?: ReadonlySet<string>, financeOnly: readonly Region[] = [], login = false, loginRelease: ReadonlySet<string> = new Set()): Judge => ({
+const makeJudge = (boxes: readonly TextBox[], regions: readonly Region[], owner: Owner, names?: ReadonlySet<string>, money?: { page: FinancePage; ix: MoneyIx; form: boolean }, plates: ReadonlySet<string> = new Set(), personal?: ReadonlySet<string>, financeOnly: readonly Region[] = [], login = false, loginRelease: ReadonlySet<string> = new Set(), accountPage = false): Judge => ({
   plateCue: makePlateCue(boxes, plates),
   login,
+  accountPage,
   loginRelease,
   form: money?.form === true,
   regions,
@@ -139,6 +143,37 @@ const makeJudge = (boxes: readonly TextBox[], regions: readonly Region[], owner:
   },
 });
 
+/**
+ * v1.7a.1 D-B1（使用者 12-19：餘額查詢頁只遮帳號和那幾個餘額金額；PM 設計方向）：本人帳戶頁上規則的誤判放行。
+ * 框裡有 ≥ 3 位連續數字（拿掉空白、千分位、小數點、連字號後；「$1,531」「NT$ 899」「$0.99」）一律照遮：句子裡的金額、電話、帳號都算。沒有的話：
+ * - 表單輸入（FORM_*）、標籤旁的帳號／電話（LABEL_ADJ_ACCOUNT／PHONE；LABEL_ADJ_PII_OTHER 可能是地址，照遮）：放行（選單字「繳費/繳稅」「定期存款」、注意事項）；
+ * - 標籤旁的餘額（BALANCE_LABEL_INLINE／ADJ）：長句（緊湊 ≥ 24 字）才放行（注意事項裡的「帳戶餘額」「可用餘額」）。
+ * gate 39：「Your current balance is $1,531. Contact support」這種句子裡的本人餘額，用 ≥ 7 位的門檻會被放行。
+ * 帳號格式、餘額欄的金額、格式型個資（身分證、電話、email）、姓名、地址、通知都不在這裡，照遮。
+ */
+const ACCOUNT_PAGE_OUT_ADJ: ReadonlySet<string> = new Set(['FORM_PAGE_INPUT', 'FORM_KNOWN_INPUT_FIELD', 'LABEL_ADJ_ACCOUNT', 'LABEL_ADJ_PHONE']);
+const ACCOUNT_PAGE_OUT_SENTENCE: ReadonlySet<string> = new Set(['BALANCE_LABEL_INLINE', 'BALANCE_LABEL_ADJ']);
+function accountPageOut(reason: string, text: string): boolean {
+  if (hasDigitRun(text, 3)) return false;
+  if (ACCOUNT_PAGE_OUT_ADJ.has(reason)) return true;
+  if (ACCOUNT_PAGE_OUT_SENTENCE.has(reason)) return compact(text).length >= 24;
+  return false;
+}
+
+/** D-B1：本人帳戶頁上讀不出字的框只在通知卡片，和帳號、餘額那幾列（表格的 x 範圍內）裡遮；圖示、選單、注意事項不遮。 */
+const ACCOUNT_ROW_REASONS: ReadonlySet<string> = new Set(['ACCOUNT_PATTERN', 'ACCOUNT_LONG_DIGITS', 'ACCOUNT_MASKED', 'BALANCE_COLUMN_HEADER', 'UNLABELED_ACCOUNT_CARD', 'AVAILABLE_CREDIT', 'BALANCE_LABEL_ADJ', 'BALANCE_LABEL_INLINE', 'CARD_LUHN', 'CARD_FORMAT', 'CARD_MASKED', 'CARD_LAST4']);
+function accountPageUnreadable(regions: readonly Region[], cands: readonly Candidate[], boxes: readonly TextBox[]): Region[] {
+  const byId = new Map(boxes.map((b) => [b.id, b]));
+  const ins = cands.filter((c) => ACCOUNT_ROW_REASONS.has(c.reason)).map((c) => byId.get(c.boxId)).filter((b): b is TextBox => !!b);
+  const out: Region[] = regions.filter((r) => r.kind === 'notif');
+  if (!ins.length) return out;
+  const hs = ins.map((b) => b.rect.h).sort((a, b) => a - b);
+  const h = hs[hs.length >> 1] as number;
+  const x0 = Math.min(...ins.map((b) => b.rect.x)) - 2 * h, x1 = Math.max(...ins.map((b) => b.rect.x + b.rect.w)) + 2 * h;
+  ins.forEach((b, i) => out.push({ id: `account-row#${i}`, kind: 'field', rect: { x: x0, y: b.rect.y - 0.3 * b.rect.h, w: x1 - x0, h: 1.6 * b.rect.h }, seedBoxIds: [b.id], field: { type: 'account', masked: true } }));
+  return out;
+}
+
 /** 一個候選在 v1 要不要保留；放行時回傳原因。 */
 function judge(c: Pick<Candidate, 'boxId' | 'reason'> & { category?: string }, box: TextBox | undefined, J: Judge): ScopeRelease['why'] | null {
   const { regions, owner } = J;
@@ -148,6 +183,8 @@ function judge(c: Pick<Candidate, 'boxId' | 'reason'> & { category?: string }, b
     J.outClass.set(c.boxId, 'login');
     return 'out_of_scope';
   }
+  // v1.7a.1 D-B1：本人帳戶頁上的選單字、注意事項的長句（見 accountPageOut）
+  if (J.accountPage && box && accountPageOut(c.reason, box.text ?? '')) return 'out_of_scope';
   const cls = reasonClassV1(c.reason, box?.text, c.category);
   if (cls === 'anywhere') {
     if (box && J.contact(box, c.reason, c.category) && regionOf(box, J.contactRegions) === null) return 'public_contact';
@@ -217,7 +254,8 @@ export function applyScopeV1(boxes: readonly TextBox[], decisions: readonly Deci
   const plates = new Set(decisions.filter((d) => d.reason === 'PLATE_PATTERN').map((d) => d.boxId));
   // 個資填寫頁（explain 的 isPiiForm）：金額、車牌都不放（PM 12-18：輸入欄位的值永遠是 IN，整頁或區域的 OUT 判定不能放掉輸入框裡的值）。
   // 比 regions.ts 的 'page' 區域寬（那裡還要求規則遮了表單輸入框）：寄件單「申報價值」這種沒有認得的標籤的輸入框也算；fail-closed，寧可多遮
-  const form = page.isPiiForm === true;
+  // v1.7a.1 D-B1：本人帳戶頁不是填寫頁（explain 的 isPiiForm 被選單的「繳費/繳稅」這種 FORM_* 誤判撐起來）
+  const form = page.isPiiForm === true && ra.accountPage !== true;
   const money = ra.money && { ...ra.money, form };
   // v1.5（PM 12-18 (b)）：個人紀錄的遮罩（公司線放行的列否決用）
   const personal = personRecordIds(decisions.filter((d) => d.action === 'mask'), boxes);
@@ -226,7 +264,7 @@ export function applyScopeV1(boxes: readonly TextBox[], decisions: readonly Deci
   const financeOnly: Region[] = (ra.financeJudge ?? []).map((rect, i): Region => ({ id: `finance-judge#${i}`, kind: 'finance', rect, seedBoxIds: [] }));
   const loginRelease = ra.loginRelease ?? [];
   const loginLabels = ra.loginLabels ?? [];
-  const J = makeJudge(boxes, judgeRegions, owner, names, money, plates, personal, financeOnly, ra.login === true, new Set([...loginRelease, ...loginLabels]));
+  const J = makeJudge(boxes, judgeRegions, owner, names, money, plates, personal, financeOnly, ra.login === true, new Set([...loginRelease, ...loginLabels]), ra.accountPage === true);
 
   const candidates: Candidate[] = [];
   const released: ScopeRelease[] = [];
@@ -261,10 +299,13 @@ export function applyScopeV1(boxes: readonly TextBox[], decisions: readonly Deci
   }
   candidates.sort((a, b) => (a.boxId < b.boxId ? -1 : a.boxId > b.boxId ? 1 : a.reason < b.reason ? -1 : a.reason > b.reason ? 1 : 0));
   released.sort((a, b) => (a.boxId < b.boxId ? -1 : a.boxId > b.boxId ? 1 : a.reason < b.reason ? -1 : 1));
-  const notifCards = ra.regions.filter((r) => r.kind === 'notif').map((r) => ({ id: r.id, rect: r.rect }));
+  // v1.7a.1（PM 12-19，暫時借用）：登入頁密碼欄的帶狀遮罩走 notifCards 的「整個矩形照畫」通道（web 的 cardMasks），id 是 login-pw#k。
+  // 探針的 cards 計數會多算、遮罩來源標成 notif；v1.7b 由前端改成 ScopeResult 的獨立欄位
+  const notifCards = [...ra.regions.filter((r) => r.kind === 'notif').map((r) => ({ id: r.id, rect: r.rect })), ...(ra.loginPwBands ?? []).map((rect, i) => ({ id: `login-pw#${i}`, rect }))];
   const outRegions: OutRegion[] = ra.login ? (ra.loginOut ?? []).map((rect) => ({ kind: 'login' as const, rect })) : outRegionsOf(money, ctx, boxes, names);
   return {
-    profile: SCOPE_PROFILE, regions: unreadableRegions(ra.regions, boxes), judgeRegions: ra.regions, loginPage: ra.login === true, loginReleaseIds: loginRelease, loginLabelIds: loginLabels,
+    profile: SCOPE_PROFILE, regions: ra.accountPage ? accountPageUnreadable(ra.regions, candidates, boxes) : unreadableRegions(ra.regions, boxes), judgeRegions: ra.regions, loginPage: ra.login === true, loginReleaseIds: loginRelease, loginLabelIds: loginLabels,
+    ...(ra.accountPage ? { accountPage: true } : {}),
     candidates, notifCards, released, fieldValues: ra.fieldValues, nameBoxIds: [...names].sort(), outRegions,
   };
 }
@@ -339,7 +380,7 @@ export function outRegionOf(box: Pick<TextBox, 'rect'>, out: readonly OutRegion[
  * 其他來源的候選（lineCandidates 的行片段）照同一張理由表過濾。unreadable 與 unreadableNeighborCandidates 不走這裡（前端處理：
  * unreadable 用 regionOf ＋ 數字片段例外；鄰框候選不過濾）。
  */
-export function scopeFilterCandidates(cands: readonly Candidate[], boxes: readonly TextBox[], scope: Pick<ScopeResult, 'regions' | 'fieldValues'> & { nameBoxIds?: readonly string[]; judgeRegions?: readonly Region[]; loginPage?: boolean; loginReleaseIds?: readonly string[]; loginLabelIds?: readonly string[] }): { kept: Candidate[]; released: ScopeRelease[] } {
+export function scopeFilterCandidates(cands: readonly Candidate[], boxes: readonly TextBox[], scope: Pick<ScopeResult, 'regions' | 'fieldValues'> & { nameBoxIds?: readonly string[]; judgeRegions?: readonly Region[]; loginPage?: boolean; loginReleaseIds?: readonly string[]; loginLabelIds?: readonly string[]; accountPage?: boolean }): { kept: Candidate[]; released: ScopeRelease[] } {
   const byId = new Map(boxes.map((b) => [b.id, b]));
   // v1.7a：判斷用 judgeRegions（= v1.6.1 的區域，含 page、finance）；舊的呼叫端沒有時退回 regions
   const jr = scope.judgeRegions ?? scope.regions;
@@ -349,7 +390,7 @@ export function scopeFilterCandidates(cands: readonly Candidate[], boxes: readon
   const released: ScopeRelease[] = [];
   // 行片段：人名否決用 applyScopeV1 的 nameBoxIds，再加上這批候選裡的人名
   const names = new Set([...(scope.nameBoxIds ?? []), ...cands.filter((c) => c.reason.startsWith('NAME_') || c.reason === 'LABEL_ADJ_NAME').map((c) => c.boxId)]);
-  const J = makeJudge(boxes, jr, (id) => ownerMap.get(id), names, undefined, new Set(), personRecordIds(cands, boxes), [], scope.loginPage === true, new Set([...(scope.loginReleaseIds ?? []), ...(scope.loginLabelIds ?? [])]));
+  const J = makeJudge(boxes, jr, (id) => ownerMap.get(id), names, undefined, new Set(), personRecordIds(cands, boxes), [], scope.loginPage === true, new Set([...(scope.loginReleaseIds ?? []), ...(scope.loginLabelIds ?? [])]), scope.accountPage === true);
   for (const c of cands) {
     const why = judge(c, byId.get(c.boxId), J);
     if (why) released.push({ boxId: c.boxId, reason: c.reason, why });

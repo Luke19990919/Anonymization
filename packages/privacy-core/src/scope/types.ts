@@ -92,6 +92,8 @@ export type ScopeResult = {
   loginReleaseIds: string[];
   /** v1.7a：登入頁上整框是欄位標籤的框（「身分證字號」「圖形驗證碼」），排序。web 的行片段投影到標籤框的候選由 scopeFilterCandidates 放行。 */
   loginLabelIds: string[];
+  /** v1.7a.1 D-B1：本人帳戶頁（使用者 12-19：餘額查詢頁只遮帳號和餘額金額）。只在 true 時出現。scopeFilterCandidates 用。 */
+  accountPage?: boolean;
   /** 要送進 planMasks 的規則候選（取代 classify() 的結果）：保留的 explain 遮蔽（span 照 explain；worker 送 planMasks 前仍 stripSpans）+ v1 新候選（沒有 span）。 */
   candidates: Candidate[];
   /** = kind 'notif' 的區域，整卡遮。 */

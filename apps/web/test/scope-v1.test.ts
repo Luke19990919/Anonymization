@@ -121,7 +121,8 @@ describe('v1 scope: notification card pass', () => {
     for (const c of V.regions) {
       const { decisions, page } = explain(c.boxes, c.ctx);
       const scope = applyScopeV1(c.boxes, decisions, page, c.ctx);
-      expect(scope.notifCards.map((k) => k.id)).toEqual(scope.regions.filter((r) => r.kind === 'notif').map((r) => r.id));
+      // v1.7a.1（PM 12-19，暫時借用）：登入頁的密碼帶狀遮罩（login-pw#k）也走 notifCards；v1.7b 改成獨立欄位
+      expect(scope.notifCards.filter((k) => !k.id.startsWith('login-pw#')).map((k) => k.id)).toEqual(scope.regions.filter((r) => r.kind === 'notif').map((r) => r.id));
     }
   });
   it('card boxes use the scope: prefix and inkStatus OK', () => {
