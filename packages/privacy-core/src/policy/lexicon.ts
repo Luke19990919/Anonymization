@@ -148,6 +148,38 @@ export const GENERIC_FORM_LABELS = [
   'reason', '原因', '事由', '申請原因', 'captcha', '驗證', '國家', '地區', 'country', 'region', '抵達', 'arrival', 'request', 'requests', '需求', '備註', 'note', 'notes', 'remark', 'remarks', 'expiry', 'expiration', '有效期限', '有效月年', 'relationship', '關係', '稱謂', 'purpose', 'title', '職務', 'department', '部門', 'occupation', 'jobtitle', 'company', 'employer', 'income', 'annualincome', 'education', 'nationality', 'gender', 'maritalstatus', 'zip', 'postalcode', 'city',
 ];
 
+/**
+ * v1 A 項（PM 12-18：做法 (i)，formLabel 和 isFieldLabel 用同一份清單）：表單上常見、但原本不在任何標籤表裡的一般欄位標籤。
+ * 只收通用的欄位說法，不收特定產品名、內部代碼。整框（去掉冒號、星號、選填）要等於清單裡的詞才算（v1FormLabel），不做子字串比對
+ * （「Tidewren Bank」「安心守護 A 方案」「Guest details」不算）。12-18 依訓練集逐標籤精準度拿掉非敏感值多於敏感值的詞
+ * （日期、金額、方案、Plan、Amount、會員等級、到職日、語言、Bank、Message、Details…；表見 v1-batch 報告）。值只在個資填寫頁（detectPiiForm 或 A2）才遮，而且延到 explain 最後才套（只加遮）。
+ */
+export const V1_FORM_FIELD_LABELS = [
+  '生理性別', '等級', '客戶等級', '會員級別', '銀行代碼', '銀行代號', '金融機構代號', '銀行名稱', '分行',
+  '申請金額', '借款金額', '貸款金額', '保險金額', '投保金額', '保額', '期數', '還款期數', '申請期數', '貸款期間', '申請期間', '使用期間', '租期',
+  '學校', '原就讀學校', '前一學校', '畢業學校', '年級', '就讀年級', '申請年級', '科系', '學位', '車型', '廠牌', '車輛型號', '車款', '型號', '顏色', '車色', '車身顏色',
+  '數量', '份數', '張數', '人數', '尺寸', '詳細說明', '補充說明', '問題描述', '問題類型', '詢問項目', '主旨', '訊息內容', '留言', '給店家的話', '申請目的',
+  '入住時間', '退房時間', '入住日期', '退房日期', '預約日期', '預約時間', '時段', '有效日期', '生效日',
+  '訂單號碼', '相關訂單', '註記', '標籤', '證件種類', '證件類別', '證件類型', '發證地點', '發證日期', '發證機關',
+  '專長', '擅長領域', '技能', '自我介紹', '個人簡介', '自傳', '關於我', '簡介', '職位', '任職公司', '期望薪資', '預計到職日', '最快到職日', '可到職日', '期望月薪', '希望待遇',
+  '座位偏好', '選位偏好', '座位喜好', '餐點', '保險方案', '投保方案',
+  '領取方式', '寄送方式', '取件方式', '配送方式', '折扣碼', '優惠碼', '國別', '衣服尺寸', 't恤尺寸',
+  'sex', 'tier', 'level', 'membershiptier', 'grade', 'gradelevel', 'bankcode', 'routingnumber', 'branch',
+  'loanamount', 'amountrequested', 'coverageamount', 'benefitamount', 'suminsured', 'term', 'loanterm', 'repaymentterm', 'duration',
+  'school', 'highschool', 'previousschool', 'lastschoolattended', 'degree', 'major', 'vehiclemodel', 'vehicletype', 'makemodel', 'model', 'color', 'colour',
+  'quantity', 'qty', 'copies', 'numberofcopies', 'size', 'description', 'subject', 'topic', 'additionalinformation',
+  'checkindate', 'tshirtsize', 'date', 'startdate', 'availablefrom', 'earlieststartdate', 'validuntil', 'expirydate', 'issuedate', 'dateofissue',
+  'placeofissue', 'issuedby', 'issuingauthority', 'ordernumber', 'relatedorder', 'tags', 'labels', 'segment', 'segments',
+  'idtype', 'documenttype', 'identitydocument', 'areasofexpertise', 'aboutme', 'bio', 'shortbio', 'coverletter',
+  'position', 'role', 'jobcategory', 'employer', 'expectedsalary', 'salaryexpectation', 'preferredlanguage',
+  'seatpreference', 'preferredseat', 'meal', 'dietary', 'coverageplan', 'policytype', 'deliverymethod', 'deliveryinstructions',
+  'promocode', 'discountcode', 'coupon', 'citizenship', 'bloodtype', 'bloodgroup', 'relationtoapplicant', 'profession',
+];
+/** v1 A2：編輯型表單的按鈕（編輯個人資料、地址簿、後台客戶編輯）。只看短框（緊湊 ≤ 12 字）。 */
+export const FORM_EDIT_CUES = ['取消', '儲存', '儲存變更', '更新資料', '編輯', '確認修改', 'cancel', 'save', 'savechanges', 'edit'];
+/** v1 A2：通知、訂閱設定的列（「Email 通知」「簡訊提醒」）不算個資欄位。 */
+export const FA_SETTING_TERMS = ['通知', '提醒', '訂閱', '推播', '電子報', 'notification', 'notifications', 'notify', 'alert', 'alerts', 'newsletter', 'subscribe', 'subscription', 'reminder', 'reminders'];
+
 /** 頁面是個資填寫頁的線索（按鈕、提示）。 */
 export const FORM_CUES = [
   '請輸入', '請填寫', '必填', '送出', '下一步', '確認送出', '提交', '註冊', '資料填寫', '請選擇', '確認訂房', '完成預訂', '立即付款', '確認付款',
