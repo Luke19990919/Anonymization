@@ -37,6 +37,7 @@
        - 工作階段變成 used 或到期時，撤銷它發出的所有憑證。撤銷失敗先每 60 秒重試，最多 3 次；還失敗就改成每 30 分鐘重試一次，直到最後一張憑證的 TTL（發出時間 + 11400 秒）過了為止。
      - 部署前（staging 現在跑的還是 B1 之前的 Worker），這個條件照舊。
      - 撤銷的事件各記一行 JSON，不含任何 ID 或憑證內容：
+       - 撤銷成功（2026-12-18 加上，給上面的（b）驗證用）：`{"event":"turn_revoke_ok","credentials":<Cloudflare 回 2xx 的張數>}`。每次撤銷呼叫有成功的就記一行；回 404（已經過期或撤銷過）的另外記 `"gone":<張數>`，不算進 credentials；待撤銷清單的重試成功時加上 `"attempt":<第幾次，第一次撤銷 = 1>`。（b）看 credentials ≥ 1 的那一行；
        - 快速重試 3 次都失敗：`{"event":"turn_revoke_gave_up","retries":3,"credentials":<張數>}`（每份待撤銷清單只記一次）；
        - 之後某次 30 分鐘重試全部成功：`{"event":"turn_revoke_recovered","credentials":<張數>}`；
        - 重試到 TTL 還沒成功：`{"event":"turn_revoke_expired","credentials":<張數>}`，此後不再呼叫 Cloudflare。

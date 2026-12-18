@@ -101,24 +101,31 @@ export function turnUsernames(list: readonly IceServer[]): string[] {
   return [...new Set(list.map((s) => s.username).filter((u): u is string => typeof u === 'string' && u.length > 0 && u.length <= 512))];
 }
 
+/** 一張憑證的撤銷結果：ok = Cloudflare 回 2xx；gone = 404（已經過期或撤銷過，不用重試）；failed = 其他狀態或網路錯誤（要重試）。 */
+export type RevokeResult = { u: string; result: 'ok' | 'gone' | 'failed' };
+
 /**
- * 撤銷 TURN 憑證（Cloudflare Realtime：POST /v1/turn/keys/:keyId/credentials/:username/revoke）。
- * 回傳撤銷失敗、之後要重試的 username；沒有設定 TURN → 全部當成不用撤銷。不記錄任何值。
+ * 撤銷 TURN 憑證（Cloudflare Realtime：POST /v1/turn/keys/:keyId/credentials/:username/revoke），逐張回傳結果。
+ * 沒有設定 TURN → 空陣列（不呼叫 Cloudflare，全部當成不用撤銷）。不記錄任何值。
  */
-export async function revokeTurnCredentials(env: TurnEnv, usernames: readonly string[], fetchImpl: typeof fetch = fetch): Promise<string[]> {
+export async function revokeTurnCredentialsDetailed(env: TurnEnv, usernames: readonly string[], fetchImpl: typeof fetch = fetch): Promise<RevokeResult[]> {
   if (!env.TURN_KEY_ID || !env.TURN_KEY_API_TOKEN || usernames.length === 0) return [];
-  const failed: string[] = [];
+  const out: RevokeResult[] = [];
   for (const u of usernames) {
     const url = `https://rtc.live.cloudflare.com/v1/turn/keys/${encodeURIComponent(env.TURN_KEY_ID)}/credentials/${encodeURIComponent(u)}/revoke`;
     try {
       const res = await fetchImpl(url, { method: 'POST', headers: { Authorization: `Bearer ${env.TURN_KEY_API_TOKEN}` } });
-      // 404：已經過期或撤銷過，不用重試
-      if (!res.ok && res.status !== 404) failed.push(u);
+      out.push({ u, result: res.ok ? 'ok' : res.status === 404 ? 'gone' : 'failed' });
     } catch {
-      failed.push(u);
+      out.push({ u, result: 'failed' });
     }
   }
-  return failed;
+  return out;
+}
+
+/** 回傳撤銷失敗、之後要重試的 username（{@link revokeTurnCredentialsDetailed} 的 failed）；沒有設定 TURN → 全部當成不用撤銷。 */
+export async function revokeTurnCredentials(env: TurnEnv, usernames: readonly string[], fetchImpl: typeof fetch = fetch): Promise<string[]> {
+  return (await revokeTurnCredentialsDetailed(env, usernames, fetchImpl)).filter((r) => r.result === 'failed').map((r) => r.u);
 }
 
 export function corsHeaders(req: Request, env: TurnEnv): Record<string, string> {

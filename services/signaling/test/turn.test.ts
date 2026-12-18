@@ -6,6 +6,7 @@ import {
   getIceServers,
   handleTurnCredentials,
   revokeTurnCredentials,
+  revokeTurnCredentialsDetailed,
   turnUsernames,
   type TurnDeps,
   type TurnIssueResult,
@@ -85,6 +86,22 @@ describe('turnUsernames、revokeTurnCredentials（ADR-002 補充 A：工作階�
     // 沒有設定 TURN：不用撤銷、不呼叫
     const none = vi.fn();
     expect(await revokeTurnCredentials({}, ['x'], none as unknown as typeof fetch)).toEqual([]);
+    expect(none).not.toHaveBeenCalled();
+  });
+
+  it('逐張結果：2xx = ok、404 = gone、其他或網路錯誤 = failed；沒有設定 TURN → 空陣列、不呼叫（PM 12-18：撤銷成功的 log）', async () => {
+    let calls = 0;
+    const f = vi.fn(async (url: string) => {
+      calls += 1;
+      if (url.includes('/net/')) throw new Error('net');
+      return new Response(null, { status: url.includes('/bad/') ? 500 : url.includes('/gone/') ? 404 : url.includes('/acc/') ? 202 : 204 });
+    });
+    expect(await revokeTurnCredentialsDetailed(env, ['ok', 'acc', 'gone', 'bad', 'net'], f as unknown as typeof fetch)).toEqual([
+      { u: 'ok', result: 'ok' }, { u: 'acc', result: 'ok' }, { u: 'gone', result: 'gone' }, { u: 'bad', result: 'failed' }, { u: 'net', result: 'failed' },
+    ]);
+    expect(calls).toBe(5);
+    const none = vi.fn();
+    expect(await revokeTurnCredentialsDetailed({}, ['x'], none as unknown as typeof fetch)).toEqual([]);
     expect(none).not.toHaveBeenCalled();
   });
 });

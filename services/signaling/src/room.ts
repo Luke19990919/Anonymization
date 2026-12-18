@@ -24,7 +24,7 @@ import {
   type TurnCred,
   type TurnRequest,
 } from './session';
-import { TURN_TTL_SECONDS, getIceServers, json, revokeTurnCredentials, turnUsernames, type TurnEnv, type TurnIssueResult } from './turn';
+import { TURN_TTL_SECONDS, getIceServers, json, revokeTurnCredentialsDetailed, turnUsernames, type TurnEnv, type TurnIssueResult } from './turn';
 
 /**
  * 工作階段兼房間（host-session-contract v2：同一個 DO 同時是工作階段和房間，idFromName(sessionId)）。
@@ -63,12 +63,16 @@ const REVOKE_RETRY_MS = 60_000;
 const REVOKE_MAX_ATTEMPTS = 3;
 export const REVOKE_SLOW_RETRY_MS = 30 * 60_000;
 /**
- * 撤銷的事件（console.error 一行 JSON）。只記事件名稱和張數（放棄時加上重試次數）；
- * 不記工作階段 ID（包括雜湊）、username 或憑證（ADR-002 §1）。都在 alarm 裡發生，所以即時日誌的事件沒有請求 URL。
+ * 撤銷的事件（console.error 一行 JSON）。只記事件名稱和張數（放棄時加上重試次數，重試成功時加上第幾次）；
+ * 不記工作階段 ID（包括雜湊）、username 或憑證（ADR-002 §1）。ok 以外都在 alarm 裡發生，所以即時日誌的事件沒有請求 URL。
+ * - ok（PM 12-18，ADR 條件 1 (b)）：每次撤銷呼叫有成功的就記一行。credentials = Cloudflare 回 2xx 的張數；回 404（已經過期或撤銷過，
+ *   不用重試）的另外記 gone（有才記），不算進 credentials。失敗的張數不記（之後的 gave_up 會記）。待撤銷清單的重試加上 attempt
+ *   （第一次撤銷 = 1，所以重試是 ≥ 2）；工作階段還在時的再試（→ used 失敗、刪除時再試）不記 attempt。沒設定 TURN 時不呼叫 Cloudflare，也不記；
  * - gave_up：快速重試 3 次都失敗，改成每 30 min 重試（每份清單只記一次）；
- * - recovered：放棄快速重試之後，某次慢速重試全部撤銷成功；
+ * - recovered：放棄快速重試之後，某次慢速重試全部撤銷成功（同一次 alarm 先記 ok，再記 recovered）；
  * - expired：放棄快速重試之後，剩下的憑證都過了 TTL，停止重試。
  */
+export const REVOKE_OK_EVENT = 'turn_revoke_ok';
 export const REVOKE_GAVE_UP_EVENT = 'turn_revoke_gave_up';
 export const REVOKE_RECOVERED_EVENT = 'turn_revoke_recovered';
 export const REVOKE_EXPIRED_EVENT = 'turn_revoke_expired';
@@ -138,10 +142,16 @@ export class Room extends DurableObject<RoomEnv> {
     }
   }
 
-  /** 撤銷這些憑證，回傳失敗、要重試的（沒設定 TURN → 全部當成不用撤銷）。 */
-  private async revokeCreds(creds: readonly TurnCred[]): Promise<TurnCred[]> {
+  /**
+   * 撤銷這些憑證，回傳失敗、要重試的（沒設定 TURN → 全部當成不用撤銷）。有成功的（2xx 或 404）就記 ok 一行（attempt：待撤銷清單的第幾次，≥ 2 才記）。
+   */
+  private async revokeCreds(creds: readonly TurnCred[], attempt = 1): Promise<TurnCred[]> {
     if (creds.length === 0) return [];
-    const failed = new Set(await revokeTurnCredentials(this.env, creds.map((c) => c.u), this.deps.fetch));
+    const res = await revokeTurnCredentialsDetailed(this.env, creds.map((c) => c.u), this.deps.fetch);
+    const ok = res.filter((r) => r.result === 'ok').length;
+    const gone = res.filter((r) => r.result === 'gone').length;
+    if (ok + gone > 0) logRevoke({ event: REVOKE_OK_EVENT, credentials: ok, ...(gone ? { gone } : {}), ...(attempt > 1 ? { attempt } : {}) });
+    const failed = new Set(res.filter((r) => r.result === 'failed').map((r) => r.u));
     return creds.filter((c) => failed.has(c.u));
   }
 
@@ -475,7 +485,7 @@ export class Room extends DurableObject<RoomEnv> {
       await this.ctx.storage.deleteAll();
       return;
     }
-    const failed = await this.revokeCreds(live);
+    const failed = await this.revokeCreds(live, t.attempts + 1);
     // 呼叫 Cloudflare 的期間，競態路徑（retryRevokeLater）可能併進新的憑證：一起留下，不覆蓋掉
     const after = await this.ctx.storage.get<RevokeRetry>(REVOKE_KEY);
     const added = (after?.creds ?? []).filter((c) => !t.creds.some((o) => o.u === c.u));
