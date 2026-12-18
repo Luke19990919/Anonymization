@@ -54,7 +54,9 @@ export default defineConfig(({ mode }) => {
       rollupOptions: {
         input: {
           sender: resolve(here, 'index.html'),
-          viewer: resolve(here, 'view.html'),
+          host: resolve(here, 'host.html'),
+          // 舊連結頁（靜態，不載入 JS；ui-spec §4A.8）
+          legacy: resolve(here, 'view.html'),
         },
       },
     },

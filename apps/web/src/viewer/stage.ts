@@ -6,15 +6,15 @@ import { setCopy, t } from '../shared/i18n';
 import type { SignalMsg } from '../shared/protocol';
 import type { StaleView } from '../shared/stale';
 
-export type StageState = 'waiting' | 'live' | 'stale' | 'ended' | 'terminated' | 'lost';
-export type EndKind = 'privacy_failure' | 'performance_insufficient' | 'user_stop' | 'lost';
-/**
- * 舊的 view.html#room= 流程在 B1 之下已不能用（{room} 請求回 400）；step 3 改成靜態舊連結頁（legacy.*）。
- * 在那之前：連結讀不出 → legacyLink（顯示 legacy.title）；occupied 在 v2 沒有了（第二個觀看者是 4000 取代），併入 network。
- */
-export const ERROR_KINDS = ['legacyLink', 'browser', 'network'] as const;
+export type StageState = 'waiting' | 'live' | 'stale' | 'ended' | 'terminated' | 'lost' | 'replaced';
+/** time_limit：到達 3 小時上限（4411，或 sharing 的 expiresAt ±60 s 內斷線；ui-spec §4「分享時間上限」）。 */
+export type EndKind = 'privacy_failure' | 'performance_insufficient' | 'user_stop' | 'lost' | 'time_limit';
+/** 管理者端錯誤（ui-spec §4）：舊流程的 invalid_link、room_occupied 隨 B2 刪除（舊連結改成靜態的 view.html）。 */
+export const ERROR_KINDS = ['browser', 'network'] as const;
 export type ErrorKind = (typeof ERROR_KINDS)[number];
-export const errorKey = (kind: ErrorKind): string => (kind === 'legacyLink' ? 'legacy.title' : `viewer.error.${kind}`);
+export const errorKey = (kind: ErrorKind): string => `viewer.error.${kind}`;
+/** showEnd 的選項。newTest：v1 在 ended／terminated／lost 加「建立新的測試」（ui-spec §4A.v1）。 */
+export type EndOptions = { newTest?: () => void };
 
 export type StageView = {
   stage: HTMLElement;
@@ -146,14 +146,22 @@ function para(doc: Document, cls: string, text: string): HTMLElement {
 }
 
 /** 結束：先移除畫面，再顯示說明。回傳新的 stage 狀態。 */
-export function showEnd(view: StageView, kind: EndKind): StageState {
+export function showEnd(view: StageView, kind: EndKind, opts: EndOptions = {}): StageState {
   removeVideo(view.stage); // 第一步
   const staleBox = view.stage.ownerDocument.getElementById('stage-stale');
   if (staleBox) staleBox.hidden = true;
   const doc = view.stage.ownerDocument;
   const perf = kind === 'performance_insufficient';
-  const state: StageState = kind === 'privacy_failure' || perf ? 'terminated' : kind === 'user_stop' ? 'ended' : 'lost';
-  const base = perf ? 'viewer.terminated.performance' : state === 'terminated' ? 'viewer.terminated' : state === 'ended' ? 'viewer.ended' : 'viewer.lost';
+  const state: StageState = kind === 'privacy_failure' || perf ? 'terminated' : kind === 'user_stop' || kind === 'time_limit' ? 'ended' : 'lost';
+  const base = perf
+    ? 'viewer.terminated.performance'
+    : kind === 'time_limit'
+      ? 'viewer.ended.timeLimit'
+      : state === 'terminated'
+        ? 'viewer.terminated'
+        : state === 'ended'
+          ? 'viewer.ended'
+          : 'viewer.lost';
   view.stage.dataset.state = state;
   view.spinner.hidden = true;
   view.overlay.setAttribute('role', state === 'ended' ? 'status' : 'alert');
@@ -165,9 +173,34 @@ export function showEnd(view: StageView, kind: EndKind): StageState {
   } else if (state === 'terminated') {
     rows.push(para(doc, 'muted', t('viewer.terminated.next')), para(doc, 'fine-print', t('viewer.terminated.copies')));
   }
+  if (opts.newTest) {
+    const btn = doc.createElement('button');
+    btn.type = 'button';
+    btn.className = 'btn btn--secondary';
+    btn.id = 'btn-new-test';
+    setCopy(btn, 'viewer.ended.newTest', undefined, 'inline');
+    btn.addEventListener('click', opts.newTest, { once: true });
+    rows.push(btn);
+  }
   view.result.replaceChildren(...rows);
   if (state !== 'ended') view.overlayTitle.focus();
   return state;
+}
+
+/**
+ * close code 4000（持有同一個 hostKey 的另一條連線加入；ui-spec §4A.8）：立即移除畫面（含最後一幀），
+ * data-state="replaced"，status（polite）。v1 沒有按鈕，也不自動重連。
+ */
+export function showReplaced(view: StageView): void {
+  removeVideo(view.stage); // 第一步
+  const doc = view.stage.ownerDocument;
+  const staleBox = doc.getElementById('stage-stale');
+  if (staleBox) staleBox.hidden = true;
+  view.stage.dataset.state = 'replaced';
+  view.spinner.hidden = true;
+  view.overlay.setAttribute('role', 'status');
+  setCopy(view.overlayTitle, 'viewer.replaced.title');
+  view.result.replaceChildren(para(doc, 'muted', t('viewer.replaced.body')));
 }
 
 export function showError(view: StageView, kind: ErrorKind): void {
