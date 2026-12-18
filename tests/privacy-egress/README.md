@@ -184,6 +184,20 @@ USAB_DUMP=<scratch 目錄> …                            # 每頁存 1 幀真�
 - 用量測建置（`VITE_PERF_PROBE=1`）才有 capture→release 延遲與自檢細節；外露檢查不需要探針。
 - 結果與方法見 `docs/acceptance/web-final-rerun-2026-12-14.md`。
 
+### 入口（`QA_ENTRY`，QA 2026-12-18）
+
+B2（主持人先建立測試）上線以後，受測者不再從首頁開始，sender 頁也沒有 `#room-link`。harness 有兩種入口：
+
+- `QA_ENTRY=auto`（預設）：`/host.html` 回 200 而且頁面裡有 `btn-create`，就用 host；否則用 legacy。所以同一份 harness 在 B2 之前的建置走 legacy，之後走 host，不用另外設定。
+- `QA_ENTRY=host`：
+  1. 觀看端的瀏覽器開 `/host.html`，按 `#btn-create`，從 `#invite-link` 拿受測者連結（`/#s=…`）。如果出現 `#create-network`，按 `#btn-create-retry` 重試一次。
+  2. sender 開受測者連結，同意以後跑 S2，接著 `#btn-next` → `#btn-pick`。
+  3. 主持人頁按 `#btn-view`。觀看畫面在同一頁裡出現，不換頁，所以不會觸發 beforeunload。之後和舊的觀看頁一樣看 `#stage` 的 video。
+- `QA_ENTRY=legacy`：舊流程（首頁 → `#btn-next` → `#room-link` → 觀看端開那個連結）。
+- 輸出的 `entry` 記下這次實際用了哪一個入口，報告要註明。判定時，B2 的建置必須是 `host`。
+- 主持人頁和觀看頁在同一個 context，所以跨站請求、NOTEXT 和 `QA_BACKGROUND` 的規則都和舊的觀看頁相同。
+- 本機的 wrangler 設定要照 B2 的 `deploy/staging/wrangler.jsonc`：`run_worker_first` 要有 `/session` 和 `/session/*`，還要有 `SESSION_RATE_LIMITER` 和 privacy-core/session 的 alias。`ALLOWED_ORIGINS` 一定要設成本機的 origin，不可以留空：留空的話 Worker 不檢查 Origin，2026-12-18 那個「同源 GET 被擋」的錯就測不出來。
+
 ### 背景分頁模式（`QA_BACKGROUND=1`，前端 2026-12-17，預設關閉）
 
 真實使用者分享的是別的視窗，sender 分頁通常在背景或被最小化。這個模式量「sender 頁 hidden 時」的外露、心跳和放行。
