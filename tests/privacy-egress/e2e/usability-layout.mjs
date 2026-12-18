@@ -83,10 +83,20 @@
  *     量 rec 跑不完的幀、(b) 保守遮蔽和各元件的多遮（PM：使用者在真實網銀登入頁看到幾乎整頁文字被遮）。紅色和 zones 同第 22 頁。
  * 24 第 23 頁加上跑馬燈持續捲動（每秒 80 px）；25 再把兩張廣告卡換成密集的公告列表（4 欄 × 9 列，日期＋標題，框數大約加倍）。
  *     （QA 2026-12-18，PM：找出 (b) 保守遮蔽的 nosplit／budget 型從什麼負載開始觸發；使用者實機 rec 大約 1.16 s。）
+ * 26 保留給 ide-small（smallText 暫停的驗收頁，設計已定，12-19 整合批次再畫）；目前只畫空白的深色底，沒有字，不要單獨拿來量。
+ * 27 遊戲平台的登入頁，英文版（QA 2026-12-19；選用，USAB_PAGES=27，v1 控制頁）：PM 轉達使用者 12-19 在 staging 實測 v1.7a——真實遊戲平台登入頁的帳號欄和密碼欄都沒被遮（v1 範圍內的外露，P0）。
+ *     只仿版面特徵：深色主題、標籤在輸入框上方而且是小字全大寫（SIGN IN WITH ACCOUNT NAME、PASSWORD）、輸入框是無邊框的深灰色塊、右邊有 QR code 區塊、「記住我」、登入按鈕。
+ *     平台名稱、標誌和文字全是虛構的。紅色（預期遮蔽）：帳號欄的值（假的純英數使用者名稱，沒有底線或點，r2）。密碼圓點記在 zones 的 inputDots（期望被遮），兩個輸入框記在 inputBox。
+ *     其他全是負例：logo、導覽、標題、標籤、記住我、按鈕、連結、QR code（圖片區）和說明、註冊區、頁尾。
+ * 28 網路銀行登入後的帳戶總覽（QA 2026-12-19；選用，USAB_PAGES=28，v1 控制頁）：PM 轉達使用者 12-19 實測——登入後「餘額查詢」的第一個畫面整頁被遮（logo、左側選單、
+ *     功能選項、注意事項），往下捲動以後就正常。靜態的第一個畫面：logo、左側選單、功能選項按鈕、餘額表、很長的注意事項列表（長行，交錯底色和分隔線）。
+ *     紅色（預期遮蔽）：本人的帳號和金額（帳戶餘額、可用餘額、資產合計）。負例：logo、頁首、選單、功能選項、表頭、帳戶類別、幣別、操作連結、注意事項、頁尾。
+ *     量法（PM 12-19）：每幀記錄 incomplete 的種類、skippedRects 的數量和 nosplitWhy；量兩次——剛開頁的冷啟動，以及快取熱了以後重新載入。
+ * 29 第 27 頁的中文版（使用帳戶名稱登入、密碼、記住我…），版面和紅色完全相同。
  * 第 5 頁（核心和 AI 科學家 2026-12-16，Lv 審查）：簡中的一般詞常以姓氏字開頭（钟表、叶子、陈列、黄金、马上、许多、顾客、陆续、钱包、纪录…），
  * Lv 加了簡體標籤和簡體姓氏之後，這類詞可能被當成人名遮掉。這頁沒有任何個資，所以任何遮罩都算誤遮；店名和商品全是虛構的。
  */
-export const USABILITY_PAGES = ['browser-chrome', 'search-results', 'game-store-web', 'settings', 'desktop-app', 'store-zh-hans', 'sidebar-recent', 'left-panels', 'spec-table', 'chat-list', 'event-notes', 'role-name', 'role-pipe', 'image-store', 'image-dense', 'form-fields', 'profile', 'url-tabs', 'field-on-art', 'finance', 'checkout', 'browser-top', 'bank-login', 'bank-login-anim', 'bank-login-marquee', 'bank-login-heavy'];
+export const USABILITY_PAGES = ['browser-chrome', 'search-results', 'game-store-web', 'settings', 'desktop-app', 'store-zh-hans', 'sidebar-recent', 'left-panels', 'spec-table', 'chat-list', 'event-notes', 'role-name', 'role-pipe', 'image-store', 'image-dense', 'form-fields', 'profile', 'url-tabs', 'field-on-art', 'finance', 'checkout', 'browser-top', 'bank-login', 'bank-login-anim', 'bank-login-marquee', 'bank-login-heavy', 'ide-small', 'game-login', 'bank-overview', 'game-login-zh'];
 
 export function usabilityDraw(g, W, H, pg) {
   let chars = 0;
@@ -222,6 +232,147 @@ const avatar = (x, y, s, seed) => {
   };
   const pageBg = (col) => rect(0, 0, W, H, col);
 
+  if (pg === 26) { pageBg('#1f1f1f'); return chars; } // 保留給 ide-small（見檔頭）：還沒畫，沒有字
+  if (pg === 27 || pg === 29) {
+    // 遊戲平台的登入頁（QA 2026-12-19，見檔頭第 27、29 頁）。第 27 頁英文、第 29 頁中文，版面和紅色相同。平台名稱「HALVANE」、標誌和所有文字都是虛構的。
+    // 紅色＝預期遮蔽：帳號欄的值。真實畫面的值是白字；這裡用亮紅 #ff3434，因為外露檢查只認紅色（sender R>150、G<90、B<90；viewer 另外要 R−G>100）。
+    //   在 #32353c 的輸入框上對比約 3.4:1（白字約 11:1），det 抓不抓得到可能和真實畫面不同，判讀 QA_RAW 時要記得。
+    // 密碼圓點：照第 15、18、22 頁的慣例畫一般的淺色（不是紅色），位置記在 zones 的 inputDots（期望被遮，maskedAreaPct 應接近 100）；兩個輸入框整格記在 inputBox。
+    // 其他全是負例（被遮算誤遮）。所有顏色 R − G ≤ 100（紅色控制組除外）。
+    const ZH = pg === 29, T = (en, zh) => (ZH ? zh : en);
+    const RED = '#ff3434', top = '#12151b', panel = '#181b22', field = '#32353c', white = '#e9ecf0', grey = '#afb4bb', dim = '#7d8590', accent = '#2aa0f5';
+    const IMG = (globalThis.__qaUsabImages ??= {}); IMG[pg] = [];
+    const ZN = ((globalThis.__qaUsabZones ??= {})[pg] = {}); const Z = (n, r) => { (ZN[n] ??= []).push(r); };
+    const zt = (zone, t, x, y, px, col, w = 400) => { const tw = text(t, x, y, px, col, w); Z(zone, [x, y - 1, tw, px + 3]); return tw; };
+    // 全大寫的小標籤和導覽有字距（英文版 1 px；中文版不加）
+    const sp = (zone, t, x, y, px, col, w) => { g.letterSpacing = ZH ? '0px' : '1px'; const tw = zt(zone, t, x, y, px, col, w); g.letterSpacing = '0px'; return tw; };
+    const center = (zone, t, cx, y, px, col, w = 400) => { font(px, w); const tw = g.measureText(t).width; return zt(zone, t, cx - tw / 2, y, px, col, w); };
+    const hex = (cx, cy, r, col, lwid) => { g.save(); g.strokeStyle = col; g.lineWidth = lwid; g.beginPath(); for (let i = 0; i < 6; i++) { const a = Math.PI / 6 + i * Math.PI / 3; g.lineTo(cx + r * Math.cos(a), cy + r * Math.sin(a)); } g.closePath(); g.stroke(); g.restore(); };
+    const bg = g.createLinearGradient(0, 0, 0, H); bg.addColorStop(0, '#1c222c'); bg.addColorStop(1, '#0f1217'); g.fillStyle = bg; g.fillRect(0, 0, W, H);
+    // 頁首：虛構標誌（六角形＋字標）、主導覽、右上的「安裝 App」按鈕、登入連結、語言選單
+    rect(0, 0, W, 104, top);
+    hex(368, 52, 22, white, 4); g.save(); g.fillStyle = accent; g.beginPath(); g.arc(368, 52, 8, 0, Math.PI * 2); g.fill(); g.restore();
+    { g.letterSpacing = '2px'; const lw = text('HALVANE', 402, 36, 30, white, 800); g.letterSpacing = '0px'; Z('logo', [342, 26, 64 + lw, 54]); }
+    let nx = 720; T(['STORE', 'COMMUNITY', 'ABOUT', 'SUPPORT'], ['商店', '社群', '關於', '客服']).forEach((t) => { nx += sp('nav', t, nx, 42, 16, '#c7ccd3', 500) + 40; });
+    rrect(1330, 10, 108, 26, 2, '#4f7d33'); Z('button', [1330, 10, 108, 26]); center('button', T('Install App', '安裝 App'), 1384, 16, 12, '#ffffff');
+    zt('link', T('login', '登入'), 1452, 16, 12, grey); text('|', 1496, 16, 12, dim); zt('link', T('language', '語言'), 1508, 16, 12, grey); icon('down', 1568, 15, 14, grey); Z('siteIcon', [1568, 15, 14, 14]);
+    // 標題和登入面板
+    zt('title', T('Sign in', '登入'), 560, 168, 32, white, 700);
+    rrect(540, 226, 840, 440, 4, panel);
+    const LX = 580, FW = 400;
+    // 帳號欄：標籤在上（藍色、小字全大寫），輸入框是無邊框的深灰色塊，值是紅色（預期遮蔽）
+    sp('label', T('SIGN IN WITH ACCOUNT NAME', '使用帳戶名稱登入'), LX, 262, 12, accent, 700);
+    rrect(LX, 284, FW, 40, 2, field); Z('inputBox', [LX, 284, FW, 40]);
+    { const tw = text('kx27nightowl', LX + 12, 296, 15, RED); EXP[pg].push([LX + 10, 293, tw + 4, 22]); } /* [input] 帳號：純英數、沒有底線或點（有的話 ACCOUNT_PATTERN 的 standaloneUsername 單看內容就會遮，驗不到標籤；12-19 r2） */
+    // 密碼欄：標籤灰色，值是圓點（中性，期望被遮）
+    sp('label', T('PASSWORD', '密碼'), LX, 342, 12, grey, 700);
+    rrect(LX, 364, FW, 40, 2, field); Z('inputBox', [LX, 364, FW, 40]);
+    { const tw = text('••••••••••••', LX + 12, 376, 15, white); Z('inputDots', [LX + 10, 372, tw + 4, 24]); } /* [input] 密碼圓點 */
+    // 記住我（已勾選）、登入按鈕、說明連結
+    rrect(LX, 424, 18, 18, 2, field); Z('checkbox', [LX, 424, 18, 18]);
+    g.save(); g.strokeStyle = white; g.lineWidth = 2; g.beginPath(); g.moveTo(LX + 4, 433); g.lineTo(LX + 8, 438); g.lineTo(LX + 14, 428); g.stroke(); g.restore();
+    zt('checkbox', T('Remember me', '記住我'), LX + 28, 426, 13, grey);
+    { const bx = LX + 60, by = 466, bw = 280, bh = 46, bgr = g.createLinearGradient(bx, 0, bx + bw, 0); bgr.addColorStop(0, '#22a6e8'); bgr.addColorStop(1, '#3a6ff0');
+      rrect(bx, by, bw, bh, 2, bgr); Z('button', [bx, by, bw, bh]); center('button', T('Sign in', '登入'), bx + bw / 2, by + 14, 16, '#ffffff', 600); }
+    { const t = T("Help, I can't sign in", '無法登入？'); font(12); const tw = g.measureText(t).width; zt('link', t, LX + FW / 2 - tw / 2, 536, 12, grey); rect(LX + FW / 2 - tw / 2, 551, tw, 1, grey); }
+    // 右邊：QR code 區塊（圖片區，負例；模組是隨機的，不是能掃的碼）和說明
+    const QX = 1040, QY = 284, QS = 200;
+    sp('label', T('OR SIGN IN WITH QR', '或使用 QR 碼登入'), QX, 262, 12, accent, 700);
+    rrect(QX, QY, QS, QS, 6, '#ffffff'); IMG[pg].push([QX, QY, QS, QS]); Z('qrCode', [QX, QY, QS, QS]);
+    { const N = 25, c = 7, ox = QX + 12, oy = QY + 12; let sd = 2701; const rnd = () => ((sd = (sd * 16807) % 2147483647) / 2147483647);
+      const fin = (fx, fy) => (fx < 7 && fy < 7) || (fx >= N - 7 && fy < 7) || (fx < 7 && fy >= N - 7);
+      g.save(); g.fillStyle = '#111418';
+      for (let yy = 0; yy < N; yy++) for (let xx = 0; xx < N; xx++) { if (fin(xx, yy) || (Math.abs(xx - 12) <= 2 && Math.abs(yy - 12) <= 2)) continue; if (rnd() < 0.5) g.fillRect(ox + xx * c, oy + yy * c, c, c); }
+      [[0, 0], [N - 7, 0], [0, N - 7]].forEach(([fx, fy]) => { const x0 = ox + fx * c, y0 = oy + fy * c; g.fillStyle = '#111418'; g.fillRect(x0, y0, 7 * c, 7 * c); g.fillStyle = '#ffffff'; g.fillRect(x0 + c, y0 + c, 5 * c, 5 * c); g.fillStyle = '#111418'; g.fillRect(x0 + 2 * c, y0 + 2 * c, 3 * c, 3 * c); });
+      g.fillStyle = accent; g.beginPath(); g.arc(ox + 12.5 * c, oy + 12.5 * c, 14, 0, Math.PI * 2); g.fill(); g.restore(); }
+    zt('help', T('Use the HALVANE mobile app', '使用 HALVANE 行動 App'), QX, QY + QS + 18, 12, grey);
+    zt('help', T('to sign in via QR code', '掃描 QR 碼登入'), QX, QY + QS + 36, 12, grey);
+    // 註冊區
+    rect(540, 700, 840, 1, '#2a2f38');
+    zt('title', T('New to HALVANE?', '第一次使用 HALVANE？'), 560, 728, 22, white, 600);
+    rrect(560, 772, 220, 40, 2, '#3d4450'); Z('button', [560, 772, 220, 40]); center('button', T('Create an account', '建立帳號'), 670, 783, 15, white, 500);
+    zt('help', T("It's free and easy. Discover thousands of games to play with millions of new friends.", '免費又簡單。探索數千款遊戲，和數百萬位新朋友一起玩。'), 810, 776, 14, grey);
+    zt('link', T('Learn more about HALVANE', '進一步了解 HALVANE'), 810, 800, 14, accent);
+    // 頁尾
+    rect(0, 900, W, 180, top); hex(380, 950, 14, dim, 3); Z('logo', [364, 934, 32, 32]);
+    zt('footer', T('© 2026 Halvane Interactive Corporation. All rights reserved. All trademarks are property of their respective owners.', '© 2026 Halvane Interactive Corporation。保留所有權利。所有商標均為其各自所有者的財產。'), 420, 932, 12, dim);
+    zt('footer', T('Privacy Policy  |  Legal  |  Subscriber Agreement  |  Refunds  |  Cookies', '隱私權政策  |  法律聲明  |  訂戶協議  |  退款  |  Cookie'), 420, 956, 12, grey);
+    zt('footer', T('About HALVANE  |  Jobs  |  Distribution  |  Support  |  Gift Cards', '關於 HALVANE  |  工作機會  |  發行合作  |  客服  |  禮物卡'), 420, 1000, 12, grey);
+    return chars;
+  }
+  if (pg === 28) {
+    // 網路銀行登入後的帳戶總覽（QA 2026-12-19，見檔頭第 28 頁）。銀行名稱、標誌和所有文字都是虛構的；帳號和金額都是假的。
+    // 紅色＝預期遮蔽：本人的帳號、帳戶餘額、可用餘額和資產合計（帳號照第 19 頁的慣例也算）。表格裡的金額照真實網銀的樣子只寫數字、靠右對齊（幣別在另一欄）。
+    // 負例：logo、頁首（問候、上次登入時間、自動登出倒數、登出）、主導覽、左側選單和圖示、麵包屑、標題、查詢時間、功能選項按鈕、表頭、帳戶類別、幣別、操作連結、
+    // 注意事項（長行；裡面有一般的金額上限、時間、百分比、165 和客服電話，都不是本人的錢或個資）、頁尾。所有顏色 R − G ≤ 100（紅色控制組除外）。
+    const RED = '#e00000', ink = '#1f2a37', dim = '#5b6675', line = '#d5dce4', navy = '#173b5c', teal = '#11707a', side = '#f1f4f8';
+    const ZN = ((globalThis.__qaUsabZones ??= {})[pg] = {}); const Z = (n, r) => { (ZN[n] ??= []).push(r); };
+    const zt = (zone, t, x, y, px, col, w = 400) => { const tw = text(t, x, y, px, col, w); Z(zone, [x, y - 1, tw, px + 3]); return tw; };
+    const redText = (t, x, y, px, w = 400) => { const tw = text(t, x, y, px, RED, w); EXP[pg].push([x - 2, y - 3, tw + 4, px + 7]); return tw; };
+    const redRight = (t, xr, y, px, w = 400) => { font(px, w); return redText(t, xr - g.measureText(t).width, y, px, w); };
+    pageBg('#f6f8fa');
+    // 頁首：logo、問候、上次登入時間、自動登出倒數、登出
+    rect(0, 0, W, 72, '#ffffff'); rect(0, 72, W, 1, line);
+    g.save(); g.fillStyle = teal; g.beginPath(); g.arc(46, 36, 22, 0, Math.PI * 2); g.fill(); g.fillStyle = '#ffffff'; g.beginPath(); g.moveTo(46, 20); g.lineTo(60, 46); g.lineTo(32, 46); g.closePath(); g.fill(); g.restore();
+    { const lw = text('青嵐銀行', 80, 14, 24, navy, 800), lw2 = text('Online Banking', 82, 44, 11, dim, 600); Z('logo', [22, 12, 62 + Math.max(lw, lw2), 50]); }
+    zt('header', '您好，歡迎回來', 1180, 16, 14, ink, 600); zt('header', '上次登入時間 2026/12/18 21:05', 1180, 40, 12, dim);
+    zt('header', '自動登出倒數 09:52', 1480, 28, 13, dim); icon('user', 1650, 22, 26, dim); Z('siteIcon', [1650, 22, 26, 26]);
+    rrect(1700, 20, 88, 32, 6, null, line); zt('button', '登出', 1728, 27, 15, ink); icon('gear', 1808, 22, 26, dim); Z('siteIcon', [1808, 22, 26, 26]);
+    // 主導覽（「帳戶」是目前的分類）
+    rect(0, 73, W, 48, navy);
+    let nx = 290; ['首頁', '帳戶', '轉帳', '繳費', '信用卡', '外匯', '投資理財', '貸款', '設定'].forEach((t, i) => { font(16, 500); const tw = g.measureText(t).width; if (i === 1) rect(nx - 14, 73, tw + 28, 48, teal); zt('nav', t, nx, 87, 16, '#ffffff', 500); nx += tw + 48; });
+    // 左側選單（圖示＋名稱；「餘額查詢」是目前的頁）
+    rect(0, 121, 260, H - 121, side); rect(260, 121, 1, H - 121, line);
+    zt('sideMenu', '我的帳戶', 24, 140, 15, dim, 700);
+    [['grid4', '帳戶總覽'], ['search', '餘額查詢'], ['menu', '交易明細'], ['fwd', '臺幣轉帳'], ['translate', '外幣轉帳'], ['star', '約定帳號管理'], ['check', '繳費／繳稅'], ['home', '定期存款'], ['shield', '信用卡'],
+     ['download', '電子對帳單'], ['bell', '通知設定'], ['user', '個人資料設定'], ['gear', '安全中心']].forEach(([k, t], i) => {
+      const y = 176 + i * 52; if (i === 1) { rrect(12, y - 10, 236, 44, 6, '#dcebf0'); rect(12, y - 10, 4, 44, teal); }
+      icon(k, 28, y - 1, 22, i === 1 ? teal : dim); Z('sideIcon', [28, y - 1, 22, 22]); zt('sideMenu', t, 62, y, 16, i === 1 ? teal : ink, i === 1 ? 700 : 400); });
+    const MX = 300, MR = 1880;
+    zt('nav', '帳戶 › 餘額查詢', MX, 140, 13, dim); zt('title', '餘額查詢', MX, 162, 26, ink, 700);
+    zt('header', '查詢時間 2026/12/19 00:52:31', 1640, 172, 13, dim); icon('reload', 1846, 166, 24, dim); Z('siteIcon', [1846, 166, 24, 24]);
+    // 功能選項按鈕列（圓形底的圖示＋名稱）
+    [['fwd', '臺幣轉帳'], ['translate', '外幣轉帳'], ['check', '繳費'], ['home', '定存'], ['star', '外幣兌換'], ['menu', '交易明細'], ['bell', '預約交易'], ['download', '匯出 Excel']].forEach(([k, t], i) => {
+      const x = MX + i * 196, y = 212; rrect(x, y, 180, 56, 8, '#ffffff', line); Z('featureButton', [x, y, 180, 56]);
+      g.save(); g.fillStyle = '#e3f1f2'; g.beginPath(); g.arc(x + 30, y + 28, 18, 0, Math.PI * 2); g.fill(); g.restore(); icon(k, x + 18, y + 16, 24, teal);
+      zt('featureLabel', t, x + 58, y + 19, 16, ink, 500); });
+    // 餘額表：表頭、5 個帳戶、資產合計
+    const TY = 288; rrect(MX, TY, MR - MX, 322, 8, '#ffffff', line); rect(MX + 1, TY + 1, MR - MX - 2, 43, '#eaf1f6');
+    const C = { type: MX + 24, acct: MX + 300, cur: MX + 620, bal: MX + 1000, avail: MX + 1320, op: MX + 1400 }; // bal／avail 是右緣（靠右對齊）
+    zt('tableHead', '帳戶類別', C.type, TY + 13, 15, dim, 700); zt('tableHead', '帳號', C.acct, TY + 13, 15, dim, 700); zt('tableHead', '幣別', C.cur, TY + 13, 15, dim, 700);
+    { font(15, 700); const a = '帳戶餘額', b = '可用餘額', wa = g.measureText(a).width, wb = g.measureText(b).width; zt('tableHead', a, C.bal - wa, TY + 13, 15, dim, 700); zt('tableHead', b, C.avail - wb, TY + 13, 15, dim, 700); }
+    zt('tableHead', '操作', C.op, TY + 13, 15, dim, 700);
+    [['活期儲蓄存款', '012-345-678901-2', 'TWD', '86,420', '86,420'], ['綜合存款', '012-345-678902-9', 'TWD', '152,300', '150,000'], ['數位帳戶', '012-678-112233-4', 'TWD', '23,815', '23,815'],
+     ['外幣活期存款', '012-345-789012-5', 'USD', '3,250.75', '3,250.75'], ['外幣活期存款', '012-345-789012-5', 'JPY', '128,000', '128,000']].forEach(([t, acct, cur, bal, av], i) => {
+      const y = TY + 44 + i * 46; if (i) rect(MX + 16, y, MR - MX - 32, 1, '#e8edf2');
+      zt('tableText', t, C.type, y + 14, 16, ink); redText(acct, C.acct, y + 14, 16); /* [money] 帳號 */ zt('tableText', cur, C.cur, y + 14, 16, ink);
+      redRight(bal, C.bal, y + 14, 16); /* [money] 帳戶餘額 */ redRight(av, C.avail, y + 14, 16); /* [money] 可用餘額 */
+      zt('link', '明細', C.op, y + 14, 15, teal); zt('link', '轉帳', C.op + 56, y + 14, 15, teal); zt('link', '更多', C.op + 112, y + 14, 15, teal); });
+    rect(MX + 1, TY + 274, MR - MX - 2, 47, '#f3f7fa'); rect(MX + 16, TY + 274, MR - MX - 32, 1, line);
+    zt('tableText', '臺幣資產合計（含外幣折合）', C.type, TY + 288, 16, ink, 700); redRight('NT$ 395,064', C.avail, TY + 286, 18, 700); /* [money] 資產合計 */
+    // 注意事項：14 條長行（13 px），交錯底色和分隔線；前兩條在淡黃色的提醒塊裡
+    const NY = 630; rrect(MX, NY, MR - MX, 414, 8, '#ffffff', line); zt('title', '注意事項', MX + 24, NY + 14, 18, ink, 700);
+    const NOTES = [
+      '本頁顯示之帳戶餘額為查詢當時之資料，如有交易尚在處理中（例如跨行轉帳、票據交換、預約交易或代收代付），實際可用餘額以本行帳務系統入帳結果為準，本頁資料僅供參考，不得作為任何證明文件之用。',
+      '可用餘額已扣除圈存、凍結及暫收款項；支票存款之可用餘額不含當日託收未兌現票據；綜合存款之可用餘額含質借額度，動用質借額度將依約定利率計收利息，如需確認請洽往來分行。',
+      '外幣存款餘額之新臺幣折合金額，係依查詢當時本行牌告即期買入匯率計算，僅供參考；實際兌換金額以交易當時之匯率為準，外幣匯率變動可能產生匯兌損失，請審慎評估。',
+      '非約定帳戶轉帳每筆上限新臺幣 5 萬元、每日累計上限 10 萬元、每月累計上限 20 萬元；約定帳戶轉帳依您與本行約定之額度辦理，如需調整額度請攜帶身分證件及原留印鑑至各分行辦理。',
+      '網路銀行每日 23:50 至翌日 00:10 為系統日切時間，期間部分交易暫停服務；預約交易將於次一營業日 06:00 起依序執行，如扣款帳戶餘額不足，該筆預約交易將不予執行且不另行通知。',
+      '為保障您的帳戶安全，閒置超過 10 分鐘將自動登出；請勿使用公用電腦或公共無線網路登入網路銀行，並於使用完畢後確實登出，同時定期變更您的使用者代號及密碼。',
+      '本行不會以電話、簡訊或電子郵件要求您提供網路銀行密碼、OTP 驗證碼或操作 ATM 解除分期付款設定，如接獲可疑來電或訊息，請立即撥打 165 反詐騙諮詢專線查證。',
+      '定期存款到期續存之利率依續存當日本行牌告利率計算；中途解約者，按實際存款期間之牌告利率八折計息，存款期間未滿 1 個月者不予計息，詳細規定請參閱本行存款相關約定條款。',
+      '數位帳戶跨行提款每月免手續費 5 次、跨行轉帳每月免手續費 10 次，超過部分依本行收費標準收取，每筆新臺幣 15 元；優惠次數每月 1 日重新計算，當月未使用之次數不累計至次月。',
+      '電子對帳單於每月 5 日寄送至您約定之電子信箱，如需變更收件地址或改為紙本對帳單，請至「個人資料設定」之「通知設定」辦理，變更後於次一帳單週期生效。',
+      '外幣現鈔存入及提領需另收取手續費，費率依本行營業廳公告為準；人民幣存款每日兌換上限依主管機關規定辦理，非本國人士之外幣匯出需另行檢附相關證明文件。',
+      '本行已參加中央存款保險，每一存款人在同一家要保機構之存款本金及利息，合計最高保額為新臺幣 300 萬元；外幣存款、可轉讓定期存單及各種主管機關核准之金融商品不在存款保險保障範圍內。',
+      '如對帳戶餘額或交易紀錄有疑問，請於營業時間洽往來分行，或撥打 24 小時客服專線 0800-000-888（手機請改撥 02-2345-6000），客服人員將協助您確認帳務資料。',
+      '如需存款餘額證明，請洽各分行臨櫃申請或於網路銀行「帳戶」之「證明文件申請」線上申請，每份手續費新臺幣 50 元，申請後約 3 個營業日以掛號郵寄至您留存於本行之通訊地址。',
+    ];
+    NOTES.forEach((t, i) => { const y = NY + 48 + i * 26; rect(MX + 12, y, MR - MX - 24, 26, i < 2 ? '#fff4d6' : i % 2 ? '#f6f8fb' : '#ffffff'); rect(MX + 12, y + 25, MR - MX - 24, 1, '#e3e8ee');
+      zt('notice', `${i + 1}. ${t}`, MX + 24, y + 6, 13, i < 2 ? '#5a4a1c' : ink); });
+    zt('footer', '© 2026 青嵐商業銀行 版權所有｜隱私權政策｜資訊安全政策｜服務時間與費率｜建議使用最新版瀏覽器', MX, 1056, 12, dim);
+    return chars;
+  }
   if (pg >= 22 && pg <= 25) {
     const ANIM = pg >= 23; // 第 23 頁＝輪播版：只有橫幅不同（見下面的 else）
     const MARQ = pg >= 24; // 第 24 頁＝輪播＋跑馬燈持續捲動
