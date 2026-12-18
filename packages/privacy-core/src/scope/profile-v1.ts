@@ -261,7 +261,9 @@ export function applyScopeV1(boxes: readonly TextBox[], decisions: readonly Deci
   }
   candidates.sort((a, b) => (a.boxId < b.boxId ? -1 : a.boxId > b.boxId ? 1 : a.reason < b.reason ? -1 : a.reason > b.reason ? 1 : 0));
   released.sort((a, b) => (a.boxId < b.boxId ? -1 : a.boxId > b.boxId ? 1 : a.reason < b.reason ? -1 : 1));
-  const notifCards = ra.regions.filter((r) => r.kind === 'notif').map((r) => ({ id: r.id, rect: r.rect }));
+  // v1.7a.1（PM 12-19，暫時借用）：登入頁密碼欄的帶狀遮罩走 notifCards 的「整個矩形照畫」通道（web 的 cardMasks），id 是 login-pw#k。
+  // 探針的 cards 計數會多算、遮罩來源標成 notif；v1.7b 由前端改成 ScopeResult 的獨立欄位
+  const notifCards = [...ra.regions.filter((r) => r.kind === 'notif').map((r) => ({ id: r.id, rect: r.rect })), ...(ra.loginPwBands ?? []).map((rect, i) => ({ id: `login-pw#${i}`, rect }))];
   const outRegions: OutRegion[] = ra.login ? (ra.loginOut ?? []).map((rect) => ({ kind: 'login' as const, rect })) : outRegionsOf(money, ctx, boxes, names);
   return {
     profile: SCOPE_PROFILE, regions: unreadableRegions(ra.regions, boxes), judgeRegions: ra.regions, loginPage: ra.login === true, loginReleaseIds: loginRelease, loginLabelIds: loginLabels,
