@@ -110,12 +110,12 @@ type Judge = {
 /**
  * money 是 analyzeRegions 的金融頁判斷；沒有（scopeFilterCandidates）或 form（個資填寫頁：輸入欄位的值永遠是 IN，PM 12-18）時，金額一律照規則遮。
  */
-const makeJudge = (boxes: readonly TextBox[], regions: readonly Region[], owner: Owner, names?: ReadonlySet<string>, money?: { page: FinancePage; ix: MoneyIx; form: boolean }, plates: ReadonlySet<string> = new Set(), personal?: ReadonlySet<string>): Judge => ({
+const makeJudge = (boxes: readonly TextBox[], regions: readonly Region[], owner: Owner, names?: ReadonlySet<string>, money?: { page: FinancePage; ix: MoneyIx; form: boolean }, plates: ReadonlySet<string> = new Set(), personal?: ReadonlySet<string>, financeOnly: readonly Region[] = []): Judge => ({
   plateCue: makePlateCue(boxes, plates),
   form: money?.form === true,
   regions,
   contactRegions: regions.filter(contactRegion),
-  finance: regions.filter((r) => r.kind === 'finance'),
+  finance: [...regions.filter((r) => r.kind === 'finance'), ...financeOnly],
   owner,
   contact: publicContactJudge(boxes, names, personal),
   outClass: new Map(),
@@ -204,7 +204,8 @@ export function applyScopeV1(boxes: readonly TextBox[], decisions: readonly Deci
   const personal = personRecordIds(decisions.filter((d) => d.action === 'mask'), boxes);
   // v1.5 (c)：後台頁拿掉的金融區域照樣算進判斷（規則遮罩的保留、放行和 v1.4 相同；只是不加自己的錢、不給前端）
   const judgeRegions: Region[] = [...ra.regions, ...(ra.financeKeep ?? []).map((rect, i): Region => ({ id: `finance-keep#${i}`, kind: 'finance', rect, seedBoxIds: [] }))];
-  const J = makeJudge(boxes, judgeRegions, owner, names, money, plates, personal);
+  const financeOnly: Region[] = (ra.financeJudge ?? []).map((rect, i): Region => ({ id: `finance-judge#${i}`, kind: 'finance', rect, seedBoxIds: [] }));
+  const J = makeJudge(boxes, judgeRegions, owner, names, money, plates, personal, financeOnly);
 
   const candidates: Candidate[] = [];
   const released: ScopeRelease[] = [];

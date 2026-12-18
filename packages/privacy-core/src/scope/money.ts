@@ -169,7 +169,7 @@ const vOverlap = (a: Rect, b: Rect): number => (Math.min(bottom(a), bottom(b)) -
 const xOverlap = (a: Rect, b: Rect): boolean => a.x < right(b) && b.x < right(a);
 
 /** 依 y 排序的框和查詢（一次 applyScopeV1 內建一次）。 */
-export type MoneyIx = { byY: TextBox[]; ys: number[]; maxH: number; c: Map<TextBox, string>; rec?: Rect[] };
+export type MoneyIx = { byY: TextBox[]; ys: number[]; maxH: number; c: Map<TextBox, string>; rec?: Rect[]; fx?: Rect[] };
 export function makeMoneyIx(boxes: readonly TextBox[]): MoneyIx {
   const byY = boxes.slice().sort((a, b) => a.rect.y - b.rect.y || a.rect.x - b.rect.x || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
   const c = new Map<TextBox, string>();
@@ -205,7 +205,7 @@ function belowCount(ix: MoneyIx, b: TextBox, depth: number): number {
   return band(ix, bottom(b.rect) - 0.25 * h, bottom(b.rect) + depth * h).filter((o) => o !== b && o.rect.y >= bottom(b.rect) - 0.25 * h && xOverlap(o.rect, b.rect)).length;
 }
 
-export type FinancePage = { finance: boolean; seeds: string[]; fin: string[]; product: string[]; people: boolean; admin: boolean; adminTerms: string[]; blocks: Rect[]; ownSignal: boolean; productPage: boolean; quote: boolean; backOffice: boolean; backOfficeCues: string[]; financeOrig: boolean; blocksOrig: Rect[]; storePage: boolean };
+export type FinancePage = { finance: boolean; cartOnly?: boolean; seeds: string[]; fin: string[]; product: string[]; people: boolean; admin: boolean; adminTerms: string[]; blocks: Rect[]; ownSignal: boolean; productPage: boolean; quote: boolean; backOffice: boolean; backOfficeCues: string[]; financeOrig: boolean; blocksOrig: Rect[]; storePage: boolean };
 
 /**
  * v1.3 C（PM 裁定 3）：人名欄頭下面最近的 3 格。≥ 2 格是規則遮成人名的框 → 人名表；≥ 2 格是欄位標籤（姓名／身分證字號／出生日期這種堆疊的鍵值標籤，
@@ -283,6 +283,7 @@ export function detectFinancePage(ix: MoneyIx, names: ReadonlySet<string> = new 
   const seeds: string[] = [];
   const adminT = new Set<string>();
   let ownStrict = false, ownWide = false, peopleHdr = false, spendTitle = false, ownSignal = false;
+  const titleCues = new Set<string>();
   let people = false;
   let storeCue = 0, badges = 0;
   for (const b of ix.byY) {
@@ -308,6 +309,7 @@ export function detectFinancePage(ix: MoneyIx, names: ReadonlySet<string> = new 
       const title = fontMed > 0 && Number.isFinite(b.fontPx) && b.fontPx > 0 ? b.fontPx >= 1.3 * fontMed : b.rect.h >= 1.3 * hMed;
       if (title) {
         fin.add(c);
+        titleCues.add(c);
         seeds.push(b.id);
         spendTitle = true;
       }
@@ -329,6 +331,9 @@ export function detectFinancePage(ix: MoneyIx, names: ReadonlySet<string> = new 
   // 購物車、結帳頁：消費頁標題 + 摘要區塊 → 整頁（PM Q3：購物車、結帳 IN；推薦商品卡片的價格仍由 inProductCard 放行）
   const nFin = fin.size + (blk.rects.length > 0 ? 1 : 0);
   const finance = !people && !admin && ((nFin >= 2 && nFin > product.size) || (spendTitle && blk.rects.length > 0));
+  // v1.6.1 (i)（QA 第 20 頁，PM 12-18）：沒有消費頁標題就不會是金融頁 → 購物車、結帳頁。金額照整頁收，但區域只畫金額和摘要區塊（頁尾的店家聯絡方式、圖片在區域外）
+  const nFin0 = [...fin].filter((x) => !titleCues.has(x)).length + (blk.rects.length > 0 ? 1 : 0);
+  const cartOnly = finance && spendTitle && !(nFin0 >= 2 && nFin0 > product.size);
   // v1.4（PM 12-18 fail-closed）：正面判定 OUT 的頁面訊號。商品頁：商品線索 ≥ 1 而且不少於金融線索；報價板：有報價板線索
   const productPage = !finance && !ownSignal && fin.size === 0 && blk.rects.length === 0 && product.size >= 1;
   // v1.4：報價板要沒有任何金融線索（加密錢包、券商頁有自己的錢），也沒有自己的錢的訊號
@@ -337,7 +342,7 @@ export function detectFinancePage(ix: MoneyIx, names: ReadonlySet<string> = new 
   const storePage = !spendTitle && !admin && !people && storeCue >= 1 && (badges >= 2 || product.size >= 1);
   // v1.5 (c)：後台頁不畫金融區域、不加自己的錢（finance、blocks 給區域和 ownMoneyBoxes 用）；productPage、quote 照上面用原本的 finance 判斷，不新增放行
   return {
-    finance: finance && !backOffice && !storePage, storePage, seeds: seeds.sort(), fin: [...fin].sort(), product: [...product].sort(), people, admin, adminTerms: [...adminT].sort(),
+    finance: finance && !backOffice && !storePage, storePage, cartOnly: cartOnly && !backOffice && !storePage, seeds: seeds.sort(), fin: [...fin].sort(), product: [...product].sort(), people, admin, adminTerms: [...adminT].sort(),
     blocks: backOffice ? [] : blk.rects, ownSignal, productPage, quote, backOffice, backOfficeCues: bo.cues, financeOrig: finance, blocksOrig: blk.rects,
   };
 }
@@ -464,6 +469,50 @@ function recommendRects(ix: MoneyIx): Rect[] {
 }
 
 /**
+ * v1.6.1（QA 第 19 頁，PM 12-18）：利率、匯率不是使用者自己的錢。
+ * - 利率類百分比（數字後面緊接著 %、同框沒有幣別記號，而且同框或標籤是利率、年利率、APR、牌告、利息、interest rate）不收。
+ *   報酬率、損益、漲跌、收益、獲利率這類（自己的投資表現）照收（PM 12-18 裁定 ②；前端的「報酬率 +12.35%」鎖定測試）。
+ * - 匯率區塊：匯率／牌告／利率類欄頭下方（間距 ≤ 10h），≥ 2 列「幣別標籤（美元 USD、日圓JPY…）＋同列右側的裸數字（< 1000、沒有千分位和幣別記號）」，
+ *   區塊裡沒有本人的錢的標籤 → 區塊內的裸數字不收。外幣存款的餘額（「外幣存款」欄頭、有千分位或 ≥ 1000）照收。
+ */
+const PCT_RE = /\d(?:[.,]\d+)?\s?[%％]/;
+/** compact 之後的文字（小寫、去空白）：利率類 → 百分比不收；表現類優先（「獲利率」含「利率」也照收） */
+const INTEREST_RE = /利率|利息|牌告|(?<![a-z])apr(?![a-z])|interest/;
+const PERFORMANCE_RE = /報酬|报酬|損益|损益|漲跌|涨跌|收益|獲利|获利|盈虧|盈亏|績效|绩效|return|yield|gain|pnl|p&l|roi|change|profit/;
+const interestText = (c: string): boolean => INTEREST_RE.test(c) && !PERFORMANCE_RE.test(c);
+const CUR_MARK_RE = new RegExp(`(?:${CURRENCY_PATTERN})|元|円|twd|ntd`, 'i');
+const RATE_HEADER_RE = /匯率|汇率|牌告|利率|即期|現金買入|現金賣出|现金买入|现金卖出|exchangerate|fxrate|^rates?$/;
+const FX_LABEL_RE = /(?:^|[^a-z])(?:usd|jpy|eur|cny|rmb|hkd|gbp|aud|cad|sgd|krw|thb|chf|nzd|zar|sek|myr|php|idr|vnd)(?:$|[^a-z])|美元|美金|日圓|日圆|日幣|日币|日元|歐元|欧元|人民幣|人民币|港幣|港币|英鎊|英镑|澳幣|澳币|加幣|加币|新加坡幣|新加坡币|韓元|韩元|泰銖|泰铢|瑞士法郎|紐幣|纽币|南非幣|南非币|瑞典幣|瑞典币/i;
+const bareRate = (t: string): boolean => { const n = t.normalize('NFKC').trim(); return BARE_NUMBER_RE.test(n) && Math.abs(Number(n.replace(/[−]/g, '-'))) < 1000; };
+const sameLine = (a: Rect, b: Rect): boolean => Math.min(bottom(a), bottom(b)) - Math.max(a.y, b.y) >= 0.5 * Math.min(a.h, b.h);
+
+function fxRects(ix: MoneyIx): Rect[] {
+  if (ix.fx) return ix.fx;
+  const out: Rect[] = [];
+  for (const hd of ix.byY) {
+    if (!RATE_HEADER_RE.test(ix.c.get(hd) ?? '')) continue;
+    const h = Math.max(1, hd.rect.h);
+    let edge = bottom(hd.rect), x0 = hd.rect.x, x1 = right(hd.rect), rows = 0, own = false;
+    for (const o of band(ix, bottom(hd.rect) - 0.25 * h, bottom(hd.rect) + 60 * h)) {
+      if (o === hd || o.rect.y < bottom(hd.rect) - 0.25 * h || Math.abs(o.rect.x - hd.rect.x) > 3 * h) continue;
+      if (o.rect.y - edge > 10 * h) break;
+      const t = (o.text ?? '').normalize('NFKC');
+      if (isOwnMoneyLabel(o.text ?? '')) own = true;
+      if (!FX_LABEL_RE.test(t)) continue;
+      const nums = band(ix, o.rect.y - ix.maxH, bottom(o.rect)).filter((r) => r !== o && r.rect.x >= right(o.rect) && sameLine(r.rect, o.rect) && bareRate(r.text ?? ''));
+      if (!nums.length) continue;
+      rows++;
+      edge = Math.max(edge, bottom(o.rect));
+      x0 = Math.min(x0, o.rect.x);
+      x1 = Math.max(x1, ...nums.map((r) => right(r.rect)));
+    }
+    if (rows >= 2 && !own) out.push({ x: x0 - h, y: hd.rect.y, w: x1 - x0 + 2 * h, h: edge - hd.rect.y + 0.5 * h });
+  }
+  ix.fx = out;
+  return out;
+}
+
+/**
  * v1.4：商品卡片的區域（給前端判斷讀不出字框旁的金額）。每個「加入購物車」這類標記往左右 3h、上下 5h 擴（h = 標記的字高），
  * 和 inProductCard 反過來看同一個範圍（價格框的字高和標記相近時一致）。
  */
@@ -507,6 +556,9 @@ export function ownMoneyBoxes(ix: MoneyIx, decisions: ReadonlyMap<string, Decisi
     if (!amountDominant(text) || DATE_TIME_RE.test(nt)) continue;
     const lab = labelOf(ix, b, d);
     const labC = lab ? compact(lab.text.normalize('NFKC')) : '';
+    // v1.6.1（PM 12-18 裁定 (A)）：利率類百分比、匯率區塊的裸數字不是自己的錢
+    if (PCT_RE.test(nt) && !CUR_MARK_RE.test(nt) && !PERFORMANCE_RE.test(compact(nt)) && (interestText(compact(nt)) || interestText(labC))) continue;
+    if (bareRate(text) && fxRects(ix).some((r) => centerIn(b, r))) continue;
     // 沒有千分位的純數字（「125」）：欄頭或標籤是金額類的才算（信用卡帳單的「金額」欄）
     if (!(keptAmount || amountShaped(text) || (BARE_NUMBER_RE.test(nt) && MONEY_HEADER_RE.test(labC)))) continue;
     if ((lab && QUANTITY_RE.test(labC)) || inProductCard(ix, b)) continue;
