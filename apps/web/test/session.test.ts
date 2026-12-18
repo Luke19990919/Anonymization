@@ -67,7 +67,7 @@ describe('session API (contract §2.2)', () => {
     expect(await createSession('eduAdmin', f)).toEqual({ ok: true, value: { sessionId: ID, hostKey: KEY, expiresAt: 123 } });
     expect(f.calls[0]!.url).toMatch(/\/session$/);
     expect(JSON.parse(String(f.calls[0]!.init.body))).toEqual({ domain: 'eduAdmin' });
-    expect(f.calls[0]!.init.credentials).toBe('omit');
+    expect(f.calls[0]!.init.credentials).toBe('same-origin');
   });
   it('createSession: 429, malformed body, network error', async () => {
     expect(await createSession('eduAdmin', fake(429))).toEqual({ ok: false, error: 'rate_limited' });
@@ -245,14 +245,14 @@ describe('signaling client v2 (contract §2.5)', () => {
   it('TURN request: POST body with sessionId/role and the right credential', async () => {
     const bodies: unknown[] = [];
     const f = (async (url: string, init?: RequestInit) => {
-      bodies.push({ url, body: JSON.parse(String(init?.body)) });
+      bodies.push({ url, body: JSON.parse(String(init?.body)), credentials: init?.credentials });
       return new Response(JSON.stringify({ iceServers: [{ urls: 'turn:x' }] }), { status: 200 });
     }) as typeof fetch;
     await fetchSessionIceServers(ID, { role: 'viewer', hostKey: KEY }, f);
     await fetchSessionIceServers(ID, { role: 'sender', resumeHash: 'c'.repeat(64) }, f);
     expect(bodies).toEqual([
-      { url: expect.stringMatching(/\/turn-credentials$/), body: { sessionId: ID, role: 'viewer', hostKey: KEY } },
-      { url: expect.stringMatching(/\/turn-credentials$/), body: { sessionId: ID, role: 'sender' } },
+      { url: expect.stringMatching(/\/turn-credentials$/), body: { sessionId: ID, role: 'viewer', hostKey: KEY }, credentials: 'same-origin' },
+      { url: expect.stringMatching(/\/turn-credentials$/), body: { sessionId: ID, role: 'sender' }, credentials: 'same-origin' },
     ]);
   });
 });
