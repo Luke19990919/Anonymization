@@ -33,7 +33,7 @@ describe('pipeline：交給 pipeline 之後', () => {
 describe('main：所有結束路徑', () => {
   const m = src('main.ts');
   it('stopAll（使用者停止、privacy_failure、performance_insufficient、斷線、取消）結束 pipeline 與 worker', () => {
-    const body = fn(m, 'function stopAll(reason: TerminateReason | null): void {');
+    const body = fn(m, 'function stopAll(reason: TerminateReason | null): StopDiag | null {');
     expect(body).toMatch(/pipeline\?\.stop\(\)/);
     expect(body).toMatch(/worker\?\.terminate\(\)/);
     expect(fn(m, 'function endSession(e: EndKind): void {')).toMatch(/stopAll\(/);

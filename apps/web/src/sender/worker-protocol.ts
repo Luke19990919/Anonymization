@@ -100,16 +100,20 @@ export type FromWorker =
       /** 只在量測建置存在：文字框與辨識結果 [x, y, w, h, text, fontPx, confidence, 每段]（合成畫面除錯、Node 預檢對齊；第 8 欄見 ProbeSegRow） */
       probeBoxes?: ProbeBoxRow[];
       /** 只在量測建置存在：'full' 或 'PERF_NOTEXT'（NOTEXT 子模式：probeBoxes 沒有文字和信心、probeMasks 沒有理由和特徵；harness 要硬停任何影像寫入） */
-      probeMode?: 'full' | 'PERF_NOTEXT';
+      probeMode?: 'full' | 'PERF_NOTEXT' | 'PERF_LIGHT';
       /** 只在量測建置存在：rec 的用量（recMs 實際耗時、segs 段數、skipped 預算內沒送的段數、leftMs 結束時剩餘預算；Infinity 預算為 -1） */
       probeRec?: { recMs: number; segs: number; skipped: number; leftMs: number };
       /** 只在量測建置存在：這一幀的探針耗時（ms，已含在 analysisMs 裡） */
       probeMs?: number;
+      /** 只在量測建置存在：這一幀 classify、scope、主要 planMasks、卡片的耗時（ms）（QA 12-18） */
+      probeStages?: { classify: number; scope: number; plan: number; cards: number };
+      /** 只在量測建置存在：worker 收到這一幀、組好回傳訊息的時間（epoch ms；probe-timeline.ts） */
+      probeClock?: import('./probe-timeline').ProbeClock;
       /** 只在量測建置存在：v1 範圍遮蔽的計數（區域數、放行原因、讀不出字的框留下／放行、卡片數；沒有文字） */
       probeScope?: import('./scope-v1').ScopeProbe;
       /** 只在量測建置存在：讀不出字的框被幾何放行的哪一條擋下（RELEASED = 放行），每條的框數 */
     }
-  | { type: 'rejected'; frameId: string; reason: RejectReason; fatal: boolean; detail?: RejectDetail }
+  | { type: 'rejected'; frameId: string; reason: RejectReason; fatal: boolean; detail?: RejectDetail; probeClock?: import('./probe-timeline').ProbeClock }
   | {
       type: 'selftest-result';
       ok: boolean;

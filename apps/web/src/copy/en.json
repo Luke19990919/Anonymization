@@ -374,5 +374,9 @@
   "legacy.action": "Please ask the facilitator for a new link for this session.",
   "legacy.safe": "Opening this page doesn't share your screen.",
   "legacy.host": "If you're the facilitator, set up a new session and send the participant the new link.",
-  "legacy.host.link": "Set up a new session"
+  "legacy.host.link": "Set up a new session",
+  "sender.diag.label": "If the facilitator asks what happened, you can read them the line below. It only shows processing times, nothing from your screen and no personal information.",
+  "sender.diag.line": "Capture {captureMs} ms · Analysis {analysisMs} ms · Wait {waitMs} ms · {page}",
+  "sender.diag.page.front": "page was in front when it stopped",
+  "sender.diag.page.back": "page was in the background when it stopped"
 }

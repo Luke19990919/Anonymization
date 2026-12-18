@@ -28,6 +28,9 @@ import { SmallTextGuard } from './small-text';
 import { StallGuard } from './stall-guard';
 import { shouldHold } from './incomplete-failclosed';
 import { countLocal } from './local-telemetry';
+import { bitmapFromFrame, openTrackFrames, type TrackFrames } from './frame-source';
+import { StopDiagRecorder, type StopDiag } from './stop-diag';
+import { probeTimeline, type ProbeTimeline, type ProbeWait } from './probe-timeline';
 import type { FromWorker, ToWorker } from './worker-protocol';
 
 export type PipelineStats = {
@@ -108,6 +111,10 @@ type PerfSample = {
   conservativeAdded?: number;
   /** 幾何放行：每條擋下的框數、RELEASED 放行的框數 */
   release?: Record<string, number>;
+  /** worker 各階段耗時（analysis.worker.ts 的階段計時，QA 12-18） */
+  stages?: { classify: number; scope: number; plan: number; cards: number };
+  /** 擷取到放行的時間點（probe-timeline.ts，PM／QA 12-18 逾時調查） */
+  tl?: ProbeTimeline;
 };
 const perfProbe: PerfSample[] | null = import.meta.env.VITE_PERF_PROBE === '1' ? [] : null;
 if (perfProbe) (globalThis as { __anonPerf?: PerfSample[] }).__anonPerf = perfProbe;
@@ -116,6 +123,9 @@ if (perfProbe) (globalThis as { __anonPerf?: PerfSample[] }).__anonPerf = perfPr
  * 頁面一載入就有，harness 在寫任何影像（裁切、整幀截圖、紅色檢查圖）之前先讀它，NOTEXT 時硬停（QA 12-17）。
  */
 if (perfProbe) (globalThis as { __anonProbeMode?: string }).__anonProbeMode = import.meta.env.VITE_PERF_NOTEXT === '1' ? 'PERF_NOTEXT' : 'full';
+/** 輕量探針（VITE_PERF_LIGHT=1，PM／QA 12-18）：不存 __anonMasks、不做 probeRedCheck，只留 __anonPerf 的計時；harness 看到 PERF_LIGHT 不能做漏遮判定 */
+const probeLight = import.meta.env.VITE_PERF_PROBE === '1' && import.meta.env.VITE_PERF_LIGHT === '1';
+if (probeLight) (globalThis as { __anonProbeMode?: string }).__anonProbeMode = 'PERF_LIGHT';
 /** 量測建置可放寬 deadline 與逾時，只為檢查遮蔽覆蓋率（VITE_PERF_DEADLINE_MS）；正式建置一律用 CONFIG。 */
 const probeDeadline = perfProbe ? Number(import.meta.env.VITE_PERF_DEADLINE_MS) : NaN;
 const DEADLINE_MS = probeDeadline > 0 ? probeDeadline : CONFIG.frameDeadlineMs;
@@ -233,6 +243,11 @@ export class SanitizedPipeline {
   readonly maskedCanvas: HTMLCanvasElement;
 
   private readonly video = document.createElement('video');
+  /** C1（frame-source.ts）：偵測得到 MediaStreamTrackProcessor 就直接從 track 取幀；null = 照舊用 <video>（start() 才決定） */
+  private frames: TrackFrames<VideoFrame> | null = null;
+  /** 停止畫面的診斷行（stop-diag.ts）：只有處理時間和是否在背景，只在記憶體裡 */
+  private readonly diag = new StopDiagRecorder();
+  private readonly onVisibility = () => this.diag.visibility(document.hidden, performance.now());
   private readonly ctx: CanvasRenderingContext2D;
   private readonly status = new ReleaseStatusTracker();
   private readonly stall = new StallGuard(DEADLINE_MS);
@@ -250,6 +265,8 @@ export class SanitizedPipeline {
   private semanticBusy = false;
   /** 量測建置：最近一次交給 worker 的 rec 預算（ms） */
   private lastRecBudgetMs = 0;
+  /** 量測建置：上一次等待 worker 的時間點（probe-timeline.ts） */
+  private probeWait: ProbeWait = { post: 0, msg: 0, lag: 0 };
   private stats: PipelineStats = { released: 0, rejected: 0, lastLatencyMs: null, p95Ms: null, status: 'normal', unreadableBoxes: 0, held: 0 };
 
   constructor(
@@ -265,9 +282,6 @@ export class SanitizedPipeline {
     if (!ctx) throw new Error('no_2d_context');
     this.ctx = ctx;
 
-    this.video.muted = true;
-    this.video.playsInline = true;
-    this.video.srcObject = raw;
     for (const t of raw.getVideoTracks()) {
       t.addEventListener('ended', () => {
         if (!this.running) return;
@@ -275,6 +289,8 @@ export class SanitizedPipeline {
         this.cb.onSourceEnded();
       });
     }
+    this.diag.visibility(document.hidden, performance.now());
+    document.addEventListener('visibilitychange', this.onVisibility);
     worker.addEventListener('error', () => this.fatal('engine'));
     // 語意模型的分享中失敗（ADR-015）：裝置遺失 → gpu；持續失敗升級 → engine。量測建置記下診斷代碼
     worker.addEventListener('message', (e: MessageEvent<FromWorker>) => {
@@ -289,13 +305,28 @@ export class SanitizedPipeline {
   }
 
   async start(): Promise<void> {
-    await this.video.play();
+    // C1（核心審查 12-18 (c)）：processor 在 start() 才開，建構之後、start 之前不讀幀、不留 VideoFrame；已經 stop() 就什麼都不開
+    if (!this.running) return;
+    // 偵測得到 processor 就從 track 直接取幀，<video> 不接來源、不播放；偵測不到照舊用 <video>（行為 0 差異）
+    this.frames = openTrackFrames(this.raw);
+    if (import.meta.env.VITE_PERF_PROBE === '1') (globalThis as { __anonCaptureSource?: string }).__anonCaptureSource = this.frames ? 'processor' : 'video';
+    if (!this.frames) {
+      this.video.muted = true;
+      this.video.playsInline = true;
+      this.video.srcObject = this.raw;
+      await this.video.play();
+    }
     this.timer = window.setInterval(() => this.tick(), 500);
     void this.loop();
   }
 
   get isRunning(): boolean {
     return this.running;
+  }
+
+  /** 停止畫面的診斷行（stop() 之後才有值；worker 一次都沒有回報過時為 null）。 */
+  stopDiag(): StopDiag | null {
+    return this.diag.diag;
   }
 
   /** 距上次放行的毫秒數；尚未放行回傳 -1。 */
@@ -314,29 +345,86 @@ export class SanitizedPipeline {
   private async loop(): Promise<void> {
     const { analysisWidth: aw, analysisHeight: ah, dpiScale } = this.plan;
     while (this.running) {
-      const vw = this.video.videoWidth;
-      const vh = this.video.videoHeight;
-      if (!vw || !vh) {
-        await new Promise((r) => setTimeout(r, 50));
-        continue;
-      }
-      const capturedAt = performance.now();
-      this.firstCaptureAt ??= capturedAt;
-      let frame = createFrame(`f${++this.seq}`, capturedAt, 0);
+      // C1：先等下一個 VideoFrame。等待期間不算任何一幀（capturedAt 從拿到幀才開始，StallGuard 不看）。
+      // 畫面靜止、擷取不送新幀時，frame-source.ts 重送上一幀的 clone（和 <video> 路徑重縮同一張畫面相同），一樣走完整分析和 release gate
+      // C1 (a)（核心審查 12-18）：vf 是「拿到了、還沒交出去」的 VideoFrame。從 vf = got.frame 到交給 captureBitmap 之間，
+      // 任何離開（return、例外）都由 finally 關閉它；交出去之後 vf 設回 null，改由 bitmapFromFrame 在縮圖結束時關閉
+      let vf: VideoFrame | null = null;
+      let vw: number;
+      let vh: number;
+      let capturedAt: number;
+      let frame: ReturnType<typeof createFrame>;
       let bitmap: ImageBitmap;
       try {
-        // 縮放成分析影格；輸出影格就是分析影格（ADR-004）
-        bitmap = await createImageBitmap(this.video, { resizeWidth: aw, resizeHeight: ah, resizeQuality: 'high' });
-      } catch {
-        this.fatal('capture');
-        return;
+        if (this.frames) {
+          const readAt = import.meta.env.VITE_PERF_PROBE === '1' ? performance.now() : 0;
+          const got = await this.frames.next();
+          if (got.kind !== 'frame') {
+            this.framesDone(got.kind);
+            return;
+          }
+          vf = got.frame;
+          if (!this.running) return;
+          vw = vf.displayWidth;
+          vh = vf.displayHeight;
+          // 量測建置：每次等幀花了多久、是不是重送、最新一幀多舊、期間到了幾個新幀、當時是不是背景（定 REPEAT_AFTER_MS、看背景會不會變慢）
+          if (import.meta.env.VITE_PERF_PROBE === '1') {
+            const g = globalThis as { __anonReads?: unknown[] };
+            const at = performance.now();
+            g.__anonReads = [...(g.__anonReads ?? []).slice(-199), { t: at, wait: Math.round(at - readAt), repeat: got.repeat, age: this.frames.latestAgeMs(), arrived: this.frames.takeArrived(), hidden: document.hidden }];
+          }
+        } else {
+          vw = this.video.videoWidth;
+          vh = this.video.videoHeight;
+          if (!vw || !vh) {
+            await new Promise((r) => setTimeout(r, 50));
+            continue;
+          }
+        }
+        capturedAt = performance.now();
+        this.firstCaptureAt ??= capturedAt;
+        this.diag.captured(capturedAt);
+        frame = createFrame(`f${++this.seq}`, capturedAt, 0);
+        // 盲區修正（PM 12-18）：capturedAt 在縮圖之前，StallGuard 從這一刻起就要在看（以前縮圖期間沒有任何監視，
+        // 縮圖 ≥ 約 2.47 秒時，回來後第一次 tick 一次補滿 30 個時槽）。縮圖本身也受 analysisTimeoutMs 監視器管
+        this.stall.begin(frame);
+        try {
+          // 縮放成分析影格；輸出影格就是分析影格（ADR-004）。
+          // captureBitmap 的第一個敘述就把幀交給 bitmapFromFrame（async 函式在第一個 await 之前同步執行），呼叫回來時幀已經交出去
+          const scaling = this.captureBitmap(aw, ah, vf);
+          vf = null;
+          const b = await scaling;
+          if (b === null) return; // 監視中已終止（StallGuard 連續拒絕或監視器逾時）
+          bitmap = b;
+          this.diag.scaled(performance.now());
+        } catch {
+          this.fatal('capture');
+          return;
+        }
+      } finally {
+        vf?.close();
       }
+      const bmpAt = import.meta.env.VITE_PERF_PROBE === '1' ? performance.now() : 0;
       if (!this.running) {
         bitmap.close();
         return;
       }
-      this.stall.begin(frame);
+      // 縮圖期間這一幀已經被判逾期（拒絕已記錄）：結果反正要丟，不送分析，直接擷取下一幀
+      if (this.stall.overdue) {
+        bitmap.close();
+        this.stall.end();
+        this.diag.finished(performance.now());
+        // 量測建置：縮圖本身就逾期的幀（不進 __anonPerf；拒絕已由 StallGuard 記錄）
+        if (import.meta.env.VITE_PERF_PROBE === '1') {
+          const g = globalThis as { __anonLate?: unknown[] };
+          g.__anonLate = [...(g.__anonLate ?? []).slice(-199), { t: bmpAt, type: 'bitmap-overdue', bmp: Math.round(bmpAt - capturedAt), hidden: document.hidden }];
+        }
+        continue;
+      }
       const result = await this.analyze(frame.frameId, bitmap, dpiScale, capturedAt);
+      // 診斷行：worker 回報的分析時間（逾期才回來的幀也算）；結果回來就算這一幀處理完（null = 已經終止，那一幀算停止時還在處理）
+      if (result?.type === 'sanitized') this.diag.analysed(result.analysisMs);
+      if (result !== null) this.diag.finished(performance.now());
       const alreadyRejected = this.stall.end();
       if (!this.running) {
         if (result?.type === 'sanitized') result.bitmap.close();
@@ -345,6 +433,12 @@ export class SanitizedPipeline {
       if (alreadyRejected && result !== null) {
         // 已被 StallGuard 判為逾期並記錄過：結果丟棄，不再判定第二次
         if (result.type === 'sanitized') result.bitmap.close();
+        // 量測建置：逾期幀最後花了多久、時間花在哪（不進 __anonPerf，不影響 QA 既有的拒絕計數）
+        if (import.meta.env.VITE_PERF_PROBE === '1') {
+          const g = globalThis as { __anonLate?: unknown[] };
+          const at = performance.now();
+          g.__anonLate = [...(g.__anonLate ?? []).slice(-199), { t: at, latency: at - capturedAt, type: result.type, ...(result.type === 'sanitized' ? { analysisMs: Math.round(result.analysisMs), boxes: result.boxes, incomplete: result.incomplete, ...(result.probeStages ? { stages: result.probeStages } : {}) } : {}), tl: probeTimeline(capturedAt, performance.timeOrigin, bmpAt, this.probeWait, result.probeClock, result.type === 'sanitized' ? result.analysisMs : undefined, at, undefined, document.hidden) }];
+        }
         continue;
       }
       if (result === null) {
@@ -354,7 +448,7 @@ export class SanitizedPipeline {
       if (result.type === 'rejected') {
         if (result.detail) countLocal(result.detail);
         frame = reject(frame, result.reason);
-        this.onRejected(frame, result.fatal);
+        this.onRejected(frame, result.fatal, import.meta.env.VITE_PERF_PROBE === '1' ? { tl: probeTimeline(capturedAt, performance.timeOrigin, bmpAt, this.probeWait, result.probeClock, undefined, performance.now(), undefined, document.hidden) } : undefined);
         continue;
       }
       // ADR-013 §7：中位框高連續 2 次整頁分析 < 17 px → 終止（這一幀也不放行）
@@ -389,12 +483,13 @@ export class SanitizedPipeline {
           sinceReleaseMs: this.lastReleaseAt === null ? -1 : Math.round(holdNow - this.lastReleaseAt),
           ...(firstIncompleteSinceRelease !== undefined ? { firstIncompleteSinceRelease } : {}),
           mode: result.mode, rows: +result.ocrRowFraction.toFixed(2), analysisMs: Math.round(result.analysisMs), budgetMasked: result.budgetMaskedBoxes, boxes: result.boxes,
-          ...(result.probeMs !== undefined ? { probeMs: result.probeMs } : {}),
+          ...(result.probeMs !== undefined ? { probeMs: result.probeMs } : {}), ...(import.meta.env.VITE_PERF_PROBE === '1' && result.probeStages ? { stages: result.probeStages } : {}),
+          ...(import.meta.env.VITE_PERF_PROBE === '1' ? { tl: probeTimeline(capturedAt, performance.timeOrigin, bmpAt, this.probeWait, result.probeClock, result.analysisMs, holdNow, undefined, document.hidden) } : {}),
         });
         this.stats.held += 1;
         continue;
       }
-      if (perfProbe)
+      if (perfProbe && !probeLight)
         (globalThis as { __anonMasks?: unknown[] }).__anonMasks = [
           ...((globalThis as { __anonMasks?: unknown[] }).__anonMasks ?? []).slice(-3),
           // capturedAt：擷取時間的 epoch ms（QA usability：依時間分頁、丟掉換頁後的幀、算閃爍）
@@ -412,7 +507,7 @@ export class SanitizedPipeline {
         ...(perfProbe ? model : {}),
         ...(perfProbe
           ? { cap: [vw, vh] as [number, number], ana: [aw, ah] as [number, number], scale: +this.plan.scale.toFixed(4), dpiScale: +dpiScale.toFixed(4), recBudgetMs: this.lastRecBudgetMs, ...(result.probeRec ? { rec: result.probeRec } : {}),
-              ...(result.probeMs !== undefined ? { probeMs: result.probeMs } : {}),
+              ...(result.probeMs !== undefined ? { probeMs: result.probeMs } : {}), ...(import.meta.env.VITE_PERF_PROBE === '1' && result.probeStages ? { stages: result.probeStages } : {}),
               incomplete: result.incomplete, skipped: result.skippedBoxes, frameOutcome: (result.incomplete ? 'fallback' : 'normal') as 'fallback' | 'normal',
               releaseGapMs: this.lastReleaseAt === null ? -1 : Math.round(holdNow - this.lastReleaseAt),
               ...(firstIncompleteSinceRelease !== undefined ? { firstIncompleteSinceRelease } : {}),
@@ -425,12 +520,13 @@ export class SanitizedPipeline {
         : ({ decision: 'REJECTED', frame: reject(frame, 'STALE_VERSION') } as const);
       if (decision.decision === 'RELEASED' && this.running) {
         this.ctx.drawImage(result.bitmap, 0, 0);
-        if (perfProbe) probeRedCheck(this.ctx, result, frame.frameId);
+        const drawnAt = import.meta.env.VITE_PERF_PROBE === '1' ? performance.now() : 0;
+        if (perfProbe && !probeLight) probeRedCheck(this.ctx, result, frame.frameId);
         result.bitmap.close();
-        this.onReleased(now, now - capturedAt, probeInfo);
+        this.onReleased(now, now - capturedAt, import.meta.env.VITE_PERF_PROBE === '1' ? { ...probeInfo, tl: probeTimeline(capturedAt, performance.timeOrigin, bmpAt, this.probeWait, result.probeClock, result.analysisMs, now, drawnAt, document.hidden) } : probeInfo);
       } else {
         result.bitmap.close();
-        this.onRejected(decision.frame, false, probeInfo);
+        this.onRejected(decision.frame, false, import.meta.env.VITE_PERF_PROBE === '1' ? { ...probeInfo, tl: probeTimeline(capturedAt, performance.timeOrigin, bmpAt, this.probeWait, result.probeClock, result.analysisMs, now, undefined, document.hidden) } : probeInfo);
       }
     }
   }
@@ -462,6 +558,48 @@ export class SanitizedPipeline {
     }
   }
 
+  /** StallGuard 的一次檢查（ADR-010 §6）：逾期的分析中影格和之後的擷取時槽記為拒絕。回傳 false 表示已經終止。 */
+  private stallTick(): boolean {
+    for (const f of this.stall.tick(performance.now(), this.stats.released === 0)) {
+      this.onRejected(f, false);
+      if (!this.running) return false;
+    }
+    return true;
+  }
+
+  /**
+   * 縮圖（createImageBitmap）期間的監視（PM 12-18 盲區）：和等待 worker 時一樣，每 33 ms 一次 StallGuard 檢查，
+   * 加上 analysisTimeoutMs 監視器（縮圖卡住 → 和 worker 卡死一樣以逾時結束）。
+   * 回傳點陣圖；已經終止（StallGuard 或監視器）時回傳 null。逾時後才回來的點陣圖直接關閉。createImageBitmap 的例外照舊往外丟（fatal 'capture'）。
+   * C1：有 VideoFrame 時由 bitmapFromFrame 縮圖，它在縮圖結束後關閉這一幀（成功、失敗、監視器先結束都一樣）；沒有時照舊縮 <video>。
+   * C1 (a)：第一個敘述就把幀交給 bitmapFromFrame，呼叫 captureBitmap 的那一刻擁有權就轉過去（loop 隨即把自己的參照設回 null）。
+   * 監視器在同一段同步程式裡接著建立，縮圖的結果最早也要到下一個 microtask 才回來，所以縮圖一樣全程受監視。
+   */
+  private async captureBitmap(aw: number, ah: number, vf: VideoFrame | null): Promise<ImageBitmap | null> {
+    const pending = vf
+      ? bitmapFromFrame(vf, { resizeWidth: aw, resizeHeight: ah, resizeQuality: 'high' })
+      : createImageBitmap(this.video, { resizeWidth: aw, resizeHeight: ah, resizeQuality: 'high' });
+    let timer = 0;
+    let stallTimer = 0;
+    const watchdog = new Promise<null>((resolve) => {
+      timer = window.setTimeout(() => {
+        this.fatal(this.timeoutReason());
+        resolve(null);
+      }, ANALYSIS_TIMEOUT_MS);
+      stallTimer = window.setInterval(() => {
+        if (!this.stallTick()) resolve(null);
+      }, 33);
+    });
+    try {
+      const r = await Promise.race([pending, watchdog]);
+      if (r === null) void pending.then((b) => b.close(), () => undefined);
+      return r;
+    } finally {
+      window.clearTimeout(timer);
+      window.clearInterval(stallTimer);
+    }
+  }
+
   private analyze(
     frameId: string,
     bitmap: ImageBitmap,
@@ -469,19 +607,26 @@ export class SanitizedPipeline {
     capturedAt: number,
   ): Promise<Extract<FromWorker, { type: 'sanitized' | 'rejected' }> | null> {
     return new Promise((resolve) => {
+      // 量測建置：postMessage 的時間、等待期間主執行緒的最大事件迴圈延遲（probe-timeline.ts）
+      let postAt = 0;
+      let lastTick = 0;
+      let lag = 0;
       const done = (v: Extract<FromWorker, { type: 'sanitized' | 'rejected' }> | null) => {
         window.clearTimeout(timeout);
         window.clearInterval(stallTimer);
         this.worker.removeEventListener('message', onMsg);
+        if (import.meta.env.VITE_PERF_PROBE === '1') this.probeWait = { post: postAt, msg: performance.now(), lag };
         resolve(v);
       };
       // analysisTimeoutMs 只是卡死監視器；逾期影格由 StallGuard 依 release gate 拒絕並計入連續門檻（ADR-010 §6）
       const timeout = window.setTimeout(() => done(null), ANALYSIS_TIMEOUT_MS);
       const stallTimer = window.setInterval(() => {
-        for (const f of this.stall.tick(performance.now(), this.stats.released === 0)) {
-          this.onRejected(f, false);
-          if (!this.running) return done(null);
+        if (import.meta.env.VITE_PERF_PROBE === '1') {
+          const t = performance.now();
+          lag = Math.max(lag, t - lastTick - 33);
+          lastTick = t;
         }
+        if (!this.stallTick()) return done(null);
       }, 33);
       const onMsg = (e: MessageEvent<FromWorker>) => {
         const d = e.data;
@@ -492,6 +637,7 @@ export class SanitizedPipeline {
       const now = performance.now();
       const budgetMs = Math.max(0, capturedAt + REC_BUDGET_MS - now);
       if (perfProbe) this.lastRecBudgetMs = Math.round(budgetMs);
+      if (import.meta.env.VITE_PERF_PROBE === '1') postAt = lastTick = now;
       // 第八輪：語意模型的時限（CONFIG.semanticDeadlineMs，同樣從擷取時間起算）；旗標關閉時不送
       const modelBudgetMs = SEMANTIC_MODEL_BUILD ? Math.max(0, capturedAt + SEMANTIC_DEADLINE_MS - now) : undefined;
       this.worker.postMessage(
@@ -499,6 +645,20 @@ export class SanitizedPipeline {
         [bitmap],
       );
     });
+  }
+
+  /**
+   * C1：processor 的串流不再給幀。stop() 造成的 → 什麼都不做；track 已結束（使用者在瀏覽器按停止分享）→ 和 'ended' 事件同一條路；
+   * track 還在卻讀不到（讀取錯誤或串流自己關閉）→ capture。
+   */
+  private framesDone(kind: 'stopped' | 'ended' | 'error'): void {
+    if (!this.running || kind === 'stopped') return;
+    if (kind === 'error' || this.raw.getVideoTracks().some((t) => t.readyState === 'live')) {
+      this.fatal('capture');
+      return;
+    }
+    this.stop();
+    this.cb.onSourceEnded();
   }
 
   /** 逾時類終止：還沒放行過任何影格 → firstFrameTimeout（沒有送出任何畫面）。 */
@@ -521,7 +681,10 @@ export class SanitizedPipeline {
   /** 關閉 gate、停止原始擷取、結束 worker。不清畫布（見 wipe）。可重複呼叫。 */
   stop(): void {
     this.running = false;
+    this.diag.stop(performance.now());
+    document.removeEventListener('visibilitychange', this.onVisibility);
     if (this.timer !== undefined) window.clearInterval(this.timer);
+    this.frames?.stop(); // C1：關閉留住的上一幀、結束等待中的 read()；之後才讀到的幀在 frame-source 裡關閉
     for (const t of this.raw.getTracks()) t.stop();
     this.video.pause();
     this.video.srcObject = null;

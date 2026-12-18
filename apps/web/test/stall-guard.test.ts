@@ -80,3 +80,54 @@ describe('first-frame grace (ADR-011 補充 A)', () => {
     expect(src).toContain('this.stall.tick(performance.now(), this.stats.released === 0)');
   });
 });
+
+describe('createImageBitmap blind spot (PM 12-18): the frame is watched from capturedAt, before scaling', () => {
+  it('overdue is set once the frame is swept and cleared by end()', () => {
+    const guard = new StallGuard(CONFIG.frameDeadlineMs);
+    expect(guard.overdue).toBe(false);
+    guard.begin(createFrame('f1', 0, 0));
+    expect(guard.tick(CONFIG.frameDeadlineMs - 1)).toEqual([]);
+    expect(guard.overdue).toBe(false);
+    expect(guard.tick(CONFIG.frameDeadlineMs + 1)).toHaveLength(1);
+    expect(guard.overdue).toBe(true);
+    expect(guard.end()).toBe(true);
+    expect(guard.overdue).toBe(false);
+  });
+
+  it('a scale that never returns ends the share like a worker hang (same StallGuard clock: deadline + about 1 s)', () => {
+    // StallGuard 不分縮圖或分析：begin 在縮圖之前，所以縮圖卡住和 worker 卡死走同一條路
+    const { terminatedAt } = simulate(Number.POSITIVE_INFINITY);
+    expect(terminatedAt! - CONFIG.frameDeadlineMs).toBeLessThanOrEqual(1100);
+  });
+
+  it('pipeline: begin() before createImageBitmap; scaling has the 33 ms StallGuard tick and the analysisTimeoutMs watchdog; an overdue frame is not analysed', async () => {
+    const { readFileSync } = await import('node:fs');
+    const src = readFileSync(new URL('../src/sender/pipeline.ts', import.meta.url), 'utf8');
+    expect(src.match(/this\.stall\.begin\(/g)).toHaveLength(1);
+    expect(src.match(/createImageBitmap\(/g)).toHaveLength(1);
+    const begin = src.indexOf('this.stall.begin(frame);');
+    const scale = src.indexOf('const scaling = this.captureBitmap(aw, ah, vf);'); // C1：processor 路徑多傳 VideoFrame（frame-source.test.ts）
+    const skip = src.indexOf('if (this.stall.overdue) {');
+    const analyse = src.indexOf('await this.analyze(frame.frameId, bitmap, dpiScale, capturedAt);');
+    expect(src.indexOf('capturedAt = performance.now();')).toBeGreaterThan(0);
+    expect(begin).toBeGreaterThan(src.indexOf('capturedAt = performance.now();'));
+    expect(scale).toBeGreaterThan(begin);
+    expect(skip).toBeGreaterThan(scale);
+    expect(analyse).toBeGreaterThan(skip);
+    const cap = src.slice(src.indexOf('private async captureBitmap('), src.indexOf('private analyze('));
+    expect(cap).toContain('createImageBitmap(this.video, { resizeWidth: aw, resizeHeight: ah, resizeQuality: \'high\' })');
+    expect(cap).toContain('}, ANALYSIS_TIMEOUT_MS);');
+    expect(cap).toContain('this.fatal(this.timeoutReason());');
+    expect(cap).toContain('if (!this.stallTick()) resolve(null);');
+    expect(cap).toContain('}, 33);');
+    expect(cap).toContain('Promise.race([pending, watchdog])');
+    // 逾時後才回來的點陣圖要關閉；計時器在 finally 清掉
+    expect(cap).toContain('if (r === null) void pending.then((b) => b.close(), () => undefined);');
+    expect(cap).toMatch(/finally \{\n\s*window\.clearTimeout\(timer\);\n\s*window\.clearInterval\(stallTimer\);/);
+    // 等待 worker 時也是同一個 stallTick
+    const ana = src.slice(src.indexOf('private analyze('), src.indexOf('private timeoutReason('));
+    expect(ana).toContain('if (!this.stallTick()) return done(null);');
+    // 逾期的幀：關閉點陣圖、end()，不放行也不送分析
+    expect(src.slice(skip, analyse)).toMatch(/bitmap\.close\(\);\n\s*this\.stall\.end\(\);/);
+  });
+});
