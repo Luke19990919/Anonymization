@@ -476,7 +476,7 @@ async function analyze(
     const lineCands = stripSpans(lineCandsRaw);
     const neighborCands = stripSpans(neighborCandsRaw);
     // (b) 保守遮蔽（v8 阻擋項）：沒跑完的幀一定帶，和其他候選走同一次 planMasks／verifyMasks
-    // 'budget'：全部 det 框；'nosplit'（PM 12-18）：切不開的框 + 它們的 (b2) 鄰框層級 1–3（其他框的 rec 都跑完了）
+    // 'budget'：全部 det 框；'nosplit'（PM 12-18）：切不開的框全部是大字（big-only）時，切不開的框 + 它們的 (b2) 鄰框層級 1–3（其他框的 rec 都跑完了），否則全部 det 框
     conservative = incomplete === 'budget' ? conservativeCandidates(boxes, notRecognized) : incomplete === 'nosplit' ? noSplitCandidates(boxes, notRecognized) : [];
     if (conservative.length) {
       // 探針與 perf 的 conservativeAdded：(b) 真正多遮的框數＝框數 − 原本就有整框候選的框（只有 span 的框算多遮）

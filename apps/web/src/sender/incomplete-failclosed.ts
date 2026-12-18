@@ -9,7 +9,7 @@
  *     原本的 (b1) 數字／前綴 ＋ (b2) 鄰框幾何在「標籤沒跑 rec」時只蓋到 419／501。
  *
  * (b2) 的幾何關係（b2Relation、isB2Neighbor）保留給探針和量測用（UN、段落層級經 PM 12-16 裁定不做）；'budget' 幀的 (b)（conservativeCandidates）不呼叫。
- *      'nosplit' 幀的 (b) 從 PM 12-18 起改用層級 1–3（noSplitCandidates，見檔尾）。
+ *      'nosplit' 幀的 (b) 從 PM 12-18 起改用層級 1–3（noSplitCandidates，見檔尾），限切不開的框全部是大字（big-only），否則整幀全遮。
  *      - 同列右邊：垂直重疊 ≥ 0.5 × 較小框高，左緣在 B 右緣右側 0–8 × fontPx(B)
  *      - 同列左邊（右對齊的值）：同上，右緣在 B 左緣左側 0–8 × fontPx(B)
  *      - 正下方（上下排列的表單）：水平重疊 > 0 或左緣差 < 0.5·h，上緣在 B 下緣下方 0–2 × h
@@ -17,6 +17,7 @@
  *      fontPx(B)：沒有文字的框用框高推算 h / WEB_FONT_K（segments.ts fontPxFromDetHeight）。
  */
 import type { Candidate, TextBox } from '@anon/privacy-core';
+import { medianBoxHeight } from './rec-cache';
 import { fontPxFromDetHeight } from './segments';
 
 export const HOLD_CONSERVATIVE = 'HOLD_CONSERVATIVE';
@@ -78,11 +79,25 @@ export function shouldHold(incomplete: 'budget' | 'nosplit' | null, nowMs: numbe
  * 「標籤在切不開的框裡、值在旁邊或正下方」照遮；其他框的 rec 都已經跑完，照一般規則判斷。
  * 'budget' 幀不受影響，照舊用 conservativeCandidates 全遮（budget 型的收窄要等 AI 科學家的模擬）。
  * 已知會露出的：值在切不開的框的整欄更下面（層級 4），只能靠自己的格式被認出來。
- * 上線條件（PM 委任裁定）：AI 科學家的模擬（geo 變體、限 nosplit）在 tune 上 IN 的 S 露出 = 0，或逐框列給 PM 裁定。
+ *
+ * **big-only（PM 12-18 18:4x；AI 科學家的悲觀模擬：收窄在 tune 會露出 68 個 S，整幀全遮是 0）**：
+ * 只有這一幀**每一個**切不開的框都是大字（橫幅）時才收窄：框高 ≥ NOSPLIT_BIG_RATIO × 這一幀**全部** det 框高的中位數
+ * （含切不開的框本身；medianBoxHeight，det 框 < 8 個時沒有中位數 → 不收窄）。其他情況和 'budget' 一樣整幀全遮。
+ * 切不開的多半是兩種：橫幅大字（寬，但字少、沒有空白可切）和一般字高的長行（表格列、長句）。後者旁邊就是一般內容，收窄會漏，所以不收窄。
+ * 上線條件（PM）：AI 科學家用同一個定義重算，tune 上 IN 的 S 露出 = 0，或逐框列給 PM 裁定。
  */
 export const NOSPLIT_MAX_RELATION = 3;
+export const NOSPLIT_BIG_RATIO = 1.5;
+/** big-only：這一幀切不開的框是否全部是大字（det 框 < 8 個 → false）。noSplit 為空 → false。 */
+export function noSplitAllBig(boxes: readonly TextBox[], noSplit: ReadonlySet<string>): boolean {
+  const med = medianBoxHeight(boxes);
+  if (med === null || !noSplit.size) return false;
+  return boxes.every((b) => !noSplit.has(b.id) || b.rect.h >= NOSPLIT_BIG_RATIO * med);
+}
 export function noSplitCandidates(boxes: readonly TextBox[], noSplit: ReadonlySet<string>): Candidate[] {
   if (!noSplit.size) return [];
+  // big-only：有任何一個切不開的框不是大字 → 和 'budget' 一樣整幀全遮
+  if (!noSplitAllBig(boxes, noSplit)) return conservativeCandidates(boxes, noSplit);
   const anchors = boxes.filter((b) => noSplit.has(b.id));
   return boxes
     .filter((r) => noSplit.has(r.id) || anchors.some((b) => b !== r && (b2Relation(b, r) ?? Infinity) <= NOSPLIT_MAX_RELATION))
