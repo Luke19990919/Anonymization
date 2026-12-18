@@ -26,7 +26,7 @@ import { TURN_TTL_SECONDS } from '../src/turn';
 import { makeHarness, type FakeWs, type Harness } from './fakes/do';
 
 const HOST_KEY = '0123456789abcdef0123456789abcdef';
-const SECRET = 'fedcba9876543210fedcba9876543210';
+const SECRET = 'fedcba9876543210fedcba9876543210'; // privacy-scan:allow — fake hex test fixture, not a credential
 const FP = 'a'.repeat(64);
 const SID = '00112233445566778899aabbccddeeff';
 
