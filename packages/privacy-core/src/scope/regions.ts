@@ -343,6 +343,8 @@ export type RegionAnalysis = {
   loginLabels?: string[];
   /** v1.7a.1：登入頁密碼欄的帶狀遮罩（見 loginPasswordBands），依 y、x 排序 */
   loginPwBands?: Rect[];
+  /** v1.7a.1 D-B1：本人帳戶頁（見 detectAccountPage） */
+  accountPage?: boolean;
 };
 
 type Draft = { kind: RegionKind; rect: Rect; seeds: string[]; field?: { type: FieldType; masked: boolean }; values?: string[]; scope?: { ids: string[]; kind: ScopeCandidateKind }; labelH?: number };
@@ -834,6 +836,36 @@ const LOGIN_FIELD_TYPES: ReadonlySet<FieldType> = new Set(['id', 'account', 'pas
 /** 登入頁專用的帳號標籤（D-L3：只在登入頁生效；「代號」單獨出現時常不是個資）。 */
 const LOGIN_ACCOUNT_LABEL_RE = /^(?:使用者|用戶|登入|網銀|會員)代號$|^使用者名稱$|^(?:usercode|username|loginid)$/;
 
+// ---------------------------------------------------------------------------------------------
+// v1.7a.1 D-B1 本人帳戶頁（使用者 12-19：餘額查詢頁只遮帳號和那幾個餘額金額，logo、選單、功能、注意事項都不遮；QA 第 28 頁）
+// ---------------------------------------------------------------------------------------------
+
+/** 帳號格式的規則遮罩。 */
+const ACCOUNT_FORMAT_REASONS: ReadonlySet<string> = new Set(['ACCOUNT_PATTERN', 'ACCOUNT_LONG_DIGITS', 'ACCOUNT_MASKED']);
+
+/** 拿掉分隔符號（空白、千分位、小數點、連字號、括號）後有 ≥ n 個連續數字。 */
+export function hasDigitRun(text: string, n: number): boolean {
+  return new RegExp(`\\d{${n},}`).test(nfkc(text).replace(/[\s,，.．\-–—()（）]/g, ''));
+}
+
+/**
+ * 本人帳戶頁（強證據，全部成立）：不是登入頁、沒有對話窗格；帳戶檢視的詞（帳戶總覽、可用餘額…，非行銷）；規則遮了 ≥ 1 個帳號格式、
+ * ≥ 2 個餘額欄的金額（BALANCE_COLUMN_HEADER）；不是後台、第三方、商店、購物車、報價、商品頁、人名表（規則遮的人名 < 2）。
+ * 任何一條不成立 → 照 v1.7a（fail-closed）。
+ */
+function detectAccountPage(ix: Ix, decisions: ReadonlyMap<string, Decision>, fin: FinancePage, names: ReadonlySet<string>): boolean {
+  if (fin.admin || fin.backOffice || fin.storePage || fin.cartOnly || fin.people || fin.quote || fin.productPage) return false;
+  if (names.size >= 2) return false;
+  if (!accountViewCue(ix)) return false;
+  let acct = 0, bal = 0;
+  for (const d of decisions.values()) {
+    if (d.action !== 'mask') continue;
+    if (ACCOUNT_FORMAT_REASONS.has(d.reason)) acct++;
+    else if (d.reason === 'BALANCE_COLUMN_HEADER') bal++;
+  }
+  return acct >= 1 && bal >= 2;
+}
+
 /** 帳戶檢視的詞（非行銷語境）：L3 和 v1.7a 的「強證據」共用。 */
 function accountViewCue(ix: Ix): boolean {
   return ix.byY.some((b) => {
@@ -943,14 +975,17 @@ export function analyzeRegions(boxes: readonly TextBox[], decisions: readonly De
   const convo = detectConversation(ix);
   // v1.7a：登入頁（L1–L6）。登入頁的欄位值照填寫頁的規則加候選（使用者打的值）
   const login = detectLoginPage(ix, dmap, cache, fin0, convo.length);
+  // v1.7a.1 D-B1（使用者 12-19：餘額查詢頁只遮帳號和餘額金額）：本人帳戶頁不算個資填寫頁（沒有整頁的 page 區域，欄位值不照填寫頁加）
+  const accountPage = !login && convo.length === 0 && detectAccountPage(ix, dmap, fin0, names);
+  const formLike = piiForm && !accountPage;
   const captchaImages = new Set<string>();
   const labelIds = new Set<string>();
-  const fields = detectFields(ix, dmap, cache, piiForm || login, login, captchaImages, labelIds);
+  const fields = detectFields(ix, dmap, cache, formLike || login, login, captchaImages, labelIds);
   const notif = detectNotifCards(ix, dmap, page);
   const chats = detectChatRows(ix, new Set(page.notificationBoxIds));
   const profile = detectProfile(ix, fields);
   // PM 12-17：個資表單頁整頁算輸入區域（v1.7a：只給 judge；登入頁沒有）
-  const formPage: Draft[] = piiForm && !login ? [{ kind: 'page', rect: { x: 0, y: 0, w: W, h: H }, seeds: [] }] : [];
+  const formPage: Draft[] = formLike && !login ? [{ kind: 'page', rect: { x: 0, y: 0, w: W, h: H }, seeds: [] }] : [];
   // v1.5 (c)：頁面上有本人的錢的標籤緊鄰單一金額（帳單的「本期應繳 NT$ …」）→ 不算純後台，照 v1.4（PM 12-18：IN:money 不能比 v1.4 少遮）
   const fin: FinancePage = fin0.backOffice && ownMoneyBoxes(mix, dmap, false, [], false).length
     ? { ...fin0, backOffice: false, finance: fin0.financeOrig && !fin0.storePage, blocks: fin0.blocksOrig }
@@ -984,6 +1019,8 @@ export function analyzeRegions(boxes: readonly TextBox[], decisions: readonly De
     for (const v of d.values ?? []) fieldValues.push({ boxId: v, regionId: id });
     for (const v of d.scope?.ids ?? []) {
       if (seenScope.has(v)) continue;
+      // D-B1：本人帳戶頁上，欄位值推論只留有 ≥ 3 位連續數字的值（帳號、金額）；導覽、選單、帳戶類別（「轉帳」「活期儲蓄存款」）不加
+      if (accountPage && d.scope?.kind === 'field_value' && !hasDigitRun(byIdBox.get(v)?.text ?? '', 3)) continue;
       seenScope.add(v);
       scopeBoxes.push({ boxId: v, kind: (d.scope as NonNullable<Draft['scope']>).kind });
     }
@@ -1011,7 +1048,7 @@ export function analyzeRegions(boxes: readonly TextBox[], decisions: readonly De
     }
   }
   const loginPwBands = login ? loginPasswordBands(fields, byIdBox, W, H) : [];
-  return { regions, fieldValues, scopeBoxes, money: { page: fin, ix: mix }, financeJudge, financeKeep, login, loginOut, loginPwBands, loginRelease: [...new Set(loginRelease)].sort(), loginLabels: login ? [...labelIds].filter((id) => !LABEL_VALUE_CHAR_RE.test(ix.boxes.find((b) => b.id === id)?.text ?? '0')).sort() : [] };
+  return { regions, fieldValues, scopeBoxes, money: { page: fin, ix: mix }, financeJudge, financeKeep, login, loginOut, loginPwBands, accountPage, loginRelease: [...new Set(loginRelease)].sort(), loginLabels: login ? [...labelIds].filter((id) => !LABEL_VALUE_CHAR_RE.test(ix.boxes.find((b) => b.id === id)?.text ?? '0')).sort() : [] };
 }
 
 /** 區域（設計 §3）。和 applyScopeV1(...).regions 相同。 */

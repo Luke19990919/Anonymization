@@ -22982,6 +22982,1297 @@
      }
     ]
    }
+  },
+  {
+   "name": "v171_bank_overview_account_page",
+   "why": "v1.7a.1 D-B1（使用者 12-19：餘額查詢頁只遮帳號和那幾個餘額金額；QA 第 28 頁 14.3% 多遮）：本人帳戶頁（帳戶檢視的詞 + 規則遮了帳號格式 + ≥ 2 個餘額欄金額，不是登入、後台、商店、人名表）。帳號、餘額、合計照遮；導覽、選單、帳戶類別、表頭、注意事項不遮；讀不出字的圖示不在區域內，帳號列裡讀不出字的格子在。",
+   "ctx": {
+    "frameWidth": 1786,
+    "frameHeight": 1161
+   },
+   "boxes": [
+    {
+     "id": "logo",
+     "text": "松濤銀行",
+     "confidence": 0.98,
+     "fontPx": 26,
+     "rect": {
+      "x": 70,
+      "y": 6,
+      "w": 98,
+      "h": 32
+     }
+    },
+    {
+     "id": "hello",
+     "text": "您好，歡迎回來",
+     "confidence": 0.98,
+     "fontPx": 19,
+     "rect": {
+      "x": 1093,
+      "y": 8,
+      "w": 101,
+      "h": 24
+     }
+    },
+    {
+     "id": "logout",
+     "text": "登出",
+     "confidence": 0.98,
+     "fontPx": 22,
+     "rect": {
+      "x": 1602,
+      "y": 18,
+      "w": 39,
+      "h": 27
+     }
+    },
+    {
+     "id": "nav_home",
+     "text": "首頁",
+     "confidence": 0.98,
+     "fontPx": 22,
+     "rect": {
+      "x": 264,
+      "y": 74,
+      "w": 41,
+      "h": 27
+     }
+    },
+    {
+     "id": "nav_acct",
+     "text": "帳戶",
+     "confidence": 0.98,
+     "fontPx": 22,
+     "rect": {
+      "x": 339,
+      "y": 73,
+      "w": 40,
+      "h": 27
+     }
+    },
+    {
+     "id": "nav_xfer",
+     "text": "轉帳",
+     "confidence": 0.98,
+     "fontPx": 21,
+     "rect": {
+      "x": 413,
+      "y": 74,
+      "w": 42,
+      "h": 26
+     }
+    },
+    {
+     "id": "nav_pay",
+     "text": "繳費",
+     "confidence": 0.98,
+     "fontPx": 21,
+     "rect": {
+      "x": 487,
+      "y": 74,
+      "w": 41,
+      "h": 26
+     }
+    },
+    {
+     "id": "nav_card",
+     "text": "信用卡",
+     "confidence": 0.98,
+     "fontPx": 21,
+     "rect": {
+      "x": 562,
+      "y": 74,
+      "w": 55,
+      "h": 26
+     }
+    },
+    {
+     "id": "nav_fx",
+     "text": "外匯",
+     "confidence": 0.98,
+     "fontPx": 21,
+     "rect": {
+      "x": 650,
+      "y": 74,
+      "w": 42,
+      "h": 26
+     }
+    },
+    {
+     "id": "nav_inv",
+     "text": "投資理財",
+     "confidence": 0.98,
+     "fontPx": 19,
+     "rect": {
+      "x": 726,
+      "y": 75,
+      "w": 69,
+      "h": 24
+     }
+    },
+    {
+     "id": "nav_loan",
+     "text": "貸款",
+     "confidence": 0.98,
+     "fontPx": 22,
+     "rect": {
+      "x": 830,
+      "y": 74,
+      "w": 42,
+      "h": 27
+     }
+    },
+    {
+     "id": "nav_set",
+     "text": "設定",
+     "confidence": 0.98,
+     "fontPx": 21,
+     "rect": {
+      "x": 904,
+      "y": 74,
+      "w": 41,
+      "h": 26
+     }
+    },
+    {
+     "id": "my",
+     "text": "我的帳戶",
+     "confidence": 0.98,
+     "fontPx": 20,
+     "rect": {
+      "x": 17,
+      "y": 123,
+      "w": 66,
+      "h": 25
+     }
+    },
+    {
+     "id": "crumb",
+     "text": "餘額查詢",
+     "confidence": 0.98,
+     "fontPx": 27,
+     "rect": {
+      "x": 274,
+      "y": 144,
+      "w": 106,
+      "h": 34
+     }
+    },
+    {
+     "id": "menu1",
+     "text": "帳戶總覽",
+     "confidence": 0.98,
+     "fontPx": 20,
+     "rect": {
+      "x": 50,
+      "y": 157,
+      "w": 72,
+      "h": 25
+     }
+    },
+    {
+     "id": "icon1",
+     "text": "品",
+     "confidence": 0.2,
+     "fontPx": 20,
+     "rect": {
+      "x": 24,
+      "y": 160,
+      "w": 27,
+      "h": 25
+     }
+    },
+    {
+     "id": "menu2",
+     "text": "交易明細",
+     "confidence": 0.98,
+     "fontPx": 19,
+     "rect": {
+      "x": 50,
+      "y": 255,
+      "w": 72,
+      "h": 24
+     }
+    },
+    {
+     "id": "menu3",
+     "text": "繳費/繳稅",
+     "confidence": 0.98,
+     "fontPx": 22,
+     "rect": {
+      "x": 51,
+      "y": 447,
+      "w": 86,
+      "h": 27
+     }
+    },
+    {
+     "id": "icon3",
+     "text": "",
+     "confidence": 0.2,
+     "fontPx": 12,
+     "rect": {
+      "x": 28,
+      "y": 456,
+      "w": 19,
+      "h": 15
+     }
+    },
+    {
+     "id": "menu4",
+     "text": "定期存款",
+     "confidence": 0.98,
+     "fontPx": 20,
+     "rect": {
+      "x": 52,
+      "y": 496,
+      "w": 70,
+      "h": 25
+     }
+    },
+    {
+     "id": "icon4",
+     "text": "口",
+     "confidence": 0.2,
+     "fontPx": 21,
+     "rect": {
+      "x": 25,
+      "y": 547,
+      "w": 25,
+      "h": 26
+     }
+    },
+    {
+     "id": "h_type",
+     "text": "帳戶類別",
+     "confidence": 0.98,
+     "fontPx": 19,
+     "rect": {
+      "x": 297,
+      "y": 274,
+      "w": 66,
+      "h": 24
+     }
+    },
+    {
+     "id": "h_acct",
+     "text": "帳號",
+     "confidence": 0.98,
+     "fontPx": 21,
+     "rect": {
+      "x": 553,
+      "y": 273,
+      "w": 39,
+      "h": 26
+     }
+    },
+    {
+     "id": "h_cur",
+     "text": "幣別",
+     "confidence": 0.98,
+     "fontPx": 21,
+     "rect": {
+      "x": 850,
+      "y": 273,
+      "w": 40,
+      "h": 26
+     }
+    },
+    {
+     "id": "h_bal",
+     "text": "帳戶餘額",
+     "confidence": 0.98,
+     "fontPx": 19,
+     "rect": {
+      "x": 1149,
+      "y": 274,
+      "w": 66,
+      "h": 24
+     }
+    },
+    {
+     "id": "h_avail",
+     "text": "可用餘額",
+     "confidence": 0.98,
+     "fontPx": 19,
+     "rect": {
+      "x": 1446,
+      "y": 274,
+      "w": 67,
+      "h": 24
+     }
+    },
+    {
+     "id": "h_op",
+     "text": "操作",
+     "confidence": 0.98,
+     "fontPx": 22,
+     "rect": {
+      "x": 1575,
+      "y": 272,
+      "w": 41,
+      "h": 27
+     }
+    },
+    {
+     "id": "total_l",
+     "text": "臺幣資產合計（含外幣折合）",
+     "confidence": 0.98,
+     "fontPx": 18,
+     "rect": {
+      "x": 298,
+      "y": 530,
+      "w": 191,
+      "h": 23
+     }
+    },
+    {
+     "id": "total_v",
+     "text": "NT$ 357,220",
+     "confidence": 0.98,
+     "fontPx": 18,
+     "rect": {
+      "x": 1405,
+      "y": 530,
+      "w": 107,
+      "h": 23
+     }
+    },
+    {
+     "id": "notes",
+     "text": "注意事項",
+     "confidence": 0.98,
+     "fontPx": 22,
+     "rect": {
+      "x": 296,
+      "y": 592,
+      "w": 78,
+      "h": 28
+     }
+    },
+    {
+     "id": "n1",
+     "text": "1.本頁顯示之帳戶餘額為查詢當時之資料，如有交易尚在處理中，實際可用餘額以交易完成後為準。",
+     "confidence": 0.98,
+     "fontPx": 16,
+     "rect": {
+      "x": 296,
+      "y": 630,
+      "w": 1138,
+      "h": 20
+     }
+    },
+    {
+     "id": "n4",
+     "text": "4.非約定帳戶轉帳每筆上限新臺幣5萬元、每日累計上限10萬元、每月累計上限20萬元。",
+     "confidence": 0.98,
+     "fontPx": 15,
+     "rect": {
+      "x": 297,
+      "y": 704,
+      "w": 1024,
+      "h": 19
+     }
+    },
+    {
+     "id": "n5",
+     "text": "5.網路銀行每日23:50至翌日00:10為系統日切時間，期間部分交易暫停服務。",
+     "confidence": 0.98,
+     "fontPx": 15,
+     "rect": {
+      "x": 297,
+      "y": 728,
+      "w": 1011,
+      "h": 19
+     }
+    },
+    {
+     "id": "n7",
+     "text": "7.本行不會以電話、簡訊或電子郵件要求您提供網路銀行密碼、OTP驗證碼或操作轉帳。",
+     "confidence": 0.98,
+     "fontPx": 15,
+     "rect": {
+      "x": 297,
+      "y": 776,
+      "w": 926,
+      "h": 19
+     }
+    },
+    {
+     "id": "r1_unread",
+     "text": "",
+     "confidence": 0.2,
+     "fontPx": 18,
+     "rect": {
+      "x": 980,
+      "y": 359,
+      "w": 60,
+      "h": 22
+     }
+    },
+    {
+     "id": "r0_type",
+     "text": "活期儲蓄存款",
+     "confidence": 0.98,
+     "fontPx": 19,
+     "rect": {
+      "x": 297,
+      "y": 316,
+      "w": 98,
+      "h": 24
+     }
+    },
+    {
+     "id": "r0_acct",
+     "text": "018-442-610385-7",
+     "confidence": 0.98,
+     "fontPx": 16,
+     "rect": {
+      "x": 554,
+      "y": 318,
+      "w": 131,
+      "h": 20
+     }
+    },
+    {
+     "id": "r0_cur",
+     "text": "TWD",
+     "confidence": 0.98,
+     "fontPx": 20,
+     "rect": {
+      "x": 850,
+      "y": 316,
+      "w": 46,
+      "h": 25
+     }
+    },
+    {
+     "id": "r0_bal",
+     "text": "86,420",
+     "confidence": 0.98,
+     "fontPx": 19,
+     "rect": {
+      "x": 1150,
+      "y": 316,
+      "w": 64,
+      "h": 24
+     }
+    },
+    {
+     "id": "r0_avail",
+     "text": "86,420",
+     "confidence": 0.98,
+     "fontPx": 19,
+     "rect": {
+      "x": 1448,
+      "y": 316,
+      "w": 64,
+      "h": 24
+     }
+    },
+    {
+     "id": "r0_op",
+     "text": "明細",
+     "confidence": 0.98,
+     "fontPx": 21,
+     "rect": {
+      "x": 1576,
+      "y": 316,
+      "w": 40,
+      "h": 26
+     }
+    },
+    {
+     "id": "r1_type",
+     "text": "綜合存款",
+     "confidence": 0.98,
+     "fontPx": 19,
+     "rect": {
+      "x": 297,
+      "y": 359,
+      "w": 98,
+      "h": 24
+     }
+    },
+    {
+     "id": "r1_acct",
+     "text": "018-442-610386-4",
+     "confidence": 0.98,
+     "fontPx": 16,
+     "rect": {
+      "x": 554,
+      "y": 361,
+      "w": 131,
+      "h": 20
+     }
+    },
+    {
+     "id": "r1_cur",
+     "text": "TWD",
+     "confidence": 0.98,
+     "fontPx": 20,
+     "rect": {
+      "x": 850,
+      "y": 359,
+      "w": 46,
+      "h": 25
+     }
+    },
+    {
+     "id": "r1_bal",
+     "text": "152,300",
+     "confidence": 0.98,
+     "fontPx": 19,
+     "rect": {
+      "x": 1150,
+      "y": 359,
+      "w": 64,
+      "h": 24
+     }
+    },
+    {
+     "id": "r1_avail",
+     "text": "150,000",
+     "confidence": 0.98,
+     "fontPx": 19,
+     "rect": {
+      "x": 1448,
+      "y": 359,
+      "w": 64,
+      "h": 24
+     }
+    },
+    {
+     "id": "r1_op",
+     "text": "明細",
+     "confidence": 0.98,
+     "fontPx": 21,
+     "rect": {
+      "x": 1576,
+      "y": 359,
+      "w": 40,
+      "h": 26
+     }
+    },
+    {
+     "id": "r2_type",
+     "text": "數位帳戶",
+     "confidence": 0.98,
+     "fontPx": 19,
+     "rect": {
+      "x": 297,
+      "y": 402,
+      "w": 98,
+      "h": 24
+     }
+    },
+    {
+     "id": "r2_acct",
+     "text": "018-905-221476-1",
+     "confidence": 0.98,
+     "fontPx": 16,
+     "rect": {
+      "x": 554,
+      "y": 404,
+      "w": 131,
+      "h": 20
+     }
+    },
+    {
+     "id": "r2_cur",
+     "text": "TWD",
+     "confidence": 0.98,
+     "fontPx": 20,
+     "rect": {
+      "x": 850,
+      "y": 402,
+      "w": 46,
+      "h": 25
+     }
+    },
+    {
+     "id": "r2_bal",
+     "text": "23,815",
+     "confidence": 0.98,
+     "fontPx": 19,
+     "rect": {
+      "x": 1150,
+      "y": 402,
+      "w": 64,
+      "h": 24
+     }
+    },
+    {
+     "id": "r2_avail",
+     "text": "23,815",
+     "confidence": 0.98,
+     "fontPx": 19,
+     "rect": {
+      "x": 1448,
+      "y": 402,
+      "w": 64,
+      "h": 24
+     }
+    },
+    {
+     "id": "r2_op",
+     "text": "明細",
+     "confidence": 0.98,
+     "fontPx": 21,
+     "rect": {
+      "x": 1576,
+      "y": 402,
+      "w": 40,
+      "h": 26
+     }
+    },
+    {
+     "id": "r3_type",
+     "text": "外幣活期存款",
+     "confidence": 0.98,
+     "fontPx": 19,
+     "rect": {
+      "x": 297,
+      "y": 445,
+      "w": 98,
+      "h": 24
+     }
+    },
+    {
+     "id": "r3_acct",
+     "text": "018-442-733019-6",
+     "confidence": 0.98,
+     "fontPx": 16,
+     "rect": {
+      "x": 554,
+      "y": 447,
+      "w": 131,
+      "h": 20
+     }
+    },
+    {
+     "id": "r3_cur",
+     "text": "USD",
+     "confidence": 0.98,
+     "fontPx": 20,
+     "rect": {
+      "x": 850,
+      "y": 445,
+      "w": 46,
+      "h": 25
+     }
+    },
+    {
+     "id": "r3_bal",
+     "text": "3,250.75",
+     "confidence": 0.98,
+     "fontPx": 19,
+     "rect": {
+      "x": 1150,
+      "y": 445,
+      "w": 64,
+      "h": 24
+     }
+    },
+    {
+     "id": "r3_avail",
+     "text": "3,250.75",
+     "confidence": 0.98,
+     "fontPx": 19,
+     "rect": {
+      "x": 1448,
+      "y": 445,
+      "w": 64,
+      "h": 24
+     }
+    },
+    {
+     "id": "r3_op",
+     "text": "明細",
+     "confidence": 0.98,
+     "fontPx": 21,
+     "rect": {
+      "x": 1576,
+      "y": 445,
+      "w": 40,
+      "h": 26
+     }
+    }
+   ],
+   "unreadable": [
+    "icon1",
+    "icon3",
+    "icon4",
+    "r1_unread"
+   ],
+   "must": {
+    "mask": [
+     "r0_acct",
+     "r1_acct",
+     "r2_acct",
+     "r3_acct",
+     "r0_bal",
+     "r0_avail",
+     "r1_bal",
+     "r1_avail",
+     "r2_bal",
+     "r2_avail",
+     "r3_bal",
+     "r3_avail",
+     "total_v"
+    ],
+    "keep": [
+     "logo",
+     "hello",
+     "nav_home",
+     "nav_acct",
+     "nav_xfer",
+     "nav_pay",
+     "nav_card",
+     "nav_fx",
+     "nav_inv",
+     "nav_loan",
+     "nav_set",
+     "my",
+     "crumb",
+     "menu1",
+     "menu2",
+     "menu3",
+     "menu4",
+     "h_type",
+     "h_acct",
+     "h_cur",
+     "h_bal",
+     "h_avail",
+     "r0_type",
+     "r1_type",
+     "r2_type",
+     "r3_type",
+     "notes",
+     "n1",
+     "n4",
+     "n5",
+     "n7"
+    ],
+    "unreadableInRegion": [
+     "r1_unread"
+    ],
+    "unreadableOutside": [
+     "icon1",
+     "icon3",
+     "icon4"
+    ]
+   },
+   "expect": {
+    "profile": "v1.7a",
+    "regions": [
+     {
+      "id": "account-row#0",
+      "kind": "field",
+      "rect": {
+       "x": 506,
+       "y": 312,
+       "w": 1054,
+       "h": 32
+      },
+      "seedBoxIds": [
+       "r0_acct"
+      ],
+      "field": {
+       "type": "account",
+       "masked": true
+      }
+     },
+     {
+      "id": "account-row#1",
+      "kind": "field",
+      "rect": {
+       "x": 506,
+       "y": 308.8,
+       "w": 1054,
+       "h": 38.400000000000006
+      },
+      "seedBoxIds": [
+       "r0_avail"
+      ],
+      "field": {
+       "type": "account",
+       "masked": true
+      }
+     },
+     {
+      "id": "account-row#2",
+      "kind": "field",
+      "rect": {
+       "x": 506,
+       "y": 308.8,
+       "w": 1054,
+       "h": 38.400000000000006
+      },
+      "seedBoxIds": [
+       "r0_bal"
+      ],
+      "field": {
+       "type": "account",
+       "masked": true
+      }
+     },
+     {
+      "id": "account-row#3",
+      "kind": "field",
+      "rect": {
+       "x": 506,
+       "y": 355,
+       "w": 1054,
+       "h": 32
+      },
+      "seedBoxIds": [
+       "r1_acct"
+      ],
+      "field": {
+       "type": "account",
+       "masked": true
+      }
+     },
+     {
+      "id": "account-row#4",
+      "kind": "field",
+      "rect": {
+       "x": 506,
+       "y": 351.8,
+       "w": 1054,
+       "h": 38.400000000000006
+      },
+      "seedBoxIds": [
+       "r1_avail"
+      ],
+      "field": {
+       "type": "account",
+       "masked": true
+      }
+     },
+     {
+      "id": "account-row#5",
+      "kind": "field",
+      "rect": {
+       "x": 506,
+       "y": 351.8,
+       "w": 1054,
+       "h": 38.400000000000006
+      },
+      "seedBoxIds": [
+       "r1_bal"
+      ],
+      "field": {
+       "type": "account",
+       "masked": true
+      }
+     },
+     {
+      "id": "account-row#6",
+      "kind": "field",
+      "rect": {
+       "x": 506,
+       "y": 398,
+       "w": 1054,
+       "h": 32
+      },
+      "seedBoxIds": [
+       "r2_acct"
+      ],
+      "field": {
+       "type": "account",
+       "masked": true
+      }
+     },
+     {
+      "id": "account-row#7",
+      "kind": "field",
+      "rect": {
+       "x": 506,
+       "y": 394.8,
+       "w": 1054,
+       "h": 38.400000000000006
+      },
+      "seedBoxIds": [
+       "r2_avail"
+      ],
+      "field": {
+       "type": "account",
+       "masked": true
+      }
+     },
+     {
+      "id": "account-row#8",
+      "kind": "field",
+      "rect": {
+       "x": 506,
+       "y": 394.8,
+       "w": 1054,
+       "h": 38.400000000000006
+      },
+      "seedBoxIds": [
+       "r2_bal"
+      ],
+      "field": {
+       "type": "account",
+       "masked": true
+      }
+     },
+     {
+      "id": "account-row#9",
+      "kind": "field",
+      "rect": {
+       "x": 506,
+       "y": 441,
+       "w": 1054,
+       "h": 32
+      },
+      "seedBoxIds": [
+       "r3_acct"
+      ],
+      "field": {
+       "type": "account",
+       "masked": true
+      }
+     },
+     {
+      "id": "account-row#10",
+      "kind": "field",
+      "rect": {
+       "x": 506,
+       "y": 437.8,
+       "w": 1054,
+       "h": 38.400000000000006
+      },
+      "seedBoxIds": [
+       "r3_avail"
+      ],
+      "field": {
+       "type": "account",
+       "masked": true
+      }
+     },
+     {
+      "id": "account-row#11",
+      "kind": "field",
+      "rect": {
+       "x": 506,
+       "y": 437.8,
+       "w": 1054,
+       "h": 38.400000000000006
+      },
+      "seedBoxIds": [
+       "r3_bal"
+      ],
+      "field": {
+       "type": "account",
+       "masked": true
+      }
+     },
+     {
+      "id": "account-row#12",
+      "kind": "field",
+      "rect": {
+       "x": 506,
+       "y": 523.1,
+       "w": 1054,
+       "h": 36.800000000000004
+      },
+      "seedBoxIds": [
+       "total_v"
+      ],
+      "field": {
+       "type": "account",
+       "masked": true
+      }
+     }
+    ],
+    "judgeRegions": [
+     {
+      "id": "field#0",
+      "kind": "field",
+      "rect": {
+       "x": 325.5,
+       "y": 64.9,
+       "w": 661.5,
+       "h": 102.6
+      },
+      "seedBoxIds": [
+       "nav_acct"
+      ],
+      "field": {
+       "type": "account",
+       "masked": true
+      }
+     },
+     {
+      "id": "field#1",
+      "kind": "field",
+      "rect": {
+       "x": 549,
+       "y": 66.2,
+       "w": 692,
+       "h": 98.8
+      },
+      "seedBoxIds": [
+       "nav_card"
+      ],
+      "field": {
+       "type": "other",
+       "masked": true
+      }
+     },
+     {
+      "id": "field#2",
+      "kind": "field",
+      "rect": {
+       "x": 4.5,
+       "y": 115.5,
+       "w": 678.5,
+       "h": 95
+      },
+      "seedBoxIds": [
+       "my"
+      ],
+      "field": {
+       "type": "account",
+       "masked": true
+      }
+     },
+     {
+      "id": "field#3",
+      "kind": "field",
+      "rect": {
+       "x": 285,
+       "y": 266.8,
+       "w": 588,
+       "h": 91.19999999999999
+      },
+      "seedBoxIds": [
+       "h_type"
+      ],
+      "field": {
+       "type": "account",
+       "masked": true
+      }
+     },
+     {
+      "id": "field#4",
+      "kind": "field",
+      "rect": {
+       "x": 553,
+       "y": 273,
+       "w": 39,
+       "h": 26
+      },
+      "seedBoxIds": [
+       "h_acct"
+      ],
+      "field": {
+       "type": "account",
+       "masked": true
+      }
+     },
+     {
+      "id": "field#5",
+      "kind": "field",
+      "rect": {
+       "x": 1149,
+       "y": 274,
+       "w": 66,
+       "h": 24
+      },
+      "seedBoxIds": [
+       "h_bal"
+      ],
+      "field": {
+       "type": "account",
+       "masked": true
+      }
+     },
+     {
+      "id": "field#6",
+      "kind": "field",
+      "rect": {
+       "x": 297,
+       "y": 402,
+       "w": 98,
+       "h": 24
+      },
+      "seedBoxIds": [
+       "r2_type"
+      ],
+      "field": {
+       "type": "account",
+       "masked": true
+      }
+     },
+     {
+      "id": "profile#0",
+      "kind": "profile",
+      "rect": {
+       "x": 0,
+       "y": 0,
+       "w": 553,
+       "h": 598
+      },
+      "seedBoxIds": [
+       "my"
+      ]
+     },
+     {
+      "id": "finance#0",
+      "kind": "finance",
+      "rect": {
+       "x": 0,
+       "y": 0,
+       "w": 1786,
+       "h": 1161
+      },
+      "seedBoxIds": [
+       "crumb",
+       "h_avail",
+       "h_bal",
+       "menu1",
+       "menu2",
+       "menu3",
+       "menu4",
+       "my",
+       "nav_card",
+       "nav_loan",
+       "nav_pay",
+       "nav_xfer",
+       "r0_type",
+       "r1_type",
+       "r3_type"
+      ]
+     }
+    ],
+    "loginPage": false,
+    "loginReleaseIds": [],
+    "loginLabelIds": [],
+    "accountPage": true,
+    "candidates": [
+     {
+      "boxId": "r0_acct",
+      "category": "account",
+      "reason": "ACCOUNT_PATTERN",
+      "confidence": 0.97
+     },
+     {
+      "boxId": "r0_avail",
+      "category": "balance",
+      "reason": "BALANCE_COLUMN_HEADER",
+      "confidence": 0.88
+     },
+     {
+      "boxId": "r0_bal",
+      "category": "balance",
+      "reason": "BALANCE_COLUMN_HEADER",
+      "confidence": 0.88
+     },
+     {
+      "boxId": "r1_acct",
+      "category": "account",
+      "reason": "ACCOUNT_PATTERN",
+      "confidence": 0.97
+     },
+     {
+      "boxId": "r1_avail",
+      "category": "balance",
+      "reason": "BALANCE_COLUMN_HEADER",
+      "confidence": 0.88
+     },
+     {
+      "boxId": "r1_bal",
+      "category": "balance",
+      "reason": "BALANCE_COLUMN_HEADER",
+      "confidence": 0.88
+     },
+     {
+      "boxId": "r2_acct",
+      "category": "account",
+      "reason": "ACCOUNT_PATTERN",
+      "confidence": 0.97
+     },
+     {
+      "boxId": "r2_avail",
+      "category": "balance",
+      "reason": "BALANCE_COLUMN_HEADER",
+      "confidence": 0.88
+     },
+     {
+      "boxId": "r2_bal",
+      "category": "balance",
+      "reason": "BALANCE_COLUMN_HEADER",
+      "confidence": 0.88
+     },
+     {
+      "boxId": "r3_acct",
+      "category": "account",
+      "reason": "ACCOUNT_PATTERN",
+      "confidence": 0.97
+     },
+     {
+      "boxId": "r3_avail",
+      "category": "balance",
+      "reason": "BALANCE_COLUMN_HEADER",
+      "confidence": 0.88
+     },
+     {
+      "boxId": "r3_bal",
+      "category": "balance",
+      "reason": "BALANCE_COLUMN_HEADER",
+      "confidence": 0.88
+     },
+     {
+      "boxId": "total_v",
+      "category": "balance",
+      "reason": "BALANCE_COLUMN_HEADER",
+      "confidence": 0.88
+     }
+    ],
+    "notifCards": [],
+    "released": [],
+    "fieldValues": [
+     {
+      "boxId": "nav_xfer",
+      "regionId": "field#0"
+     },
+     {
+      "boxId": "nav_pay",
+      "regionId": "field#0"
+     },
+     {
+      "boxId": "nav_fx",
+      "regionId": "field#1"
+     },
+     {
+      "boxId": "nav_inv",
+      "regionId": "field#1"
+     },
+     {
+      "boxId": "nav_loan",
+      "regionId": "field#1"
+     },
+     {
+      "boxId": "nav_set",
+      "regionId": "field#1"
+     },
+     {
+      "boxId": "crumb",
+      "regionId": "field#2"
+     },
+     {
+      "boxId": "r0_type",
+      "regionId": "field#3"
+     }
+    ],
+    "nameBoxIds": [],
+    "outRegions": []
+   }
   }
  ],
  "digitNeighbor": {
