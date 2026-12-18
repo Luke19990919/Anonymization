@@ -27,9 +27,14 @@ function statusError(status: number): SessionApiError {
   return 'bad_response';
 }
 
+/**
+ * credentials 用 'same-origin'，不用 'omit'：staging 在 Cloudflare Access 後面，沒帶 Access cookie 的請求會被 302 轉到登入網域，
+ * fetch 跟著轉址到別的網域就被 CORS 擋掉，變成 network（12-18 使用者實測「連不上服務」）。
+ * 'same-origin' 只在信令和頁面同網域時帶 cookie；VITE_SIGNALING_URL 指到別的網域時，和 'omit' 一樣不帶。
+ */
 async function call(f: Fetch, path: string, init: RequestInit): Promise<Response | null> {
   try {
-    return await f(signalingHttpUrl(path), { cache: 'no-store', credentials: 'omit', ...init });
+    return await f(signalingHttpUrl(path), { cache: 'no-store', credentials: 'same-origin', ...init });
   } catch {
     return null;
   }

@@ -70,7 +70,7 @@ export async function fetchSessionIceServers(sessionId: string, creds: JoinCreds
     const res = await f(signalingHttpUrl('/turn-credentials'), {
       method: 'POST',
       cache: 'no-store',
-      credentials: 'omit',
+      credentials: 'same-origin', // Access 後面要帶 Access cookie，理由見 session-api.ts 的 call()
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
     });
