@@ -105,6 +105,8 @@ export type FromWorker =
       probeRec?: { recMs: number; segs: number; skipped: number; leftMs: number };
       /** 只在量測建置存在：這一幀的探針耗時（ms，已含在 analysisMs 裡） */
       probeMs?: number;
+      /** 只在量測建置存在：v1 範圍遮蔽的計數（區域數、放行原因、讀不出字的框留下／放行、卡片數；沒有文字） */
+      probeScope?: import('./scope-v1').ScopeProbe;
       /** 只在量測建置存在：讀不出字的框被幾何放行的哪一條擋下（RELEASED = 放行），每條的框數 */
     }
   | { type: 'rejected'; frameId: string; reason: RejectReason; fatal: boolean; detail?: RejectDetail }
