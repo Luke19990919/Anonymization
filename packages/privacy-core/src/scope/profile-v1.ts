@@ -5,8 +5,9 @@ import { personRecordIds, publicContactJudge, type ContactJudge } from './contac
 import { inProductCard, productCardRects, type FinancePage, type MoneyIx } from './money.js';
 import { reasonClassV1 } from './reasons-v1.js';
 import { compact } from '../policy/text.js';
-import { analyzeRegions, hasDigitRun, isButtonText, isPlaceholderText, regionOf, type PageAnalysisV1, type ScopeCandidateKind } from './regions.js';
-import { SCOPE_PROFILE, SCOPE_REASONS, type OutRegion, type Region, type ScopeOutClass, type ScopeRelease, type ScopeResult } from './types.js';
+import { analyzeRegions, hasDigitRun, isButtonText, isPlaceholderText, linkLike, regionOf, type PageAnalysisV1, type ScopeCandidateKind } from './regions.js';
+import { SCOPE_PROFILE, SCOPE_REASONS, type NotifCard, type OutRegion, type Region, type ScopeOutClass, type ScopeRelease, type ScopeResult } from './types.js';
+import { maskedText, piiShape, yearContextOf } from './shape.js';
 
 /**
  * v1 範圍過濾（設計 §1–§4）。
@@ -113,11 +114,28 @@ type Judge = {
   loginRelease: ReadonlySet<string>;
   /** v1.7a.1 D-B1：本人帳戶頁（見 accountPageOut）。 */
   accountPage: boolean;
+  /** v1.8a 形狀原則（見 shapeKeep）：輸入框內容的框、通知卡片（含登入頁密碼帶）、對話窗格開關和對話區域。 */
+  inputIds: ReadonlySet<string>;
+  cards: readonly Pick<NotifCard, 'rect'>[];
+  /** 通知 P1：沒收成卡片的通知候選（ScopeResult.notifSoft）；裡面 v1.7a.1 保留的候選照遮，不加新的。 */
+  soft: readonly Pick<NotifCard, 'rect'>[];
+  chatStrict: boolean;
+  chatRegions: readonly Region[];
+  /** v1.8a (c)2：相鄰的框是不是年份語境（©、年、版權、日期）。 */
+  yearCtx: (b: TextBox) => boolean;
 };
+/** v1.8a：形狀原則的輸入（applyScopeV1 算好，scopeFilterCandidates、scopeShapeFilter 從 ScopeResult 讀）。 */
+type ShapeOpts = { inputIds?: ReadonlySet<string>; cards?: readonly Pick<NotifCard, 'rect'>[]; soft?: readonly Pick<NotifCard, 'rect'>[]; chatStrict?: boolean };
 /**
  * money 是 analyzeRegions 的金融頁判斷；沒有（scopeFilterCandidates）或 form（個資填寫頁：輸入欄位的值永遠是 IN，PM 12-18）時，金額一律照規則遮。
  */
-const makeJudge = (boxes: readonly TextBox[], regions: readonly Region[], owner: Owner, names?: ReadonlySet<string>, money?: { page: FinancePage; ix: MoneyIx; form: boolean }, plates: ReadonlySet<string> = new Set(), personal?: ReadonlySet<string>, financeOnly: readonly Region[] = [], login = false, loginRelease: ReadonlySet<string> = new Set(), accountPage = false): Judge => ({
+const makeJudge = (boxes: readonly TextBox[], regions: readonly Region[], owner: Owner, names?: ReadonlySet<string>, money?: { page: FinancePage; ix: MoneyIx; form: boolean }, plates: ReadonlySet<string> = new Set(), personal?: ReadonlySet<string>, financeOnly: readonly Region[] = [], login = false, loginRelease: ReadonlySet<string> = new Set(), accountPage = false, shape: ShapeOpts = {}): Judge => ({
+  inputIds: shape.inputIds ?? new Set(),
+  cards: shape.cards ?? [],
+  soft: shape.soft ?? [],
+  chatStrict: shape.chatStrict === true,
+  chatRegions: regions.filter((r) => r.kind === 'chat' || r.kind === 'conversation'),
+  yearCtx: yearContextOf(boxes),
   plateCue: makePlateCue(boxes, plates),
   login,
   accountPage,
@@ -172,6 +190,140 @@ function accountPageUnreadable(regions: readonly Region[], cands: readonly Candi
   const x0 = Math.min(...ins.map((b) => b.rect.x)) - 2 * h, x1 = Math.max(...ins.map((b) => b.rect.x + b.rect.w)) + 2 * h;
   ins.forEach((b, i) => out.push({ id: `account-row#${i}`, kind: 'field', rect: { x: x0, y: b.rect.y - 0.3 * b.rect.h, w: x1 - x0, h: 1.6 * b.rect.h }, seedBoxIds: [b.id], field: { type: 'account', masked: true } }));
   return out;
+}
+
+// ---------------------------------------------------------------------------------------------
+// v1.8a 形狀原則（使用者 12-19「人名也不用遮，照你的原則做」；PM 核准）：保留 = v1.7a.1 保留 ∧（通知卡片 ∨ 輸入框內容 ∨ 形狀）
+// ---------------------------------------------------------------------------------------------
+
+/** 對話窗格的開關（PM 12-19：等使用者回覆聊天內容要不要照遮；預設照新原則 = 沒有形狀就放）。applyScopeV1 的 opts 可以蓋掉。 */
+export const CHAT_STRICT_DEFAULT = false;
+/** 通知內文（規則只在偵測到的通知卡片裡給）：照遮。 */
+const NOTIF_REASONS: ReadonlySet<string> = new Set(['NOTIF_TEXT', 'NOTIF_REGION_TEXT']);
+/** ③ 本身就是密碼或驗證碼格子的遮罩（OTP 一格只有一位數字，形狀接不住）：照遮。 */
+const SECRET_REASONS: ReadonlySet<string> = new Set(['PASSWORD_DOTS', 'CODE_CELLS']);
+/**
+ * 金額（PM 12-19 補充 1：「自己的錢 IN、商品價格 OUT」不變）：v1.7a.1 的金額判斷留下的，框裡有數字就照遮（「45」「NT$ 0」）；
+ * 沒有任何數字的（選單的「信託帳戶餘額查詢」、注意事項的「可用餘額」）放行。
+ */
+const MONEY_REASONS: ReadonlySet<string> = new Set(['BALANCE_LABEL_INLINE', 'BALANCE_LABEL_ADJ', 'AVAILABLE_CREDIT', 'UNLABELED_ACCOUNT_CARD', 'UNLABELED_HERO_AMOUNT', 'BALANCE_COLUMN_HEADER', 'UNKNOWN_AMOUNT_DEFAULT_MASK', SCOPE_REASONS.OWN_MONEY]);
+/** U2（PM 12-19：使用者的必遮清單有「使用者代號」）：帳號類規則留下的、純文字顯示的使用者代號。 */
+const ACCOUNT_RULE_REASONS: ReadonlySet<string> = new Set(['LABEL_ADJ_ACCOUNT', 'ACCOUNT_PATTERN', 'ACCOUNT_LONG_DIGITS', 'ACCOUNT_MASKED', 'ACCOUNT_SHAPE', 'ACCOUNT_SHAPE_NEAR_NAME', 'ACCOUNT_NETWORK_ADDRESS', 'ACCOUNT_PERSON_ISSUED']);
+/**
+ * U2 也看的其他帳密標籤規則（12-19 gate：稽核紀錄的「iwu90」在密碼欄旁、「ttsai77」在 email 欄旁、卡片 UID 在卡號欄旁）。
+ * 只用英數混合或含 ._- 的代號形狀，不用 (c)1 的全字母規則。
+ */
+const CODE_LABEL_REASONS: ReadonlySet<string> = new Set(['LABEL_ADJ_CARD', 'LABEL_ADJ_EMAIL', 'PASSWORD_LABEL_ADJ', 'FREE_TEXT_SECRET', 'FREE_TEXT_PII']);
+/** (c)1 的值也可能和編號標籤、「Add me:」寫在同一框（「員工編號 ken.」「會員編號 avad」「Add me: isaacp」）：看標籤後面的那個 token。 */
+const ID_CUE_TOKEN_RE = /(?:編號|代號|帳號|帳戶|使用者名稱|\bid\b|\badd me\b|\busername\b|\buser\s*id\b|\blogin\b)\s*[:：]?\s*(@?[A-Za-z][A-Za-z0-9._-]{2,31})/gi;
+const USER_CODE_RE = /^[A-Za-z0-9._-]{4,32}$/;
+/** U2 的值：4–32 字的英數 token（沒有空白、沒有中文），英數混合或含 ._-（全字母的「Settings」「Transfer」不算）。 */
+export function userCodeShape(text: string): boolean {
+  const t = text.normalize('NFKC').trim();
+  return USER_CODE_RE.test(t) && /[A-Za-z]/.test(t) && (/\d/.test(t) || /[._-]/.test(t));
+}
+/** 一框裡的各個 token（括號、引號、冒號切開，結尾的「…」拿掉）：「員工編號 chunhao.29」「林淑怡 (ST81…」。 */
+const tokensOf = (text: string): string[] => text.normalize('NFKC').split(/[\s()（）[\]【】<>「」『』,，:：;；"'{}]+/).map((w) => w.replace(/[….]+$/, '')).filter((w) => w !== '');
+const userCodeIn = (text: string): boolean => userCodeShape(text) || tokensOf(text).some(userCodeShape);
+/**
+ * (c)1 全英文字母的使用者名稱（PM 12-19）：帳號類規則（LABEL_ADJ_ACCOUNT／ACCOUNT_*／帳號欄位的值）留下的值，3–32 字、
+ * 沒有空白和中文、不是按鈕、選單或介面詞，就遮（使用者清單上的「使用者代號」：「ahsu」「scheng」）。
+ */
+const LETTER_USER_RE = /^@?[A-Za-z][A-Za-z0-9._-]{2,31}$/;
+const UI_WORD_RE = /^(?:settings?|accounts?|username|users?|password|e-?mail|name|nickname|profile|admin|guest|none|null|n\/a|na|unknown|edit|delete|remove|add|search|help|home|menu|more|view|details?|change|update|manage|reset|verify|copy|show|hide|all|active|inactive|enabled|disabled|online|offline|pending|yes|no|true|false|id|uid|login|logout|log-in|log-out|signin|signup|sign-in|sign-up|register|submit|cancel|save|next|back|ok|done)$/i;
+function letterUserShape(text: string): boolean {
+  const t = text.normalize('NFKC').trim();
+  return LETTER_USER_RE.test(t) && !UI_WORD_RE.test(t.replace(/^@/, '')) && !isButtonText(t) && !linkLike(t);
+}
+const inCards = (b: TextBox, cards: readonly Pick<NotifCard, 'rect'>[]): boolean => {
+  const cx = b.rect.x + b.rect.w / 2, cy = b.rect.y + b.rect.h / 2;
+  return cards.some((k) => cx >= k.rect.x && cx <= k.rect.x + k.rect.w && cy >= k.rect.y && cy <= k.rect.y + k.rect.h);
+};
+
+/**
+ * v1.7a.1 保留的候選，在 v1.8a 還要不要遮。看**整框**的文字（worker 送 planMasks 前會拿掉 span、整框遮；一框裡有名字和電話時，
+ * explain 只給一個理由，只看 span 會把電話放掉）。U2 另外看 span 那段（「使用者代號：qz4417x」的值）。
+ */
+function shapeKeep(c: Pick<Candidate, 'boxId' | 'reason' | 'span'>, box: TextBox | undefined, J: Judge): boolean {
+  if (!box) return true; // 找不到框：不放行（和 judge 相同）
+  if (NOTIF_REASONS.has(c.reason) || SECRET_REASONS.has(c.reason)) return true;
+  if (J.inputIds.has(box.id) || inCards(box, J.cards)) return true;
+  // 通知 P1（PM 12-19：通知裡的 S 不能被放掉）：沒收成卡片的通知候選裡，v1.7a.1 保留的照遮（只少放、不加遮）
+  if (inCards(box, J.soft)) return true;
+  // PM 12-19 (B)：個資填寫頁（整頁 page 區域）上「標籤：值」配對的值最可能是輸入框 → LABEL_ADJ_* 照遮（名字、生日也是）；NAME_PATTERN 照形狀原則。
+  // v1.8b 的 inputRects 上線後再評估要不要放寬
+  if (c.reason.startsWith('LABEL_ADJ_') && J.regions.some((r) => r.kind === 'page')) return true;
+  const text = box.text ?? '';
+  // 密碼標籤旁讀不出字的框（密碼圓點常讀不出來）：欄位區域沒偵測到時，這是唯一的保護 → 照遮（v1.7a 的 fail-closed 不改）
+  if ((c.reason === 'PASSWORD_LABEL_ADJ' || c.reason === 'FREE_TEXT_SECRET') && (text.trim() === '' || !(box.confidence >= 0.6))) return true;
+  // PM 12-19：自己的錢 mask→keep 必須是 0。讀不出數字的餘額（AI 科學家清單裡沒有數字的 48 框）也照遮，不看形狀
+  if (MONEY_REASONS.has(c.reason)) return true;
+  if (piiShape(text, () => J.yearCtx(box))) return true;
+  const accountRule = ACCOUNT_RULE_REASONS.has(c.reason) || (c.reason === SCOPE_REASONS.FIELD_VALUE && J.owner(box.id)?.field?.type === 'account');
+  if ((accountRule || CODE_LABEL_REASONS.has(c.reason)) && userCodeIn(text)) return true;
+  // (c)1 的全英文帳號：帳號規則；另外密碼、email 標籤旁的單一英文字（12-19 gate：存取紀錄「achen」、全英文密碼「zYHSuJpBKi」）
+  const letterUserRule = accountRule || c.reason === 'PASSWORD_LABEL_ADJ' || c.reason === 'LABEL_ADJ_EMAIL';
+  if (letterUserRule && (letterUserShape(maskedText(text, c.span)) || letterUserShape(text))) return true;
+  if (accountRule && [...text.normalize('NFKC').matchAll(ID_CUE_TOKEN_RE)].some((m) => letterUserShape((m[1] ?? '').replace(/[.]+$/, '')))) return true;
+  if (!acceptedRelease(c.reason, text, box, J)) return true;
+  return J.chatStrict && regionOf(box, J.chatRegions) !== null;
+}
+
+/**
+ * PM 12-19 ~12:2x 放行白名單（部署規則：範圍內 mask→keep 只能是 PM 逐類接受的類別）：沒有形狀的 v1.7a.1 遮罩，
+ * 只有下面這些才放，其他一律照 v1.7a.1 遮（fail-closed；白名單之後靠 gate 數據逐類擴大，不加特例）：
+ * - ≤ 2 個可見字元的片段；
+ * - 以箭頭開頭的選單連結（「〉配息紀錄查詢」，QA 第 30 頁；PM 接受的特例）；
+ * - 人名和暱稱的理由（NAME_*、LABEL_ADJ_NAME、SCOPE_PROFILE_NAME、姓名欄的 SCOPE_FIELD_VALUE）；國籍欄的值（使用者 12-17 豁免）；
+ * - 自由文字和聊天預覽（FREE_TEXT_PII、SCOPE_CHAT_PREVIEW；chatStrict 照舊）— 有通知卡片的頁面除外；聊天預覽在有 notifSoft 的頁面也除外（通知版面後面只接受名字）；
+ * - 生日不在白名單裡：PM 接受的是「輸入框外的生日」，v1.8b 的 inputRects 之前分不出哪些在輸入框裡（gate：isPiiForm 沒認出的編輯表單、開戶表單上有 100 個）→ 照遮；
+ * - 截斷的 email 本地部分（email 理由、沒有 @）；沒有數字的學號。
+ * 稽核紀錄的 actor 執行時分不出版面，照遮。
+ */
+const NAME_RELEASE_RE = /^NAME_|^LABEL_ADJ_NAME$|^SCOPE_PROFILE_NAME$/; // NAME_FIELD = 姓名欄的欄位值
+const FREE_TEXT_RELEASE = new Set(['FREE_TEXT_PII', 'SCOPE_CHAT_PREVIEW']);
+// 稽核／系統日誌的「user=帳號」（PM 12-19：稽核 actor 照遮）：自由文字裡帶帳號鍵值的，不算放行的自由文字
+const LOG_ACCOUNT_KV_RE = /(?:^|[\s\[(,;|])(?:user(?:name)?|uid|account|acct|login|actor|operator|email|帳號|使用者|操作者)\s*[=:：]\s*[^\s=]{2,}/i;
+function acceptedRelease(reason0: string, text: string, box: TextBox, J: Judge): boolean {
+  const t = text.normalize('NFKC').trim();
+  // 欄位值（SCOPE_FIELD_VALUE）看欄位類型：姓名欄 = 人名、國籍欄（使用者 12-17 豁免）；其他類型照遮
+  const ft = reason0 === SCOPE_REASONS.FIELD_VALUE ? J.owner(box.id)?.field?.type : undefined;
+  if (ft === 'nationality') return true;
+  const reason = ft === 'name' ? 'NAME_FIELD' : reason0;
+  if ([...t.replace(/[\s*•·●○_\-—–.…]+/g, '')].length <= 2) return true;
+  if (/^[〉>›»▸►]/.test(t)) return true;
+  if (NAME_RELEASE_RE.test(reason)) return true;
+  if (reason === 'SCOPE_CHAT_PREVIEW') return J.cards.length === 0 && J.soft.length === 0;
+  if (FREE_TEXT_RELEASE.has(reason)) return J.cards.length === 0 && !LOG_ACCOUNT_KV_RE.test(t);
+  if (/EMAIL/.test(reason) && !t.includes('@')) return true;
+  if (/STUDENT/.test(reason) && !/\d/.test(t)) return true;
+  return false;
+}
+
+/**
+ * v1.8a：讀不出字的框只在通知卡片、輸入框（登入頁的登入欄位、個資填寫頁的欄位和整頁 page、D-B1 帳號和餘額的那幾列）裡遮；
+ * 對話、聊天列只在 chatStrict 時。個人頁、展示頁和選單的欄位區域不再遮讀不出字的框。
+ */
+function shapeUnreadableRegions(regions: readonly Region[], inputRegionIds: ReadonlySet<string>, chatStrict: boolean, soft: readonly Rect[] = []): Region[] {
+  const kept = shapeUnreadableKinds(regions, inputRegionIds, chatStrict);
+  if (!soft.length) return kept;
+  // PM 12-19「範圍內 mask→keep 和部署版比必須是 0」：notifSoft（通知候選、時間錨點範圍）裡退回 v1.7a.1 的遮法：
+  // v1.8a 拿掉的區域只留它和 notifSoft 的交集（不會比 v1.7a.1 多遮）
+  const keptIds = new Set(kept.map((r) => r.id));
+  const out = [...kept];
+  for (const r of regions) {
+    if (keptIds.has(r.id)) continue;
+    soft.forEach((s, i) => {
+      const x = Math.max(r.rect.x, s.x), y = Math.max(r.rect.y, s.y);
+      const w = Math.min(r.rect.x + r.rect.w, s.x + s.w) - x, h = Math.min(r.rect.y + r.rect.h, s.y + s.h) - y;
+      if (w > 0 && h > 0) out.push({ ...r, id: `${r.id}~soft${i}`, rect: { x, y, w, h } });
+    });
+  }
+  return out;
+}
+
+function shapeUnreadableKinds(regions: readonly Region[], inputRegionIds: ReadonlySet<string>, chatStrict: boolean): Region[] {
+  return regions.filter((r) => r.kind === 'notif' || r.kind === 'page' || (r.kind === 'field' && (inputRegionIds.has(r.id) || r.id.startsWith('account-row#'))) || (chatStrict && (r.kind === 'chat' || r.kind === 'conversation')));
 }
 
 /** 一個候選在 v1 要不要保留；放行時回傳原因。 */
@@ -243,8 +395,9 @@ function judge(c: Pick<Candidate, 'boxId' | 'reason'> & { category?: string }, b
  * unreadable 只留 regionOf(box, scope.regions) !== null 的（加上前端的數字片段例外）
  * ```
  */
-export function applyScopeV1(boxes: readonly TextBox[], decisions: readonly Decision[], page: PageAnalysisV1, ctx: PageContext): ScopeResult {
+export function applyScopeV1(boxes: readonly TextBox[], decisions: readonly Decision[], page: PageAnalysisV1, ctx: PageContext, opts: { chatStrict?: boolean } = {}): ScopeResult {
   const ra = analyzeRegions(boxes, decisions, page, ctx);
+  const chatStrict = opts.chatStrict ?? CHAT_STRICT_DEFAULT;
   const byId = new Map(boxes.map((b) => [b.id, b]));
   const regionById = new Map(ra.regions.map((r) => [r.id, r]));
   const ownerMap = new Map(ra.fieldValues.map((v) => [v.boxId, regionById.get(v.regionId) as Region]));
@@ -264,7 +417,11 @@ export function applyScopeV1(boxes: readonly TextBox[], decisions: readonly Deci
   const financeOnly: Region[] = (ra.financeJudge ?? []).map((rect, i): Region => ({ id: `finance-judge#${i}`, kind: 'finance', rect, seedBoxIds: [] }));
   const loginRelease = ra.loginRelease ?? [];
   const loginLabels = ra.loginLabels ?? [];
-  const J = makeJudge(boxes, judgeRegions, owner, names, money, plates, personal, financeOnly, ra.login === true, new Set([...loginRelease, ...loginLabels]), ra.accountPage === true);
+  // v1.7a.1（PM 12-19，暫時借用）：登入頁密碼欄的帶狀遮罩走 notifCards 的「整個矩形照畫」通道（web 的 cardMasks），id 是 login-pw#k。
+  // 探針的 cards 計數會多算、遮罩來源標成 notif；v1.7b 由前端改成 ScopeResult 的獨立欄位
+  const notifCards = [...ra.regions.filter((r) => r.kind === 'notif').map((r) => ({ id: r.id, rect: r.rect })), ...(ra.loginPwBands ?? []).map((rect, i) => ({ id: `login-pw#${i}`, rect }))];
+  const inputIds = ra.inputIds ?? [];
+  const J = makeJudge(boxes, judgeRegions, owner, names, money, plates, personal, financeOnly, ra.login === true, new Set([...loginRelease, ...loginLabels]), ra.accountPage === true, { inputIds: new Set(inputIds), cards: notifCards, soft: (ra.notifSoft ?? []).map((rect) => ({ rect })), chatStrict });
 
   const candidates: Candidate[] = [];
   const released: ScopeRelease[] = [];
@@ -280,6 +437,11 @@ export function applyScopeV1(boxes: readonly TextBox[], decisions: readonly Deci
       if (why === 'public_contact') publicOut.add(d.boxId);
       continue;
     }
+    // v1.8a 形狀原則：v1.7a.1 保留的，還要是通知卡片、輸入框內容或有個資形狀
+    if (!shapeKeep(d, byId.get(d.boxId), J)) {
+      released.push({ boxId: d.boxId, reason: d.reason, why: 'no_shape' });
+      continue;
+    }
     const c: Candidate = { boxId: d.boxId, category: d.category, reason: d.reason, confidence: d.confidence };
     if (d.span) c.span = d.span;
     candidates.push(c);
@@ -289,23 +451,27 @@ export function applyScopeV1(boxes: readonly TextBox[], decisions: readonly Deci
   for (const s of ra.scopeBoxes) {
     if (kept.has(s.boxId) || publicOut.has(s.boxId) || !byId.has(s.boxId)) continue;
     const k = SCOPE_KIND_REASON[s.kind];
+    if (!shapeKeep({ boxId: s.boxId, reason: k.reason }, byId.get(s.boxId), J)) continue; // v1.8a：沒有形狀的欄位值、聊天預覽、個人頁名字不加
     candidates.push({ boxId: s.boxId, category: k.category, reason: k.reason, confidence: 1 });
     kept.add(s.boxId);
   }
   for (const b of boxes) {
     if (kept.has(b.id) || publicOut.has(b.id) || !FUZZY_EMAIL_RE.test((b.text ?? '').normalize('NFKC')) || regionOf(b, judgeRegions) === null) continue;
+    if (!shapeKeep({ boxId: b.id, reason: SCOPE_REASONS.EMAIL_FUZZY }, b, J)) continue;
     candidates.push({ boxId: b.id, category: 'email', reason: SCOPE_REASONS.EMAIL_FUZZY, confidence: 1 });
     kept.add(b.id);
   }
   candidates.sort((a, b) => (a.boxId < b.boxId ? -1 : a.boxId > b.boxId ? 1 : a.reason < b.reason ? -1 : a.reason > b.reason ? 1 : 0));
   released.sort((a, b) => (a.boxId < b.boxId ? -1 : a.boxId > b.boxId ? 1 : a.reason < b.reason ? -1 : 1));
-  // v1.7a.1（PM 12-19，暫時借用）：登入頁密碼欄的帶狀遮罩走 notifCards 的「整個矩形照畫」通道（web 的 cardMasks），id 是 login-pw#k。
-  // 探針的 cards 計數會多算、遮罩來源標成 notif；v1.7b 由前端改成 ScopeResult 的獨立欄位
-  const notifCards = [...ra.regions.filter((r) => r.kind === 'notif').map((r) => ({ id: r.id, rect: r.rect })), ...(ra.loginPwBands ?? []).map((rect, i) => ({ id: `login-pw#${i}`, rect }))];
   const outRegions: OutRegion[] = ra.login ? (ra.loginOut ?? []).map((rect) => ({ kind: 'login' as const, rect })) : outRegionsOf(money, ctx, boxes, names);
   return {
-    profile: SCOPE_PROFILE, regions: ra.accountPage ? accountPageUnreadable(ra.regions, candidates, boxes) : unreadableRegions(ra.regions, boxes), judgeRegions: ra.regions, loginPage: ra.login === true, loginReleaseIds: loginRelease, loginLabelIds: loginLabels,
+    profile: SCOPE_PROFILE,
+    regions: shapeUnreadableRegions(ra.accountPage ? accountPageUnreadable(ra.regions, candidates, boxes) : unreadableRegions(ra.regions, boxes), new Set(ra.inputRegionIds ?? []), chatStrict, ra.notifSoft ?? []),
+    judgeRegions: ra.regions, loginPage: ra.login === true, loginReleaseIds: loginRelease, loginLabelIds: loginLabels,
     ...(ra.accountPage ? { accountPage: true } : {}),
+    ...(inputIds.length ? { inputBoxIds: inputIds } : {}),
+    ...(chatStrict ? { chatStrict: true } : {}),
+    ...(ra.notifSoft?.length ? { notifSoft: ra.notifSoft } : {}),
     candidates, notifCards, released, fieldValues: ra.fieldValues, nameBoxIds: [...names].sort(), outRegions,
   };
 }
@@ -380,7 +546,10 @@ export function outRegionOf(box: Pick<TextBox, 'rect'>, out: readonly OutRegion[
  * 其他來源的候選（lineCandidates 的行片段）照同一張理由表過濾。unreadable 與 unreadableNeighborCandidates 不走這裡（前端處理：
  * unreadable 用 regionOf ＋ 數字片段例外；鄰框候選不過濾）。
  */
-export function scopeFilterCandidates(cands: readonly Candidate[], boxes: readonly TextBox[], scope: Pick<ScopeResult, 'regions' | 'fieldValues'> & { nameBoxIds?: readonly string[]; judgeRegions?: readonly Region[]; loginPage?: boolean; loginReleaseIds?: readonly string[]; loginLabelIds?: readonly string[]; accountPage?: boolean }): { kept: Candidate[]; released: ScopeRelease[] } {
+type FilterScope = Pick<ScopeResult, 'regions' | 'fieldValues'> & { nameBoxIds?: readonly string[]; judgeRegions?: readonly Region[]; loginPage?: boolean; loginReleaseIds?: readonly string[]; loginLabelIds?: readonly string[]; accountPage?: boolean; inputBoxIds?: readonly string[]; notifCards?: readonly Pick<NotifCard, 'rect'>[]; notifSoft?: readonly Rect[]; chatStrict?: boolean };
+const shapeOptsOf = (scope: FilterScope): ShapeOpts => ({ inputIds: new Set(scope.inputBoxIds ?? []), cards: scope.notifCards ?? [], soft: (scope.notifSoft ?? []).map((rect) => ({ rect })), chatStrict: scope.chatStrict === true });
+
+export function scopeFilterCandidates(cands: readonly Candidate[], boxes: readonly TextBox[], scope: FilterScope): { kept: Candidate[]; released: ScopeRelease[] } {
   const byId = new Map(boxes.map((b) => [b.id, b]));
   // v1.7a：判斷用 judgeRegions（= v1.6.1 的區域，含 page、finance）；舊的呼叫端沒有時退回 regions
   const jr = scope.judgeRegions ?? scope.regions;
@@ -390,11 +559,31 @@ export function scopeFilterCandidates(cands: readonly Candidate[], boxes: readon
   const released: ScopeRelease[] = [];
   // 行片段：人名否決用 applyScopeV1 的 nameBoxIds，再加上這批候選裡的人名
   const names = new Set([...(scope.nameBoxIds ?? []), ...cands.filter((c) => c.reason.startsWith('NAME_') || c.reason === 'LABEL_ADJ_NAME').map((c) => c.boxId)]);
-  const J = makeJudge(boxes, jr, (id) => ownerMap.get(id), names, undefined, new Set(), personRecordIds(cands, boxes), [], scope.loginPage === true, new Set([...(scope.loginReleaseIds ?? []), ...(scope.loginLabelIds ?? [])]), scope.accountPage === true);
+  const J = makeJudge(boxes, jr, (id) => ownerMap.get(id), names, undefined, new Set(), personRecordIds(cands, boxes), [], scope.loginPage === true, new Set([...(scope.loginReleaseIds ?? []), ...(scope.loginLabelIds ?? [])]), scope.accountPage === true, shapeOptsOf(scope));
   for (const c of cands) {
-    const why = judge(c, byId.get(c.boxId), J);
+    const box = byId.get(c.boxId);
+    const why = judge(c, box, J) ?? (shapeKeep(c, box, J) ? null : 'no_shape');
     if (why) released.push({ boxId: c.boxId, reason: c.reason, why });
     else kept.push(c);
+  }
+  return { kept, released };
+}
+
+/**
+ * v1.8a：只套形狀原則（通知卡片 ∨ 輸入框內容 ∨ 形狀），不套 v1.7a.1 的理由表。給 web 的鄰接候選（讀不出字框旁的數字串，
+ * lines.ts 的 digitNeighborScan）用：那些候選本來不依區域過濾（PM／核心 12-17），v1.8a 起沒有形狀的（「電話 09」）也放行。
+ */
+export function scopeShapeFilter(cands: readonly Candidate[], boxes: readonly TextBox[], scope: FilterScope): { kept: Candidate[]; released: ScopeRelease[] } {
+  const byId = new Map(boxes.map((b) => [b.id, b]));
+  const jr = scope.judgeRegions ?? scope.regions;
+  const regionById = new Map(jr.map((r) => [r.id, r]));
+  const ownerMap = new Map(scope.fieldValues.map((v) => [v.boxId, regionById.get(v.regionId) as Region]));
+  const J = makeJudge(boxes, jr, (id) => ownerMap.get(id), undefined, undefined, new Set(), undefined, [], false, new Set(), false, shapeOptsOf(scope));
+  const kept: Candidate[] = [];
+  const released: ScopeRelease[] = [];
+  for (const c of cands) {
+    if (shapeKeep(c, byId.get(c.boxId), J)) kept.push(c);
+    else released.push({ boxId: c.boxId, reason: c.reason, why: 'no_shape' });
   }
   return { kept, released };
 }

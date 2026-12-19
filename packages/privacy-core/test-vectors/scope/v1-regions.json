@@ -1,5 +1,5 @@
 {
- "spec": "scope profile v1.7a (core 2026-12-18: user — images need not be masked, mask the basics; unreadable boxes masked only in input fields and notification cards, plus text-sized ones in chat, conversation, profile and PII-form page regions (maxUnreadableH); judgeRegions keep v1.6.1 rule judging; login pages mask only the input fields, finance/never classes outside the form released as outClass login, region class kept). Earlier: scope profile v1.6 (core 2026-12-18: QA 33058cd FAIL items — NTS OCR currency, cart title with count, store pages add no own money, recommendation columns are product cards; v1.6.1: interest-rate percentages (rate labels only; returns/gains stay masked) and exchange-rate blocks are not own money, cart/checkout pages draw finance regions only around money and summary blocks; then v1.5: core 2026-12-18: PM rulings (b) public_contact never released in customer tables, drawers, tickets or forms = name veto for emails too, person-record row veto, contact-column veto unless labelled as a company line; (c) back-office pages add no own money and draw no finance region, rule masks unchanged. v1.4 = fail-closed, PM ruling 0 = outside regions rules masks stay unless positively OUT: plate columns under a vehicle header, admin / quote / product pages, product cards, people-table rows; never on PII forms (isPiiForm); released[].outClass + outRegions for the unreadable-amount path. Before: v1.3 = v1.2 own money + company contacts; v1.3 PM 12-17 evening rulings 1-3 = summary blocks, admin pages, people tables need names, cue fixes, plates in finance regions, company-line name veto / no column-header release / 公司電話 not a company label; earlier: PM gate-round-1 rulings: other fields masked except nationality, isPiiForm page region, conversation panes, ID-document columns, profile without title; design core/v1scope/V1-SCOPE-DESIGN.md). regions: explain(boxes, ctx) → applyScopeV1(boxes, decisions, page, ctx) must equal expect (regions, candidates, notifCards, released, fieldValues, nameBoxIds); must.* are the hand-written semantic checks (unreadable ids are masked iff regionOf(box, regions) !== null). digitNeighbor: owned and tested by apps/web (lines.ts); format as written by the frontend.",
+ "spec": "scope profile v1.8a (core 2026-12-19: user — names are not masked; shape principle: a v1.7a.1 mask stays only for notification cards, input-box content or PII shapes (shape.ts: ≥3 digits outside dates/times/percentages and year context, email and email fragments, address and floor-unit, amount, password dots, partly masked formats, hex chains and hex ids, @handle and DOMAIN\\user, +NN phone starts, plain passwords; U2 user codes and, under account rules, all-letter usernames); unreadable boxes only in notification cards, input regions, PII-form page and account rows; released why no_shape; inputBoxIds, chatStrict (default false)). Earlier: scope profile v1.7a (core 2026-12-18: user — images need not be masked, mask the basics; unreadable boxes masked only in input fields and notification cards, plus text-sized ones in chat, conversation, profile and PII-form page regions (maxUnreadableH); judgeRegions keep v1.6.1 rule judging; login pages mask only the input fields, finance/never classes outside the form released as outClass login, region class kept). Earlier: scope profile v1.6 (core 2026-12-18: QA 33058cd FAIL items — NTS OCR currency, cart title with count, store pages add no own money, recommendation columns are product cards; v1.6.1: interest-rate percentages (rate labels only; returns/gains stay masked) and exchange-rate blocks are not own money, cart/checkout pages draw finance regions only around money and summary blocks; then v1.5: core 2026-12-18: PM rulings (b) public_contact never released in customer tables, drawers, tickets or forms = name veto for emails too, person-record row veto, contact-column veto unless labelled as a company line; (c) back-office pages add no own money and draw no finance region, rule masks unchanged. v1.4 = fail-closed, PM ruling 0 = outside regions rules masks stay unless positively OUT: plate columns under a vehicle header, admin / quote / product pages, product cards, people-table rows; never on PII forms (isPiiForm); released[].outClass + outRegions for the unreadable-amount path. Before: v1.3 = v1.2 own money + company contacts; v1.3 PM 12-17 evening rulings 1-3 = summary blocks, admin pages, people tables need names, cue fixes, plates in finance regions, company-line name veto / no column-header release / 公司電話 not a company label; earlier: PM gate-round-1 rulings: other fields masked except nationality, isPiiForm page region, conversation panes, ID-document columns, profile without title; design core/v1scope/V1-SCOPE-DESIGN.md). regions: explain(boxes, ctx) → applyScopeV1(boxes, decisions, page, ctx) must equal expect (regions, candidates, notifCards, released, fieldValues, nameBoxIds); must.* are the hand-written semantic checks (unreadable ids are masked iff regionOf(box, regions) !== null). digitNeighbor: owned and tested by apps/web (lines.ts); format as written by the frontend.",
  "regions": [
   {
    "name": "signup_form_labels_left",
@@ -231,7 +231,7 @@
     "unreadableOutside": []
    },
    "expect": {
-    "profile": "v1.7a",
+    "profile": "v1.8a",
     "regions": [
      {
       "id": "field#0",
@@ -316,23 +316,6 @@
       "field": {
        "type": "birthday",
        "masked": true
-      }
-     },
-     {
-      "id": "field#5",
-      "kind": "field",
-      "rect": {
-       "x": 290,
-       "y": 454,
-       "w": 522,
-       "h": 76
-      },
-      "seedBoxIds": [
-       "l_nat"
-      ],
-      "field": {
-       "type": "nationality",
-       "masked": false
       }
      },
      {
@@ -466,6 +449,14 @@
     "loginPage": false,
     "loginReleaseIds": [],
     "loginLabelIds": [],
+    "inputBoxIds": [
+     "v_acct",
+     "v_bd",
+     "v_mail",
+     "v_nat",
+     "v_pw",
+     "v_tel"
+    ],
     "candidates": [
      {
       "boxId": "v_acct",
@@ -623,7 +614,7 @@
     "unreadableOutside": []
    },
    "expect": {
-    "profile": "v1.7a",
+    "profile": "v1.8a",
     "regions": [
      {
       "id": "field#0",
@@ -699,20 +690,7 @@
     "loginPage": false,
     "loginReleaseIds": [],
     "loginLabelIds": [],
-    "candidates": [
-     {
-      "boxId": "u_mail",
-      "category": "input_field",
-      "reason": "SCOPE_FIELD_VALUE",
-      "confidence": 1
-     },
-     {
-      "boxId": "u_pw",
-      "category": "input_field",
-      "reason": "SCOPE_FIELD_VALUE",
-      "confidence": 1
-     }
-    ],
+    "candidates": [],
     "notifCards": [],
     "released": [],
     "fieldValues": [
@@ -731,7 +709,7 @@
   },
   {
    "name": "profile_page_display_name",
-   "why": "「個人資料」標題 ＋ 姓名、電話兩個個人欄位 → profile 區域。上方 28px 的「王小明」通過嚴格名字形狀 → SCOPE_PROFILE_NAME；暱稱「小明不吃辣」不遮。「會員等級」是 other 類型：算區域（規則遮的保留），但不是個資表單頁，不新增遮蔽。",
+   "why": "「個人資料」標題 ＋ 姓名、電話兩個個人欄位 → profile 區域。上方 28px 的「王小明」通過嚴格名字形狀 → SCOPE_PROFILE_NAME；暱稱「小明不吃辣」不遮。「會員等級」是 other 類型：算區域（規則遮的保留），但不是個資表單頁，不新增遮蔽。 v1.8a（使用者 12-19 形狀原則）：big_name、v_name 沒有個資形狀 → 不遮。",
    "ctx": {
     "frameWidth": 1280,
     "frameHeight": 800
@@ -849,8 +827,6 @@
    "unreadable": [],
    "must": {
     "mask": [
-     "big_name",
-     "v_name",
      "v_tel"
     ],
     "keep": [
@@ -858,63 +834,16 @@
      "cue",
      "l_name",
      "l_tel",
-     "l_tier"
+     "l_tier",
+     "big_name",
+     "v_name"
     ],
     "unreadableInRegion": [],
     "unreadableOutside": []
    },
    "expect": {
-    "profile": "v1.7a",
-    "regions": [
-     {
-      "id": "field#0",
-      "kind": "field",
-      "rect": {
-       "x": 290,
-       "y": 194,
-       "w": 522,
-       "h": 56
-      },
-      "seedBoxIds": [
-       "l_name"
-      ],
-      "field": {
-       "type": "name",
-       "masked": true
-      }
-     },
-     {
-      "id": "field#1",
-      "kind": "field",
-      "rect": {
-       "x": 290,
-       "y": 244,
-       "w": 522,
-       "h": 76
-      },
-      "seedBoxIds": [
-       "l_tel"
-      ],
-      "field": {
-       "type": "phone",
-       "masked": true
-      }
-     },
-     {
-      "id": "profile#0",
-      "kind": "profile",
-      "rect": {
-       "x": 266,
-       "y": 0,
-       "w": 276,
-       "h": 354
-      },
-      "seedBoxIds": [
-       "big_name"
-      ],
-      "maxUnreadableH": 32
-     }
-    ],
+    "profile": "v1.8a",
+    "regions": [],
     "judgeRegions": [
      {
       "id": "field#0",
@@ -969,18 +898,6 @@
     "loginLabelIds": [],
     "candidates": [
      {
-      "boxId": "big_name",
-      "category": "personal_info",
-      "reason": "NAME_PATTERN",
-      "confidence": 0.6
-     },
-     {
-      "boxId": "v_name",
-      "category": "personal_info",
-      "reason": "NAME_PATTERN",
-      "confidence": 0.6
-     },
-     {
       "boxId": "v_tel",
       "category": "phone",
       "reason": "PHONE_LANDLINE",
@@ -988,7 +905,18 @@
      }
     ],
     "notifCards": [],
-    "released": [],
+    "released": [
+     {
+      "boxId": "big_name",
+      "reason": "NAME_PATTERN",
+      "why": "no_shape"
+     },
+     {
+      "boxId": "v_name",
+      "reason": "NAME_PATTERN",
+      "why": "no_shape"
+     }
+    ],
     "fieldValues": [
      {
       "boxId": "v_name",
@@ -1090,7 +1018,7 @@
     "unreadableOutside": []
    },
    "expect": {
-    "profile": "v1.7a",
+    "profile": "v1.8a",
     "regions": [
      {
       "id": "notif#0",
@@ -1128,6 +1056,20 @@
     "loginPage": false,
     "loginReleaseIds": [],
     "loginLabelIds": [],
+    "notifSoft": [
+     {
+      "x": 0,
+      "y": 0,
+      "w": 1115,
+      "h": 240
+     },
+     {
+      "x": 970,
+      "y": 30,
+      "w": 164,
+      "h": 66
+     }
+    ],
     "candidates": [
      {
       "boxId": "n_body",
@@ -1157,7 +1099,7 @@
   },
   {
    "name": "chat_list_three_rows",
-   "why": "每列：標題、右側時間、下一行預覽；3 列左緣對齊、列距相同 → 3 個 chat 區域。預覽 → SCOPE_CHAT_PREVIEW；標題只有名字規則命中時遮（暱稱不遮）；時間不遮。",
+   "why": "每列：標題、右側時間、下一行預覽；3 列左緣對齊、列距相同 → 3 個 chat 區域。預覽 → SCOPE_CHAT_PREVIEW；標題只有名字規則命中時遮（暱稱不遮）；時間不遮。 v1.8a（使用者 12-19 形狀原則）：p1、p2、p3 沒有個資形狀 → 不遮。",
    "ctx": {
     "frameWidth": 1280,
     "frameHeight": 800
@@ -1274,70 +1216,23 @@
    ],
    "unreadable": [],
    "must": {
-    "mask": [
-     "p1",
-     "p2",
-     "p3"
-    ],
+    "mask": [],
     "keep": [
      "k1",
      "k2",
      "k3",
      "t2",
-     "t3"
+     "t3",
+     "p1",
+     "p2",
+     "p3"
     ],
     "unreadableInRegion": [],
     "unreadableOutside": []
    },
    "expect": {
-    "profile": "v1.7a",
-    "regions": [
-     {
-      "id": "chat#0",
-      "kind": "chat",
-      "rect": {
-       "x": 96,
-       "y": 96,
-       "w": 333,
-       "h": 54
-      },
-      "seedBoxIds": [
-       "t1",
-       "p1"
-      ],
-      "maxUnreadableH": 32
-     },
-     {
-      "id": "chat#1",
-      "kind": "chat",
-      "rect": {
-       "x": 96,
-       "y": 166,
-       "w": 320,
-       "h": 54
-      },
-      "seedBoxIds": [
-       "t2",
-       "p2"
-      ],
-      "maxUnreadableH": 32
-     },
-     {
-      "id": "chat#2",
-      "kind": "chat",
-      "rect": {
-       "x": 96,
-       "y": 236,
-       "w": 336,
-       "h": 54
-      },
-      "seedBoxIds": [
-       "t3",
-       "p3"
-      ],
-      "maxUnreadableH": 32
-     }
-    ],
+    "profile": "v1.8a",
+    "regions": [],
     "judgeRegions": [
      {
       "id": "chat#0",
@@ -1385,34 +1280,15 @@
     "loginPage": false,
     "loginReleaseIds": [],
     "loginLabelIds": [],
-    "candidates": [
-     {
-      "boxId": "p1",
-      "category": "personal_info",
-      "reason": "SCOPE_CHAT_PREVIEW",
-      "confidence": 1
-     },
-     {
-      "boxId": "p2",
-      "category": "personal_info",
-      "reason": "SCOPE_CHAT_PREVIEW",
-      "confidence": 1
-     },
-     {
-      "boxId": "p3",
-      "category": "personal_info",
-      "reason": "SCOPE_CHAT_PREVIEW",
-      "confidence": 1
-     },
+    "candidates": [],
+    "notifCards": [],
+    "released": [
      {
       "boxId": "t1",
-      "category": "personal_info",
       "reason": "NAME_PATTERN",
-      "confidence": 0.6
+      "why": "no_shape"
      }
     ],
-    "notifCards": [],
-    "released": [],
     "fieldValues": [],
     "nameBoxIds": [
      "t1"
@@ -1477,12 +1353,26 @@
     "unreadableOutside": []
    },
    "expect": {
-    "profile": "v1.7a",
+    "profile": "v1.8a",
     "regions": [],
     "judgeRegions": [],
     "loginPage": false,
     "loginReleaseIds": [],
     "loginLabelIds": [],
+    "notifSoft": [
+     {
+      "x": 0,
+      "y": 0,
+      "w": 465,
+      "h": 300
+     },
+     {
+      "x": 90,
+      "y": 90,
+      "w": 345,
+      "h": 66
+     }
+    ],
     "candidates": [],
     "notifCards": [],
     "released": [],
@@ -1493,7 +1383,7 @@
   },
   {
    "name": "store_image_area_failclosed",
-   "why": "v1.4 fail-closed（PM 12-18 裁定 0）：圖片區的藝術字標題「陳宅」（NAME_PATTERN）不在區域內，但沒有正面判定 OUT → 照規則遮（已知的多遮）；「NT$ 247」旁邊沒有購物車標記、頁面沒有商品線索 → 照遮。圖片上讀不出來的框不在區域內 → 不遮（使用者 12-17，讀不出來的框只在區域內遮）。",
+   "why": "v1.4 fail-closed（PM 12-18 裁定 0）：圖片區的藝術字標題「陳宅」（NAME_PATTERN）不在區域內，但沒有正面判定 OUT → 照規則遮（已知的多遮）；「NT$ 247」旁邊沒有購物車標記、頁面沒有商品線索 → 照遮。圖片上讀不出來的框不在區域內 → 不遮（使用者 12-17，讀不出來的框只在區域內遮）。 v1.8a（使用者 12-19 形狀原則）：title 沒有個資形狀 → 不遮。",
    "ctx": {
     "frameWidth": 1280,
     "frameHeight": 800
@@ -1566,11 +1456,11 @@
    ],
    "must": {
     "mask": [
-     "title",
      "price"
     ],
     "keep": [
-     "genre"
+     "genre",
+     "title"
     ],
     "unreadableInRegion": [],
     "unreadableOutside": [
@@ -1579,7 +1469,7 @@
     ]
    },
    "expect": {
-    "profile": "v1.7a",
+    "profile": "v1.8a",
     "regions": [],
     "judgeRegions": [],
     "loginPage": false,
@@ -1591,16 +1481,16 @@
       "category": "unknown_sensitive",
       "reason": "UNKNOWN_AMOUNT_DEFAULT_MASK",
       "confidence": 0.3
-     },
-     {
-      "boxId": "title",
-      "category": "personal_info",
-      "reason": "NAME_PATTERN",
-      "confidence": 0.6
      }
     ],
     "notifCards": [],
-    "released": [],
+    "released": [
+     {
+      "boxId": "title",
+      "reason": "NAME_PATTERN",
+      "why": "no_shape"
+     }
+    ],
     "fieldValues": [],
     "nameBoxIds": [
      "title"
@@ -1705,7 +1595,7 @@
     "unreadableOutside": []
    },
    "expect": {
-    "profile": "v1.7a",
+    "profile": "v1.8a",
     "regions": [],
     "judgeRegions": [],
     "loginPage": false,
@@ -1748,7 +1638,7 @@
   },
   {
    "name": "inline_label_value",
-   "why": "單框「姓名：王小明」「電話 0912-345-678」「Email: a.lin@example.com」：欄位就是框自己，值不看內容就遮。「國籍：日本」是 masked:false，不遮。",
+   "why": "單框「姓名：王小明」「電話 0912-345-678」「Email: a.lin@example.com」：欄位就是框自己，值不看內容就遮。「國籍：日本」是 masked:false，不遮。 v1.8a（使用者 12-19 形狀原則）：i_name 沒有個資形狀 → 不遮。",
    "ctx": {
     "frameWidth": 1280,
     "frameHeight": 800
@@ -1806,88 +1696,19 @@
    "unreadable": [],
    "must": {
     "mask": [
-     "i_name",
      "i_tel",
      "i_mail"
     ],
     "keep": [
-     "i_nat"
+     "i_nat",
+     "i_name"
     ],
     "unreadableInRegion": [],
     "unreadableOutside": []
    },
    "expect": {
-    "profile": "v1.7a",
-    "regions": [
-     {
-      "id": "field#0",
-      "kind": "field",
-      "rect": {
-       "x": 94,
-       "y": 94,
-       "w": 108,
-       "h": 32
-      },
-      "seedBoxIds": [
-       "i_name"
-      ],
-      "field": {
-       "type": "name",
-       "masked": true
-      }
-     },
-     {
-      "id": "field#1",
-      "kind": "field",
-      "rect": {
-       "x": 94,
-       "y": 134,
-       "w": 161,
-       "h": 32
-      },
-      "seedBoxIds": [
-       "i_tel"
-      ],
-      "field": {
-       "type": "phone",
-       "masked": true
-      }
-     },
-     {
-      "id": "field#2",
-      "kind": "field",
-      "rect": {
-       "x": 94,
-       "y": 174,
-       "w": 228,
-       "h": 32
-      },
-      "seedBoxIds": [
-       "i_mail"
-      ],
-      "field": {
-       "type": "email",
-       "masked": true
-      }
-     },
-     {
-      "id": "field#3",
-      "kind": "field",
-      "rect": {
-       "x": 90,
-       "y": 214,
-       "w": 570,
-       "h": 76
-      },
-      "seedBoxIds": [
-       "i_nat"
-      ],
-      "field": {
-       "type": "nationality",
-       "masked": false
-      }
-     }
-    ],
+    "profile": "v1.8a",
+    "regions": [],
     "judgeRegions": [
      {
       "id": "field#0",
@@ -1969,16 +1790,6 @@
       "confidence": 0.97
      },
      {
-      "boxId": "i_name",
-      "category": "personal_info",
-      "reason": "LABEL_ADJ_NAME",
-      "confidence": 0.85,
-      "span": {
-       "start": 3,
-       "end": 6
-      }
-     },
-     {
       "boxId": "i_tel",
       "category": "phone",
       "reason": "PHONE_MOBILE",
@@ -1986,7 +1797,13 @@
      }
     ],
     "notifCards": [],
-    "released": [],
+    "released": [
+     {
+      "boxId": "i_name",
+      "reason": "LABEL_ADJ_NAME",
+      "why": "no_shape"
+     }
+    ],
     "fieldValues": [
      {
       "boxId": "i_name",
@@ -2151,43 +1968,8 @@
     "unreadableOutside": []
    },
    "expect": {
-    "profile": "v1.7a",
-    "regions": [
-     {
-      "id": "field#0",
-      "kind": "field",
-      "rect": {
-       "x": 100,
-       "y": 100,
-       "w": 32,
-       "h": 20
-      },
-      "seedBoxIds": [
-       "h_name"
-      ],
-      "field": {
-       "type": "name",
-       "masked": true
-      }
-     },
-     {
-      "id": "field#1",
-      "kind": "field",
-      "rect": {
-       "x": 260,
-       "y": 100,
-       "w": 32,
-       "h": 20
-      },
-      "seedBoxIds": [
-       "h_dept"
-      ],
-      "field": {
-       "type": "other",
-       "masked": true
-      }
-     }
-    ],
+    "profile": "v1.8a",
+    "regions": [],
     "judgeRegions": [
      {
       "id": "field#0",
@@ -2227,34 +2009,30 @@
     "loginPage": false,
     "loginReleaseIds": [],
     "loginLabelIds": [],
-    "candidates": [
+    "candidates": [],
+    "notifCards": [],
+    "released": [
      {
       "boxId": "r1",
-      "category": "personal_info",
       "reason": "NAME_PATTERN",
-      "confidence": 0.6
+      "why": "no_shape"
      },
      {
       "boxId": "r2",
-      "category": "personal_info",
       "reason": "NAME_PATTERN",
-      "confidence": 0.6
+      "why": "no_shape"
      },
      {
       "boxId": "r3",
-      "category": "personal_info",
       "reason": "NAME_PATTERN",
-      "confidence": 0.6
+      "why": "no_shape"
      },
      {
       "boxId": "r4",
-      "category": "personal_info",
       "reason": "NAME_PATTERN",
-      "confidence": 0.6
+      "why": "no_shape"
      }
     ],
-    "notifCards": [],
-    "released": [],
     "fieldValues": [],
     "nameBoxIds": [
      "r1",
@@ -2345,7 +2123,7 @@
     "unreadableOutside": []
    },
    "expect": {
-    "profile": "v1.7a",
+    "profile": "v1.8a",
     "regions": [
      {
       "id": "notif#0",
@@ -2381,6 +2159,20 @@
     "loginPage": false,
     "loginReleaseIds": [],
     "loginLabelIds": [],
+    "notifSoft": [
+     {
+      "x": 0,
+      "y": 0,
+      "w": 1150,
+      "h": 240
+     },
+     {
+      "x": 970,
+      "y": 30,
+      "w": 164,
+      "h": 66
+     }
+    ],
     "candidates": [
      {
       "boxId": "n_body",
@@ -2464,7 +2256,7 @@
     "unreadableOutside": []
    },
    "expect": {
-    "profile": "v1.7a",
+    "profile": "v1.8a",
     "regions": [
      {
       "id": "notif#0",
@@ -2502,6 +2294,14 @@
     "loginPage": false,
     "loginReleaseIds": [],
     "loginLabelIds": [],
+    "notifSoft": [
+     {
+      "x": 0,
+      "y": 0,
+      "w": 1120,
+      "h": 240
+     }
+    ],
     "candidates": [
      {
       "boxId": "n_from",
@@ -2594,7 +2394,7 @@
     "unreadableOutside": []
    },
    "expect": {
-    "profile": "v1.7a",
+    "profile": "v1.8a",
     "regions": [
      {
       "id": "notif#0",
@@ -2632,6 +2432,20 @@
     "loginPage": false,
     "loginReleaseIds": [],
     "loginLabelIds": [],
+    "notifSoft": [
+     {
+      "x": 0,
+      "y": 0,
+      "w": 1110,
+      "h": 240
+     },
+     {
+      "x": 970,
+      "y": 30,
+      "w": 164,
+      "h": 66
+     }
+    ],
     "candidates": [
      {
       "boxId": "n_body",
@@ -2727,26 +2541,8 @@
     "unreadableOutside": []
    },
    "expect": {
-    "profile": "v1.7a",
-    "regions": [
-     {
-      "id": "field#0",
-      "kind": "field",
-      "rect": {
-       "x": 290,
-       "y": 194,
-       "w": 554,
-       "h": 76
-      },
-      "seedBoxIds": [
-       "l_addr"
-      ],
-      "field": {
-       "type": "address",
-       "masked": true
-      }
-     }
-    ],
+    "profile": "v1.8a",
+    "regions": [],
     "judgeRegions": [
      {
       "id": "field#0",
@@ -2791,7 +2587,7 @@
   },
   {
    "name": "employee_drawer_profile_no_title",
-   "why": "右側抽屜：大字「許詩翰」（24px），下面是員工編號、分機、地址、部門。沒有標題字也成立 profile 區域；人名 SCOPE_PROFILE_NAME 或 NAME_PATTERN 保留，個人欄位的值都遮（分機是 anywhere）；部門是 other 類型，不新增遮蔽。左邊清單的人名在區域外，v1.4 fail-closed 照規則遮（v1.3 放行）。",
+   "why": "右側抽屜：大字「許詩翰」（24px），下面是員工編號、分機、地址、部門。沒有標題字也成立 profile 區域；人名 SCOPE_PROFILE_NAME 或 NAME_PATTERN 保留，個人欄位的值都遮（分機是 anywhere）；部門是 other 類型，不新增遮蔽。左邊清單的人名在區域外，v1.4 fail-closed 照規則遮（v1.3 放行）。 v1.8a（使用者 12-19 形狀原則）：big、list1、list2 沒有個資形狀 → 不遮。",
    "ctx": {
     "frameWidth": 1280,
     "frameHeight": 800
@@ -2933,108 +2729,25 @@
    "unreadable": [],
    "must": {
     "mask": [
-     "big",
      "v_emp",
      "v_ext",
-     "v_addr",
-     "list1",
-     "list2"
+     "v_addr"
     ],
     "keep": [
      "l_emp",
      "l_ext",
      "l_addr",
-     "l_dept"
+     "l_dept",
+     "big",
+     "list1",
+     "list2"
     ],
     "unreadableInRegion": [],
     "unreadableOutside": []
    },
    "expect": {
-    "profile": "v1.7a",
-    "regions": [
-     {
-      "id": "field#0",
-      "kind": "field",
-      "rect": {
-       "x": 810,
-       "y": 154,
-       "w": 470,
-       "h": 46
-      },
-      "seedBoxIds": [
-       "l_emp"
-      ],
-      "field": {
-       "type": "account",
-       "masked": true
-      }
-     },
-     {
-      "id": "field#1",
-      "kind": "field",
-      "rect": {
-       "x": 810,
-       "y": 194,
-       "w": 470,
-       "h": 46
-      },
-      "seedBoxIds": [
-       "l_ext"
-      ],
-      "field": {
-       "type": "phone",
-       "masked": true
-      }
-     },
-     {
-      "id": "field#2",
-      "kind": "field",
-      "rect": {
-       "x": 810,
-       "y": 234,
-       "w": 470,
-       "h": 46
-      },
-      "seedBoxIds": [
-       "l_addr"
-      ],
-      "field": {
-       "type": "address",
-       "masked": true
-      }
-     },
-     {
-      "id": "field#3",
-      "kind": "field",
-      "rect": {
-       "x": 810,
-       "y": 274,
-       "w": 470,
-       "h": 76
-      },
-      "seedBoxIds": [
-       "l_dept"
-      ],
-      "field": {
-       "type": "other",
-       "masked": true
-      }
-     },
-     {
-      "id": "profile#0",
-      "kind": "profile",
-      "rect": {
-       "x": 792,
-       "y": 0,
-       "w": 463,
-       "h": 328
-      },
-      "seedBoxIds": [
-       "big"
-      ],
-      "maxUnreadableH": 32
-     }
-    ],
+    "profile": "v1.8a",
+    "regions": [],
     "judgeRegions": [
      {
       "id": "field#0",
@@ -3123,24 +2836,6 @@
     "loginLabelIds": [],
     "candidates": [
      {
-      "boxId": "big",
-      "category": "personal_info",
-      "reason": "NAME_PATTERN",
-      "confidence": 0.6
-     },
-     {
-      "boxId": "list1",
-      "category": "personal_info",
-      "reason": "NAME_PATTERN",
-      "confidence": 0.6
-     },
-     {
-      "boxId": "list2",
-      "category": "personal_info",
-      "reason": "NAME_PATTERN",
-      "confidence": 0.6
-     },
-     {
       "boxId": "v_addr",
       "category": "personal_info",
       "reason": "ADDRESS_PATTERN",
@@ -3160,7 +2855,23 @@
      }
     ],
     "notifCards": [],
-    "released": [],
+    "released": [
+     {
+      "boxId": "big",
+      "reason": "NAME_PATTERN",
+      "why": "no_shape"
+     },
+     {
+      "boxId": "list1",
+      "reason": "NAME_PATTERN",
+      "why": "no_shape"
+     },
+     {
+      "boxId": "list2",
+      "reason": "NAME_PATTERN",
+      "why": "no_shape"
+     }
+    ],
     "fieldValues": [
      {
       "boxId": "v_emp",
@@ -3390,77 +3101,8 @@
     "unreadableOutside": []
    },
    "expect": {
-    "profile": "v1.7a",
-    "regions": [
-     {
-      "id": "field#0",
-      "kind": "field",
-      "rect": {
-       "x": 100,
-       "y": 100,
-       "w": 32,
-       "h": 20
-      },
-      "seedBoxIds": [
-       "h_name"
-      ],
-      "field": {
-       "type": "name",
-       "masked": true
-      }
-     },
-     {
-      "id": "field#1",
-      "kind": "field",
-      "rect": {
-       "x": 290,
-       "y": 100,
-       "w": 110,
-       "h": 146
-      },
-      "seedBoxIds": [
-       "h_pp"
-      ],
-      "field": {
-       "type": "id",
-       "masked": true
-      }
-     },
-     {
-      "id": "field#2",
-      "kind": "field",
-      "rect": {
-       "x": 300,
-       "y": 100,
-       "w": 64,
-       "h": 20
-      },
-      "seedBoxIds": [
-       "h_pp"
-      ],
-      "field": {
-       "type": "id",
-       "masked": true
-      }
-     },
-     {
-      "id": "field#3",
-      "kind": "field",
-      "rect": {
-       "x": 500,
-       "y": 100,
-       "w": 32,
-       "h": 20
-      },
-      "seedBoxIds": [
-       "h_nat"
-      ],
-      "field": {
-       "type": "nationality",
-       "masked": false
-      }
-     }
-    ],
+    "profile": "v1.8a",
+    "regions": [],
     "judgeRegions": [
      {
       "id": "field#0",
@@ -3536,24 +3178,6 @@
     "loginLabelIds": [],
     "candidates": [
      {
-      "boxId": "n0",
-      "category": "personal_info",
-      "reason": "NAME_PATTERN",
-      "confidence": 0.6
-     },
-     {
-      "boxId": "n1",
-      "category": "personal_info",
-      "reason": "NAME_PATTERN",
-      "confidence": 0.6
-     },
-     {
-      "boxId": "n3",
-      "category": "personal_info",
-      "reason": "NAME_PATTERN",
-      "confidence": 0.6
-     },
-     {
       "boxId": "pp0",
       "category": "account",
       "reason": "ACCOUNT_SHAPE",
@@ -3579,7 +3203,23 @@
      }
     ],
     "notifCards": [],
-    "released": [],
+    "released": [
+     {
+      "boxId": "n0",
+      "reason": "NAME_PATTERN",
+      "why": "no_shape"
+     },
+     {
+      "boxId": "n1",
+      "reason": "NAME_PATTERN",
+      "why": "no_shape"
+     },
+     {
+      "boxId": "n3",
+      "reason": "NAME_PATTERN",
+      "why": "no_shape"
+     }
+    ],
     "fieldValues": [],
     "nameBoxIds": [
      "n0",
@@ -3885,77 +3525,8 @@
     "unreadableOutside": []
    },
    "expect": {
-    "profile": "v1.7a",
-    "regions": [
-     {
-      "id": "field#0",
-      "kind": "field",
-      "rect": {
-       "x": 100,
-       "y": 100,
-       "w": 77,
-       "h": 20
-      },
-      "seedBoxIds": [
-       "h_name"
-      ],
-      "field": {
-       "type": "name",
-       "masked": true
-      }
-     },
-     {
-      "id": "field#1",
-      "kind": "field",
-      "rect": {
-       "x": 250,
-       "y": 100,
-       "w": 201,
-       "h": 146
-      },
-      "seedBoxIds": [
-       "h_pp"
-      ],
-      "field": {
-       "type": "id",
-       "masked": true
-      }
-     },
-     {
-      "id": "field#2",
-      "kind": "field",
-      "rect": {
-       "x": 260,
-       "y": 100,
-       "w": 181,
-       "h": 20
-      },
-      "seedBoxIds": [
-       "h_pp"
-      ],
-      "field": {
-       "type": "id",
-       "masked": true
-      }
-     },
-     {
-      "id": "field#3",
-      "kind": "field",
-      "rect": {
-       "x": 760,
-       "y": 100,
-       "w": 140,
-       "h": 20
-      },
-      "seedBoxIds": [
-       "h_nat"
-      ],
-      "field": {
-       "type": "nationality",
-       "masked": false
-      }
-     }
-    ],
+    "profile": "v1.8a",
+    "regions": [],
     "judgeRegions": [
      {
       "id": "field#0",
@@ -4055,24 +3626,6 @@
       "confidence": 0.75
      },
      {
-      "boxId": "n0",
-      "category": "personal_info",
-      "reason": "NAME_PATTERN",
-      "confidence": 0.6
-     },
-     {
-      "boxId": "n1",
-      "category": "personal_info",
-      "reason": "NAME_PATTERN",
-      "confidence": 0.6
-     },
-     {
-      "boxId": "n3",
-      "category": "personal_info",
-      "reason": "NAME_PATTERN",
-      "confidence": 0.6
-     },
-     {
       "boxId": "pp0",
       "category": "account",
       "reason": "ACCOUNT_SHAPE",
@@ -4098,7 +3651,23 @@
      }
     ],
     "notifCards": [],
-    "released": [],
+    "released": [
+     {
+      "boxId": "n0",
+      "reason": "NAME_PATTERN",
+      "why": "no_shape"
+     },
+     {
+      "boxId": "n1",
+      "reason": "NAME_PATTERN",
+      "why": "no_shape"
+     },
+     {
+      "boxId": "n3",
+      "reason": "NAME_PATTERN",
+      "why": "no_shape"
+     }
+    ],
     "fieldValues": [],
     "nameBoxIds": [
      "n0",
@@ -4110,7 +3679,7 @@
   },
   {
    "name": "contact_detail_profile",
-   "why": "聯絡人 App：大字姓名下面只有「mobile」是認得的欄位（home、spouse、handle 不是）。大字姓名＋正下方的電話欄位就算 profile，區域往下延伸到整欄，spouse 的人名和 handle 的帳號保留規則的遮；左邊聯絡人清單的人名在區域外，v1.4 fail-closed 照規則遮（v1.3 放行）。",
+   "why": "聯絡人 App：大字姓名下面只有「mobile」是認得的欄位（home、spouse、handle 不是）。大字姓名＋正下方的電話欄位就算 profile，區域往下延伸到整欄，spouse 的人名和 handle 的帳號保留規則的遮；左邊聯絡人清單的人名在區域外，v1.4 fail-closed 照規則遮（v1.3 放行）。 v1.8a（使用者 12-19 形狀原則）：big、v_spouse、list1、list2 沒有個資形狀 → 不遮。",
    "ctx": {
     "frameWidth": 1280,
     "frameHeight": 800
@@ -4252,57 +3821,25 @@
    "unreadable": [],
    "must": {
     "mask": [
-     "big",
      "v_mobile",
      "v_home",
-     "v_spouse",
-     "v_handle",
-     "list1",
-     "list2"
+     "v_handle"
     ],
     "keep": [
      "l_mobile",
      "l_spouse",
-     "l_handle"
+     "l_handle",
+     "big",
+     "v_spouse",
+     "list1",
+     "list2"
     ],
     "unreadableInRegion": [],
     "unreadableOutside": []
    },
    "expect": {
-    "profile": "v1.7a",
-    "regions": [
-     {
-      "id": "field#0",
-      "kind": "field",
-      "rect": {
-       "x": 794,
-       "y": 100,
-       "w": 54,
-       "h": 20
-      },
-      "seedBoxIds": [
-       "l_mobile"
-      ],
-      "field": {
-       "type": "phone",
-       "masked": true
-      }
-     },
-     {
-      "id": "profile#0",
-      "kind": "profile",
-      "rect": {
-       "x": 766,
-       "y": 0,
-       "w": 191,
-       "h": 338
-      },
-      "seedBoxIds": [
-       "big"
-      ],
-      "maxUnreadableH": 32
-     }
-    ],
+    "profile": "v1.8a",
+    "regions": [],
     "judgeRegions": [
      {
       "id": "field#0",
@@ -4340,24 +3877,6 @@
     "loginLabelIds": [],
     "candidates": [
      {
-      "boxId": "big",
-      "category": "personal_info",
-      "reason": "NAME_PATTERN",
-      "confidence": 0.6
-     },
-     {
-      "boxId": "list1",
-      "category": "personal_info",
-      "reason": "NAME_PATTERN",
-      "confidence": 0.6
-     },
-     {
-      "boxId": "list2",
-      "category": "personal_info",
-      "reason": "NAME_PATTERN",
-      "confidence": 0.6
-     },
-     {
       "boxId": "v_handle",
       "category": "account",
       "reason": "ACCOUNT_PATTERN",
@@ -4374,16 +3893,31 @@
       "category": "phone",
       "reason": "PHONE_MOBILE",
       "confidence": 0.97
-     },
-     {
-      "boxId": "v_spouse",
-      "category": "personal_info",
-      "reason": "NAME_PATTERN",
-      "confidence": 0.6
      }
     ],
     "notifCards": [],
-    "released": [],
+    "released": [
+     {
+      "boxId": "big",
+      "reason": "NAME_PATTERN",
+      "why": "no_shape"
+     },
+     {
+      "boxId": "list1",
+      "reason": "NAME_PATTERN",
+      "why": "no_shape"
+     },
+     {
+      "boxId": "list2",
+      "reason": "NAME_PATTERN",
+      "why": "no_shape"
+     },
+     {
+      "boxId": "v_spouse",
+      "reason": "NAME_PATTERN",
+      "why": "no_shape"
+     }
+    ],
     "fieldValues": [],
     "nameBoxIds": [
      "big",
@@ -4396,7 +3930,7 @@
   },
   {
    "name": "support_chat_thread_no_composer",
-   "why": "客服對話截圖：沒有輸入框、也沒有「上線中」。每一列都是同一個發送者「Mei Chen」＋時間＋內文 → 是對話串不是聊天清單：對話窗格保留標頭的人名和會員編號的遮，氣泡內文不新增預覽遮蔽（整個氣泡遮是 v1.1）。",
+   "why": "客服對話截圖：沒有輸入框、也沒有「上線中」。每一列都是同一個發送者「Mei Chen」＋時間＋內文 → 是對話串不是聊天清單：對話窗格保留標頭的人名和會員編號的遮，氣泡內文不新增預覽遮蔽（整個氣泡遮是 v1.1）。 v1.8a（使用者 12-19 形狀原則）：hdr_name 核心不遮（人名），但 web 的行片段候選是 ACCOUNT_SHAPE（v1.7a.1 也遮），PM 12-19 放行白名單外照遮，兩邊都不列。",
    "ctx": {
     "frameWidth": 1280,
     "frameHeight": 800
@@ -4682,7 +4216,6 @@
    "unreadable": [],
    "must": {
     "mask": [
-     "hdr_name",
      "hdr_member"
     ],
     "keep": [
@@ -4696,16 +4229,152 @@
     "unreadableOutside": []
    },
    "expect": {
-    "profile": "v1.7a",
+    "profile": "v1.8a",
     "regions": [
      {
-      "id": "conversation#0",
+      "id": "conversation#0~soft0",
       "kind": "conversation",
       "rect": {
        "x": 0,
-       "y": 0,
-       "w": 1280,
-       "h": 800
+       "y": 130,
+       "w": 321,
+       "h": 320
+      },
+      "seedBoxIds": [
+       "s0",
+       "s1",
+       "s2",
+       "s3"
+      ],
+      "maxUnreadableH": 32
+     },
+     {
+      "id": "conversation#0~soft1",
+      "kind": "conversation",
+      "rect": {
+       "x": 6,
+       "y": 240,
+       "w": 285,
+       "h": 62
+      },
+      "seedBoxIds": [
+       "s0",
+       "s1",
+       "s2",
+       "s3"
+      ],
+      "maxUnreadableH": 32
+     },
+     {
+      "id": "conversation#0~soft2",
+      "kind": "conversation",
+      "rect": {
+       "x": 0,
+       "y": 268,
+       "w": 321,
+       "h": 320
+      },
+      "seedBoxIds": [
+       "s0",
+       "s1",
+       "s2",
+       "s3"
+      ],
+      "maxUnreadableH": 32
+     },
+     {
+      "id": "conversation#0~soft3",
+      "kind": "conversation",
+      "rect": {
+       "x": 6,
+       "y": 378,
+       "w": 285,
+       "h": 62
+      },
+      "seedBoxIds": [
+       "s0",
+       "s1",
+       "s2",
+       "s3"
+      ],
+      "maxUnreadableH": 32
+     },
+     {
+      "id": "conversation#0~soft4",
+      "kind": "conversation",
+      "rect": {
+       "x": 0,
+       "y": 406,
+       "w": 321,
+       "h": 320
+      },
+      "seedBoxIds": [
+       "s0",
+       "s1",
+       "s2",
+       "s3"
+      ],
+      "maxUnreadableH": 32
+     },
+     {
+      "id": "conversation#0~soft5",
+      "kind": "conversation",
+      "rect": {
+       "x": 0,
+       "y": 450,
+       "w": 321,
+       "h": 94
+      },
+      "seedBoxIds": [
+       "s0",
+       "s1",
+       "s2",
+       "s3"
+      ],
+      "maxUnreadableH": 32
+     },
+     {
+      "id": "conversation#0~soft6",
+      "kind": "conversation",
+      "rect": {
+       "x": 6,
+       "y": 516,
+       "w": 285,
+       "h": 62
+      },
+      "seedBoxIds": [
+       "s0",
+       "s1",
+       "s2",
+       "s3"
+      ],
+      "maxUnreadableH": 32
+     },
+     {
+      "id": "conversation#0~soft7",
+      "kind": "conversation",
+      "rect": {
+       "x": 0,
+       "y": 544,
+       "w": 321,
+       "h": 256
+      },
+      "seedBoxIds": [
+       "s0",
+       "s1",
+       "s2",
+       "s3"
+      ],
+      "maxUnreadableH": 32
+     },
+     {
+      "id": "conversation#0~soft8",
+      "kind": "conversation",
+      "rect": {
+       "x": 6,
+       "y": 654,
+       "w": 285,
+       "h": 62
       },
       "seedBoxIds": [
        "s0",
@@ -4737,18 +4406,68 @@
     "loginPage": false,
     "loginReleaseIds": [],
     "loginLabelIds": [],
+    "notifSoft": [
+     {
+      "x": 0,
+      "y": 130,
+      "w": 321,
+      "h": 320
+     },
+     {
+      "x": 6,
+      "y": 240,
+      "w": 285,
+      "h": 62
+     },
+     {
+      "x": 0,
+      "y": 268,
+      "w": 321,
+      "h": 320
+     },
+     {
+      "x": 6,
+      "y": 378,
+      "w": 285,
+      "h": 62
+     },
+     {
+      "x": 0,
+      "y": 406,
+      "w": 321,
+      "h": 320
+     },
+     {
+      "x": 0,
+      "y": 450,
+      "w": 321,
+      "h": 94
+     },
+     {
+      "x": 6,
+      "y": 516,
+      "w": 285,
+      "h": 62
+     },
+     {
+      "x": 0,
+      "y": 544,
+      "w": 321,
+      "h": 256
+     },
+     {
+      "x": 6,
+      "y": 654,
+      "w": 285,
+      "h": 62
+     }
+    ],
     "candidates": [
      {
       "boxId": "hdr_member",
       "category": "account",
       "reason": "ACCOUNT_SHAPE",
       "confidence": 0.97
-     },
-     {
-      "boxId": "hdr_name",
-      "category": "personal_info",
-      "reason": "NAME_PATTERN",
-      "confidence": 0.6
      },
      {
       "boxId": "s0",
@@ -4776,7 +4495,13 @@
      }
     ],
     "notifCards": [],
-    "released": [],
+    "released": [
+     {
+      "boxId": "hdr_name",
+      "reason": "NAME_PATTERN",
+      "why": "no_shape"
+     }
+    ],
     "fieldValues": [],
     "nameBoxIds": [
      "hdr_name",
@@ -4894,24 +4619,8 @@
     "unreadableOutside": []
    },
    "expect": {
-    "profile": "v1.7a",
-    "regions": [
-     {
-      "id": "conversation#0",
-      "kind": "conversation",
-      "rect": {
-       "x": 440,
-       "y": 0,
-       "w": 840,
-       "h": 800
-      },
-      "seedBoxIds": [
-       "composer",
-       "th_status"
-      ],
-      "maxUnreadableH": 32
-     }
-    ],
+    "profile": "v1.8a",
+    "regions": [],
     "judgeRegions": [
      {
       "id": "conversation#0",
@@ -4933,26 +4642,25 @@
     "loginLabelIds": [],
     "candidates": [
      {
-      "boxId": "board_name",
-      "category": "personal_info",
-      "reason": "NAME_PATTERN",
-      "confidence": 0.6
-     },
-     {
       "boxId": "bubble_addr",
       "category": "personal_info",
       "reason": "ADDRESS_PATTERN",
       "confidence": 0.75
-     },
-     {
-      "boxId": "th_title",
-      "category": "personal_info",
-      "reason": "NAME_PATTERN",
-      "confidence": 0.6
      }
     ],
     "notifCards": [],
-    "released": [],
+    "released": [
+     {
+      "boxId": "board_name",
+      "reason": "NAME_PATTERN",
+      "why": "no_shape"
+     },
+     {
+      "boxId": "th_title",
+      "reason": "NAME_PATTERN",
+      "why": "no_shape"
+     }
+    ],
     "fieldValues": [],
     "nameBoxIds": [
      "board_name",
@@ -5030,43 +4738,8 @@
     "unreadableOutside": []
    },
    "expect": {
-    "profile": "v1.7a",
-    "regions": [
-     {
-      "id": "field#0",
-      "kind": "field",
-      "rect": {
-       "x": 290,
-       "y": 194,
-       "w": 522,
-       "h": 46
-      },
-      "seedBoxIds": [
-       "l_nat"
-      ],
-      "field": {
-       "type": "nationality",
-       "masked": false
-      }
-     },
-     {
-      "id": "field#1",
-      "kind": "field",
-      "rect": {
-       "x": 290,
-       "y": 234,
-       "w": 522,
-       "h": 76
-      },
-      "seedBoxIds": [
-       "l_sex"
-      ],
-      "field": {
-       "type": "other",
-       "masked": true
-      }
-     }
-    ],
+    "profile": "v1.8a",
+    "regions": [],
     "judgeRegions": [
      {
       "id": "field#0",
@@ -5125,7 +4798,7 @@
   },
   {
    "name": "store_page_stray_account_label_not_form",
-   "why": "商店頁：搜尋列旁一個「帳號」連結、搜尋 placeholder、「登入」按鈕；只有 1 種個資欄位 → 不是 isPiiForm，沒有 page 區域。v1.4 fail-closed：賣家、評論人名在區域外也照規則遮；價格旁沒有購物車標記、頁面沒有商品線索 → 照遮（已知的多遮）。",
+   "why": "商店頁：搜尋列旁一個「帳號」連結、搜尋 placeholder、「登入」按鈕；只有 1 種個資欄位 → 不是 isPiiForm，沒有 page 區域。v1.4 fail-closed：賣家、評論人名在區域外也照規則遮；價格旁沒有購物車標記、頁面沒有商品線索 → 照遮（已知的多遮）。 v1.8a（使用者 12-19 形狀原則）：reviewer 沒有個資形狀 → 不遮。",
    "ctx": {
     "frameWidth": 1280,
     "frameHeight": 800
@@ -5219,39 +4892,21 @@
    "unreadable": [],
    "must": {
     "mask": [
-     "price1",
-     "reviewer"
+     "price1"
     ],
     "keep": [
      "acct_link",
      "login",
      "search_ph",
-     "p1"
+     "p1",
+     "reviewer"
     ],
     "unreadableInRegion": [],
     "unreadableOutside": []
    },
    "expect": {
-    "profile": "v1.7a",
-    "regions": [
-     {
-      "id": "field#0",
-      "kind": "field",
-      "rect": {
-       "x": 990,
-       "y": 14,
-       "w": 290,
-       "h": 76
-      },
-      "seedBoxIds": [
-       "acct_link"
-      ],
-      "field": {
-       "type": "account",
-       "masked": true
-      }
-     }
-    ],
+    "profile": "v1.8a",
+    "regions": [],
     "judgeRegions": [
      {
       "id": "field#0",
@@ -5280,22 +4935,21 @@
       "category": "unknown_sensitive",
       "reason": "UNKNOWN_AMOUNT_DEFAULT_MASK",
       "confidence": 0.3
-     },
-     {
-      "boxId": "reviewer",
-      "category": "personal_info",
-      "reason": "NAME_PATTERN",
-      "confidence": 0.6
-     },
-     {
-      "boxId": "seller",
-      "category": "personal_info",
-      "reason": "NAME_PATTERN",
-      "confidence": 0.8
      }
     ],
     "notifCards": [],
-    "released": [],
+    "released": [
+     {
+      "boxId": "reviewer",
+      "reason": "NAME_PATTERN",
+      "why": "no_shape"
+     },
+     {
+      "boxId": "seller",
+      "reason": "NAME_PATTERN",
+      "why": "no_shape"
+     }
+    ],
     "fieldValues": [],
     "nameBoxIds": [
      "reviewer",
@@ -5306,7 +4960,7 @@
   },
   {
    "name": "store_page_footer_phone_and_account_link",
-   "why": "商店頁：上方「會員帳號」連結、搜尋 placeholder，頁尾「客服電話 02-2345-6789」：個資標籤 2 種 + placeholder，explain 判成 isPiiForm，但沒有任何表單輸入框（FORM_*）被遮 → 不是個資表單頁，沒有 page 區域。v1.4 fail-closed：評論人名在區域外也照規則遮。v1.2（使用者 12-17）：客服電話是公司線，區域外放行（public_contact 是正面判定）。",
+   "why": "商店頁：上方「會員帳號」連結、搜尋 placeholder，頁尾「客服電話 02-2345-6789」：個資標籤 2 種 + placeholder，explain 判成 isPiiForm，但沒有任何表單輸入框（FORM_*）被遮 → 不是個資表單頁，沒有 page 區域。v1.4 fail-closed：評論人名在區域外也照規則遮。v1.2（使用者 12-17）：客服電話是公司線，區域外放行（public_contact 是正面判定）。 v1.8a（使用者 12-19 形狀原則）：reviewer 沒有個資形狀 → 不遮。",
    "ctx": {
     "frameWidth": 1280,
     "frameHeight": 800
@@ -5399,57 +5053,21 @@
    ],
    "unreadable": [],
    "must": {
-    "mask": [
-     "reviewer"
-    ],
+    "mask": [],
     "keep": [
      "acct_link",
      "search_ph",
      "p1",
      "review",
-     "v_cs"
+     "v_cs",
+     "reviewer"
     ],
     "unreadableInRegion": [],
     "unreadableOutside": []
    },
    "expect": {
-    "profile": "v1.7a",
-    "regions": [
-     {
-      "id": "field#0",
-      "kind": "field",
-      "rect": {
-       "x": 990,
-       "y": 14,
-       "w": 290,
-       "h": 76
-      },
-      "seedBoxIds": [
-       "acct_link"
-      ],
-      "field": {
-       "type": "account",
-       "masked": true
-      }
-     },
-     {
-      "id": "field#1",
-      "kind": "field",
-      "rect": {
-       "x": 90,
-       "y": 734,
-       "w": 554,
-       "h": 66
-      },
-      "seedBoxIds": [
-       "l_cs"
-      ],
-      "field": {
-       "type": "phone",
-       "masked": true
-      }
-     }
-    ],
+    "profile": "v1.8a",
+    "regions": [],
     "judgeRegions": [
      {
       "id": "field#0",
@@ -5489,16 +5107,14 @@
     "loginPage": false,
     "loginReleaseIds": [],
     "loginLabelIds": [],
-    "candidates": [
-     {
-      "boxId": "reviewer",
-      "category": "personal_info",
-      "reason": "NAME_PATTERN",
-      "confidence": 0.6
-     }
-    ],
+    "candidates": [],
     "notifCards": [],
     "released": [
+     {
+      "boxId": "reviewer",
+      "reason": "NAME_PATTERN",
+      "why": "no_shape"
+     },
      {
       "boxId": "v_cs",
       "reason": "PHONE_LANDLINE",
@@ -5626,7 +5242,7 @@
     "unreadableOutside": []
    },
    "expect": {
-    "profile": "v1.7a",
+    "profile": "v1.8a",
     "regions": [],
     "judgeRegions": [],
     "loginPage": false,
@@ -5740,7 +5356,7 @@
     "unreadableOutside": []
    },
    "expect": {
-    "profile": "v1.7a",
+    "profile": "v1.8a",
     "regions": [],
     "judgeRegions": [],
     "loginPage": false,
@@ -5964,7 +5580,7 @@
     "unreadableOutside": []
    },
    "expect": {
-    "profile": "v1.7a",
+    "profile": "v1.8a",
     "regions": [
      {
       "id": "field#0",
@@ -6165,6 +5781,13 @@
     "loginPage": false,
     "loginReleaseIds": [],
     "loginLabelIds": [],
+    "inputBoxIds": [
+     "v_acct",
+     "v_co",
+     "v_job",
+     "v_mail",
+     "v_pw"
+    ],
     "candidates": [
      {
       "boxId": "v_acct",
@@ -6539,7 +6162,7 @@
     "unreadableOutside": []
    },
    "expect": {
-    "profile": "v1.7a",
+    "profile": "v1.8a",
     "regions": [],
     "judgeRegions": [
      {
@@ -6911,26 +6534,8 @@
     "unreadableOutside": []
    },
    "expect": {
-    "profile": "v1.7a",
-    "regions": [
-     {
-      "id": "field#0",
-      "kind": "field",
-      "rect": {
-       "x": 40,
-       "y": 24,
-       "w": 48,
-       "h": 20
-      },
-      "seedBoxIds": [
-       "nav1"
-      ],
-      "field": {
-       "type": "other",
-       "masked": true
-      }
-     }
-    ],
+    "profile": "v1.8a",
+    "regions": [],
     "judgeRegions": [
      {
       "id": "field#0",
@@ -7149,7 +6754,7 @@
     "unreadableOutside": []
    },
    "expect": {
-    "profile": "v1.7a",
+    "profile": "v1.8a",
     "regions": [],
     "judgeRegions": [],
     "loginPage": false,
@@ -7414,7 +7019,7 @@
     "unreadableOutside": []
    },
    "expect": {
-    "profile": "v1.7a",
+    "profile": "v1.8a",
     "regions": [],
     "judgeRegions": [
      {
@@ -7665,7 +7270,7 @@
     "unreadableOutside": []
    },
    "expect": {
-    "profile": "v1.7a",
+    "profile": "v1.8a",
     "regions": [],
     "judgeRegions": [
      {
@@ -8001,43 +7606,8 @@
     "unreadableOutside": []
    },
    "expect": {
-    "profile": "v1.7a",
-    "regions": [
-     {
-      "id": "field#0",
-      "kind": "field",
-      "rect": {
-       "x": 100,
-       "y": 160,
-       "w": 32,
-       "h": 20
-      },
-      "seedBoxIds": [
-       "h_n"
-      ],
-      "field": {
-       "type": "name",
-       "masked": true
-      }
-     },
-     {
-      "id": "field#1",
-      "kind": "field",
-      "rect": {
-       "x": 300,
-       "y": 160,
-       "w": 32,
-       "h": 20
-      },
-      "seedBoxIds": [
-       "h_dept"
-      ],
-      "field": {
-       "type": "other",
-       "masked": true
-      }
-     }
-    ],
+    "profile": "v1.8a",
+    "regions": [],
     "judgeRegions": [
      {
       "id": "field#0",
@@ -8095,28 +7665,26 @@
       "category": "balance",
       "reason": "BALANCE_COLUMN_HEADER",
       "confidence": 0.88
-     },
-     {
-      "boxId": "n1",
-      "category": "personal_info",
-      "reason": "NAME_PATTERN",
-      "confidence": 0.6
-     },
-     {
-      "boxId": "n2",
-      "category": "personal_info",
-      "reason": "NAME_PATTERN",
-      "confidence": 0.6
-     },
-     {
-      "boxId": "n3",
-      "category": "personal_info",
-      "reason": "NAME_PATTERN",
-      "confidence": 0.6
      }
     ],
     "notifCards": [],
-    "released": [],
+    "released": [
+     {
+      "boxId": "n1",
+      "reason": "NAME_PATTERN",
+      "why": "no_shape"
+     },
+     {
+      "boxId": "n2",
+      "reason": "NAME_PATTERN",
+      "why": "no_shape"
+     },
+     {
+      "boxId": "n3",
+      "reason": "NAME_PATTERN",
+      "why": "no_shape"
+     }
+    ],
     "fieldValues": [],
     "nameBoxIds": [
      "n1",
@@ -8212,7 +7780,7 @@
     "unreadableOutside": []
    },
    "expect": {
-    "profile": "v1.7a",
+    "profile": "v1.8a",
     "regions": [],
     "judgeRegions": [],
     "loginPage": false,
@@ -8444,7 +8012,7 @@
     "unreadableOutside": []
    },
    "expect": {
-    "profile": "v1.7a",
+    "profile": "v1.8a",
     "regions": [],
     "judgeRegions": [
      {
@@ -8810,26 +8378,8 @@
     "unreadableOutside": []
    },
    "expect": {
-    "profile": "v1.7a",
-    "regions": [
-     {
-      "id": "field#0",
-      "kind": "field",
-      "rect": {
-       "x": 100,
-       "y": 160,
-       "w": 64,
-       "h": 20
-      },
-      "seedBoxIds": [
-       "h_c"
-      ],
-      "field": {
-       "type": "name",
-       "masked": true
-      }
-     }
-    ],
+    "profile": "v1.8a",
+    "regions": [],
     "judgeRegions": [
      {
       "id": "field#0",
@@ -9080,60 +8630,8 @@
     "unreadableOutside": []
    },
    "expect": {
-    "profile": "v1.7a",
-    "regions": [
-     {
-      "id": "field#0",
-      "kind": "field",
-      "rect": {
-       "x": 90,
-       "y": 134,
-       "w": 522,
-       "h": 42
-      },
-      "seedBoxIds": [
-       "l_n"
-      ],
-      "field": {
-       "type": "name",
-       "masked": true
-      }
-     },
-     {
-      "id": "field#1",
-      "kind": "field",
-      "rect": {
-       "x": 90,
-       "y": 170,
-       "w": 570,
-       "h": 42
-      },
-      "seedBoxIds": [
-       "l_id"
-      ],
-      "field": {
-       "type": "id",
-       "masked": true
-      }
-     },
-     {
-      "id": "field#2",
-      "kind": "field",
-      "rect": {
-       "x": 100,
-       "y": 212,
-       "w": 64,
-       "h": 20
-      },
-      "seedBoxIds": [
-       "l_b"
-      ],
-      "field": {
-       "type": "birthday",
-       "masked": true
-      }
-     }
-    ],
+    "profile": "v1.8a",
+    "regions": [],
     "judgeRegions": [
      {
       "id": "field#0",
@@ -9239,12 +8737,6 @@
       "confidence": 0.97
      },
      {
-      "boxId": "v_n",
-      "category": "personal_info",
-      "reason": "NAME_PATTERN",
-      "confidence": 0.6
-     },
-     {
       "boxId": "wh",
       "category": "balance",
       "reason": "SCOPE_OWN_MONEY",
@@ -9252,7 +8744,13 @@
      }
     ],
     "notifCards": [],
-    "released": [],
+    "released": [
+     {
+      "boxId": "v_n",
+      "reason": "NAME_PATTERN",
+      "why": "no_shape"
+     }
+    ],
     "fieldValues": [
      {
       "boxId": "v_n",
@@ -9530,7 +9028,7 @@
     "unreadableOutside": []
    },
    "expect": {
-    "profile": "v1.7a",
+    "profile": "v1.8a",
     "regions": [],
     "judgeRegions": [
      {
@@ -9708,7 +9206,7 @@
     "unreadableOutside": []
    },
    "expect": {
-    "profile": "v1.7a",
+    "profile": "v1.8a",
     "regions": [],
     "judgeRegions": [
      {
@@ -9878,25 +9376,13 @@
     "unreadableOutside": []
    },
    "expect": {
-    "profile": "v1.7a",
+    "profile": "v1.8a",
     "regions": [],
     "judgeRegions": [],
     "loginPage": false,
     "loginReleaseIds": [],
     "loginLabelIds": [],
     "candidates": [
-     {
-      "boxId": "n1",
-      "category": "personal_info",
-      "reason": "NAME_PATTERN",
-      "confidence": 0.6
-     },
-     {
-      "boxId": "n2",
-      "category": "personal_info",
-      "reason": "NAME_PATTERN",
-      "confidence": 0.6
-     },
      {
       "boxId": "ph1",
       "category": "phone",
@@ -9916,6 +9402,16 @@
       "boxId": "cs",
       "reason": "PHONE_LANDLINE",
       "why": "public_contact"
+     },
+     {
+      "boxId": "n1",
+      "reason": "NAME_PATTERN",
+      "why": "no_shape"
+     },
+     {
+      "boxId": "n2",
+      "reason": "NAME_PATTERN",
+      "why": "no_shape"
      }
     ],
     "fieldValues": [],
@@ -9996,19 +9492,13 @@
     "unreadableOutside": []
    },
    "expect": {
-    "profile": "v1.7a",
+    "profile": "v1.8a",
     "regions": [],
     "judgeRegions": [],
     "loginPage": false,
     "loginReleaseIds": [],
     "loginLabelIds": [],
     "candidates": [
-     {
-      "boxId": "n",
-      "category": "personal_info",
-      "reason": "NAME_PATTERN",
-      "confidence": 0.6
-     },
      {
       "boxId": "ph",
       "category": "phone",
@@ -10017,7 +9507,13 @@
      }
     ],
     "notifCards": [],
-    "released": [],
+    "released": [
+     {
+      "boxId": "n",
+      "reason": "NAME_PATTERN",
+      "why": "no_shape"
+     }
+    ],
     "fieldValues": [],
     "nameBoxIds": [
      "n"
@@ -10171,60 +9667,8 @@
     "unreadableOutside": []
    },
    "expect": {
-    "profile": "v1.7a",
-    "regions": [
-     {
-      "id": "field#0",
-      "kind": "field",
-      "rect": {
-       "x": 100,
-       "y": 160,
-       "w": 64,
-       "h": 20
-      },
-      "seedBoxIds": [
-       "h_c"
-      ],
-      "field": {
-       "type": "other",
-       "masked": true
-      }
-     },
-     {
-      "id": "field#1",
-      "kind": "field",
-      "rect": {
-       "x": 420,
-       "y": 160,
-       "w": 32,
-       "h": 20
-      },
-      "seedBoxIds": [
-       "h_p"
-      ],
-      "field": {
-       "type": "phone",
-       "masked": true
-      }
-     },
-     {
-      "id": "field#2",
-      "kind": "field",
-      "rect": {
-       "x": 94,
-       "y": 394,
-       "w": 200,
-       "h": 32
-      },
-      "seedBoxIds": [
-       "co_kv"
-      ],
-      "field": {
-       "type": "phone",
-       "masked": true
-      }
-     }
-    ],
+    "profile": "v1.8a",
+    "regions": [],
     "judgeRegions": [
      {
       "id": "field#0",
@@ -10321,7 +9765,7 @@
   },
   {
    "name": "v14_waybill_form_amount_input_masked",
-   "why": "PM 12-18：輸入欄位的值永遠是 IN。寄件單（explain 判成 isPiiForm：寄件人姓名、電話、地址）上有「規格」這個商品線索，fail-closed 原型把整頁當商品頁、放掉了「申報價值」下面的 19,989（BALANCE_COLUMN_HEADER；gate 的 z5_waybill_create_form 3 個 IN）。v1.4：個資填寫頁上整頁或區域的 OUT 判定都不放，金額照規則遮，也沒有 outRegions。",
+   "why": "PM 12-18：輸入欄位的值永遠是 IN。寄件單（explain 判成 isPiiForm：寄件人姓名、電話、地址）上有「規格」這個商品線索，fail-closed 原型把整頁當商品頁、放掉了「申報價值」下面的 19,989（BALANCE_COLUMN_HEADER；gate 的 z5_waybill_create_form 3 個 IN）。v1.4：個資填寫頁上整頁或區域的 OUT 判定都不放，金額照規則遮，也沒有 outRegions。 v1.8a（使用者 12-19 形狀原則）：v_name 是沒偵測到的表單裡的人名（輸入框偵測留給 v1.8b），不列。",
    "ctx": {
     "frameWidth": 1280,
     "frameHeight": 800
@@ -10559,7 +10003,6 @@
    "unreadable": [],
    "must": {
     "mask": [
-     "v_name",
      "v_tel",
      "v_addr",
      "v_val"
@@ -10576,26 +10019,8 @@
     "noOutRegions": true
    },
    "expect": {
-    "profile": "v1.7a",
-    "regions": [
-     {
-      "id": "field#0",
-      "kind": "field",
-      "rect": {
-       "x": 100,
-       "y": 140,
-       "w": 80,
-       "h": 20
-      },
-      "seedBoxIds": [
-       "l_name"
-      ],
-      "field": {
-       "type": "name",
-       "masked": true
-      }
-     }
-    ],
+    "profile": "v1.8a",
+    "regions": [],
     "judgeRegions": [
      {
       "id": "field#0",
@@ -10626,12 +10051,6 @@
       "confidence": 0.75
      },
      {
-      "boxId": "v_name",
-      "category": "personal_info",
-      "reason": "NAME_PATTERN",
-      "confidence": 0.6
-     },
-     {
       "boxId": "v_tel",
       "category": "phone",
       "reason": "PHONE_LANDLINE",
@@ -10645,7 +10064,13 @@
      }
     ],
     "notifCards": [],
-    "released": [],
+    "released": [
+     {
+      "boxId": "v_name",
+      "reason": "NAME_PATTERN",
+      "why": "no_shape"
+     }
+    ],
     "fieldValues": [],
     "nameBoxIds": [
      "v_name"
@@ -10851,43 +10276,8 @@
     }
    },
    "expect": {
-    "profile": "v1.7a",
-    "regions": [
-     {
-      "id": "field#0",
-      "kind": "field",
-      "rect": {
-       "x": 300,
-       "y": 160,
-       "w": 64,
-       "h": 20
-      },
-      "seedBoxIds": [
-       "h_p"
-      ],
-      "field": {
-       "type": "other",
-       "masked": true
-      }
-     },
-     {
-      "id": "field#1",
-      "kind": "field",
-      "rect": {
-       "x": 894,
-       "y": 594,
-       "w": 164,
-       "h": 32
-      },
-      "seedBoxIds": [
-       "own"
-      ],
-      "field": {
-       "type": "other",
-       "masked": true
-      }
-     }
-    ],
+    "profile": "v1.8a",
+    "regions": [],
     "judgeRegions": [
      {
       "id": "field#0",
@@ -10927,6 +10317,26 @@
     "loginPage": false,
     "loginReleaseIds": [],
     "loginLabelIds": [],
+    "notifSoft": [
+     {
+      "x": 0,
+      "y": 76,
+      "w": 185,
+      "h": 320
+     },
+     {
+      "x": 0,
+      "y": 112,
+      "w": 185,
+      "h": 320
+     },
+     {
+      "x": 0,
+      "y": 148,
+      "w": 185,
+      "h": 320
+     }
+    ],
     "candidates": [
      {
       "boxId": "own",
@@ -11120,7 +10530,7 @@
     }
    },
    "expect": {
-    "profile": "v1.7a",
+    "profile": "v1.8a",
     "regions": [],
     "judgeRegions": [],
     "loginPage": false,
@@ -11164,7 +10574,7 @@
   },
   {
    "name": "money_staff_meal_card_people_rows",
-   "why": "v1.4 人名表格（PM 12-18 member_roster OUT）：「姓名」欄頭下 ≥ 3 個遮了的人名，欄距 ≤ 12h → 和人名同一列的餘額放行（outClass people），outRegions 是每一列。表格外的金額照遮。",
+   "why": "v1.4 人名表格（PM 12-18 member_roster OUT）：「姓名」欄頭下 ≥ 3 個遮了的人名，欄距 ≤ 12h → 和人名同一列的餘額放行（outClass people），outRegions 是每一列。表格外的金額照遮。 v1.8a（使用者 12-19 形狀原則）：n1、n2、n3、n4 沒有個資形狀 → 不遮。",
    "ctx": {
     "frameWidth": 1280,
     "frameHeight": 800
@@ -11379,18 +10789,17 @@
     "u_b4"
    ],
    "must": {
-    "mask": [
-     "n1",
-     "n2",
-     "n3",
-     "n4"
-    ],
+    "mask": [],
     "keep": [
      "title",
      "b1",
      "b2",
      "b3",
-     "dp1"
+     "dp1",
+     "n1",
+     "n2",
+     "n3",
+     "n4"
     ],
     "unreadableInRegion": [],
     "unreadableOutside": [
@@ -11406,43 +10815,8 @@
     }
    },
    "expect": {
-    "profile": "v1.7a",
-    "regions": [
-     {
-      "id": "field#0",
-      "kind": "field",
-      "rect": {
-       "x": 100,
-       "y": 160,
-       "w": 32,
-       "h": 20
-      },
-      "seedBoxIds": [
-       "h_n"
-      ],
-      "field": {
-       "type": "name",
-       "masked": true
-      }
-     },
-     {
-      "id": "field#1",
-      "kind": "field",
-      "rect": {
-       "x": 260,
-       "y": 160,
-       "w": 32,
-       "h": 20
-      },
-      "seedBoxIds": [
-       "h_dept"
-      ],
-      "field": {
-       "type": "other",
-       "masked": true
-      }
-     }
-    ],
+    "profile": "v1.8a",
+    "regions": [],
     "judgeRegions": [
      {
       "id": "field#0",
@@ -11488,30 +10862,6 @@
       "category": "unknown_sensitive",
       "reason": "UNKNOWN_AMOUNT_DEFAULT_MASK",
       "confidence": 0.3
-     },
-     {
-      "boxId": "n1",
-      "category": "personal_info",
-      "reason": "NAME_PATTERN",
-      "confidence": 0.6
-     },
-     {
-      "boxId": "n2",
-      "category": "personal_info",
-      "reason": "NAME_PATTERN",
-      "confidence": 0.6
-     },
-     {
-      "boxId": "n3",
-      "category": "personal_info",
-      "reason": "NAME_PATTERN",
-      "confidence": 0.6
-     },
-     {
-      "boxId": "n4",
-      "category": "personal_info",
-      "reason": "NAME_PATTERN",
-      "confidence": 0.6
      }
     ],
     "notifCards": [],
@@ -11533,6 +10883,26 @@
       "reason": "BALANCE_COLUMN_HEADER",
       "why": "out_of_scope",
       "outClass": "people"
+     },
+     {
+      "boxId": "n1",
+      "reason": "NAME_PATTERN",
+      "why": "no_shape"
+     },
+     {
+      "boxId": "n2",
+      "reason": "NAME_PATTERN",
+      "why": "no_shape"
+     },
+     {
+      "boxId": "n3",
+      "reason": "NAME_PATTERN",
+      "why": "no_shape"
+     },
+     {
+      "boxId": "n4",
+      "reason": "NAME_PATTERN",
+      "why": "no_shape"
      }
     ],
     "fieldValues": [],
@@ -11777,7 +11147,7 @@
     }
    },
    "expect": {
-    "profile": "v1.7a",
+    "profile": "v1.8a",
     "regions": [],
     "judgeRegions": [],
     "loginPage": false,
@@ -11974,7 +11344,7 @@
     "unreadableOutside": []
    },
    "expect": {
-    "profile": "v1.7a",
+    "profile": "v1.8a",
     "regions": [],
     "judgeRegions": [],
     "loginPage": false,
@@ -12307,94 +11677,8 @@
     "unreadableOutside": []
    },
    "expect": {
-    "profile": "v1.7a",
-    "regions": [
-     {
-      "id": "field#0",
-      "kind": "field",
-      "rect": {
-       "x": 300,
-       "y": 140,
-       "w": 45,
-       "h": 20
-      },
-      "seedBoxIds": [
-       "h_p"
-      ],
-      "field": {
-       "type": "phone",
-       "masked": true
-      }
-     },
-     {
-      "id": "field#1",
-      "kind": "field",
-      "rect": {
-       "x": 480,
-       "y": 140,
-       "w": 45,
-       "h": 20
-      },
-      "seedBoxIds": [
-       "h_e"
-      ],
-      "field": {
-       "type": "email",
-       "masked": true
-      }
-     },
-     {
-      "id": "field#2",
-      "kind": "field",
-      "rect": {
-       "x": 760,
-       "y": 140,
-       "w": 81,
-       "h": 20
-      },
-      "seedBoxIds": [
-       "h_m"
-      ],
-      "field": {
-       "type": "account",
-       "masked": true
-      }
-     },
-     {
-      "id": "field#3",
-      "kind": "field",
-      "rect": {
-       "x": 930,
-       "y": 140,
-       "w": 119,
-       "h": 122
-      },
-      "seedBoxIds": [
-       "h_s"
-      ],
-      "field": {
-       "type": "id",
-       "masked": true
-      }
-     },
-     {
-      "id": "field#4",
-      "kind": "field",
-      "rect": {
-       "x": 940,
-       "y": 140,
-       "w": 27,
-       "h": 20
-      },
-      "seedBoxIds": [
-       "h_s"
-      ],
-      "field": {
-       "type": "id",
-       "masked": true
-      }
-     }
-    ],
+    "profile": "v1.8a",
+    "regions": [],
     "judgeRegions": [
      {
       "id": "field#0",
@@ -12622,19 +11906,13 @@
     "unreadableOutside": []
    },
    "expect": {
-    "profile": "v1.7a",
+    "profile": "v1.8a",
     "regions": [],
     "judgeRegions": [],
     "loginPage": false,
     "loginReleaseIds": [],
     "loginLabelIds": [],
     "candidates": [
-     {
-      "boxId": "big",
-      "category": "personal_info",
-      "reason": "NAME_PATTERN",
-      "confidence": 0.6
-     },
      {
       "boxId": "mail",
       "category": "email",
@@ -12649,7 +11927,13 @@
      }
     ],
     "notifCards": [],
-    "released": [],
+    "released": [
+     {
+      "boxId": "big",
+      "reason": "NAME_PATTERN",
+      "why": "no_shape"
+     }
+    ],
     "fieldValues": [],
     "nameBoxIds": [
      "big"
@@ -12837,19 +12121,13 @@
     "unreadableOutside": []
    },
    "expect": {
-    "profile": "v1.7a",
+    "profile": "v1.8a",
     "regions": [],
     "judgeRegions": [],
     "loginPage": false,
     "loginReleaseIds": [],
     "loginLabelIds": [],
     "candidates": [
-     {
-      "boxId": "staff",
-      "category": "personal_info",
-      "reason": "NAME_ROLE_LABEL",
-      "confidence": 0.7
-     },
      {
       "boxId": "sv",
       "category": "balance",
@@ -12858,7 +12136,13 @@
      }
     ],
     "notifCards": [],
-    "released": [],
+    "released": [
+     {
+      "boxId": "staff",
+      "reason": "NAME_ROLE_LABEL",
+      "why": "no_shape"
+     }
+    ],
     "fieldValues": [],
     "nameBoxIds": [
      "staff"
@@ -13011,7 +12295,7 @@
     "unreadableOutside": []
    },
    "expect": {
-    "profile": "v1.7a",
+    "profile": "v1.8a",
     "regions": [],
     "judgeRegions": [
      {
@@ -13264,7 +12548,7 @@
     "unreadableOutside": []
    },
    "expect": {
-    "profile": "v1.7a",
+    "profile": "v1.8a",
     "regions": [],
     "judgeRegions": [
      {
@@ -13499,7 +12783,7 @@
     }
    },
    "expect": {
-    "profile": "v1.7a",
+    "profile": "v1.8a",
     "regions": [],
     "judgeRegions": [],
     "loginPage": false,
@@ -13613,7 +12897,7 @@
     "unreadableOutside": []
    },
    "expect": {
-    "profile": "v1.7a",
+    "profile": "v1.8a",
     "regions": [],
     "judgeRegions": [],
     "loginPage": false,
@@ -13754,7 +13038,7 @@
     "unreadableOutside": []
    },
    "expect": {
-    "profile": "v1.7a",
+    "profile": "v1.8a",
     "regions": [],
     "judgeRegions": [
      {
@@ -13991,7 +13275,7 @@
     "unreadableOutside": []
    },
    "expect": {
-    "profile": "v1.7a",
+    "profile": "v1.8a",
     "regions": [],
     "judgeRegions": [
      {
@@ -14302,7 +13586,7 @@
     "unreadableOutside": []
    },
    "expect": {
-    "profile": "v1.7a",
+    "profile": "v1.8a",
     "regions": [],
     "judgeRegions": [
      {
@@ -14624,26 +13908,8 @@
     "unreadableOutside": []
    },
    "expect": {
-    "profile": "v1.7a",
-    "regions": [
-     {
-      "id": "field#0",
-      "kind": "field",
-      "rect": {
-       "x": 1090,
-       "y": 14,
-       "w": 190,
-       "h": 76
-      },
-      "seedBoxIds": [
-       "nav3"
-      ],
-      "field": {
-       "type": "account",
-       "masked": true
-      }
-     }
-    ],
+    "profile": "v1.8a",
+    "regions": [],
     "judgeRegions": [
      {
       "id": "field#0",
@@ -16075,26 +15341,8 @@
     }
    },
    "expect": {
-    "profile": "v1.7a",
-    "regions": [
-     {
-      "id": "field#0",
-      "kind": "field",
-      "rect": {
-       "x": 1178,
-       "y": 606.2,
-       "w": 690,
-       "h": 98.79999999999995
-      },
-      "seedBoxIds": [
-       "b94"
-      ],
-      "field": {
-       "type": "name",
-       "masked": true
-      }
-     }
-    ],
+    "profile": "v1.8a",
+    "regions": [],
     "judgeRegions": [
      {
       "id": "field#0",
@@ -16195,7 +15443,7 @@
   },
   {
    "name": "v16_field_narrowing_keeps_24h_over_masked_cells",
-   "why": "方案 A 的 fail-closed 條件：收掉的範圍（值右緣 + 4h 到原本的 24h）裡有規則遮的框（gate 21：z7_access_events 的表格列，「卡片｜王家｜7F-5」）→ 區域照舊 24h，那附近讀不出字的框仍在區域內。",
+   "why": "方案 A 的 fail-closed 條件：收掉的範圍（值右緣 + 4h 到原本的 24h）裡有規則遮的框（gate 21：z7_access_events 的表格列，「卡片｜王家｜7F-5」）→ 區域照舊 24h，那附近讀不出字的框仍在區域內。 v1.8a（使用者 12-19 形狀原則）：u_near 是展示頁的格子，讀不出字也不遮。",
    "ctx": {
     "frameWidth": 1280,
     "frameHeight": 800
@@ -16259,32 +15507,14 @@
      "m_phone"
     ],
     "keep": [],
-    "unreadableInRegion": [
+    "unreadableInRegion": [],
+    "unreadableOutside": [
      "u_near"
-    ],
-    "unreadableOutside": []
+    ]
    },
    "expect": {
-    "profile": "v1.7a",
-    "regions": [
-     {
-      "id": "field#0",
-      "kind": "field",
-      "rect": {
-       "x": 90,
-       "y": 194,
-       "w": 535,
-       "h": 76
-      },
-      "seedBoxIds": [
-       "l_mail"
-      ],
-      "field": {
-       "type": "email",
-       "masked": true
-      }
-     }
-    ],
+    "profile": "v1.8a",
+    "regions": [],
     "judgeRegions": [
      {
       "id": "field#0",
@@ -16335,7 +15565,7 @@
   },
   {
    "name": "v16_field_narrowing_keeps_24h_over_table_cells",
-   "why": "方案 A 的 fail-closed 條件 (2)：收掉的範圍裡有讀得出來、字高和標籤相近的字（gate 22：z7_access_events 的表格列「Card｜040F9AA1…｜DB-3」，DB-3 規則沒遮）→ 區域照舊 24h，旁邊讀不出字的框仍在區域內。",
+   "why": "方案 A 的 fail-closed 條件 (2)：收掉的範圍裡有讀得出來、字高和標籤相近的字（gate 22：z7_access_events 的表格列「Card｜040F9AA1…｜DB-3」，DB-3 規則沒遮）→ 區域照舊 24h，旁邊讀不出字的框仍在區域內。 v1.8a（使用者 12-19 形狀原則）：u_cell 是展示頁的格子，讀不出字也不遮。",
    "ctx": {
     "frameWidth": 1280,
     "frameHeight": 800
@@ -16396,32 +15626,14 @@
    "must": {
     "mask": [],
     "keep": [],
-    "unreadableInRegion": [
+    "unreadableInRegion": [],
+    "unreadableOutside": [
      "u_cell"
-    ],
-    "unreadableOutside": []
+    ]
    },
    "expect": {
-    "profile": "v1.7a",
-    "regions": [
-     {
-      "id": "field#0",
-      "kind": "field",
-      "rect": {
-       "x": 90,
-       "y": 194,
-       "w": 526,
-       "h": 76
-      },
-      "seedBoxIds": [
-       "l_card"
-      ],
-      "field": {
-       "type": "other",
-       "masked": true
-      }
-     }
-    ],
+    "profile": "v1.8a",
+    "regions": [],
     "judgeRegions": [
      {
       "id": "field#0",
@@ -16669,26 +15881,8 @@
     "unreadableOutside": []
    },
    "expect": {
-    "profile": "v1.7a",
-    "regions": [
-     {
-      "id": "field#0",
-      "kind": "field",
-      "rect": {
-       "x": 90,
-       "y": 234,
-       "w": 538,
-       "h": 76
-      },
-      "seedBoxIds": [
-       "cc"
-      ],
-      "field": {
-       "type": "other",
-       "masked": true
-      }
-     }
-    ],
+    "profile": "v1.8a",
+    "regions": [],
     "judgeRegions": [
      {
       "id": "field#0",
@@ -16923,7 +16117,7 @@
     "unreadableOutside": []
    },
    "expect": {
-    "profile": "v1.7a",
+    "profile": "v1.8a",
     "regions": [],
     "judgeRegions": [
      {
@@ -17188,7 +16382,7 @@
     "unreadableOutside": []
    },
    "expect": {
-    "profile": "v1.7a",
+    "profile": "v1.8a",
     "regions": [],
     "judgeRegions": [
      {
@@ -17516,7 +16710,7 @@
     ]
    },
    "expect": {
-    "profile": "v1.7a",
+    "profile": "v1.8a",
     "regions": [],
     "judgeRegions": [
      {
@@ -17969,7 +17163,7 @@
     ]
    },
    "expect": {
-    "profile": "v1.7a",
+    "profile": "v1.8a",
     "regions": [
      {
       "id": "field#0",
@@ -18118,6 +17312,12 @@
      "lab_pw",
      "lab_uc",
      "nav1"
+    ],
+    "inputBoxIds": [
+     "val_cap",
+     "val_id",
+     "val_pw",
+     "val_uc"
     ],
     "candidates": [
      {
@@ -18591,7 +17791,7 @@
     ]
    },
    "expect": {
-    "profile": "v1.7a",
+    "profile": "v1.8a",
     "regions": [
      {
       "id": "field#0",
@@ -18742,6 +17942,12 @@
      "lab_uc",
      "nav1",
      "nav6"
+    ],
+    "inputBoxIds": [
+     "val_cap",
+     "val_id",
+     "val_pw",
+     "val_uc"
     ],
     "candidates": [
      {
@@ -19237,76 +18443,8 @@
     ]
    },
    "expect": {
-    "profile": "v1.7a",
+    "profile": "v1.8a",
     "regions": [
-     {
-      "id": "field#0",
-      "kind": "field",
-      "rect": {
-       "x": 110,
-       "y": 14,
-       "w": 490,
-       "h": 76
-      },
-      "seedBoxIds": [
-       "nav1"
-      ],
-      "field": {
-       "type": "other",
-       "masked": true
-      }
-     },
-     {
-      "id": "field#1",
-      "kind": "field",
-      "rect": {
-       "x": 470,
-       "y": 14,
-       "w": 580,
-       "h": 76
-      },
-      "seedBoxIds": [
-       "nav6"
-      ],
-      "field": {
-       "type": "other",
-       "masked": true
-      }
-     },
-     {
-      "id": "field#2",
-      "kind": "field",
-      "rect": {
-       "x": 790,
-       "y": 194,
-       "w": 490,
-       "h": 66
-      },
-      "seedBoxIds": [
-       "lab_id"
-      ],
-      "field": {
-       "type": "id",
-       "masked": true
-      }
-     },
-     {
-      "id": "field#3",
-      "kind": "field",
-      "rect": {
-       "x": 790,
-       "y": 254,
-       "w": 490,
-       "h": 66
-      },
-      "seedBoxIds": [
-       "lab_uc"
-      ],
-      "field": {
-       "type": "account",
-       "masked": true
-      }
-     },
      {
       "id": "field#4",
       "kind": "field",
@@ -19338,57 +18476,6 @@
       ],
       "field": {
        "type": "password",
-       "masked": true
-      }
-     },
-     {
-      "id": "field#6",
-      "kind": "field",
-      "rect": {
-       "x": 790,
-       "y": 494,
-       "w": 490,
-       "h": 76
-      },
-      "seedBoxIds": [
-       "help"
-      ],
-      "field": {
-       "type": "account",
-       "masked": true
-      }
-     },
-     {
-      "id": "field#7",
-      "kind": "field",
-      "rect": {
-       "x": 790,
-       "y": 614,
-       "w": 490,
-       "h": 46
-      },
-      "seedBoxIds": [
-       "lab_ph"
-      ],
-      "field": {
-       "type": "phone",
-       "masked": true
-      }
-     },
-     {
-      "id": "field#8",
-      "kind": "field",
-      "rect": {
-       "x": 790,
-       "y": 654,
-       "w": 490,
-       "h": 76
-      },
-      "seedBoxIds": [
-       "lab_em"
-      ],
-      "field": {
-       "type": "email",
        "masked": true
       }
      }
@@ -19602,12 +18689,6 @@
       "category": "id_number",
       "reason": "ID_TW_CHECKSUM",
       "confidence": 0.97
-     },
-     {
-      "boxId": "val_pw",
-      "category": "input_field",
-      "reason": "SCOPE_FIELD_VALUE",
-      "confidence": 1
      },
      {
       "boxId": "val_uc",
@@ -19865,111 +18946,8 @@
     "unreadableOutside": []
    },
    "expect": {
-    "profile": "v1.7a",
-    "regions": [
-     {
-      "id": "field#0",
-      "kind": "field",
-      "rect": {
-       "x": 90,
-       "y": 114,
-       "w": 580,
-       "h": 46
-      },
-      "seedBoxIds": [
-       "m_staff"
-      ],
-      "field": {
-       "type": "account",
-       "masked": true
-      }
-     },
-     {
-      "id": "field#1",
-      "kind": "field",
-      "rect": {
-       "x": 90,
-       "y": 154,
-       "w": 600,
-       "h": 46
-      },
-      "seedBoxIds": [
-       "m_plate1"
-      ],
-      "field": {
-       "type": "other",
-       "masked": true
-      }
-     },
-     {
-      "id": "field#2",
-      "kind": "field",
-      "rect": {
-       "x": 90,
-       "y": 194,
-       "w": 550,
-       "h": 76
-      },
-      "seedBoxIds": [
-       "m_mail"
-      ],
-      "field": {
-       "type": "email",
-       "masked": true
-      }
-     },
-     {
-      "id": "field#3",
-      "kind": "field",
-      "rect": {
-       "x": 90,
-       "y": 274,
-       "w": 580,
-       "h": 46
-      },
-      "seedBoxIds": [
-       "m_pw"
-      ],
-      "field": {
-       "type": "password",
-       "masked": true
-      }
-     },
-     {
-      "id": "field#4",
-      "kind": "field",
-      "rect": {
-       "x": 90,
-       "y": 314,
-       "w": 600,
-       "h": 46
-      },
-      "seedBoxIds": [
-       "m_plate2"
-      ],
-      "field": {
-       "type": "other",
-       "masked": true
-      }
-     },
-     {
-      "id": "field#5",
-      "kind": "field",
-      "rect": {
-       "x": 90,
-       "y": 354,
-       "w": 550,
-       "h": 76
-      },
-      "seedBoxIds": [
-       "m_phone"
-      ],
-      "field": {
-       "type": "phone",
-       "masked": true
-      }
-     }
-    ],
+    "profile": "v1.8a",
+    "regions": [],
     "judgeRegions": [
      {
       "id": "field#0",
@@ -20462,59 +19440,8 @@
     ]
    },
    "expect": {
-    "profile": "v1.7a",
+    "profile": "v1.8a",
     "regions": [
-     {
-      "id": "field#0",
-      "kind": "field",
-      "rect": {
-       "x": 120,
-       "y": 20,
-       "w": 60,
-       "h": 20
-      },
-      "seedBoxIds": [
-       "nav1"
-      ],
-      "field": {
-       "type": "other",
-       "masked": true
-      }
-     },
-     {
-      "id": "field#1",
-      "kind": "field",
-      "rect": {
-       "x": 790,
-       "y": 194,
-       "w": 490,
-       "h": 66
-      },
-      "seedBoxIds": [
-       "lab_id"
-      ],
-      "field": {
-       "type": "id",
-       "masked": true
-      }
-     },
-     {
-      "id": "field#2",
-      "kind": "field",
-      "rect": {
-       "x": 790,
-       "y": 254,
-       "w": 490,
-       "h": 66
-      },
-      "seedBoxIds": [
-       "lab_uc"
-      ],
-      "field": {
-       "type": "account",
-       "masked": true
-      }
-     },
      {
       "id": "field#3",
       "kind": "field",
@@ -20684,12 +19611,6 @@
       "category": "id_number",
       "reason": "ID_TW_CHECKSUM",
       "confidence": 0.97
-     },
-     {
-      "boxId": "val_pw",
-      "category": "input_field",
-      "reason": "SCOPE_FIELD_VALUE",
-      "confidence": 1
      },
      {
       "boxId": "val_uc",
@@ -20866,23 +19787,8 @@
     ]
    },
    "expect": {
-    "profile": "v1.7a",
-    "regions": [
-     {
-      "id": "conversation#0",
-      "kind": "conversation",
-      "rect": {
-       "x": 620,
-       "y": 0,
-       "w": 660,
-       "h": 800
-      },
-      "seedBoxIds": [
-       "c_input"
-      ],
-      "maxUnreadableH": 32
-     }
-    ],
+    "profile": "v1.8a",
+    "regions": [],
     "judgeRegions": [
      {
       "id": "conversation#0",
@@ -20901,28 +19807,25 @@
     "loginPage": false,
     "loginReleaseIds": [],
     "loginLabelIds": [],
-    "candidates": [
+    "candidates": [],
+    "notifCards": [],
+    "released": [
      {
       "boxId": "c_name1",
-      "category": "personal_info",
       "reason": "NAME_PATTERN",
-      "confidence": 0.6
+      "why": "no_shape"
      },
      {
       "boxId": "c_name2",
-      "category": "personal_info",
       "reason": "NAME_PATTERN",
-      "confidence": 0.6
+      "why": "no_shape"
      },
      {
       "boxId": "c_name3",
-      "category": "personal_info",
       "reason": "NAME_PATTERN",
-      "confidence": 0.6
+      "why": "no_shape"
      }
     ],
-    "notifCards": [],
-    "released": [],
     "fieldValues": [],
     "nameBoxIds": [
      "c_name1",
@@ -21175,7 +20078,7 @@
     ]
    },
    "expect": {
-    "profile": "v1.7a",
+    "profile": "v1.8a",
     "regions": [
      {
       "id": "field#0",
@@ -21254,13 +20157,11 @@
      "lab_acct",
      "lab_pw"
     ],
+    "inputBoxIds": [
+     "val_acct",
+     "val_pw"
+    ],
     "candidates": [
-     {
-      "boxId": "qr_lab",
-      "category": "personal_info",
-      "reason": "LABEL_ADJ_NAME",
-      "confidence": 0.85
-     },
      {
       "boxId": "remember",
       "category": "password_field",
@@ -21291,7 +20192,13 @@
       }
      }
     ],
-    "released": [],
+    "released": [
+     {
+      "boxId": "qr_lab",
+      "reason": "LABEL_ADJ_NAME",
+      "why": "no_shape"
+     }
+    ],
     "fieldValues": [
      {
       "boxId": "val_acct",
@@ -21588,7 +20495,7 @@
     ]
    },
    "expect": {
-    "profile": "v1.7a",
+    "profile": "v1.8a",
     "regions": [
      {
       "id": "field#0",
@@ -21667,13 +20574,11 @@
      "lab_acct",
      "lab_pw"
     ],
+    "inputBoxIds": [
+     "val_acct",
+     "val_pw"
+    ],
     "candidates": [
-     {
-      "boxId": "qr_lab",
-      "category": "personal_info",
-      "reason": "LABEL_ADJ_NAME",
-      "confidence": 0.85
-     },
      {
       "boxId": "remember",
       "category": "password_field",
@@ -21704,7 +20609,13 @@
       }
      }
     ],
-    "released": [],
+    "released": [
+     {
+      "boxId": "qr_lab",
+      "reason": "LABEL_ADJ_NAME",
+      "why": "no_shape"
+     }
+    ],
     "fieldValues": [
      {
       "boxId": "val_acct",
@@ -21997,7 +20908,7 @@
     ]
    },
    "expect": {
-    "profile": "v1.7a",
+    "profile": "v1.8a",
     "regions": [
      {
       "id": "field#0",
@@ -22076,13 +20987,11 @@
      "lab_acct",
      "lab_pw"
     ],
+    "inputBoxIds": [
+     "val_acct",
+     "val_pw"
+    ],
     "candidates": [
-     {
-      "boxId": "qr_lab",
-      "category": "personal_info",
-      "reason": "LABEL_ADJ_NAME",
-      "confidence": 0.85
-     },
      {
       "boxId": "remember",
       "category": "password_field",
@@ -22113,7 +21022,13 @@
       }
      }
     ],
-    "released": [],
+    "released": [
+     {
+      "boxId": "qr_lab",
+      "reason": "LABEL_ADJ_NAME",
+      "why": "no_shape"
+     }
+    ],
     "fieldValues": [
      {
       "boxId": "val_acct",
@@ -22414,25 +21329,8 @@
     ]
    },
    "expect": {
-    "profile": "v1.7a",
+    "profile": "v1.8a",
     "regions": [
-     {
-      "id": "field#0",
-      "kind": "field",
-      "rect": {
-       "x": 254.5,
-       "y": 186.7,
-       "w": 459.5,
-       "h": 41.80000000000001
-      },
-      "seedBoxIds": [
-       "lab_acct"
-      ],
-      "field": {
-       "type": "account",
-       "masked": true
-      }
-     },
      {
       "id": "field#1",
       "kind": "field",
@@ -22492,12 +21390,6 @@
     "loginLabelIds": [],
     "candidates": [
      {
-      "boxId": "qr_lab",
-      "category": "personal_info",
-      "reason": "LABEL_ADJ_NAME",
-      "confidence": 0.85
-     },
-     {
       "boxId": "remember",
       "category": "password_field",
       "reason": "PASSWORD_LABEL_ADJ",
@@ -22508,16 +21400,16 @@
       "category": "input_field",
       "reason": "SCOPE_FIELD_VALUE",
       "confidence": 1
-     },
-     {
-      "boxId": "val_pw",
-      "category": "input_field",
-      "reason": "SCOPE_FIELD_VALUE",
-      "confidence": 1
      }
     ],
     "notifCards": [],
-    "released": [],
+    "released": [
+     {
+      "boxId": "qr_lab",
+      "reason": "LABEL_ADJ_NAME",
+      "why": "no_shape"
+     }
+    ],
     "fieldValues": [
      {
       "boxId": "val_acct",
@@ -22812,7 +21704,7 @@
     ]
    },
    "expect": {
-    "profile": "v1.7a",
+    "profile": "v1.8a",
     "regions": [
      {
       "id": "field#0",
@@ -22892,13 +21784,11 @@
      "lab_acct",
      "lab_pw"
     ],
+    "inputBoxIds": [
+     "val_acct",
+     "val_pw"
+    ],
     "candidates": [
-     {
-      "boxId": "qr_lab",
-      "category": "personal_info",
-      "reason": "LABEL_ADJ_NAME",
-      "confidence": 0.85
-     },
      {
       "boxId": "remember",
       "category": "password_field",
@@ -22929,7 +21819,13 @@
       }
      }
     ],
-    "released": [],
+    "released": [
+     {
+      "boxId": "qr_lab",
+      "reason": "LABEL_ADJ_NAME",
+      "why": "no_shape"
+     }
+    ],
     "fieldValues": [
      {
       "boxId": "val_acct",
@@ -23765,7 +22661,7 @@
     ]
    },
    "expect": {
-    "profile": "v1.7a",
+    "profile": "v1.8a",
     "regions": [
      {
       "id": "account-row#0",
@@ -24271,6 +23167,595 @@
      }
     ],
     "nameBoxIds": [],
+    "outRegions": []
+   }
+  },
+  {
+   "name": "v18_bank_menu_p30",
+   "why": "v1.8a（使用者 12-19：人名不遮，只遮個資形狀、輸入框內容、通知卡片；QA 第 30 頁 s30）：問候列的人名（NAME_EMBEDDED）、左側選單和連結前讀不出字的圖示、帶「〉」的連結（規則的 FORM_PAGE_INPUT；FORM_* 全部像連結 → 不算填寫頁）都不遮。待辦卡的「0」走自己的錢那條路，遮或不遮都可以（PM 12-19 接受），不列。",
+   "ctx": {
+    "frameWidth": 1786,
+    "frameHeight": 1161
+   },
+   "boxes": [
+    {
+     "id": "logo",
+     "text": "松濤銀行",
+     "confidence": 0.98,
+     "fontPx": 16,
+     "rect": {
+      "x": 40,
+      "y": 20,
+      "w": 98,
+      "h": 30
+     }
+    },
+    {
+     "id": "hello",
+     "text": "林小青您好",
+     "confidence": 0.98,
+     "fontPx": 16,
+     "rect": {
+      "x": 1010,
+      "y": 72,
+      "w": 80,
+      "h": 21
+     }
+    },
+    {
+     "id": "timer",
+     "text": "倒數 09:52 後登出",
+     "confidence": 0.98,
+     "fontPx": 16,
+     "rect": {
+      "x": 1110,
+      "y": 72,
+      "w": 143,
+      "h": 21
+     }
+    },
+    {
+     "id": "renew",
+     "text": "重新計時",
+     "confidence": 0.98,
+     "fontPx": 16,
+     "rect": {
+      "x": 1290,
+      "y": 72,
+      "w": 64,
+      "h": 21
+     }
+    },
+    {
+     "id": "font",
+     "text": "字體大小",
+     "confidence": 0.98,
+     "fontPx": 16,
+     "rect": {
+      "x": 1380,
+      "y": 72,
+      "w": 64,
+      "h": 21
+     }
+    },
+    {
+     "id": "logout",
+     "text": "登出",
+     "confidence": 0.98,
+     "fontPx": 16,
+     "rect": {
+      "x": 1700,
+      "y": 72,
+      "w": 32,
+      "h": 21
+     }
+    },
+    {
+     "id": "search",
+     "text": "請輸入關鍵字",
+     "confidence": 0.98,
+     "fontPx": 16,
+     "rect": {
+      "x": 1300,
+      "y": 130,
+      "w": 96,
+      "h": 21
+     }
+    },
+    {
+     "id": "todo",
+     "text": "待辦事項",
+     "confidence": 0.98,
+     "fontPx": 16,
+     "rect": {
+      "x": 1000,
+      "y": 200,
+      "w": 64,
+      "h": 21
+     }
+    },
+    {
+     "id": "todo0",
+     "text": "0",
+     "confidence": 0.14,
+     "fontPx": 16,
+     "rect": {
+      "x": 1083,
+      "y": 230,
+      "w": 12,
+      "h": 21
+     }
+    },
+    {
+     "id": "la",
+     "text": "通訊地址",
+     "confidence": 0.98,
+     "fontPx": 16,
+     "rect": {
+      "x": 287,
+      "y": 420,
+      "w": 64,
+      "h": 21
+     }
+    },
+    {
+     "id": "lp",
+     "text": "電話",
+     "confidence": 0.98,
+     "fontPx": 16,
+     "rect": {
+      "x": 717,
+      "y": 420,
+      "w": 32,
+      "h": 21
+     }
+    },
+    {
+     "id": "mi0",
+     "text": "",
+     "confidence": 0.2,
+     "fontPx": 16,
+     "rect": {
+      "x": 24,
+      "y": 150,
+      "w": 26,
+      "h": 24
+     }
+    },
+    {
+     "id": "m0",
+     "text": "我的帳戶",
+     "confidence": 0.98,
+     "fontPx": 16,
+     "rect": {
+      "x": 56,
+      "y": 152,
+      "w": 64,
+      "h": 21
+     }
+    },
+    {
+     "id": "mi1",
+     "text": "",
+     "confidence": 0.2,
+     "fontPx": 16,
+     "rect": {
+      "x": 24,
+      "y": 198,
+      "w": 26,
+      "h": 24
+     }
+    },
+    {
+     "id": "m1",
+     "text": "存款",
+     "confidence": 0.98,
+     "fontPx": 16,
+     "rect": {
+      "x": 56,
+      "y": 200,
+      "w": 32,
+      "h": 21
+     }
+    },
+    {
+     "id": "mi2",
+     "text": "",
+     "confidence": 0.2,
+     "fontPx": 16,
+     "rect": {
+      "x": 24,
+      "y": 246,
+      "w": 26,
+      "h": 24
+     }
+    },
+    {
+     "id": "m2",
+     "text": "基金",
+     "confidence": 0.98,
+     "fontPx": 16,
+     "rect": {
+      "x": 56,
+      "y": 248,
+      "w": 32,
+      "h": 21
+     }
+    },
+    {
+     "id": "mi3",
+     "text": "",
+     "confidence": 0.2,
+     "fontPx": 16,
+     "rect": {
+      "x": 24,
+      "y": 294,
+      "w": 26,
+      "h": 24
+     }
+    },
+    {
+     "id": "m3",
+     "text": "信託",
+     "confidence": 0.98,
+     "fontPx": 16,
+     "rect": {
+      "x": 56,
+      "y": 296,
+      "w": 32,
+      "h": 21
+     }
+    },
+    {
+     "id": "mi4",
+     "text": "",
+     "confidence": 0.2,
+     "fontPx": 16,
+     "rect": {
+      "x": 24,
+      "y": 342,
+      "w": 26,
+      "h": 24
+     }
+    },
+    {
+     "id": "m4",
+     "text": "外匯",
+     "confidence": 0.98,
+     "fontPx": 16,
+     "rect": {
+      "x": 56,
+      "y": 344,
+      "w": 32,
+      "h": 21
+     }
+    },
+    {
+     "id": "ka0",
+     "text": "〉",
+     "confidence": 0.2,
+     "fontPx": 16,
+     "rect": {
+      "x": 270,
+      "y": 522,
+      "w": 14,
+      "h": 14
+     }
+    },
+    {
+     "id": "k0",
+     "text": "〉配息紀錄查詢",
+     "confidence": 0.98,
+     "fontPx": 16,
+     "rect": {
+      "x": 287,
+      "y": 520,
+      "w": 112,
+      "h": 21
+     }
+    },
+    {
+     "id": "ka1",
+     "text": "〉",
+     "confidence": 0.2,
+     "fontPx": 16,
+     "rect": {
+      "x": 700,
+      "y": 522,
+      "w": 14,
+      "h": 14
+     }
+    },
+    {
+     "id": "k1",
+     "text": "〉投資風險屬性評估",
+     "confidence": 0.98,
+     "fontPx": 16,
+     "rect": {
+      "x": 717,
+      "y": 520,
+      "w": 144,
+      "h": 21
+     }
+    },
+    {
+     "id": "ka2",
+     "text": "〉",
+     "confidence": 0.2,
+     "fontPx": 16,
+     "rect": {
+      "x": 1130,
+      "y": 522,
+      "w": 14,
+      "h": 14
+     }
+    },
+    {
+     "id": "k2",
+     "text": "〉通訊地址/電話異動",
+     "confidence": 0.98,
+     "fontPx": 16,
+     "rect": {
+      "x": 1147,
+      "y": 520,
+      "w": 153,
+      "h": 21
+     }
+    },
+    {
+     "id": "ka3",
+     "text": "〉",
+     "confidence": 0.2,
+     "fontPx": 16,
+     "rect": {
+      "x": 270,
+      "y": 586,
+      "w": 14,
+      "h": 14
+     }
+    },
+    {
+     "id": "k3",
+     "text": "〉線上信託開戶申請",
+     "confidence": 0.98,
+     "fontPx": 16,
+     "rect": {
+      "x": 287,
+      "y": 584,
+      "w": 144,
+      "h": 21
+     }
+    },
+    {
+     "id": "ka4",
+     "text": "〉",
+     "confidence": 0.2,
+     "fontPx": 16,
+     "rect": {
+      "x": 700,
+      "y": 586,
+      "w": 14,
+      "h": 14
+     }
+    },
+    {
+     "id": "k4",
+     "text": "〉定期(不)定額扣款契約查詢",
+     "confidence": 0.98,
+     "fontPx": 16,
+     "rect": {
+      "x": 717,
+      "y": 584,
+      "w": 210,
+      "h": 21
+     }
+    },
+    {
+     "id": "ka5",
+     "text": "〉",
+     "confidence": 0.2,
+     "fontPx": 16,
+     "rect": {
+      "x": 1130,
+      "y": 586,
+      "w": 14,
+      "h": 14
+     }
+    },
+    {
+     "id": "k5",
+     "text": "〉電子對帳單",
+     "confidence": 0.98,
+     "fontPx": 16,
+     "rect": {
+      "x": 1147,
+      "y": 584,
+      "w": 96,
+      "h": 21
+     }
+    }
+   ],
+   "unreadable": [
+    "mi0",
+    "mi1",
+    "mi2",
+    "mi3",
+    "mi4",
+    "ka0",
+    "ka1",
+    "ka2",
+    "ka3",
+    "ka4",
+    "ka5",
+    "todo0"
+   ],
+   "must": {
+    "mask": [],
+    "keep": [
+     "logo",
+     "hello",
+     "timer",
+     "renew",
+     "font",
+     "logout",
+     "search",
+     "todo",
+     "la",
+     "lp",
+     "m0",
+     "m1",
+     "m2",
+     "m3",
+     "m4",
+     "k0",
+     "k1",
+     "k2",
+     "k3",
+     "k4",
+     "k5"
+    ],
+    "unreadableInRegion": [],
+    "unreadableOutside": [
+     "mi0",
+     "mi1",
+     "mi2",
+     "mi3",
+     "mi4",
+     "ka0",
+     "ka1",
+     "ka2",
+     "ka3",
+     "ka4",
+     "ka5"
+    ]
+   },
+   "expect": {
+    "profile": "v1.8a",
+    "regions": [],
+    "judgeRegions": [
+     {
+      "id": "field#0",
+      "kind": "field",
+      "rect": {
+       "x": 56,
+       "y": 152,
+       "w": 64,
+       "h": 21
+      },
+      "seedBoxIds": [
+       "m0"
+      ],
+      "field": {
+       "type": "account",
+       "masked": true
+      }
+     },
+     {
+      "id": "field#1",
+      "kind": "field",
+      "rect": {
+       "x": 287,
+       "y": 420,
+       "w": 64,
+       "h": 21
+      },
+      "seedBoxIds": [
+       "la"
+      ],
+      "field": {
+       "type": "address",
+       "masked": true
+      }
+     },
+     {
+      "id": "field#2",
+      "kind": "field",
+      "rect": {
+       "x": 717,
+       "y": 420,
+       "w": 32,
+       "h": 21
+      },
+      "seedBoxIds": [
+       "lp"
+      ],
+      "field": {
+       "type": "phone",
+       "masked": true
+      }
+     },
+     {
+      "id": "field#3",
+      "kind": "field",
+      "rect": {
+       "x": 1136.5,
+       "y": 513.7,
+       "w": 649.5,
+       "h": 91.29999999999995
+      },
+      "seedBoxIds": [
+       "k2"
+      ],
+      "field": {
+       "type": "address",
+       "masked": true
+      }
+     },
+     {
+      "id": "profile#0",
+      "kind": "profile",
+      "rect": {
+       "x": 35,
+       "y": 68,
+       "w": 337,
+       "h": 394
+      },
+      "seedBoxIds": [
+       "m0"
+      ]
+     },
+     {
+      "id": "finance#0",
+      "kind": "finance",
+      "rect": {
+       "x": 0,
+       "y": 0,
+       "w": 1786,
+       "h": 1161
+      },
+      "seedBoxIds": [
+       "k5",
+       "m0",
+       "m1"
+      ]
+     }
+    ],
+    "loginPage": false,
+    "loginReleaseIds": [],
+    "loginLabelIds": [],
+    "candidates": [],
+    "notifCards": [],
+    "released": [
+     {
+      "boxId": "hello",
+      "reason": "NAME_EMBEDDED",
+      "why": "no_shape"
+     },
+     {
+      "boxId": "k5",
+      "reason": "FORM_PAGE_INPUT",
+      "why": "no_shape"
+     }
+    ],
+    "fieldValues": [
+     {
+      "boxId": "k5",
+      "regionId": "field#3"
+     }
+    ],
+    "nameBoxIds": [
+     "hello"
+    ],
     "outRegions": []
    }
   }

@@ -102,7 +102,7 @@ export function scopeProbe(
 ): ScopeProbe {
   const byKind: ScopeProbe['regions'] = { field: 0, notif: 0, chat: 0, profile: 0, conversation: 0, page: 0, finance: 0 };
   for (const r of scope.regions) byKind[r.kind]++;
-  const why: ScopeProbe['released'] = { outside_region: 0, out_of_scope: 0, unmasked_field: 0, button_or_placeholder: 0, public_contact: 0 };
+  const why: ScopeProbe['released'] = { outside_region: 0, out_of_scope: 0, unmasked_field: 0, button_or_placeholder: 0, public_contact: 0, no_shape: 0 };
   for (const r of scope.released) why[r.why]++;
   // v1.4：正面 OUT 的種類（區域、放行理由），只計數
   const outKinds: ScopeProbe['outRegions'] = { admin: 0, quote: 0, product_page: 0, people: 0, product_card: 0, login: 0 };

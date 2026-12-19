@@ -25,6 +25,7 @@ import {
   type TextBox,
   rectCoveredByMasks,
   scopeFilterCandidates,
+  scopeShapeFilter,
   type ScopeResult,
 } from '@anon/privacy-core';
 import { p95 } from '../shared/release-status';
@@ -464,8 +465,8 @@ async function analyze(
     const lineCandsScoped = lineCandidates(boxes, pageCtx);
     const lineScope = scope ? scopeFilterCandidates(lineCandsScoped, boxes, scope) : { kept: lineCandsScoped, released: [] };
     const lineCandsRaw = lineScope.kept;
-    // 鄰接候選不依區域過濾（PM／核心 12-17）
-    const neighborCandsRaw = scan.cands;
+    // 鄰接候選不依區域過濾（PM／核心 12-17）。v1.8a（使用者 12-19 形狀原則）：只留通知卡片、輸入框內容或有個資形狀的框（「電話 09」放行）
+    const neighborCandsRaw = scope ? scopeShapeFilter(scan.cands, boxes, scope).kept : scan.cands;
     classifyTiming.scope += performance.now() - t;
     // span 止血（PM 12-16 隱私裁定，span-off.ts）：規則、語意、行片段、鄰接的候選一律不帶 span，全部遮整框。
     // 這裡先拿掉是為了讓下面的 whole／conservativeAdded 和探針看同一份；安全保證是送進 planMasks 前的最後一次 stripSpans。

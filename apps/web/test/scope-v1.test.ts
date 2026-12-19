@@ -202,7 +202,7 @@ describe('v1 scope: probe-only guarantees (QA 12-17)', () => {
     expect(leaves.every((x) => typeof x === 'number' || x === scope.profile)).toBe(true);
     expect(Object.keys(p).sort()).toEqual(['cards', 'lineReleased', 'loginPage', 'outClass', 'outRegions', 'profile', 'regions', 'released', 'unreadableDigitKept', 'unreadableDropped', 'unreadableKept']);
     expect(Object.keys(p.regions).sort()).toEqual(['chat', 'conversation', 'field', 'finance', 'notif', 'page', 'profile']);
-    expect(Object.keys(p.released).sort()).toEqual(['button_or_placeholder', 'out_of_scope', 'outside_region', 'public_contact', 'unmasked_field']);
+    expect(Object.keys(p.released).sort()).toEqual(['button_or_placeholder', 'no_shape', 'out_of_scope', 'outside_region', 'public_contact', 'unmasked_field']);
     expect(Object.keys(p.outRegions).sort()).toEqual(['admin', 'login', 'people', 'product_card', 'product_page', 'quote']);
     expect(Object.keys(p.outClass).sort()).toEqual(['admin', 'login', 'people', 'plate', 'product', 'quote']);
   });

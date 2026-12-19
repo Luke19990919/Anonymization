@@ -6,7 +6,7 @@ import type { Candidate, Rect } from '../types.js';
  * 規則（classify.ts）不改：這一層接在 explain() 後面，只根據它的 decisions、page 和框的幾何，決定哪些遮蔽在 v1 保留。
  * 不在 classify.ts 的 import 閉包內，所以**不影響規則指紋**。版本以 SCOPE_PROFILE 標示。
  */
-export const SCOPE_PROFILE = 'v1.7a' as const;
+export const SCOPE_PROFILE = 'v1.8a' as const;
 
 /**
  * 區域種類。field：欄位標籤和值（也包括證件號碼欄頭下的整欄）；notif：通知卡片；chat：聊天清單的一列；profile：個人資料頁或聯絡人、員工、客戶抽屜；
@@ -64,7 +64,8 @@ export type NotifCard = { id: string; rect: Rect };
  * 角色 email）在區域外。手機、個人 email 不會是 public_contact。
  * v1.4（fail-closed）起不再產生 'outside_region'（區域外照規則遮），型別保留給讀舊結果的程式；'out_of_scope' 一定帶 outClass。
  */
-export type ScopeRelease = { boxId: string; reason: string; why: 'outside_region' | 'out_of_scope' | 'unmasked_field' | 'button_or_placeholder' | 'public_contact'; outClass?: ScopeOutClass };
+/** v1.8a no_shape（使用者 12-19 形狀原則）：v1.7a.1 會遮，但不是通知卡片、不是輸入框內容，文字本身也沒有個資形狀（shape.ts）。 */
+export type ScopeRelease = { boxId: string; reason: string; why: 'outside_region' | 'out_of_scope' | 'unmasked_field' | 'button_or_placeholder' | 'public_contact' | 'no_shape'; outClass?: ScopeOutClass };
 
 /**
  * v1.4（PM 12-18 fail-closed）：'out_of_scope' 放行的正面 OUT 類別。plate = 表格裡有車輛欄頭的車牌欄；admin = 第三方後台頁；quote = 報價板；
@@ -94,10 +95,22 @@ export type ScopeResult = {
   loginLabelIds: string[];
   /** v1.7a.1 D-B1：本人帳戶頁（使用者 12-19：餘額查詢頁只遮帳號和餘額金額）。只在 true 時出現。scopeFilterCandidates 用。 */
   accountPage?: boolean;
+  /**
+   * v1.8a（使用者 12-19 形狀原則）：輸入框內容的框（登入頁的登入欄位值、個資填寫頁的欄位值和 FORM_*），排序。
+   * scopeFilterCandidates、scopeShapeFilter 用；沒有這個欄位的舊結果當成空的（沒有形狀就放）。
+   */
+  inputBoxIds?: string[];
+  /** v1.8a：對話窗格照 v1.7a.1 保留（PM 12-19 的開關，等使用者回覆；預設 false = 沒有形狀就放）。只在 true 時出現。 */
+  chatStrict?: boolean;
   /** 要送進 planMasks 的規則候選（取代 classify() 的結果）：保留的 explain 遮蔽（span 照 explain；worker 送 planMasks 前仍 stripSpans）+ v1 新候選（沒有 span）。 */
   candidates: Candidate[];
   /** = kind 'notif' 的區域，整卡遮。 */
   notifCards: NotifCard[];
+  /**
+   * v1.8a 通知 P1：沒收成卡片的通知候選（3 張以上的浮動通知、沒有頁面證據的）。不畫、不加遮；裡面 v1.7a.1 已經遮的候選照遮
+   * （scopeFilterCandidates、scopeShapeFilter 用；沒有這個欄位的舊結果當成空的）。只在非空時出現。
+   */
+  notifSoft?: Rect[];
   released: ScopeRelease[];
   /** 被選成某個欄位的值的框 → 欄位區域 id（scopeFilterCandidates 判斷 FORM_* 的歸屬用；fixtures 也比對它）。 */
   fieldValues: { boxId: string; regionId: string }[];
