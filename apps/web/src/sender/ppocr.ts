@@ -465,6 +465,12 @@ export async function runRec(ocr: PpOcr, src: OffscreenCanvas, boxes: readonly D
   return out;
 }
 
+/**
+ * ORT 實際在用的 GPUDevice（OCR 與語意模型共用；native WebGPU EP 建好裝置時由 ORT 寫進 env.webgpu.device）。
+ * 只給 gpu-info.ts 的 readGpuInfo 讀 adapterInfo（顯示卡診斷，只在本機顯示）。
+ */
+export const ortWebGpuDevice = (): unknown => (ort.env.webgpu as { device?: unknown }).device;
+
 /** S2 暖機：det（給定的分析影格尺寸）與每個 rec 分桶各跑一次，讓 WebGPU 先編好 shader。 */
 export async function warmup(ocr: PpOcr, W: number, H: number): Promise<void> {
   const blank = new Uint8Array(W * H * 4).fill(255);

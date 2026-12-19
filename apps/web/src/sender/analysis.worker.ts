@@ -30,8 +30,9 @@ import {
 } from '@anon/privacy-core';
 import { p95 } from '../shared/release-status';
 import { CONFIG, SEMANTIC_MODEL_BUILD } from '../shared/config';
-import { blankColumnFn, createPpOcr, runDet, runRec, splitLongBox, timing, warmup, type PpOcr, type RecResult } from './ppocr';
+import { blankColumnFn, createPpOcr, ortWebGpuDevice, runDet, runRec, splitLongBox, timing, warmup, type PpOcr, type RecResult } from './ppocr';
 import { InitError, classifyInitError } from './init-diag';
+import { readGpuInfo } from './gpu-info';
 import { INK_DELTA, RecCache, medianBoxHeight } from './rec-cache';
 import { mergeSegments } from './segments';
 import { FAIL_CLOSED_AMOUNTS, digitNeighborScan, lineCandidates } from './lines';
@@ -756,7 +757,10 @@ self.onmessage = async (e: MessageEvent<ToWorker>) => {
         // S2 暖機：自檢畫面尺寸的 det 與每個 rec 分桶（shader 編譯不算進分享時的延遲）
         const t0 = performance.now();
         await warmup(ocr, m.warmupWidth, m.warmupHeight);
-        post({ type: 'ready', warmupMs: Math.round(performance.now() - t0) });
+        const warmupMs = Math.round(performance.now() - t0);
+        // 顯示卡診斷（gpu-info.ts）：暖機之後 ORT 的 GPUDevice 一定已經建好；拿不到就是 null，不影響初始化
+        const gpu = await readGpuInfo(ortWebGpuDevice);
+        post({ type: 'ready', warmupMs, gpu });
       } catch (e) {
         failed('gpu_init_failed', new InitError('warmup', e));
       }

@@ -10,6 +10,7 @@ import type { InitDiag } from './init-diag';
 import type { ModelCode, ModelOutcomeKind, ModelPath } from './semantic/plan';
 import type { SemanticDiag } from './semantic/model';
 import type { ProbeBoxInfo } from './mask-probe';
+import type { GpuInfo } from './gpu-info';
 
 /** 量測建置：遮罩的來源種類（rule：explain 規則；line：行片段候選；unreadable：讀不出字或預算遮蔽；model：語意模型；failclosed：模型沒有結果） */
 /** unk：理由對應到 <unk> 的逐框 fail-closed（PM 12-16） */
@@ -36,7 +37,8 @@ export type ToWorker =
 
 /** 回傳內容只含計數與狀態碼，不含 OCR 文字。 */
 export type FromWorker =
-  | { type: 'ready'; warmupMs: number }
+  /** gpu：顯示卡診斷（gpu-info.ts），只顯示在受測者自己的 S2；不是畫面內容，也不送出 */
+  | { type: 'ready'; warmupMs: number; gpu: GpuInfo | null }
   /** unbound：量測建置的 VITE_PERF_SEMANTIC_UNBOUND（只能量時間） */
   | { type: 'semantic-ready'; warmupMs: number; unbound?: boolean }
   /**
