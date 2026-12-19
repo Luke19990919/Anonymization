@@ -42,7 +42,8 @@ describe('classify ctx.dpiScale (contracts v0.7)', () => {
     expect(src).toMatch(/lineCandsRaw = lineScope\.kept/);
     // 讀不出字旁的數字串：digitNeighborScan（unreadableNeighborCandidates 加上金額／時間／日期的排除和自己的錢）
     expect(src).toMatch(/scan = digitNeighborScan\(boxes, /);
-    expect(src).toMatch(/neighborCandsRaw = scan\.cands/);
+    // v1.8a：鄰接候選先過核心的 scopeShapeFilter（只留通知卡片、輸入框內容或有個資形狀的框）
+    expect(src).toMatch(/const neighborCandsRaw = scope \? scopeShapeFilter\(scan\.cands, boxes, scope\)\.kept : scan\.cands;/);
     expect(src).toMatch(/const lineCands = stripSpans\(lineCandsRaw\)/);
     expect(src).toMatch(/const neighborCands = stripSpans\(neighborCandsRaw\)/);
     expect(src).toMatch(/extra = \[\.\.\.lineCands, \.\.\.unreadable, \.\.\.neighborCands, \.\.\.conservative\]/);
