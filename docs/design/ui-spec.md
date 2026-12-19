@@ -342,7 +342,7 @@ QA 驗收：
   - `releaseShort.critical`、`release.critical` 改成「可能暫停」：只是慢的話，最多就是暫停，不會終止。
 - 外層主狀態 `.status--hero` 一律維持「分享中」（tone 跟隨放行狀態），讓受測者清楚分享仍在進行。
 
-**延遲條**：`.meter` 的 `--value` = 實際 p95 秒數 ÷ 2，並加上 `role="meter"`、`aria-valuemin="0"`、`aria-valuemax="2"`、`aria-valuetext`（`sender.sharing.hud.latency.value`）。`data-tone` 和放行狀態同步：≤ 1.0 秒用 `success`，> 1.0 秒用 `warning`，> 1.3 秒用 `danger`。
+**延遲條**：`.meter` 的 `--value` = 實際 p95 秒數 ÷ 2，並加上 `role="meter"`、`aria-valuemin="0"`、`aria-valuemax="2"`、`aria-valuetext`（`sender.sharing.hud.latency.value`）。`data-tone` 和放行狀態同步，用上面放行狀態表的 tone 欄：normal 用 `success`，slow 用 `warning`，critical 用 `danger`，暫停用 `warning`。門檻只寫在放行狀態表，這裡不重複寫數字。
 
 **分享中的縮放監測**（ADR-004 補充 A）：視窗 resize 或 dpr 改變時重新判定縮放和 `s × dpr`。不再符合時，依 release gate 終止分享 → S7，導言用 `sender.terminated.lead.displayChanged`，原因用 `sender.terminated.reason.displayChanged`，提示用 `sender.terminated.tip.displayChanged`。送給管理者的 terminate 原因是 `privacy_failure`，所以管理者端顯示的是一般的異常終止文案。為了事先預防，HUD 下方的提示文字加上 `sender.sharing.keepZoom`。
 
