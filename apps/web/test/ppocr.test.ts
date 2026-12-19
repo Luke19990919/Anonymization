@@ -218,16 +218,17 @@ describe('ADR-013 §7 runtime small-text guard', () => {
     expect(medianBoxHeight(Array.from({ length: 7 }, () => box(10)))).toBeNull();
     expect(medianBoxHeight([10, 12, 14, 16, 18, 20, 22, 24].map(box))).toBe(17);
   });
-  it('terminates on 2 consecutive full analyses below 17 px; resets otherwise', () => {
+  it('pauses (does not terminate) on 2 consecutive full analyses below 17 px; resets otherwise (state machine: small-text-pause.test.ts)', () => {
     const g = new SmallTextGuard();
-    expect(g.observe(16)).toBe(false);
-    expect(g.observe(undefined)).toBe(false); // 沿用幀不影響
-    expect(g.observe(16.5)).toBe(true);
+    expect(g.observe(16).enteredPause).toBe(false);
+    expect(g.observe(undefined).enteredPause).toBe(false); // 沿用幀不影響
+    expect(g.observe(16.5).enteredPause).toBe(true);
     const g2 = new SmallTextGuard();
-    expect(g2.observe(16)).toBe(false);
-    expect(g2.observe(null)).toBe(false); // 行數不足 → 重置
-    expect(g2.observe(16)).toBe(false);
-    expect(g2.observe(17)).toBe(false);
+    expect(g2.observe(16).enteredPause).toBe(false);
+    expect(g2.observe(null).pass).toBe(true); // 行數不足 → 重置
+    expect(g2.observe(16).enteredPause).toBe(false);
+    expect(g2.observe(17).pass).toBe(true);
+    expect(g2.state).toBe('live');
   });
 });
 

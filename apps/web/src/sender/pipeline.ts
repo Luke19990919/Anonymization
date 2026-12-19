@@ -44,12 +44,18 @@ export type PipelineStats = {
   unreadableBoxes: number;
   /** 累計：rec 沒跑完而扣住、沒有放行的幀數（HELD_REC_INCOMPLETE；不是拒絕） */
   held: number;
+  /**
+   * 字太小暫停中（ADR-013 §7，使用者 12-18：暫停不終止）：從進入 PAUSED 起，到恢復後第一張放行影格為止。
+   * 和心跳的 withheld 同一個旗標，所以兩端同時切換（S5 提示、管理者端暫停說明）。
+   */
+  withheld: boolean;
 };
 
 /** displayChanged：分享中頁面縮放、dpr 或螢幕改變（ADR-004 補充 A），由 main.ts 的監看觸發。 */
 /** firstFrameTimeout：尚未放行任何影格就逾時（ADR-011 補充 A；對外送 performance_insufficient，contracts v0.9）。 */
 /** gpu：WebGPU 裝置遺失（OCR 與語意模型共用；S7 用 sender.terminated.reason.gpu） */
-export type FatalReason = 'timeout' | 'firstFrameTimeout' | 'engine' | 'gpu' | 'capture' | 'unknown' | 'displayChanged' | 'smallText';
+/** 字太小（ADR-013 §7）從 2026-12-18 起不再是終止原因：改成暫停（small-text.ts、PipelineStats.withheld）。 */
+export type FatalReason = 'timeout' | 'firstFrameTimeout' | 'engine' | 'gpu' | 'capture' | 'unknown' | 'displayChanged';
 
 export type PipelineCallbacks = {
   onStats: (s: PipelineStats) => void;
@@ -96,6 +102,8 @@ type PerfSample = {
   frameOutcome?: 'normal' | 'held' | 'fallback';
   incomplete?: 'budget' | 'nosplit' | null;
   held?: boolean;
+  /** HELD_SMALL_TEXT 幀：這次整頁分析的中位框高（null = 行數不足 8）；QA 量「暫停 → 恢復」用 */
+  medianBoxH?: number | null;
   holdFallback?: boolean;
   /** 這段扣住到目前為止的時間（ms） */
   heldMs?: number;
@@ -271,7 +279,7 @@ export class SanitizedPipeline {
   private lastRecBudgetMs = 0;
   /** 量測建置：上一次等待 worker 的時間點（probe-timeline.ts） */
   private probeWait: ProbeWait = { post: 0, msg: 0, lag: 0 };
-  private stats: PipelineStats = { released: 0, rejected: 0, lastLatencyMs: null, p95Ms: null, status: 'normal', unreadableBoxes: 0, held: 0 };
+  private stats: PipelineStats = { released: 0, rejected: 0, lastLatencyMs: null, p95Ms: null, status: 'normal', unreadableBoxes: 0, held: 0, withheld: false };
 
   constructor(
     private readonly raw: MediaStream,
@@ -336,6 +344,24 @@ export class SanitizedPipeline {
   /** 距上次放行的毫秒數；尚未放行回傳 -1。 */
   lastReleaseAgeMs(): number {
     return this.lastReleaseAt === null ? -1 : Math.round(performance.now() - this.lastReleaseAt);
+  }
+
+  /** 心跳的 withheld（host-session-contract §2.4）：字太小暫停中回傳 'smallText'，否則 null。 */
+  withheld(): 'smallText' | null {
+    return this.stats.withheld ? 'smallText' : null;
+  }
+
+  /**
+   * 進入字太小暫停（ADR-013 §7 I2）：輸出畫布用 maskColor 不透明填滿一次，之後到恢復為止都不再畫；
+   * 恢復後第一張放行影格會整張蓋掉它。這張全遮不含任何畫面內容，所以不經過 release gate。
+   */
+  private enterWithheld(): void {
+    const [r, g, b] = CONFIG.maskColor;
+    this.ctx.fillStyle = `rgb(${r}, ${g}, ${b})`;
+    this.ctx.fillRect(0, 0, this.maskedCanvas.width, this.maskedCanvas.height);
+    if (this.stats.withheld) return;
+    this.stats.withheld = true;
+    this.cb.onStats({ ...this.stats });
   }
 
   private tick(): void {
@@ -455,11 +481,19 @@ export class SanitizedPipeline {
         this.onRejected(frame, result.fatal, import.meta.env.VITE_PERF_PROBE === '1' ? { tl: probeTimeline(capturedAt, performance.timeOrigin, bmpAt, this.probeWait, result.probeClock, undefined, performance.now(), undefined, document.hidden) } : undefined);
         continue;
       }
-      // ADR-013 §7：中位框高連續 2 次整頁分析 < 17 px → 終止（這一幀也不放行）
-      if (this.smallText.observe(result.medianBoxH)) {
+      // ADR-013 §7（2026-12-18 修訂）：字太小 → 不放行；連續 2 次就暫停（全遮一次、心跳帶 withheld），連續 3 次 ok 才恢復。
+      // 不放行的幀和 hold (a) 一樣：不算拒絕、不重設連續拒絕，StallGuard 不受影響；恢復後的幀照常通過下面所有閘門。
+      const st = this.smallText.observe(result.medianBoxH);
+      if (st.enteredPause) this.enterWithheld();
+      if (!st.pass) {
         result.bitmap.close();
-        this.fatal('smallText');
-        return;
+        const now = performance.now();
+        perfProbe?.push({
+          t: now, latency: now - capturedAt, released: false, reason: 'HELD_SMALL_TEXT', frameOutcome: 'held', held: true,
+          mode: result.mode, analysisMs: Math.round(result.analysisMs), boxes: result.boxes,
+          ...(import.meta.env.VITE_PERF_PROBE === '1' && result.medianBoxH !== undefined ? { medianBoxH: result.medianBoxH } : {}),
+        });
+        continue;
       }
       // MVP 不做快路：TRIAGED → FULL_ANALYSIS → MASK_READY → SANITIZED（worker 已驗證遮罩）
       frame = transition(transition(transition(transition(frame, 'TRIAGED'), 'FULL_ANALYSIS'), 'MASK_READY'), 'SANITIZED');
@@ -546,6 +580,11 @@ export class SanitizedPipeline {
     this.stats.lastLatencyMs = latency;
     this.lastReleaseAt = now;
     this.holdStartAt = null;
+    // 字太小暫停：恢復後第一張放行影格才收起（心跳的 lastReleaseAgeMs 已經很小，管理者端不會先閃一下 stale）
+    if (this.stats.withheld) {
+      this.stats.withheld = false;
+      this.cb.onStats({ ...this.stats });
+    }
     this.status.released(now, latency);
     this.termination = recordFrameOutcome(this.termination, { decision: 'RELEASED' });
     if (first) this.cb.onFirstRelease();

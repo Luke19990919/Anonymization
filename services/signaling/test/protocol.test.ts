@@ -137,6 +137,23 @@ describe('heartbeat', () => {
     expect(validateClientMessage(j({ type: 'heartbeat', seq: 1, lastReleaseAgeMs: 'x' }), 'sender').ok).toBe(false);
     expect(validateClientMessage(j({ type: 'heartbeat', seq: 1 }), 'sender').ok).toBe(false);
   });
+
+  it("withheld: only 'smallText' is relayed; any other value is dropped, never rejected (a 1008 would end the share)", () => {
+    expect(validateClientMessage(j({ type: 'heartbeat', seq: 4, lastReleaseAgeMs: 2300, withheld: 'smallText' }), 'sender')).toEqual({
+      ok: true,
+      msg: { type: 'heartbeat', seq: 4, lastReleaseAgeMs: 2300, withheld: 'smallText' },
+    });
+    expect(validateClientMessage(j({ type: 'heartbeat', seq: 5, lastReleaseAgeMs: -1, withheld: 'smallText' }), 'sender')).toEqual({
+      ok: true,
+      msg: { type: 'heartbeat', seq: 5, lastReleaseAgeMs: -1, withheld: 'smallText' },
+    });
+    for (const withheld of ['other', '', null, true, 1, { r: 'smallText' }, ['smallText'], 'SMALLTEXT'])
+      expect(validateClientMessage(j({ type: 'heartbeat', seq: 6, lastReleaseAgeMs: 10, withheld }), 'sender'), JSON.stringify(withheld)).toEqual({
+        ok: true,
+        msg: { type: 'heartbeat', seq: 6, lastReleaseAgeMs: 10 },
+      });
+    expect(validateClientMessage(j({ type: 'heartbeat', seq: 1, lastReleaseAgeMs: 0, withheld: 'smallText' }), 'viewer').ok).toBe(false);
+  });
 });
 
 describe('isValidRoomId', () => {

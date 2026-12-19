@@ -36,6 +36,8 @@ const ALLOWED_KEYS: Record<string, string[]> = {
   answer: ['type', 'sdp'],
   ice: ['type', 'candidate'],
   terminate: ['type', 'reason'],
+  // 心跳（ADR-002 §7）：withheld 只能是列舉值（ADR-013 §7 字太小暫停），不帶任何影像資訊或數值
+  heartbeat: ['type', 'seq', 'lastReleaseAgeMs', 'withheld'],
 };
 const ICE_KEYS = ['candidate', 'sdpMid', 'sdpMLineIndex', 'usernameFragment'];
 const j = (o: unknown) => JSON.stringify(o);
@@ -54,6 +56,8 @@ describe.skipIf(!parse)('signaling whitelist (services/signaling/src/protocol.ts
       ['terminate privacy_failure', { type: 'terminate', reason: 'privacy_failure' }, 'sender'],
       ['terminate user_stop', { type: 'terminate', reason: 'user_stop' }, 'viewer'],
       ['ice end-of-candidates (null)', { type: 'ice', candidate: null }, 'viewer'],
+      ['heartbeat', { type: 'heartbeat', seq: 1, lastReleaseAgeMs: 120 }, 'sender'],
+      ['heartbeat withheld (small text)', { type: 'heartbeat', seq: 2, lastReleaseAgeMs: -1, withheld: 'smallText' }, 'sender'],
     ];
     for (const [name, msg, role] of cases) {
       it(name, () => {
@@ -75,6 +79,12 @@ describe.skipIf(!parse)('signaling whitelist (services/signaling/src/protocol.ts
     const out = p(j({ type: 'ice', candidate: { candidate: 'candidate:1', sdpMid: '0', sdpMLineIndex: 0, frame: 'AAAA' } }), 'viewer');
     const cand = (out?.candidate ?? {}) as Record<string, unknown>;
     expect(Object.keys(cand).every((k) => ICE_KEYS.includes(k))).toBe(true);
+  });
+
+  it('heartbeat: strips smuggled fields, and keeps withheld only as the enum value (never free text or data)', () => {
+    expect(p(j({ type: 'heartbeat', seq: 3, lastReleaseAgeMs: 50, frame: 'AAAA', medianPx: 12, debug: { ocr: 'x' } }), 'sender')).toEqual({ type: 'heartbeat', seq: 3, lastReleaseAgeMs: 50 });
+    for (const withheld of ['data:image/png;base64,AAAA', 'smallText ', { reason: 'smallText' }, ['smallText'], 12])
+      expect(p(j({ type: 'heartbeat', seq: 4, lastReleaseAgeMs: 50, withheld }), 'sender'), JSON.stringify(withheld)).toEqual({ type: 'heartbeat', seq: 4, lastReleaseAgeMs: 50 });
   });
 
   it('does not carry prototype-pollution keys', () => {
@@ -104,6 +114,7 @@ describe.skipIf(!parse)('signaling whitelist (services/signaling/src/protocol.ts
       ['offer from viewer (wrong direction)', j({ type: 'offer', sdp: SDP }), 'viewer'],
       ['answer from sender (wrong direction)', j({ type: 'answer', sdp: SDP }), 'sender'],
       ['privacy_failure from viewer (only the sender runs the privacy pipeline)', j({ type: 'terminate', reason: 'privacy_failure' }), 'viewer'],
+      ['heartbeat from viewer (only the sender reports releases)', j({ type: 'heartbeat', seq: 1, lastReleaseAgeMs: 0, withheld: 'smallText' }), 'viewer'],
     ];
     for (const [name, data, role] of bad) {
       it(name, () => expect(p(data, role)).toBeNull());

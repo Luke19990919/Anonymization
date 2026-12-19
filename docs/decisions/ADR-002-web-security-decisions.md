@@ -32,7 +32,8 @@
      - **狀態（2026-12-17）**：B1 已經實作這兩項（feat/host-session 0d57028）。**B1 部署到 staging，而且 QA 確認以下兩點以後，這個條件才成立：**
        - （a）staging 上的 Worker 和 feat/host-session 的建置逐檔相同（sha256）；每個工作階段的上限（sender 10、viewer 20，超過回 429），以及 created、used 狀態回 403，已經用同一份建置在本機 wrangler dev 實測過。
        - （b）staging 上至少有一個工作階段結束時，Worker log 裡看得到撤銷呼叫成功（Cloudflare 回 2xx）。只有單元測試不算。
-       - 憑證只發給存在的工作階段：viewer 要帶正確的 hostKey；sender 只在 checked、joined 時發，sharing 時要帶 resumeSecret；created、used 一律 403。
+       - 憑證只發給存在的工作階段：viewer 要帶正確的 hostKey；sender 在 checked 時發（不用 secret），joined、sharing 時要帶正確的 resumeSecret（PM 12-18）；created、used 一律 403。
+         - 取捨（PM 12-18）：checked 時拿到轉寄連結的人可以用掉 sender 的 10 張額度，但他本來就能以 sender 身分搶先加入、拿走整個工作階段。受測者加入以後，轉寄連結的人既加入不了（4409），也拿不到 TURN 憑證。
        - 每個工作階段 sender 最多 10 張、viewer 最多 20 張，超過回 429。
        - 工作階段變成 used 或到期時，撤銷它發出的所有憑證。撤銷失敗先每 60 秒重試，最多 3 次；還失敗就改成每 30 分鐘重試一次，直到最後一張憑證的 TTL（發出時間 + 11400 秒）過了為止。
      - **狀態（2026-12-18）**：B1＋B2 已部署到有 Cloudflare Access 保護的 staging（main 7de23df，Worker Version c485269e，含 `turn_revoke_ok`）。（a）已完成：staging 的建置（dist 19 個檔）和 Worker bundle（sha256 3c77e897…）都和 QA 用 7de23df 重建的結果逐位元組相同；每個工作階段的上限（sender 10、viewer 20，超過回 429），以及 created、used 狀態回 403，已在本機 wrangler dev 實測，12/12 通過。（b）還沒驗證：等使用者測試時用 wrangler tail 看撤銷成功的那一行（`turn_revoke_ok`，credentials ≥ 1）。（b）確認以前，這個條件還不算成立，11400 秒的 TTL 仍然只能用在有 Access 保護的 staging。

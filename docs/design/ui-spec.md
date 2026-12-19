@@ -277,6 +277,13 @@ QA 驗收：
 - 首幀超過 15 秒仍未完成 → 停止擷取，進入 S7，導言和原因換成 `sender.terminated.lead.firstFrameTimeout`、`sender.terminated.reason.firstFrameTimeout`（「這台電腦處理速度不足」，沿用自檢 `perf.fail.slow` 的說法），建議沿用 `sender.terminated.tip`。這時一張畫面都還沒送出，所以送出 `terminate{reason:"performance_insufficient"}`（contracts v0.9），不是 `privacy_failure`。
 - 寬限只在 S4。開始送畫面後就回到原本的 StallGuard 規則，分享途中換頁不給寬限。
 
+**S4 期間字太小（2026-12-18，前端 diff 12 的回饋）**：還沒開始送畫面就符合暫停條件時（見 S5「字太小時暫停傳送」）：
+- 受測者端也顯示 S5 的同一則提示：`.alert[data-tone="warning"][role="status"]`，`sender.sharing.smallText.title`、`.text`，放在 checklist 下方、「取消」上方（和 S2 的提示一樣放在 checklist 下面）。恢復時加回 `hidden`。不加 key。
+- checklist 不變：還在等的那一項維持 `running`，說明交給提示。分頁標題換成 `title.sender.paused`，恢復後換回 `title.sender.idle`（S4 沒有自己的標題）。
+- 管理者端照 §4「字太小暫停」顯示暫停說明，取代「準備中」。
+- 首幀寬限**不會因為暫停而到期**（前端 2026-12-18 確認）：15 秒是每一次分析的卡死監視（ADR-011 補充 A），不是從 S4 開始算的總時間。暫停時每一幀照常分析，worker 照常回覆，所以不會逾時，也不會累計成拒絕。只有 worker 一次卡住超過 15 秒才會進入 S7，原因和暫停無關。
+- 暫停時進入 S5：S4 的提示收起，S5 的提示在下一次狀態更新時打開。提示只在狀態改變時更新，不會被重複朗讀。
+
 ### S5 分享中 `data-screen="sharing"`
 
 這是受測者停留最久的畫面，但他多半會切到別的視窗去操作受測產品，所以：
@@ -311,6 +318,13 @@ QA 驗收：
 
 - 從較差狀態回到較佳狀態時，要連續 3 秒符合較佳條件才切換，避免在門檻附近閃爍。惡化時立即切換。
 - 狀態改變時，分頁標題同步更新：`slow` 和 `critical` 都用 `title.sender.slow`。
+- **字太小時暫停傳送**（2026-12-18 使用者決定：不終止，改成暫停；ADR-013 §7 修訂）：
+  - 送出端：中位框高低於基準的整頁分析一律不放行；連續 2 次低於基準就暫停，輸出畫布改成單色全遮（`CONFIG.maskColor`）；連續 3 次正常就自動恢復，恢復後的第一張影格照常通過所有放行閘門。狀態機見 ADR-013 §7。
+  - 畫面：header 下方、HUD 上方加 `.alert[data-tone="warning"][role="status"]`（`sender.sharing.smallText.title`、`.text`；S5 沒有 `.screen__body`，這是內容最上面的位置），恢復時加回 `hidden`。用 warning，是因為受測者要做一件事；不用 danger，因為受測者沒做錯事，也沒有任何外洩。
+  - HUD「畫面放行」的值換成 `sender.sharing.releaseShort.paused`，「送出延遲」顯示「—」。HUD 的長說明（`#hud-release-long`）暫停時留空，說明交給上面的提示：不留空白高度，也不更新它，避免報讀器念出空的內容。外層 `.status--hero` 照舊是「分享中」，tone 用 warning。
+  - 分頁標題換成 `title.sender.paused`（整個換掉，和 `title.sender.slow` 一樣）。恢復後回到依放行狀態決定的標題。
+  - 受測者多半看著被分享的視窗，不會看著這個分頁，所以主要靠管理者看到暫停說明後口頭提醒（§4「字太小暫停」）。這裡的提示和分頁標題只是補強。
+  - 內文提醒「不要縮放這個分享頁面」：受測者停在這個分頁按 Ctrl + 加號，縮放的是分享頁本身，會觸發 displayChanged 而終止（S7）。
 - 外層主狀態 `.status--hero` 一律維持「分享中」（tone 跟隨放行狀態），讓受測者清楚分享仍在進行。
 
 **延遲條**：`.meter` 的 `--value` = 實際 p95 秒數 ÷ 2，並加上 `role="meter"`、`aria-valuemin="0"`、`aria-valuemax="2"`、`aria-valuetext`（`sender.sharing.hud.latency.value`）。`data-tone` 和放行狀態同步：≤ 1.0 秒用 `success`，> 1.0 秒用 `warning`，> 1.3 秒用 `danger`。
@@ -346,7 +360,7 @@ QA 驗收：
   - 本次結果卡片、診斷行和按鈕不會被自動朗讀，受測者可以自己往下讀。
   - 原本整個 section 都是 alert，進入時會把所有內容一次唸完，包括診斷數字，太長也會嚇到人。
 - 標題：`sender.terminated.title`「為保護你的隱私，分享已自動停止」
-- 導言：`sender.terminated.lead`，說明系統選擇停止，而不是送出可能沒遮好的畫面。因頁面縮放或螢幕設定改變而終止時，改用 `sender.terminated.lead.displayChanged`；首幀逾時（S4，15 秒）時改用 `sender.terminated.lead.firstFrameTimeout`；執行期字太小（ADR-013 §7：行數 ≥ 8 時，OCR 片段框高中位數 < 17 px，連續 2 次整頁分析）時改用 `sender.terminated.lead.smallText`、`.reason.smallText`、`.tip.smallText`，管理者端照契約收到 `privacy_failure`。
+- 導言：`sender.terminated.lead`，說明系統選擇停止，而不是送出可能沒遮好的畫面。因頁面縮放或螢幕設定改變而終止時，改用 `sender.terminated.lead.displayChanged`；首幀逾時（S4，15 秒）時改用 `sender.terminated.lead.firstFrameTimeout`。執行期字太小（ADR-013 §7）**不再終止**，改成在 S5 暫停傳送（2026-12-18，見 S5）。
 - `.alert[data-tone="warning"]`：原因 `sender.terminated.reason.*`，只寫類別，不寫技術細節。
 - `.card.card--emphasis`：同 S6 的三行，但第二行改成「尚未送出的畫面已全部銷毀」。
 - 下一步說明：`sender.newLink.text`（`<p>` 一般內文，中英並列），放在本次結果卡片下方、診斷行上方，不放進 alert。`sender.terminated.tip` 建議關閉耗效能的程式，下次用新的連結時一樣有用。因縮放改變而終止時，改用 `sender.terminated.tip.displayChanged`。
@@ -379,7 +393,7 @@ QA 驗收：
 | `webgpu_unavailable` | S2 #2 | checklist fail＋warning alert，不顯示重試 | `sender.selfcheck.gpu.fail`、`sender.selfcheck.gpu.fail.*` |
 | `compute_unavailable` | S2 #2 | checklist fail＋重試 | `sender.selfcheck.compute.fail` |
 | `first_frame_timeout` | S4 | → S7（處理速度不足） | `sender.terminated.{lead,reason}.firstFrameTimeout` |
-| `small_text` | S5 | → S7（ADR-013 §7） | `sender.terminated.{lead,reason,tip}.smallText` |
+| `small_text` | S5 | 暫停傳送，不終止（ADR-013 §7 修訂，2026-12-18） | `sender.sharing.smallText.*`；管理者端 `viewer.smallText.*` |
 | `model_load_failed` | S2 #3 | checklist fail + 重試 | `sender.selfcheck.model.fail` |
 | `SEMANTIC_LOAD_FAILED` | S2 #3b | checklist fail + 重試 | `sender.selfcheck.semantic.fail.load` |
 | `SEMANTIC_VERSION_MISMATCH` | S2 #3b | checklist fail＋warning alert，不顯示重試 | `sender.selfcheck.semantic.fail.mismatch`、`.fail.mismatch.*` |
@@ -412,6 +426,7 @@ QA 驗收：
 | `waiting` | 無 | 轉圈圖示 + 等待說明 | 隱藏 | status（polite） | `viewer.waiting.*`／`viewer.connecting.*` |
 | `live` | 有 | 隱藏 | 顯示 | status：「已開始觀看」 | `viewer.live.*` |
 | `stale` | 有，**壓暗** | 隱藏；延遲 > 5 秒才在影片下方顯示 `.stage__stale` | 顯示，換成延遲文案 | 進入時 polite 朗讀一次（有頻率上限） | `viewer.stale.*` |
+| `paused`（字太小暫停） | 保留，但送出端輸出的是單色全遮；**不壓暗** | 置中的暫停說明（`#i-pause`、標題、內文），不用 `role="alert"` | 顯示，換成暫停文案 | 進入時 polite 朗讀（每 30 秒最多一次）；恢復時朗讀一次 | `viewer.smallText.*` |
 | `ended` | 移除 | 結束說明 | 隱藏 | status | `viewer.ended.*` |
 | `ended`（到達 3 小時上限） | 移除 | 時間上限說明 + 錄影狀態 | 隱藏 | status | `viewer.ended.timeLimit.*` |
 | `terminated` | **立即移除，含最後一幀** | 異常終止說明 + 錄影狀態 | 隱藏 | **alert（assertive）** | `viewer.terminated.*` |
@@ -467,6 +482,28 @@ QA 驗收：
 - 徽章每秒變動，**不放進 live region**。`.viewer__meta .status` 也**不要**帶 `role="status"`，否則每次切換都會被朗讀；所有朗讀走同一個 polite 區域。
 - 進入 stale 時朗讀 `viewer.stale.announce`，**每 30 秒最多一次**（捲動時會反覆進出）。
 - 恢復時只有在這段 stale 曾顯示第二段說明（> 5 秒）時，才朗讀 `viewer.stale.recovered`。
+
+### 字太小暫停（smallText）：ADR-013 §7（2026-12-18）
+
+受測者畫面上的字太小時，送出端暫停傳送（見 S5），輸出改成單色全遮，心跳帶上 `withheld: 'smallText'`（host-session-contract §2.4；名稱由前端 12-18 定，避開 pipeline 的 hold (a) 和連結重用 B 的 DO 狀態 `paused`）。管理者端據此顯示暫停說明。畫面狀態仍叫 `paused`：B 的 DO 狀態不會出現在 `.stage` 上。
+
+| 規則 | 值 | 理由 |
+|---|---|---|
+| 進入 | 收到帶 `withheld` 的心跳，**立即**切換到 `.stage[data-state="paused"]` | 管理者要馬上去提醒受測者，所以不像 stale 等 5 秒才說明 |
+| 離開 | 收到不帶 `withheld` 的心跳，回到 live，之後照 stale 的規則 | 送出端帶這個欄位到恢復後第一張放行影格為止，所以恢復時不會先閃一下 stale |
+| 優先順序 | `terminate`、`peer-left`、心跳逾時 > **字太小暫停** > stale | 暫停期間 StaleTracker 照常計算，但不顯示 |
+
+**畫面處理**：
+- `.stage[data-state="paused"]`：video 保留，送出端畫的是單色全遮，所以**不壓暗，也不加內框**。上面疊 `.stage__overlay`，和 waiting 一樣置中：`#i-pause` 圖示、`viewer.smallText.title`（中英並列，§0 overlay 標題）、`viewer.smallText.body`（只顯示中文）。
+  - 這是「影片區域內不放任何 UI」的例外。那條規則是為了不蓋住受測者的畫面內容；暫停時畫面上沒有內容可蓋。恢復時 overlay 立即移除。
+- `.stage__badge`：警示色，`#i-pause` 圖示，文字 `viewer.smallText.badge`（不倒數）。
+- `.viewer__meta` 的 `.status`：`data-tone="warning"`、`data-live="false"`，文字 `viewer.smallText.status`。
+- `document.title` 換成 `title.viewer.paused`，恢復時改回 `title.viewer.live`。和 stale 不改標題不同：進入 2 次、恢復 3 次的遲滯讓它不會一直跳，而且管理者需要知道要去提醒受測者。
+- 不需要新的顏色 token：用現有的 `.stage__overlay` 和 `--stage-warning`。
+
+**無障礙**：
+- 進入時在同一個 polite 區域朗讀 `viewer.smallText.announce`，**每 30 秒最多一次**。恢復時朗讀 `viewer.smallText.resumed`。
+- overlay 不用 `role="alert"`，焦點不移動：管理者可能正在操作別的東西，而且這不是錯誤。
 
 ### 異常終止（terminated）：架構 §5.3
 
@@ -854,6 +891,7 @@ python3 -I docs/design/tools/copy-export.py --check  # 只檢查 JSON 是否和 
 | `title.sender.idle` | 畫面去識別化（試用版） | Screen De-identification (Preview) |
 | `title.sender.sharing` | ● 分享中・畫面去識別化 | ● Sharing · Screen De-identification |
 | `title.sender.slow` | ⚠ 處理較慢・分享中 | ⚠ Slower · Sharing |
+| `title.sender.paused` | ⏸ 字太小・已暫停傳送 | ⏸ Text too small · Sending paused |
 | `title.sender.stopped` | 已停止分享・畫面去識別化 | Sharing stopped · Screen De-identification |
 | `title.sender.terminated` | ⚠ 分享已自動停止・畫面去識別化 | ⚠ Sharing stopped automatically · Screen De-identification |
 | `title.host.domain` | 選擇產品類型・畫面去識別化 | Product type · Screen De-identification |
@@ -862,6 +900,7 @@ python3 -I docs/design/tools/copy-export.py --check  # 只檢查 JSON 是否和 
 | `title.host.create` | 建立測試・畫面去識別化 | Set up a session · Screen De-identification |
 | `title.viewer.waiting` | 等待分享・畫面去識別化 | Waiting · Screen De-identification |
 | `title.viewer.live` | ● 觀看中・畫面去識別化 | ● Watching · Screen De-identification |
+| `title.viewer.paused` | ⏸ 已暫停・畫面去識別化 | ⏸ Paused · Screen De-identification |
 | `title.viewer.ended` | 分享已結束・畫面去識別化 | Session ended · Screen De-identification |
 | `title.viewer.replaced` | 已在另一個分頁開啟・畫面去識別化 | Open in another tab · Screen De-identification |
 | `title.legacy` | 連結已失效・畫面去識別化 | Link expired · Screen De-identification |
@@ -1021,9 +1060,12 @@ python3 -I docs/design/tools/copy-export.py --check  # 只檢查 JSON 是否和 
 | `.releaseShort.normal` | 正常 | Normal |
 | `.releaseShort.slow` | 處理較慢 | Slower |
 | `.releaseShort.critical` | 即將自動停止 | About to stop |
+| `.releaseShort.paused` | 已暫停 | Paused |
 | `.release.normal` | 正常：送出的畫面都已完成遮蔽 | Normal: every frame sent has been masked |
 | `.release.slow` | 處理較慢：畫面送出的時間變長，管理者那邊會比較延遲或不流暢。來不及遮蔽的畫面會直接捨棄，不會送出。 | Slower: frames take longer to send, so the facilitator's view may lag or stutter. Frames that can't be masked in time are discarded, never sent. |
 | `.release.critical` | 處理持續落後：如果無法改善，系統會自動停止分享，以保護你的隱私。可以試著關閉其他耗用效能的程式。 | Falling behind: if this continues, sharing will stop automatically to protect your privacy. Try closing other heavy apps. |
+| `.smallText.title` | 畫面上的字太小，已暫停傳送 | Text on your screen is too small, so sending is paused |
+| `.smallText.text` | 管理者暫時看不到你的畫面，你不需要重新分享。請切換回要測試的視窗，或在要測試的 App、網頁裡把字放大（Windows 按 Ctrl + 加號，macOS 按 ⌘ Command + 加號；請不要縮放這個分享頁面，否則分享會自動停止）。字夠大以後，就會自動繼續傳送。 | The facilitator can't see your screen for now, and you don't need to share again. Switch back to the window you're testing, or make the text bigger in the app or site you're testing (Ctrl + plus on Windows, ⌘ Command + plus on macOS; don't zoom this sharing page, or sharing will stop automatically). Sending resumes automatically once the text is big enough. |
 | `.hud.connection` | 連線 | Connection |
 | `.hud.connection.value` | 管理者已連線 | Facilitator connected |
 | `.hud.elapsed` | 已分享時間 | Time shared |
@@ -1063,9 +1105,6 @@ python3 -I docs/design/tools/copy-export.py --check  # 只檢查 JSON 是否和 
 | `.reason.unknown` | 無法確定畫面已安全遮蔽 | Masking could not be confirmed |
 | `.reason.displayChanged` | 頁面縮放或螢幕設定改變了 | Page zoom or display settings changed |
 | `.reason.firstFrameTimeout` | 這台電腦處理速度不足 | This computer isn't fast enough |
-| `.reason.smallText` | 畫面上的字太小 | On-screen text became too small |
-| `.lead.smallText` | 分享途中，畫面上的字變得太小，系統無法確定每個字都能被正確辨識和遮蔽，所以停止了分享，而不是送出可能沒遮好的畫面。 | During sharing, on-screen text became too small for the system to be sure every word could be read and masked, so it stopped sharing instead of sending frames that might not be masked. |
-| `.tip.smallText` | 常見原因是切換到字很小的 App 或視窗。重新分享前，可以在要測試的 App 或網頁裡把字放大（Windows 按 Ctrl + 加號，macOS 按 ⌘ Command + 加號；請不要縮放這個分享頁面），或在系統設定裡把顯示縮放調大。分享期間盡量不要切換到字很小的視窗。 | This usually happens after switching to an app or window with very small text. Before sharing again, enlarge the text in the app or site you're testing (Ctrl + plus on Windows, ⌘ Command + plus on macOS; don't zoom this sharing page), or increase display scaling in system settings. Avoid switching to windows with tiny text while sharing. |
 | `.lead.firstFrameTimeout` | 第一次辨識你的螢幕超過 15 秒仍未完成，這台電腦的處理速度不足以安全遮蔽，所以分享沒有開始。沒有送出任何畫面。 | Reading your screen the first time took more than 15 seconds, so this computer isn't fast enough to mask safely and sharing didn't start. Nothing was sent. |
 | `.lead.displayChanged` | 分享途中，這個頁面的縮放或螢幕設定改變了。系統無法再確認螢幕上的字夠大、能被正確遮蔽，所以停止了分享，而不是送出可能沒遮好的畫面。 | Page zoom or display settings changed while sharing. The system could no longer confirm that on-screen text was large enough to mask correctly, so it stopped sharing instead of sending frames that might not be masked. |
 | `.summary.destroyed` | 尚未送出的畫面已全部銷毀 | All unsent frames have been destroyed |
@@ -1109,6 +1148,12 @@ python3 -I docs/design/tools/copy-export.py --check  # 只檢查 JSON 是否和 
 | `.stale.body` | 你看到的不是即時畫面。受測者電腦正在處理畫面變化（例如捲動或換頁），處理完會自動恢復，不需要任何操作。如果一直沒有恢復，系統會為了安全自動結束分享。 | This isn't the live screen. The participant's computer is processing a change such as scrolling or a page switch, and the view resumes on its own. If it can't catch up, sharing ends automatically for safety. |
 | `.stale.announce` | 畫面更新延遲，目前看到的不是即時畫面。 | Updates delayed; this isn't the live screen. |
 | `.stale.recovered` | 畫面已恢復即時更新。 | The view is live again. |
+| `.smallText.badge` | 已暫停 · 受測者畫面的字太小 | Paused · participant's text is too small |
+| `.smallText.status` | 已暫停 | Paused |
+| `.smallText.title` | 受測者畫面上的字太小，畫面暫停顯示 | The participant's on-screen text is too small, so the view is paused |
+| `.smallText.body` | 常見原因是受測者切到了字很小的視窗，例如程式編輯器。請受測者切換回要測試的視窗，或在要測試的 App、網頁裡把字放大（但不要縮放分享頁本身）。字夠大以後，畫面會自動恢復，不需要重新分享。暫停期間不會送出任何畫面內容。 | This usually happens when the participant switches to a window with very small text, such as a code editor. Ask them to switch back to the window being tested, or to make the text bigger in the app or site being tested (but not to zoom the sharing page itself). The view resumes automatically once the text is big enough; they don't need to share again. No screen content is sent while paused. |
+| `.smallText.announce` | 受測者畫面上的字太小，畫面已暫停顯示。 | The participant's text is too small, so the view is paused. |
+| `.smallText.resumed` | 畫面已恢復顯示。 | The view has resumed. |
 | `.degraded.notice` | 受測者電腦的語意判斷模型沒有啟動，畫面會比平常遮得多。 | The context model isn't running on the participant's computer, so more of the screen is masked than usual. |
 | `.ended.title` | 受測者已結束分享 | The participant ended sharing |
 | `.ended.body` | 本次分享已正常結束，畫面已移除。 | This session ended normally and the view has been removed. |

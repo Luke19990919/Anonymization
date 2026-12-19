@@ -102,6 +102,13 @@ DO 看不到媒體。現有的 heartbeat 已經帶 `lastReleaseAgeMs`，`-1` 表
   - 空窗的上限是 0 張影格到達 viewer。如果在送出 heartbeat 和送出 offer 之間斷線，DO 可能還停在 `joined`，但這時 offer 還沒送出，viewer 不可能收到任何影格。所以回到 `checked`、讓連結可以重新使用是正確的。
 - 現有每秒一次的週期 heartbeat 不變。
 - 這個定義會稍微偏保守：本機放行了、但 WebRTC 還沒連上就斷線，也會算成已開始分享，因為 heartbeat 在 offer 之前就送了。這個方向只會讓連結提早作廢，不會讓它被重複使用。
+- **`withheld`（2026-12-18，字太小暫停；ADR-013 §7）**：sender 的 heartbeat 可以多帶一個可省略的欄位 `withheld: 'smallText'`。
+  - 只是列舉，目前只有 `'smallText'` 一個值；不帶框高、影像或任何畫面資訊。
+  - sender 從進入暫停開始帶，帶到恢復後**第一張放行影格**為止。所以 viewer 在恢復時拿到的 `lastReleaseAgeMs` 已經很小，不會先閃一下 stale。
+  - **`lastReleaseAgeMs` 的語意不變**：DO 照舊只用它是否 ≥ 0 轉成 `sharing`，`withheld` 不影響狀態轉換。暫停發生在第一張放行之前時，DO 停在 `joined`（沒有 ≥ 0 的 heartbeat，也沒有 offer），3 小時從第一張放行影格起算，照上面的規則。
+  - signaling 的 `validateClientMessage` 重建訊息時只留 `withheld === 'smallText'`，其他值直接丟掉、**不拒絕**（不關閉連線）；照原樣轉送給 viewer。web 的 `parseSignalMsg` 也一樣只認 `'smallText'`。
+  - 部署順序：signaling 先上（只多驗證、轉送一個列舉欄位），再上 web。web 先上也不會出錯：欄位被舊的 signaling 丟掉，viewer 退回顯示 stale。
+  - viewer 收到帶 `withheld` 的 heartbeat 就顯示暫停說明（ui-spec §4「字太小暫停」），收到不帶的就收起。
 
 ### 2.5 加入的條件與憑證（A1、B6–B9）
 
@@ -151,7 +158,9 @@ type JoinMsg =
 - **雜湊比對（B8）**：先 sha256，再用 `crypto.subtle.timingSafeEqual` 比較兩個 32 bytes 的雜湊。128-bit 的隨機值不需要慢雜湊。
 - **TURN 憑證（B6）**：`/turn-credentials` 改成 `POST`，body 帶 `{ sessionId, role, hostKey?, resumeSecret? }`。
   - viewer 必須通過 hostKey 驗證。
-  - sender：`checked`、`joined` 時照常發放。`sharing` 時必須帶 resumeSecret，而且比對成功，否則任何拿到連結的人都能在分享中拿到 TURN 憑證。`created`、`used` 時拒發。
+  - sender：`checked` 時不用 resumeSecret 就發放（受測者頁 S2 第 5 項在加入前拿憑證）。`joined`、`sharing` 時必須帶 resumeSecret，而且比對成功（PM 12-18）；否則拿到轉寄連結的人雖然加入不了（`4409`），仍然能拿 TURN 憑證、用掉受測者的 10 張。`created`、`used` 時拒發。
+  - 取捨（PM 12-18）：`checked` 時拿到轉寄連結的人可以用掉 sender 的 10 張額度，但這時他本來就能以 sender 身分搶先加入、拿走整個工作階段，TURN 憑證沒有多給他什麼。
+  - 發放期間（呼叫 Cloudflare 時）工作階段變成 `used`，或在 `joined`、`sharing` 發的憑證遇到 resumeHash 改變、狀態離開 `joined`／`sharing` → 立刻撤銷，回 `403`。
   - 憑證一樣不放在 URL query。
   - **回應（PM 12-17）**：
 
@@ -250,7 +259,7 @@ fingerprint = sha256_hex( UTF-8( JSON.stringify([
   - 只收到 offer（heartbeat 一直是 -1）也會轉成 `sharing`。
 - **viewer 驗證**：hostKey 錯誤以 `4403` 拒絕，格式錯或沒帶以 `1008` 關閉；`used` 時 hostKey 錯誤仍回 `4403`（先驗證 hostKey，不洩漏狀態）；TURN 憑證的 viewer 端也要驗證。
 - **viewer 取代**：`joined` 時舊 viewer `4000`、sender 收到新的 join；`sharing` 時舊 viewer `4000`、sender 收到 `peer-left`（§2.5 的例外）。
-- **sender 的 TURN 憑證**：`sharing` 時沒帶或帶錯 resumeSecret，就拒發。
+- **sender 的 TURN 憑證**：`joined`、`sharing` 時沒帶或帶錯 resumeSecret，就拒發（PM 12-18），而且不計數、不呼叫 Cloudflare；`checked` 時不用 secret。受測者加入後，轉寄連結的人連打 11 次全部 `403`，受測者自己的請求照樣成功。
 - **TURN 錯誤表、上限、撤銷**（§2.5 B6）：各種 403 的 body 相同；sender 第 11 張、viewer 第 21 張回 `429` 而且不呼叫 Cloudflare；`used`、到期刪除時撤銷全部 username；撤銷失敗會重試；產生期間結束就立刻撤銷。
 - **400**：`POST /session` 的 domain 不支援或多欄位、`/checked` 的 fingerprint 不是 64 hex、`/turn-credentials` 的 body 格式錯。
 - **CORS**：三個 POST 端點的 `OPTIONS` preflight 都正確回應；不允許的 Origin 不回 `Allow-Origin`。
@@ -297,3 +306,4 @@ fingerprint = sha256_hex( UTF-8( JSON.stringify([
 | PM 12-17 | v1 的產品類型固定 `general`（privacy-core `session/domains.ts`，supported） | §2.2 |
 | PM 12-17 | `SESSION_RATE_LIMITER`（namespace 1002）是 Worker 設定，不需要使用者核准 | §2.2 |
 | 核心提案，PM 12-17 核准 | viewer 每個工作階段 20 張 TURN 上限 | §2.5 B6 |
+| 核心提案，PM 12-18 核准 | sender 的 TURN 在 `joined`、`sharing` 時一律要 resumeSecret；`checked` 不用（取捨見 §2.5 B6） | §2.5 B6、ADR-002 補充 A |

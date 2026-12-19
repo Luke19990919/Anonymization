@@ -1,6 +1,8 @@
 // 與 services/signaling/src/protocol.ts 相同的信令訊息（contracts.md §3 + heartbeat，ADR-002 §7）
 export type Role = 'sender' | 'viewer';
 export type TerminateReason = 'privacy_failure' | 'user_stop' | 'performance_insufficient';
+/** 送出端暫停的原因（ADR-013 §7、host-session-contract §2.4）：字太小，暫停分享、什麼都不送，字恢復正常後自動恢復。 */
+export type WithholdReason = 'smallText';
 export type IceCandidateJson = {
   candidate: string;
   sdpMid?: string | null;
@@ -13,7 +15,7 @@ export type SignalMsg =
   | { type: 'answer'; sdp: string }
   | { type: 'ice'; candidate: IceCandidateJson | null }
   | { type: 'terminate'; reason: TerminateReason }
-  | { type: 'heartbeat'; seq: number; lastReleaseAgeMs: number }
+  | { type: 'heartbeat'; seq: number; lastReleaseAgeMs: number; withheld?: WithholdReason }
   | { type: 'peer-left' };
 
 /** 信令伺服器在角色已被占用時使用的關閉碼。 */
@@ -99,7 +101,7 @@ export function parseSignalMsg(raw: unknown): SignalMsg | null {
         : null;
     case 'heartbeat':
       return Number.isInteger(o.seq) && typeof o.lastReleaseAgeMs === 'number'
-        ? { type: 'heartbeat', seq: o.seq as number, lastReleaseAgeMs: o.lastReleaseAgeMs }
+        ? { type: 'heartbeat', seq: o.seq as number, lastReleaseAgeMs: o.lastReleaseAgeMs, ...(o.withheld === 'smallText' ? { withheld: 'smallText' as const } : {}) }
         : null;
     case 'peer-left':
       return { type: 'peer-left' };
