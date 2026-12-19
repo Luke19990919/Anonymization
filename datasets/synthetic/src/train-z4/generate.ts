@@ -1312,7 +1312,7 @@ function lyAudit(s: S): boolean {
         [{ h: H(s, '操作者', 'Actor') }, () => ({ t: r.pick(actors).user, k: 'account' })],
         [{ h: H(s, '事件', 'Event') }, () => ({ t: r.pick(ev), k: 'text' })],
         [{ h: H(s, '對象', 'Target') }, () => (r.chance(0.7) ? { t: person(s).user, k: 'account' } : { t: s.lang === 'en' ? r.pick(REPORTS_EN) : r.pick(REPORTS_ZH), k: 'text' })],
-        [{ h: 'IP' }, () => ({ t: ip(), k: 'text', e: { optional: true } })],
+        [{ h: 'IP' }, () => ({ t: ip(), k: 'account' })], // ANNOTATION-GUIDE v3.2 第 4 條：IP → account
         [{ h: H(s, '結果', 'Result') }, () => ({ t: L(s, r.pick(['成功', '成功', '成功', '失敗']), r.pick(['Success', 'Success', 'Failed'])), k: 'text' })],
       ] as Def<number>[],
       (i) => i,
@@ -1327,7 +1327,7 @@ function lyAudit(s: S): boolean {
       p.put(auditSentence(s, r.pick(actors), person(s)), la.x + tsW, yy, fs, la.w - tsW);
       if (r.chance(0.5)) {
         yy += lh(fs) + 2;
-        p.add(`IP ${ip()} · ${r.pick(['Chrome 131 / Windows', 'Safari / macOS', 'Edge / Windows', 'API token'])}`, la.x + tsW, yy, fs - 2, 'text', { optional: true }, la.w - tsW);
+        p.put(['IP ', { v: ip(), k: 'account' }, ` · ${r.pick(['Chrome 131 / Windows', 'Safari / macOS', 'Edge / Windows', 'API token'])}`], la.x + tsW, yy, fs - 2, la.w - tsW); // v3.2 第 4 條：IP → account（框內只有 IP 是值，emit 依可見字元決定 kind／inline／fragment）
         yy += lh(fs - 2) + Math.round(s.pad) + fs * 0.5;
       } else yy += lh(fs) + Math.round(s.pad) + fs * 0.4;
     }
@@ -1344,7 +1344,7 @@ function lyAudit(s: S): boolean {
       ['  "actor_name": "', { v: act.cn, k: 'pii_value' }, '",'],
       ['  "target_id": "', { v: tgt.id, k: 'account' }, '",'],
       ['  "target_email": "', { v: tgt.email, k: 'email' }, '",'],
-      ['  "ip": "', { v: ip(), k: 'text', e: { optional: true } }, '",'],
+      ['  "ip": "', { v: ip(), k: 'account' }, '",'],
       [`  "at": "2026-${pad2(s.month)}-${pad2(r.int(1, 28))}T${hms(r)}+08:00",`],
       [`  "request_id": "req_${r.digits(10)}",`],
       [`  "result": "${r.pick(['success', 'success', 'denied'])}"`],
@@ -2695,7 +2695,7 @@ function lyMfa(s: S): boolean {
     { ...ra, y: ry },
     [
       [{ h: H(s, '時間', 'Time') }, () => ({ t: `${md(s)} ${hm(r)}`, k: 'text' })],
-      [{ h: 'IP' }, () => ({ t: `${r.int(1, 223)}.${r.int(0, 255)}.${r.int(0, 255)}.${r.int(1, 254)}`, k: 'text', e: { optional: true } })],
+      [{ h: 'IP' }, () => ({ t: `${r.int(1, 223)}.${r.int(0, 255)}.${r.int(0, 255)}.${r.int(1, 254)}`, k: 'account' })], // ANNOTATION-GUIDE v3.2 第 4 條：IP → account
       [{ h: H(s, '地點', 'Location') }, () => ({ t: r.pick(['Taipei, TW', 'Hsinchu, TW', 'Taichung, TW', 'Tokyo, JP', 'Unknown']), k: 'text' })],
       [{ h: H(s, '裝置', 'Device') }, () => ({ t: r.pick(['Chrome / Windows', 'Safari / iOS', 'Edge / Windows', 'Firefox / macOS']), k: 'text' })],
       [{ h: H(s, '結果', 'Result') }, () => ({ t: L(s, r.pick(['成功', '成功', '成功', '密碼錯誤', 'MFA 失敗']), r.pick(['OK', 'OK', 'Bad password', 'MFA failed'])), k: 'text' })],
@@ -2724,7 +2724,7 @@ function lyForeign(s: S): boolean {
     [{ h: H(s, '居留證號', 'ARC no.') }, () => ({ t: arcNo(r), k: 'id_number' })],
     [{ h: H(s, '居留期限', 'ARC expiry') }, () => ({ t: rdate(s, 2026, 2028), k: 'text' })],
   ];
-  opt(r, defs, 0.5, [{ h: H(s, '工作許可', 'Work permit') }, () => ({ t: `勞動發事字第 ${r.digits(10)} 號`, k: 'text' })]);
+  opt(r, defs, 0.5, [{ h: H(s, '工作許可', 'Work permit') }, () => ({ t: `勞動發事字第 ${r.digits(10)} 號`, k: 'account' })]); // ANNOTATION-GUIDE v3.2 第 3 條：工作許可函號 → account（同 z6_intl_student）
   opt(r, defs, 0.4, [{ h: H(s, '仲介', 'Agency') }, () => ({ t: r.pick(AGENCIES), k: 'text' })]);
   const res = recTable(s, { ...a, y, b: us ? a.b - lh(fs) * 8 : a.b }, defs, (i) => i, { overflow: true });
   if (us) {
