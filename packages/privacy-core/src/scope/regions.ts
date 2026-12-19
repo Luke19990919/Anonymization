@@ -709,6 +709,8 @@ const stripDateWords = (t: string): string =>
     .replace(/\b(?:mon|tue|tues|wed|thu|thur|thurs|fri|sat|sun)[a-z]*\.?/gi, ' ');
 /** 標題列 H 要像標題：拿掉金額、數字、貨幣字和日期以後還有字（「455 元」「NT$ 571」「11:30」不是標題）。 */
 const hdTextOk = (t: string): boolean => /\p{L}/u.test(stripDateWords(t.normalize('NFKC')).replace(/NT\$|US\$|HK\$|\$|元|圓|TWD|USD|NTD|HKD|JPY|EUR/gi, '').replace(/[\d\s.,:：%+\-/]/g, ''));
+/** 紀錄列（「台中市 · 12月14日」「Chrome · 2026/12/14」）：分隔符號後面是日期，結尾。 */
+const ENTRY_DATE_TAIL_RE = /\S\s*[·•・|｜]\s*(?:\d{2,4}\s*[年\/\-.]\s*)?\d{1,2}\s*[月\/\-.]\s*\d{1,2}\s*日?$/;
 /** 社群貼文的互動列（「141 likes」「Share」「3 則留言」）：有這種列的不是通知卡片。 */
 const SOCIAL_RE = /^(?:\d[\d,.]*\s*[kKmM萬]?\s*)?(?:likes?|comments?|shares?|retweets?|reposts?|replies|views|讚|個讚|則留言|留言|分享|次分享|轉推|觀看次數)$|^(?:like|share|comment|retweet|repost|讚|留言|分享)$/i;
 
@@ -726,7 +728,13 @@ function detectNotifBlocks(ix: Ix, chatRects: readonly Rect[], soft?: Rect[]): D
   const panels = ix.byY.filter((b) => {
     if (!NOTIF_PANEL_RE.test(compactSpaces(tx(ix, b)))) return false;
     const ph = Math.max(1, b.rect.h);
-    return !rowCands(ix, b.rect).some((o) => o !== b && sameRow(o.rect, b.rect) && tx(ix, o) !== '' && o.rect.x < right(b.rect) + 6 * ph && right(o.rect) > b.rect.x - 6 * ph);
+    if (rowCands(ix, b.rect).some((o) => o !== b && sameRow(o.rect, b.rect) && tx(ix, o) !== '' && o.rect.x < right(b.rect) + 6 * ph && right(o.rect) > b.rect.x - 6 * ph)) return false;
+    // v1.8a r2（PM 12-19，QA 第 16 頁：帳號設定頁左側選單的「通知」被當成面板標題，整個設定表單變成通知卡片）：
+    // 選單項目 = 正上方和正下方都緊接左緣對齊（±1 字高）、高度相近的短字（≤ 8 字、不是時間）；面板標題在欄位的最上面，上面沒有這種兄弟項目
+    const sib = (o: TextBox): boolean => o !== b && Math.abs(o.rect.x - b.rect.x) <= ph && Math.abs(o.rect.h - ph) <= 0.35 * ph && [...compact(tx(ix, o))].length >= 1 && [...compact(tx(ix, o))].length <= 8 && !notifTime(ix, o);
+    const above = bandBottom(ix, b.rect.y - 1.5 * ph, b.rect.y + 0.1 * ph).some(sib);
+    const below = bandY(ix, bottom(b.rect) - 0.1 * ph, bottom(b.rect) + 1.5 * ph).some((o) => o.rect.y >= bottom(b.rect) - 0.1 * ph && sib(o));
+    return !(above && below);
   });
   const bigClock = ix.byY.some((b) => b.rect.h >= 2.5 * medH && b.rect.y < 0.45 * H && /^\d{1,2}[:：]\d{2}$/.test(digitFixNotif(tx(ix, b)).replace(/\s+/g, '')));
   const shade = ix.byY.filter((b) => b.rect.y < 0.3 * H && shadeToggle(tx(ix, b))).length >= 2;
@@ -792,7 +800,10 @@ function detectNotifBlocks(ix: Ix, chatRects: readonly Rect[], soft?: Rect[]): D
     const bb = all.map((o) => o.rect).reduce(unionR);
     const inChat = chatRects.some((r) => inRect(Hd as TextBox, r));
     const social = rows.some((r) => r.some((o) => SOCIAL_RE.test(compactSpaces(tx(ix, o)))));
-    cands.push({ all, bb, h, rowH, L, action, threeLevel, inChat, social, weak, nRows: rows.length });
+    // v1.8a r2（QA 第 16 頁：帳號設定頁的「最近登入」清單被收成卡片）：內文列裡還有「地點 · 日期」這種紀錄列 → 是一筆筆的紀錄（登入紀錄、活動紀錄）；
+    // 同一疊裡只要有一張是紀錄，整疊都不收成卡片（第二階段；照樣是候選，v1.7a.1 遮的照遮）
+    const entry = rows.slice(0, bodyRows).some((r) => r.some((o) => ENTRY_DATE_TAIL_RE.test(compactSpaces(tx(ix, o)))));
+    cands.push({ all, bb, h, rowH, L, action, threeLevel, inChat, social, weak, nRows: rows.length, entry });
   }
   // 第二階段：同一欄（左緣 ±2h）、上下相鄰（間距 ≤ 4h）的候選串成一疊。
   // 一疊 ≥ 3 張 = 清單（留言串、通話紀錄、聊天、收件匣都長這樣）→ 只認頁面層級的證據：通知面板標題、鎖定畫面的大時鐘、通知欄的快速設定。
@@ -828,9 +839,10 @@ function detectNotifBlocks(ix: Ix, chatRects: readonly Rect[], soft?: Rect[]): D
     // PM 12-19 收緊：≥ 4 張一樣的卡片（列數相同、高度差 ≤ 15%）、沒有通知證據 = 清單（收件匣、動態、事件紀錄），不收成卡片（照樣進 notifSoft，
     // v1.7a.1 遮的照遮）。鎖定畫面的大時鐘、通知欄的快速設定是頁面層級的證據，不套用。
     const medBb = median(st.map((c) => c.bb.h)) || 1;
+    const entryStack = st.some((c) => c.entry);
     const listy = !bigClock && !shade && !stackEv && st.length >= 4 && st.every((c) => c.nRows === (st[0] as NotifCand).nRows && Math.abs(c.bb.h - medBb) <= 0.15 * medBb);
     for (const c of st) {
-      const ok = !c.weak && !c.social && !listy && (pageCue || (!c.inChat && st.length <= 2 && corner && (c.threeLevel || c.action)));
+      const ok = !c.weak && !c.social && !listy && !entryStack && (pageCue || (!c.inChat && st.length <= 2 && corner && (c.threeLevel || c.action)));
       if (!ok) {
         // 沒收成卡片的通知候選（例如 3 張以上的浮動通知、沒有頁面證據）：不加遮，只讓 v1.7a.1 已經遮的框照遮（見 notifSoft）。聊天區域裡的只在有通知證據（動作列、App 標頭三層）時才算（一般聊天列照 chatStrict，由使用者決定）
         if (soft && (!c.inChat || c.action || c.threeLevel || stackEv)) soft.push(clampR({ x: c.bb.x - 0.5 * c.h, y: c.bb.y - 0.5 * c.h, w: c.bb.w + c.h, h: c.bb.h + c.h }, W, H));
@@ -963,7 +975,7 @@ function detectNotifBlocks(ix: Ix, chatRects: readonly Rect[], soft?: Rect[]): D
   }
   return out;
 }
-type NotifCand = { all: TextBox[]; bb: Rect; h: number; rowH: number; L: number; action: boolean; threeLevel: boolean; inChat: boolean; social: boolean; weak: boolean; nRows: number };
+type NotifCand = { all: TextBox[]; bb: Rect; h: number; rowH: number; L: number; action: boolean; threeLevel: boolean; inChat: boolean; social: boolean; weak: boolean; nRows: number; entry: boolean };
 /** Android 通知欄頂端的快速設定（整框，或被截成「Do no…」「Batte…」）：≥ 2 個在畫面上方 30% → 通知欄頁。 */
 const SHADE_WORDS = ['do not disturb', 'auto-rotate', 'battery saver', 'airplane mode', 'flashlight', 'bluetooth', 'wi-fi', 'hotspot', 'location', 'night light', 'dark theme', '勿擾模式', '自動旋轉', '省電模式', '飛航模式', '手電筒', '藍牙', '行動熱點', '定位'];
 function shadeToggle(t0: string): boolean {

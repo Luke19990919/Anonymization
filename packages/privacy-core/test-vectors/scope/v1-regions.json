@@ -457,6 +457,7 @@
      "v_pw",
      "v_tel"
     ],
+    "piiFormPage": true,
     "candidates": [
      {
       "boxId": "v_acct",
@@ -709,7 +710,7 @@
   },
   {
    "name": "profile_page_display_name",
-   "why": "「個人資料」標題 ＋ 姓名、電話兩個個人欄位 → profile 區域。上方 28px 的「王小明」通過嚴格名字形狀 → SCOPE_PROFILE_NAME；暱稱「小明不吃辣」不遮。「會員等級」是 other 類型：算區域（規則遮的保留），但不是個資表單頁，不新增遮蔽。 v1.8a（使用者 12-19 形狀原則）：big_name、v_name 沒有個資形狀 → 不遮。",
+   "why": "「個人資料」標題 ＋ 姓名、電話兩個個人欄位 → profile 區域。上方 28px 的「王小明」通過嚴格名字形狀 → SCOPE_PROFILE_NAME；暱稱「小明不吃辣」不遮。「會員等級」是 other 類型：算區域（規則遮的保留），但不是個資表單頁，不新增遮蔽。 v1.8a（使用者 12-19 形狀原則）：big_name 沒有個資形狀 → 不遮。",
    "ctx": {
     "frameWidth": 1280,
     "frameHeight": 800
@@ -827,6 +828,7 @@
    "unreadable": [],
    "must": {
     "mask": [
+     "v_name",
      "v_tel"
     ],
     "keep": [
@@ -835,15 +837,32 @@
      "l_name",
      "l_tel",
      "l_tier",
-     "big_name",
-     "v_name"
+     "big_name"
     ],
     "unreadableInRegion": [],
     "unreadableOutside": []
    },
    "expect": {
     "profile": "v1.8a",
-    "regions": [],
+    "regions": [
+     {
+      "id": "field#0",
+      "kind": "field",
+      "rect": {
+       "x": 290,
+       "y": 194,
+       "w": 522,
+       "h": 56
+      },
+      "seedBoxIds": [
+       "l_name"
+      ],
+      "field": {
+       "type": "name",
+       "masked": true
+      }
+     }
+    ],
     "judgeRegions": [
      {
       "id": "field#0",
@@ -898,6 +917,12 @@
     "loginLabelIds": [],
     "candidates": [
      {
+      "boxId": "v_name",
+      "category": "personal_info",
+      "reason": "NAME_PATTERN",
+      "confidence": 0.6
+     },
+     {
       "boxId": "v_tel",
       "category": "phone",
       "reason": "PHONE_LANDLINE",
@@ -908,11 +933,6 @@
     "released": [
      {
       "boxId": "big_name",
-      "reason": "NAME_PATTERN",
-      "why": "no_shape"
-     },
-     {
-      "boxId": "v_name",
       "reason": "NAME_PATTERN",
       "why": "no_shape"
      }
@@ -1638,7 +1658,7 @@
   },
   {
    "name": "inline_label_value",
-   "why": "單框「姓名：王小明」「電話 0912-345-678」「Email: a.lin@example.com」：欄位就是框自己，值不看內容就遮。「國籍：日本」是 masked:false，不遮。 v1.8a（使用者 12-19 形狀原則）：i_name 沒有個資形狀 → 不遮。",
+   "why": "單框「姓名：王小明」「電話 0912-345-678」「Email: a.lin@example.com」：欄位就是框自己，值不看內容就遮。「國籍：日本」是 masked:false，不遮。",
    "ctx": {
     "frameWidth": 1280,
     "frameHeight": 800
@@ -1696,19 +1716,37 @@
    "unreadable": [],
    "must": {
     "mask": [
+     "i_name",
      "i_tel",
      "i_mail"
     ],
     "keep": [
-     "i_nat",
-     "i_name"
+     "i_nat"
     ],
     "unreadableInRegion": [],
     "unreadableOutside": []
    },
    "expect": {
     "profile": "v1.8a",
-    "regions": [],
+    "regions": [
+     {
+      "id": "field#0",
+      "kind": "field",
+      "rect": {
+       "x": 94,
+       "y": 94,
+       "w": 108,
+       "h": 32
+      },
+      "seedBoxIds": [
+       "i_name"
+      ],
+      "field": {
+       "type": "name",
+       "masked": true
+      }
+     }
+    ],
     "judgeRegions": [
      {
       "id": "field#0",
@@ -1790,6 +1828,16 @@
       "confidence": 0.97
      },
      {
+      "boxId": "i_name",
+      "category": "personal_info",
+      "reason": "LABEL_ADJ_NAME",
+      "confidence": 0.85,
+      "span": {
+       "start": 3,
+       "end": 6
+      }
+     },
+     {
       "boxId": "i_tel",
       "category": "phone",
       "reason": "PHONE_MOBILE",
@@ -1797,13 +1845,7 @@
      }
     ],
     "notifCards": [],
-    "released": [
-     {
-      "boxId": "i_name",
-      "reason": "LABEL_ADJ_NAME",
-      "why": "no_shape"
-     }
-    ],
+    "released": [],
     "fieldValues": [
      {
       "boxId": "i_name",
@@ -1969,7 +2011,25 @@
    },
    "expect": {
     "profile": "v1.8a",
-    "regions": [],
+    "regions": [
+     {
+      "id": "field#0",
+      "kind": "field",
+      "rect": {
+       "x": 100,
+       "y": 100,
+       "w": 32,
+       "h": 20
+      },
+      "seedBoxIds": [
+       "h_name"
+      ],
+      "field": {
+       "type": "name",
+       "masked": true
+      }
+     }
+    ],
     "judgeRegions": [
      {
       "id": "field#0",
@@ -2009,19 +2069,22 @@
     "loginPage": false,
     "loginReleaseIds": [],
     "loginLabelIds": [],
-    "candidates": [],
-    "notifCards": [],
-    "released": [
+    "candidates": [
      {
       "boxId": "r1",
+      "category": "personal_info",
       "reason": "NAME_PATTERN",
-      "why": "no_shape"
+      "confidence": 0.6
      },
      {
       "boxId": "r2",
+      "category": "personal_info",
       "reason": "NAME_PATTERN",
-      "why": "no_shape"
-     },
+      "confidence": 0.6
+     }
+    ],
+    "notifCards": [],
+    "released": [
      {
       "boxId": "r3",
       "reason": "NAME_PATTERN",
@@ -3102,7 +3165,25 @@
    },
    "expect": {
     "profile": "v1.8a",
-    "regions": [],
+    "regions": [
+     {
+      "id": "field#0",
+      "kind": "field",
+      "rect": {
+       "x": 100,
+       "y": 100,
+       "w": 32,
+       "h": 20
+      },
+      "seedBoxIds": [
+       "h_name"
+      ],
+      "field": {
+       "type": "name",
+       "masked": true
+      }
+     }
+    ],
     "judgeRegions": [
      {
       "id": "field#0",
@@ -3178,6 +3259,18 @@
     "loginLabelIds": [],
     "candidates": [
      {
+      "boxId": "n0",
+      "category": "personal_info",
+      "reason": "NAME_PATTERN",
+      "confidence": 0.6
+     },
+     {
+      "boxId": "n1",
+      "category": "personal_info",
+      "reason": "NAME_PATTERN",
+      "confidence": 0.6
+     },
+     {
       "boxId": "pp0",
       "category": "account",
       "reason": "ACCOUNT_SHAPE",
@@ -3204,16 +3297,6 @@
     ],
     "notifCards": [],
     "released": [
-     {
-      "boxId": "n0",
-      "reason": "NAME_PATTERN",
-      "why": "no_shape"
-     },
-     {
-      "boxId": "n1",
-      "reason": "NAME_PATTERN",
-      "why": "no_shape"
-     },
      {
       "boxId": "n3",
       "reason": "NAME_PATTERN",
@@ -3526,7 +3609,25 @@
    },
    "expect": {
     "profile": "v1.8a",
-    "regions": [],
+    "regions": [
+     {
+      "id": "field#0",
+      "kind": "field",
+      "rect": {
+       "x": 100,
+       "y": 100,
+       "w": 77,
+       "h": 20
+      },
+      "seedBoxIds": [
+       "h_name"
+      ],
+      "field": {
+       "type": "name",
+       "masked": true
+      }
+     }
+    ],
     "judgeRegions": [
      {
       "id": "field#0",
@@ -4960,7 +5061,7 @@
   },
   {
    "name": "store_page_footer_phone_and_account_link",
-   "why": "商店頁：上方「會員帳號」連結、搜尋 placeholder，頁尾「客服電話 02-2345-6789」：個資標籤 2 種 + placeholder，explain 判成 isPiiForm，但沒有任何表單輸入框（FORM_*）被遮 → 不是個資表單頁，沒有 page 區域。v1.4 fail-closed：評論人名在區域外也照規則遮。v1.2（使用者 12-17）：客服電話是公司線，區域外放行（public_contact 是正面判定）。 v1.8a（使用者 12-19 形狀原則）：reviewer 沒有個資形狀 → 不遮。",
+   "why": "商店頁：上方「會員帳號」連結、搜尋 placeholder，頁尾「客服電話 02-2345-6789」：個資標籤 2 種 + placeholder，explain 判成 isPiiForm，但沒有任何表單輸入框（FORM_*）被遮 → 不是個資表單頁，沒有 page 區域。v1.4 fail-closed：評論人名在區域外也照規則遮。v1.2（使用者 12-17）：客服電話是公司線，區域外放行（public_contact 是正面判定）。",
    "ctx": {
     "frameWidth": 1280,
     "frameHeight": 800
@@ -5053,14 +5154,15 @@
    ],
    "unreadable": [],
    "must": {
-    "mask": [],
+    "mask": [
+     "reviewer"
+    ],
     "keep": [
      "acct_link",
      "search_ph",
      "p1",
      "review",
-     "v_cs",
-     "reviewer"
+     "v_cs"
     ],
     "unreadableInRegion": [],
     "unreadableOutside": []
@@ -5107,14 +5209,17 @@
     "loginPage": false,
     "loginReleaseIds": [],
     "loginLabelIds": [],
-    "candidates": [],
-    "notifCards": [],
-    "released": [
+    "piiFormPage": true,
+    "candidates": [
      {
       "boxId": "reviewer",
+      "category": "personal_info",
       "reason": "NAME_PATTERN",
-      "why": "no_shape"
-     },
+      "confidence": 0.6
+     }
+    ],
+    "notifCards": [],
+    "released": [
      {
       "boxId": "v_cs",
       "reason": "PHONE_LANDLINE",
@@ -5788,6 +5893,7 @@
      "v_mail",
      "v_pw"
     ],
+    "piiFormPage": true,
     "candidates": [
      {
       "boxId": "v_acct",
@@ -7607,7 +7713,25 @@
    },
    "expect": {
     "profile": "v1.8a",
-    "regions": [],
+    "regions": [
+     {
+      "id": "field#0",
+      "kind": "field",
+      "rect": {
+       "x": 100,
+       "y": 160,
+       "w": 32,
+       "h": 20
+      },
+      "seedBoxIds": [
+       "h_n"
+      ],
+      "field": {
+       "type": "name",
+       "masked": true
+      }
+     }
+    ],
     "judgeRegions": [
      {
       "id": "field#0",
@@ -7665,15 +7789,16 @@
       "category": "balance",
       "reason": "BALANCE_COLUMN_HEADER",
       "confidence": 0.88
+     },
+     {
+      "boxId": "n1",
+      "category": "personal_info",
+      "reason": "NAME_PATTERN",
+      "confidence": 0.6
      }
     ],
     "notifCards": [],
     "released": [
-     {
-      "boxId": "n1",
-      "reason": "NAME_PATTERN",
-      "why": "no_shape"
-     },
      {
       "boxId": "n2",
       "reason": "NAME_PATTERN",
@@ -8379,7 +8504,25 @@
    },
    "expect": {
     "profile": "v1.8a",
-    "regions": [],
+    "regions": [
+     {
+      "id": "field#0",
+      "kind": "field",
+      "rect": {
+       "x": 100,
+       "y": 160,
+       "w": 64,
+       "h": 20
+      },
+      "seedBoxIds": [
+       "h_c"
+      ],
+      "field": {
+       "type": "name",
+       "masked": true
+      }
+     }
+    ],
     "judgeRegions": [
      {
       "id": "field#0",
@@ -8631,7 +8774,25 @@
    },
    "expect": {
     "profile": "v1.8a",
-    "regions": [],
+    "regions": [
+     {
+      "id": "field#0",
+      "kind": "field",
+      "rect": {
+       "x": 90,
+       "y": 134,
+       "w": 522,
+       "h": 42
+      },
+      "seedBoxIds": [
+       "l_n"
+      ],
+      "field": {
+       "type": "name",
+       "masked": true
+      }
+     }
+    ],
     "judgeRegions": [
      {
       "id": "field#0",
@@ -8737,6 +8898,12 @@
       "confidence": 0.97
      },
      {
+      "boxId": "v_n",
+      "category": "personal_info",
+      "reason": "NAME_PATTERN",
+      "confidence": 0.6
+     },
+     {
       "boxId": "wh",
       "category": "balance",
       "reason": "SCOPE_OWN_MONEY",
@@ -8744,13 +8911,7 @@
      }
     ],
     "notifCards": [],
-    "released": [
-     {
-      "boxId": "v_n",
-      "reason": "NAME_PATTERN",
-      "why": "no_shape"
-     }
-    ],
+    "released": [],
     "fieldValues": [
      {
       "boxId": "v_n",
@@ -10020,7 +10181,25 @@
    },
    "expect": {
     "profile": "v1.8a",
-    "regions": [],
+    "regions": [
+     {
+      "id": "field#0",
+      "kind": "field",
+      "rect": {
+       "x": 100,
+       "y": 140,
+       "w": 80,
+       "h": 20
+      },
+      "seedBoxIds": [
+       "l_name"
+      ],
+      "field": {
+       "type": "name",
+       "masked": true
+      }
+     }
+    ],
     "judgeRegions": [
      {
       "id": "field#0",
@@ -10043,12 +10222,19 @@
     "loginPage": false,
     "loginReleaseIds": [],
     "loginLabelIds": [],
+    "piiFormPage": true,
     "candidates": [
      {
       "boxId": "v_addr",
       "category": "personal_info",
       "reason": "ADDRESS_PATTERN",
       "confidence": 0.75
+     },
+     {
+      "boxId": "v_name",
+      "category": "personal_info",
+      "reason": "NAME_PATTERN",
+      "confidence": 0.6
      },
      {
       "boxId": "v_tel",
@@ -10064,13 +10250,7 @@
      }
     ],
     "notifCards": [],
-    "released": [
-     {
-      "boxId": "v_name",
-      "reason": "NAME_PATTERN",
-      "why": "no_shape"
-     }
-    ],
+    "released": [],
     "fieldValues": [],
     "nameBoxIds": [
      "v_name"
@@ -10574,7 +10754,7 @@
   },
   {
    "name": "money_staff_meal_card_people_rows",
-   "why": "v1.4 人名表格（PM 12-18 member_roster OUT）：「姓名」欄頭下 ≥ 3 個遮了的人名，欄距 ≤ 12h → 和人名同一列的餘額放行（outClass people），outRegions 是每一列。表格外的金額照遮。 v1.8a（使用者 12-19 形狀原則）：n1、n2、n3、n4 沒有個資形狀 → 不遮。",
+   "why": "v1.4 人名表格（PM 12-18 member_roster OUT）：「姓名」欄頭下 ≥ 3 個遮了的人名，欄距 ≤ 12h → 和人名同一列的餘額放行（outClass people），outRegions 是每一列。表格外的金額照遮。 v1.8a（使用者 12-19 形狀原則）：n2、n3、n4 沒有個資形狀 → 不遮。",
    "ctx": {
     "frameWidth": 1280,
     "frameHeight": 800
@@ -10789,14 +10969,15 @@
     "u_b4"
    ],
    "must": {
-    "mask": [],
+    "mask": [
+     "n1"
+    ],
     "keep": [
      "title",
      "b1",
      "b2",
      "b3",
      "dp1",
-     "n1",
      "n2",
      "n3",
      "n4"
@@ -10816,7 +10997,25 @@
    },
    "expect": {
     "profile": "v1.8a",
-    "regions": [],
+    "regions": [
+     {
+      "id": "field#0",
+      "kind": "field",
+      "rect": {
+       "x": 100,
+       "y": 160,
+       "w": 32,
+       "h": 20
+      },
+      "seedBoxIds": [
+       "h_n"
+      ],
+      "field": {
+       "type": "name",
+       "masked": true
+      }
+     }
+    ],
     "judgeRegions": [
      {
       "id": "field#0",
@@ -10862,6 +11061,12 @@
       "category": "unknown_sensitive",
       "reason": "UNKNOWN_AMOUNT_DEFAULT_MASK",
       "confidence": 0.3
+     },
+     {
+      "boxId": "n1",
+      "category": "personal_info",
+      "reason": "NAME_PATTERN",
+      "confidence": 0.6
      }
     ],
     "notifCards": [],
@@ -10883,11 +11088,6 @@
       "reason": "BALANCE_COLUMN_HEADER",
       "why": "out_of_scope",
       "outClass": "people"
-     },
-     {
-      "boxId": "n1",
-      "reason": "NAME_PATTERN",
-      "why": "no_shape"
      },
      {
       "boxId": "n2",
@@ -15342,7 +15542,25 @@
    },
    "expect": {
     "profile": "v1.8a",
-    "regions": [],
+    "regions": [
+     {
+      "id": "field#0",
+      "kind": "field",
+      "rect": {
+       "x": 1178,
+       "y": 606.2,
+       "w": 690,
+       "h": 98.79999999999995
+      },
+      "seedBoxIds": [
+       "b94"
+      ],
+      "field": {
+       "type": "name",
+       "masked": true
+      }
+     }
+    ],
     "judgeRegions": [
      {
       "id": "field#0",
@@ -20163,6 +20381,12 @@
     ],
     "candidates": [
      {
+      "boxId": "qr_lab",
+      "category": "personal_info",
+      "reason": "LABEL_ADJ_NAME",
+      "confidence": 0.85
+     },
+     {
       "boxId": "remember",
       "category": "password_field",
       "reason": "PASSWORD_LABEL_ADJ",
@@ -20192,13 +20416,7 @@
       }
      }
     ],
-    "released": [
-     {
-      "boxId": "qr_lab",
-      "reason": "LABEL_ADJ_NAME",
-      "why": "no_shape"
-     }
-    ],
+    "released": [],
     "fieldValues": [
      {
       "boxId": "val_acct",
@@ -20580,6 +20798,12 @@
     ],
     "candidates": [
      {
+      "boxId": "qr_lab",
+      "category": "personal_info",
+      "reason": "LABEL_ADJ_NAME",
+      "confidence": 0.85
+     },
+     {
       "boxId": "remember",
       "category": "password_field",
       "reason": "PASSWORD_LABEL_ADJ",
@@ -20609,13 +20833,7 @@
       }
      }
     ],
-    "released": [
-     {
-      "boxId": "qr_lab",
-      "reason": "LABEL_ADJ_NAME",
-      "why": "no_shape"
-     }
-    ],
+    "released": [],
     "fieldValues": [
      {
       "boxId": "val_acct",
@@ -20993,6 +21211,12 @@
     ],
     "candidates": [
      {
+      "boxId": "qr_lab",
+      "category": "personal_info",
+      "reason": "LABEL_ADJ_NAME",
+      "confidence": 0.85
+     },
+     {
       "boxId": "remember",
       "category": "password_field",
       "reason": "PASSWORD_LABEL_ADJ",
@@ -21022,13 +21246,7 @@
       }
      }
     ],
-    "released": [
-     {
-      "boxId": "qr_lab",
-      "reason": "LABEL_ADJ_NAME",
-      "why": "no_shape"
-     }
-    ],
+    "released": [],
     "fieldValues": [
      {
       "boxId": "val_acct",
@@ -21390,6 +21608,12 @@
     "loginLabelIds": [],
     "candidates": [
      {
+      "boxId": "qr_lab",
+      "category": "personal_info",
+      "reason": "LABEL_ADJ_NAME",
+      "confidence": 0.85
+     },
+     {
       "boxId": "remember",
       "category": "password_field",
       "reason": "PASSWORD_LABEL_ADJ",
@@ -21403,13 +21627,7 @@
      }
     ],
     "notifCards": [],
-    "released": [
-     {
-      "boxId": "qr_lab",
-      "reason": "LABEL_ADJ_NAME",
-      "why": "no_shape"
-     }
-    ],
+    "released": [],
     "fieldValues": [
      {
       "boxId": "val_acct",
@@ -21790,6 +22008,12 @@
     ],
     "candidates": [
      {
+      "boxId": "qr_lab",
+      "category": "personal_info",
+      "reason": "LABEL_ADJ_NAME",
+      "confidence": 0.85
+     },
+     {
       "boxId": "remember",
       "category": "password_field",
       "reason": "PASSWORD_LABEL_ADJ",
@@ -21819,13 +22043,7 @@
       }
      }
     ],
-    "released": [
-     {
-      "boxId": "qr_lab",
-      "reason": "LABEL_ADJ_NAME",
-      "why": "no_shape"
-     }
-    ],
+    "released": [],
     "fieldValues": [
      {
       "boxId": "val_acct",
@@ -23733,6 +23951,7 @@
     "loginPage": false,
     "loginReleaseIds": [],
     "loginLabelIds": [],
+    "piiFormPage": true,
     "candidates": [],
     "notifCards": [],
     "released": [

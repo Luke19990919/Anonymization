@@ -109,8 +109,8 @@ describe('v1.8a 選單頁（QA 第 30 頁的形狀）', () => {
     const m = maskedIds(boxes, scope);
     // PM 12-19 ~12:2x 放行白名單：「帳戶服務」欄的「通訊地址/電話異動」「電話異動」「密碼變更」被當成欄位標籤，同一列右邊「債券」欄的連結
     // 被當成地址、電話、密碼欄的值（SCOPE_FIELD_VALUE），不在已接受的放行類別裡 → 照 v1.7a.1 遮（代價；連結前是圖示框、不是箭頭字，
-    // 不套箭頭特例）。「戶名」右邊的那一個是姓名欄的值 → 人名類，放行。
-    const allowlistCost = new Set(['l2_1', 'l2_2', 'l2_4']);
+    // 不套箭頭特例）。「戶名」右邊的那一個是姓名欄的值：v1.8a P0（PM 12-19，第 31 頁）起欄位的值和姓名欄裡讀不出字的框（圖示 i2_3）照遮 → 也是代價。
+    const allowlistCost = new Set(['l2_1', 'l2_2', 'l2_3', 'l2_4', 'i2_3']);
     const notMasked = boxes.filter((b) => b.id !== 'cs' && !allowlistCost.has(b.id)).map((b) => b.id);
     for (const id of notMasked) expect(m.has(id), id).toBe(false);
     expect(m.has('cs')).toBe(true);
@@ -177,10 +177,11 @@ describe('v1.8a 展示頁的「標籤：值」', () => {
     const m = maskedIds(boxes, run(boxes).scope);
     for (const id of ['V2', 'V3', 'V4', 'V6', 'V7']) expect(m.has(id), id).toBe(true);
   });
-  it('人名、暱稱、標籤不遮（使用者 12-19）；純文字生日照遮（PM 12-19 放行白名單）', () => {
+  it('標籤不遮；姓名欄的值照遮（v1.8a P0，PM 12-19：寧可在展示頁多遮）；純文字生日照遮（PM 12-19 放行白名單）', () => {
     const boxes = profilePage();
     const m = maskedIds(boxes, run(boxes).scope);
-    for (const id of ['V0', 'V1', 'title', 'L0', 'L1', 'L2', 'L3', 'L4', 'L5', 'L6', 'L7']) expect(m.has(id), id).toBe(false);
+    for (const id of ['title', 'L0', 'L1', 'L2', 'L3', 'L4', 'L5', 'L6', 'L7']) expect(m.has(id), id).toBe(false);
+    expect(m.has('V0')).toBe(true);
     // PM 12-19 ~12:2x 放行白名單：PM 接受的是「輸入框外的生日」，v1.8b 的 inputRects 之前分不出 → 生日照 v1.7a.1 遮（代價）
     expect(m.has('V5')).toBe(true);
   });
@@ -295,7 +296,7 @@ describe('v1.8a 對話窗格開關 chatStrict（PM 12-19，預設 false）', () 
 });
 
 describe('v1.8a 行片段（scopeFilterCandidates）和鄰接候選（scopeShapeFilter）', () => {
-  it('行片段：沒有形狀的人名放行（no_shape），電話照遮', () => {
+  it('行片段：姓名欄旁的人名照遮（v1.8a P0），電話照遮', () => {
     const boxes = profilePage();
     const { scope } = run(boxes);
     const cands: Candidate[] = [
@@ -303,8 +304,8 @@ describe('v1.8a 行片段（scopeFilterCandidates）和鄰接候選（scopeShape
       { boxId: 'V2', category: 'phone', reason: 'PHONE_MOBILE', confidence: 0.9 },
     ];
     const r = scopeFilterCandidates(cands, boxes, scope);
-    expect(r.kept.map((c) => c.boxId)).toEqual(['V2']);
-    expect(r.released).toEqual([{ boxId: 'V0', reason: 'LABEL_ADJ_NAME', why: 'no_shape' }]);
+    expect(r.kept.map((c) => c.boxId)).toEqual(['V0', 'V2']);
+    expect(r.released).toEqual([]);
   });
   it('鄰接候選：「0912-」照遮；「電話 09」也照遮（PM 12-19 ~12:2x 放行白名單：標籤＋2 位數字不是 ≤ 2 字的片段，代價）', () => {
     const boxes = [T('a', '電話 09', 300, 170), U('u1', 380, 170, 60), T('b', '0912-', 300, 230), U('u2', 360, 230, 60)];

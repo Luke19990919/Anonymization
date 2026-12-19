@@ -111,6 +111,11 @@ export type ScopeResult = {
    * （scopeFilterCandidates、scopeShapeFilter 用；沒有這個欄位的舊結果當成空的）。只在非空時出現。
    */
   notifSoft?: Rect[];
+  /**
+   * v1.8a P0（PM 12-19，QA 第 31 頁：報稅表單輸入框裡的中文名字被放掉）：個資填寫頁（explain 的 isPiiForm，本人帳戶頁除外）。
+   * 這種頁上整框的人名照 v1.7a.1 遮（scopeFilterCandidates 也用）。只在 true 時出現。
+   */
+  piiFormPage?: boolean;
   released: ScopeRelease[];
   /** 被選成某個欄位的值的框 → 欄位區域 id（scopeFilterCandidates 判斷 FORM_* 的歸屬用；fixtures 也比對它）。 */
   fieldValues: { boxId: string; regionId: string }[];
