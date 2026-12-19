@@ -2,7 +2,7 @@
 
 這份文件記錄**目前已經實作並在跑的東西**。設計藍圖（含尚未實作的桌面版）見 [architecture-v0.2.md](architecture-v0.2.md)；個別決策的理由見 [ADR 索引](../decisions/README.md)。
 
-最後更新：2026-12-15（第六輪進行中）。
+最後完整更新：2026-12-15（第六輪進行中）。之後的變更（v1 遮蔽範圍、v1.7 系列、形狀原則、處理跟不上時暫停）還沒逐節併入本檔：目前狀態以 [PROJECT_STATUS.md](../../PROJECT_STATUS.md) 為準，遮蔽原則見 [ADR-016](../decisions/ADR-016-web-v1-masking-principle.md)。
 
 ## 整體資料流
 
