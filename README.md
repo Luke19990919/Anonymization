@@ -1,58 +1,129 @@
-# Anonymization：受測者螢幕即時去識別化
+# Anonymization
 
-可用性測試時，受測者螢幕上的個資、帳戶餘額與通知內容會**在受測者電腦端**即時遮蔽。遮蔽完成後才串流給管理者，原始畫面不離開本機。
+**做可用性測試時，受測者分享螢幕給你看，但你看不到他的帳號、餘額、密碼和通知。**
 
-> ⚠️ 開發中，尚未通過隱私驗收，請勿用於真實受測者。目前的狀態、已知限制和下一步見 [`PROJECT_STATUS.md`](PROJECT_STATUS.md)。
+受測者的畫面會先在**他自己的電腦上**把個資塗掉，才傳給你。原始畫面不會離開他的電腦，事後也不用再打馬賽克。
 
-## 兩個版本
+> [!WARNING]
+> **還在開發中，尚未通過隱私驗收，請不要用在真實受測者身上。** 目前進度見 [PROJECT_STATUS.md](PROJECT_STATUS.md)。
 
-| 版本 | 位置 | 狀態 |
-|---|---|---|
-| 網頁版 | `apps/web` + `services/signaling`，部署在 Cloudflare | **開發重點**。免安裝；遮蔽在受測者的瀏覽器分頁內完成。測試站只開放授權者登入，只用假資料 |
-| 桌面版 | `crates/`、`native/`（原型） | **暫停**（2026-12-19 決定網頁版優先）。`apps/desktop` 尚未建立；設計藍圖見 [architecture-v0.2.md](docs/architecture/architecture-v0.2.md) |
+## 為什麼要做這個
 
-為什麼網站行得通、又有哪些限制：見 [ADR-001](docs/decisions/ADR-001-web-edition-on-cloudflare.md)。v1 要遮什麼、不遮什麼：見 [ADR-016](docs/decisions/ADR-016-web-v1-masking-principle.md)。
+測試網銀、證券、購物這類產品時，受測者常會看到自己的帳戶餘額、身分證字號，或是突然跳出私人訊息。主持人又必須即時看著畫面引導，這些資料就被陌生人看光了，很多人因此不願意參加。
 
-## 隱私保證（fail-closed）
+這個工具讓主持人照樣即時看畫面，只是看到的是遮好的版本。
 
-這些是不變條件，任何改動都不能破壞：
+## 怎麼用
 
-- 原始畫面、OCR 文字和模型輸入都只留在受測者的瀏覽器；送出去的只有遮蔽後的影格。
-- 每一幀都要分析完、通過 release gate 才會送出。沒分析完或沒通過檢查的影格**不會送出**，管理者端停在上一張已遮好的畫面，並顯示延遲提示。
-- 分析不完整時（時間不夠、文字框切不開），讀不出來或沒跑完的框一律保守遮蔽，不放行。
-- 驗證失敗、繪製錯誤等真正的隱私錯誤會**結束分享**。只是處理跟不上（例如分享頁在背景）時改成暫停傳送，跟上後自動恢復（v1.7c，驗收中）。
-- 送出路徑由 `tests/privacy-egress` 的靜態規則、信令一致性和 CSP 測試把關，CI 每個 PR 都跑，不得放寬。
+1. **主持人**打開網頁，按「建立測試」，拿到一個受測者連結。
+2. **受測者**用電腦版的 Chrome 或 Edge 打開連結，看完隱私說明，選擇要分享的螢幕。
+3. **主持人**在觀看頁看到遮好的畫面，邊看邊引導。
 
-## 驗收
+不用安裝任何東西。一個連結只能用一次。
 
-- 驗收標準、量法和目前結果：[docs/acceptance/README.md](docs/acceptance/README.md)
-- 每一輪的量測紀錄：`docs/acceptance/` 下各檔
+> [!TIP]
+> 正式測試前，先建立一次練習用的測試，自己打開連結、用假資料走一遍要測的畫面，確認該遮的都遮住了再開始。
 
-## 文件
+## 會遮什麼、不遮什麼
 
-- 目前狀態與已知限制：[PROJECT_STATUS.md](PROJECT_STATUS.md)
-- 需求 brief：[docs/brief.md](docs/brief.md)
-- 技術棧與系統串接（現況）：[docs/architecture/tech-stack.md](docs/architecture/tech-stack.md)
-- 系統架構 v0.2（設計藍圖，使用者提供的原文，不隨實作更新）：[docs/architecture/architecture-v0.2.md](docs/architecture/architecture-v0.2.md)
-- 介面契約：[docs/architecture/contracts.md](docs/architecture/contracts.md)
-- 團隊分工：[docs/team/roles.md](docs/team/roles.md)
-- 決策紀錄（ADR）索引：[docs/decisions/README.md](docs/decisions/README.md)
-- AI 協作規則（Claude Code 等工具）：[CLAUDE.md](CLAUDE.md)
+只遮「一看就知道是個資」的東西，其他保持原樣，主持人才看得懂受測者在操作什麼。
 
-## 開發
+| 會遮 | 不遮 |
+|---|---|
+| 輸入框裡打的字：密碼、使用者代號、驗證碼 | 人名、暱稱 |
+| 帳號、卡號、身分證字號、電話、email、地址 | 選單、按鈕、連結、標題、說明文字 |
+| 自己的錢：餘額、帳單金額 | 商品價格 |
+| 跳出來的通知（整張卡片） | 圖片、logo、頭像 |
 
-需要 Node.js 22（和 CI 相同）與 pnpm（版本鎖在 `package.json` 的 `packageManager`）。只做網頁版不需要 Rust；`crates/` 的檢查由 CI 的 Rust job 另外跑（工具鏈版本鎖在 `rust-toolchain.toml`）。
+這是 v1 的目標。目前測試站的版本還在調整，例如人名仍然會被遮。完整原則和理由見 [ADR-016](docs/decisions/ADR-016-web-v1-masking-principle.md)。
+
+## 處理不來的時候怎麼辦
+
+只有一個原則：**寧可停住，也不讓沒處理好的畫面傳出去。**
+
+| 狀況 | 會發生什麼 |
+|---|---|
+| 有些地方來不及分析完，或字讀不出來 | 那幾個地方直接遮起來 |
+| 電腦一時太忙，來不及處理新畫面 | 新畫面不送出。主持人先看上一張遮好的畫面，旁邊顯示「畫面更新延遲」 |
+| 一直跟不上，例如分享的分頁被切到背景 | 暫停分享，跟上後自動恢復\* |
+| 字太小，讀不清楚 | 暫停分享，受測者把字放大後自動恢復\* |
+| 程式出錯 | 立刻結束分享 |
+
+\* 暫停是 v1.7c 的做法，正在驗收。目前測試站的版本遇到這兩種狀況會直接結束分享。
+
+## 怎麼確認真的有遮好
+
+- **漏遮必須是 0。** 測試頁全是合成假資料（帳戶頁、登入頁、通知、聊天等），該遮的地方用紅字寫。跑完整個分享流程後，檢查受測者送出的畫面和主持人收到的畫面，紅色都必須是 0。
+- **多遮也要量。** 不該遮卻被遮掉的面積太大，主持人就看不懂畫面，所以每一版都要和上一版比。
+- **盲測頁。** 由沒看過規則的人照真實網站的版型寫，用來檢查規則換到沒看過的網站還有沒有效。
+
+標準和每一輪的結果見 [docs/acceptance/README.md](docs/acceptance/README.md)。
+
+## 目前進度
+
+| 項目 | 狀態 |
+|---|---|
+| 網頁版 | 開發重點。測試站只開放授權者登入，只用假資料 |
+| 處理不來時暫停，而不是結束分享（v1.7c） | 驗收中 |
+| 只遮個資、人名不遮（v1.8a） | 開發中 |
+| 偵測輸入框，把框裡的字都遮起來（v1.8b） | 設計完成 |
+| 桌面版 | 暫停，有時間再做（2026-12-19 決定網頁版優先） |
+
+已知問題和下一步見 [PROJECT_STATUS.md](PROJECT_STATUS.md)。
+
+## 給開發者
+
+<details>
+<summary><strong>安裝與執行</strong></summary>
+
+需要 Node.js 22（和 CI 相同）和 pnpm（版本鎖在 `package.json` 的 `packageManager`）。只做網頁版不需要 Rust。
 
 ```bash
 pnpm install
 pnpm test                      # 各 package 的測試（不含 Rust）
 pnpm --filter web dev          # 網頁版
-pnpm --filter signaling dev    # 信令 Worker（wrangler）
+pnpm --filter signaling dev    # 連線服務（Cloudflare Worker）
 ```
 
-- 第一次建置網頁版時，`apps/web/scripts/fetch-ocr-models.mjs` 會從 PaddlePaddle 官方 Hugging Face repo 的固定 commit 下載 OCR 權重，逐檔驗證大小與 SHA-256，不符就中止。權重不提交進 repo。
-- 測試只用合成假資料（`datasets/synthetic`、`tests/`）。不要分享含真實個資的畫面來測試。
+- 第一次建置網頁版時，會從 PaddlePaddle 官方 Hugging Face repo 的固定版本下載讀字模型，逐檔檢查大小和 SHA-256，不符就停止。模型不放進 repo。
+- 測試只用合成假資料。不要拿含真實個資的畫面來測試。
+
+</details>
+
+<details>
+<summary><strong>專案結構</strong></summary>
+
+- **`apps/web`**：網頁版，包括主持人頁、受測者頁、觀看頁。讀字和遮蔽都在受測者的瀏覽器裡跑。
+- **`packages/privacy-core`**：判斷哪些字要遮的規則。
+- **`services/signaling`**：連線服務，只負責讓兩邊連上，不經手畫面。
+- **`tests/privacy-egress`**：確認原始畫面和文字不會被送出去的測試，每個 PR 都會跑。
+- **`datasets/synthetic`**：合成假資料。
+- **`crates/`、`native/`**：桌面版原型（暫停）。
+
+</details>
+
+<details>
+<summary><strong>隱私上不能破壞的規則</strong></summary>
+
+- 原始畫面、讀出來的文字和模型輸入都只留在受測者的瀏覽器，送出去的只有遮好的畫面。
+- 每一張畫面都要通過檢查才會送出；沒分析完的地方一律遮起來。
+- `tests/privacy-egress` 的檢查不得放寬。
+- 給 AI 程式助理的完整規則見 [CLAUDE.md](CLAUDE.md)。
+
+</details>
+
+## 文件導覽
+
+- **[PROJECT_STATUS.md](PROJECT_STATUS.md)**：目前進度、已知問題、下一步。
+- **[需求 brief](docs/brief.md)**：最初的需求：要幫誰、解決什麼問題。
+- **[驗收標準](docs/acceptance/README.md)**：怎麼判定一個版本可以上線。
+- **[決策紀錄](docs/decisions/README.md)**：每個重要決定和它的理由（ADR）。
+- **[UI 規格](docs/design/ui-spec.md)**：每個畫面長什麼樣、文案怎麼寫。
+- **[技術棧](docs/architecture/tech-stack.md)**：現在實際用了哪些技術、怎麼串起來。
+- **[介面契約](docs/architecture/contracts.md)**：各部分之間傳什麼資料。
+- **[架構 v0.2](docs/architecture/architecture-v0.2.md)**：最初的設計藍圖（使用者提供的原文，不隨實作更新）。
+- **[團隊分工](docs/team/roles.md)**：誰負責什麼。
 
 ## 授權
 
-保留所有權利，公開僅供瀏覽，見 [LICENSE](LICENSE)。第三方元件與模型各自適用原本的授權，見 [docs/THIRD-PARTY-NOTICES.md](docs/THIRD-PARTY-NOTICES.md)。
+保留所有權利，公開僅供瀏覽，見 [LICENSE](LICENSE)。第三方元件和模型各自適用原本的授權，見 [docs/THIRD-PARTY-NOTICES.md](docs/THIRD-PARTY-NOTICES.md)。
