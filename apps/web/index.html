@@ -162,10 +162,20 @@
         <div class="screen__body stack">
           <div class="card">
             <h2 class="card__title" data-copy="sender.select.step2.title"></h2>
+            <!-- 勿擾提醒（ui-spec S3，PM 12-19）：一律顯示、不偵測作業系統、不擋按鈕；進入 S3 時就在頁面上，所以不加 role -->
+            <div class="alert" data-tone="info" id="s3-dnd">
+              <svg class="icon" aria-hidden="true"><use href="#i-info" /></svg>
+              <p class="alert__title" id="s3-dnd-title" data-copy="sender.select.dnd.title"></p>
+              <p class="alert__body" data-copy="sender.select.dnd.body" data-copy-en="none"></p>
+              <ul class="alert__body">
+                <li data-copy="sender.select.dnd.howto.windows" data-copy-en="none"></li>
+                <li data-copy="sender.select.dnd.howto.mac" data-copy-en="none"></li>
+              </ul>
+            </div>
             <p class="muted" data-copy="sender.select.step2.text" data-copy-en="none"></p>
             <div id="select-alert-slot"></div>
             <div class="screen__actions">
-              <button class="btn btn--primary" type="button" id="btn-pick" data-copy="sender.select.cta" data-copy-en="inline"></button>
+              <button class="btn btn--primary" type="button" id="btn-pick" aria-describedby="s3-dnd-title" data-copy="sender.select.cta" data-copy-en="inline"></button>
             </div>
           </div>
         </div>
