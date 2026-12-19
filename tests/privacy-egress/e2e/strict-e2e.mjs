@@ -107,7 +107,9 @@ const BG_SENDER_REC = `(() => { const D = globalThis.__qaBgRec = { to: performan
   document.addEventListener('visibilitychange', () => D.vis.push([Math.round(performance.now()), document.visibilityState])); })();`;
 const BG_VIEWER_REC = `(() => { const D = globalThis.__qaBgRec = { to: performance.timeOrigin, rx: [] }; const W = window.WebSocket;
   class WS extends W { constructor(...a) { super(...a); this.addEventListener('message', (e) => { if (typeof e.data === 'string' && e.data.indexOf('"type":"heartbeat"') >= 0) D.rx.push(Math.round(performance.now())); }); } }
-  window.WebSocket = WS; })();`;
+  window.WebSocket = WS;
+  // viewer 的 #stage 狀態每秒取樣一次（QA 2026-12-19，前端：live／stale／terminated…；#stage-stale 沒有 hidden＝徽章或說明正在顯示）
+  D.st = []; setInterval(() => { const s = document.getElementById('stage'), b = document.getElementById('stage-stale'); D.st.push([Math.round(performance.now()), s?.dataset.state ?? null, b ? !b.hidden : null]); }, 1000); })();`;
 /** 心跳間隔摘要：hidden 之後 0–5 分和 ≥ 5 分（Chrome 的 intensive throttling 從 hidden 5 分鐘起）。 */
 function hbSummary(ts, hiddenAt) {
   const part = (lo, hi) => { const g = []; for (let i = 1; i < ts.length; i++) { const m = (ts[i] - hiddenAt) / 60000; if (m >= lo && m < hi) g.push(ts[i] - ts[i - 1]); } return { n: g.length, maxGapMs: g.length ? Math.max(...g) : null, over1500: g.filter((x) => x > 1500).length, over4000: g.filter((x) => x > 4000).length }; };
@@ -979,7 +981,10 @@ async function runOnce(scenario, runNo) {
       const hiddenAt = sr ? (sr.vis.find((x) => x[1] === 'hidden' || x[1] === 'init:hidden') ?? [0])[0] + sr.to : null;
       out.background = { headed: BG_HEADED, log: bgLog, senderVisibility: sr?.vis ?? null, visibilityAtEnd: await p.evaluate(() => document.visibilityState).catch(() => null),
         hiddenSeconds: hiddenAt ? Math.round((Date.now() - hiddenAt) / 1000) : null,
-        heartbeatSent: sr && hiddenAt ? hbSummary(sr.tx.map((t) => t + sr.to), hiddenAt) : null, heartbeatReceived: vr && hiddenAt ? hbSummary(vr.rx.map((t) => t + vr.to), hiddenAt) : null };
+        heartbeatSent: sr && hiddenAt ? hbSummary(sr.tx.map((t) => t + sr.to), hiddenAt) : null, heartbeatReceived: vr && hiddenAt ? hbSummary(vr.rx.map((t) => t + vr.to), hiddenAt) : null,
+        // QA 2026-12-19（使用者：背景分頁時「分享已終止」）：viewer #stage 的狀態變化（[hidden 後秒數, 狀態, 徽章或說明顯示中]，只記有變化的點）和 sender 最後 200 次讀幀（__anonReads）
+        hiddenAtEpoch: hiddenAt, viewerStage: vr?.st ? vr.st.map(([t, st, b]) => [hiddenAt ? +((t + vr.to - hiddenAt) / 1000).toFixed(1) : t, st, b]).filter((x, i, a) => i === 0 || x[1] !== a[i - 1][1] || x[2] !== a[i - 1][2]) : null,
+        anonReads: await p.evaluate(() => globalThis.__anonReads ?? null).catch(() => null) };
     }
     const usabN = await p.evaluate(() => (globalThis.__qaUsab ?? []).length), usabAll = [];
     for (let i = 0; i < usabN; i += 200) usabAll.push(...(await p.evaluate(([a, b]) => globalThis.__qaUsab.slice(a, b), [i, i + 200])));
@@ -1237,6 +1242,8 @@ async function runOnce(scenario, runNo) {
     }
     if (scenario === 'usability' && hasProbe) out.usability = usabilityMetrics(S.usab, switches, S.expected, S.images, S.zones);
     out.endScreen = await p.evaluate(() => document.querySelector('section.screen:not([hidden])')?.dataset.screen ?? null);
+    // 終止原因（QA 2026-12-19）：sender 結束畫面上的「原因」那一行（terminated 才有）
+    out.endReason = await p.evaluate(() => (document.querySelector('section.screen:not([hidden])')?.dataset.screen === 'terminated' ? document.querySelector('#terminated-reason')?.textContent ?? null : null)).catch(() => null);
     const rel = samples.filter((s) => s.released).map((s) => s.latency).sort((a, b) => a - b);
     const rejects = {};
     for (const s of samples.filter((s) => !s.released)) rejects[s.reason] = (rejects[s.reason] ?? 0) + 1;
