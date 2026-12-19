@@ -183,7 +183,18 @@
         </div>
         <div class="card">
           <h2 class="card__title">2. 選擇「整個螢幕」</h2>
-          <p class="muted">按下按鈕後，瀏覽器會請你選擇要分享的內容。請選「整個螢幕」，不要選單一視窗或分頁，這樣跳出的通知才會一起被遮蔽。如果你有多個螢幕，請選這個瀏覽器視窗所在的那一個。不需要分享音訊。</p>
+          <div class="alert" data-tone="info">
+            <svg class="icon" aria-hidden="true"><use href="#i-info"/></svg>
+            <p class="alert__title" id="s3-dnd-title">選擇螢幕前，請先打開勿擾</p>
+            <div class="alert__body stack" style="--stack-gap: var(--space-2)">
+              <p>分享整個螢幕時，跳出來的通知也會一起被分享。通知裡可能有寄件人和訊息內容，目前不是每一則都遮得住。</p>
+              <ul style="margin:0;padding-left:1.2em">
+                <li>Windows：設定 → 系統 → 通知，打開勿擾（Windows 10 是專注輔助）。</li>
+                <li>macOS：按選單列右上角的控制中心，打開專注模式。</li>
+              </ul>
+            </div>
+          </div>
+          <p class="muted">按下按鈕後，瀏覽器會請你選擇要分享的內容。請選「整個螢幕」，不要選單一視窗或分頁。如果你有多個螢幕，請選這個瀏覽器視窗所在的那一個。不需要分享音訊。</p>
           <div class="alert" data-tone="warning" role="alert">
             <svg class="icon" aria-hidden="true"><use href="#i-alert"/></svg>
             <p class="alert__title">這個螢幕的文字太小，無法可靠辨識</p>
@@ -197,7 +208,7 @@
               <p class="fine-print">目前螢幕：3840×2160，縮放 150%</p>
             </div>
           </div>
-          <div class="screen__actions"><button class="btn btn--primary" type="button">選擇螢幕</button></div>
+          <div class="screen__actions"><button class="btn btn--primary" type="button" aria-describedby="s3-dnd-title">選擇螢幕</button></div>
         </div>
       </div>
     </section>
@@ -208,13 +219,13 @@
     <p class="pv-tag">S5 sender · sharing（release = slow：p95 &gt; 1300 ms）</p>
     <section class="screen" data-screen="sharing" aria-labelledby="s5-title">
       <header class="screen__header">
-        <div><span class="status status--hero" data-tone="success" data-live="true" role="status"><span class="status__dot"></span>分享中</span></div>
+        <div><span class="status status--hero" data-tone="warning" data-live="true" role="status"><span class="status__dot"></span>分享中</span></div>
         <h1 class="screen__title visually-hidden" id="s5-title" tabindex="-1">分享中</h1>
         <p class="screen__lead">管理者看到的是遮蔽後的畫面，大約比你的操作晚 1–2 秒。</p>
       </header>
       <div class="hud">
         <div class="hud__row"><span class="hud__label">遮蔽處理</span><span class="hud__value"><span class="status" data-tone="local"><svg class="icon" aria-hidden="true"><use href="#i-lock"/></svg>在這台電腦上進行</span></span></div>
-        <div class="hud__row"><span class="hud__label">送出延遲</span><span class="hud__value">約 1.7 秒<div class="meter" data-tone="warning" style="--value:.85" role="meter" aria-valuemin="0" aria-valuemax="2" aria-valuenow="1.7" aria-valuetext="約 1.7 秒" aria-label="送出延遲"></div></span></div>
+        <div class="hud__row"><span class="hud__label">送出延遲</span><span class="hud__value">約 1.4 秒<div class="meter" data-tone="warning" style="--value:.70" role="meter" aria-valuemin="0" aria-valuemax="2" aria-valuenow="1.4" aria-valuetext="約 1.4 秒" aria-label="送出延遲"></div></span></div>
         <div class="hud__row"><span class="hud__label">畫面放行</span><span class="hud__value"><span class="status" data-tone="warning"><span class="status__dot"></span>處理較慢</span><span class="fine-print">畫面送出的時間變長，管理者那邊會比較延遲或不流暢。來不及遮蔽的畫面會直接捨棄，不會送出。</span></span></div>
         <div class="hud__row"><span class="hud__label">連線</span><span class="hud__value">管理者已連線</span></div>
         <div class="hud__row"><span class="hud__label">已分享時間</span><span class="hud__value">12:34</span></div>
@@ -375,6 +386,7 @@
             <input class="copyfield__input" readonly value="https://example.invalid/#session-placeholder" aria-label="邀請連結">
             <button class="btn btn--secondary copyfield__btn" type="button">複製連結</button>
           </div>
+          <p>傳連結時，請提醒受測者在開始分享前打開勿擾：目前不是每一則跳出的通知都遮得住。如果這次要測產品本身的通知，勿擾會讓它們不出現；請先試跑，確認那些通知有遮好，再決定要不要請受測者打開勿擾（不開的話，其他 App 的通知也會跳出來）。</p>
           <p class="fine-print">這個連結只給一位受測者，用在這次測試。連結裡只有工作階段代碼和產品類型，沒有任何畫面內容。</p>
           <p class="fine-print">下一位受測者需要新的連結，也要重新做一次測試前檢查。</p>
         </div>

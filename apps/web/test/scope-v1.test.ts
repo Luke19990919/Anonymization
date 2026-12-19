@@ -199,12 +199,21 @@ describe('v1 scope: probe-only guarantees (QA 12-17)', () => {
     const { loginPage, ...rest } = p;
     expect(typeof loginPage).toBe('boolean');
     walk(rest);
-    expect(leaves.every((x) => typeof x === 'number' || x === scope.profile)).toBe(true);
+    expect(leaves.every((x) => (typeof x === 'number' && Number.isFinite(x)) || x === scope.profile)).toBe(true);
     expect(Object.keys(p).sort()).toEqual(['cards', 'lineReleased', 'loginPage', 'outClass', 'outRegions', 'profile', 'regions', 'released', 'unreadableDigitKept', 'unreadableDropped', 'unreadableKept']);
     expect(Object.keys(p.regions).sort()).toEqual(['chat', 'conversation', 'field', 'finance', 'notif', 'page', 'profile']);
-    expect(Object.keys(p.released).sort()).toEqual(['button_or_placeholder', 'out_of_scope', 'outside_region', 'public_contact', 'unmasked_field']);
+    expect(Object.keys(p.released).sort()).toEqual(['button_or_placeholder', 'no_shape', 'out_of_scope', 'outside_region', 'public_contact', 'unmasked_field']);
     expect(Object.keys(p.outRegions).sort()).toEqual(['admin', 'login', 'people', 'product_card', 'product_page', 'quote']);
     expect(Object.keys(p.outClass).sort()).toEqual(['admin', 'login', 'people', 'plate', 'product', 'quote']);
+  });
+  it('v1.8a no_shape releases are counted (a missing key would count NaN, which JSON writes as null)', () => {
+    const { decisions, page } = explain(V.regions[0]!.boxes, V.regions[0]!.ctx);
+    const scope = applyScopeV1(V.regions[0]!.boxes, decisions, page, V.regions[0]!.ctx);
+    const released = [...scope.released, { boxId: 'synthetic-a', reason: 'X', why: 'no_shape' as const }, { boxId: 'synthetic-b', reason: 'X', why: 'no_shape' as const }];
+    const before = scope.released.filter((r) => r.why === 'no_shape').length;
+    const p = scopeProbe({ ...scope, released }, [], { kept: [], dropped: [] }, new Set(), scope.regions, V.regions[0]!.boxes);
+    expect(p.released.no_shape).toBe(before + 2);
+    expect(JSON.parse(JSON.stringify(p.released)).no_shape).toBe(before + 2);
   });
 });
 

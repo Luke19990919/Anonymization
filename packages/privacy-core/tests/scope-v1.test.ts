@@ -11,6 +11,7 @@ import {
   explain,
   outRegionOf,
   reasonClassV1,
+  piiShape,
   regionOf,
   scopeFilterCandidates,
   strictNameShape,
@@ -202,9 +203,11 @@ describe('不變式（設計 §4）', () => {
       const cat = new Map(decisions.map((d) => [d.boxId, d.category]));
       for (const r of scope.released) {
         const cls = reasonClassV1(r.reason, c.boxes.find((b) => b.id === r.boxId)?.text, cat.get(r.boxId));
-        // 使用者 12-17：公司或店家的聯絡方式在區域外放行（電話、email 類，contact.ts）；其他 anywhere 類永遠不放行
-        if (cls === 'anywhere') expect(r.why, `${c.name} ${r.boxId}`).toBe('public_contact');
+        // 使用者 12-17：公司或店家的聯絡方式在區域外放行（電話、email 類，contact.ts）；其他 anywhere 類只會因 v1.8a 形狀原則放行
+        // （使用者 12-19「人名也不用遮」：沒有個資形狀、不在輸入框或通知卡片裡 → no_shape）
+        if (cls === 'anywhere') expect(['public_contact', 'no_shape'], `${c.name} ${r.boxId}`).toContain(r.why);
         else expect(r.why, `${c.name} ${r.boxId}`).not.toBe('public_contact');
+        if (r.why === 'no_shape') expect(piiShape(c.boxes.find((b) => b.id === r.boxId)?.text ?? ''), `${c.name} ${r.boxId} no_shape 但有形狀`).toBe(false);
       }
       // v1.4 fail-closed：out_of_scope 的放行一定帶正面 OUT 的類別
       for (const r of scope.released) if (r.why === 'out_of_scope') expect(r.outClass, `${c.name} ${r.boxId}`).toBeDefined();
@@ -222,7 +225,7 @@ describe('不變式（設計 §4）', () => {
     }
   });
 
-  it('scopeFilterCandidates 用同一張表：v1.4 fail-closed，行片段候選在區域外也保留（沒有正面判定 OUT）', () => {
+  it('scopeFilterCandidates 用同一張表：v1.4 fail-closed，行片段候選在區域外也保留（沒有正面判定 OUT）；v1.8a 沒有形狀的放行（no_shape）', () => {
     const c = V.regions.find((q) => q.name === 'store_image_area_failclosed') as RegionCase;
     const { scope } = run(c);
     const cands: Candidate[] = [
@@ -230,8 +233,11 @@ describe('不變式（設計 §4）', () => {
       { boxId: 'genre', category: 'phone', reason: 'PHONE_MOBILE', confidence: 0.9 },
     ];
     const r = scopeFilterCandidates(cands, c.boxes, scope);
-    expect(r.kept.map((q) => q.boxId)).toEqual(['title', 'genre']);
-    expect(r.released).toEqual([]);
+    const shaped = (id: string) => piiShape(c.boxes.find((b) => b.id === id)?.text ?? '');
+    // 區域外沒有正面 OUT 的放行；只剩形狀原則：有形狀的照留，沒有的 no_shape。
+    // PM 12-19 ~12:2x 放行白名單：沒有形狀的 PHONE_MOBILE（genre）不在已接受的放行類別裡 → 照留；人名（title）沒有形狀才放
+    expect(r.kept.map((q) => q.boxId)).toEqual(['title', 'genre'].filter((id) => shaped(id) || id === 'genre'));
+    for (const q of r.released) expect(q.why, q.boxId).toBe('no_shape');
   });
 });
 

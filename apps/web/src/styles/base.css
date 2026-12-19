@@ -776,6 +776,12 @@ main > .steps:not([hidden]) ~ .screen {
   color: var(--color-text-muted);
 }
 
+/* 第 4 項速度不夠時的顯示卡那一行（.fine-print 給字級和顏色），放在說明的下面 */
+.checklist__gpu {
+  grid-column: 2;
+  margin-top: var(--space-1);
+}
+
 .checklist__item[data-state="fail"] .checklist__detail {
   color: var(--color-danger);
 }

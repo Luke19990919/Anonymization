@@ -99,7 +99,7 @@ describe('stripSpans（送進 planMasks 前的安全保證）', () => {
     for (const l of rawLines) {
       const rest = l
         .replace(/^\s*const lineCandsRaw = lineScope\.kept;\s*$/, '')
-        .replace(/^\s*const neighborCandsRaw = scan\.cands;\s*$/, '')
+        .replace(/^\s*const neighborCandsRaw = scope \? scopeShapeFilter\(scan\.cands, boxes, scope\)\.kept : scan\.cands;\s*$/, '')
         .replace(/stripSpans\((?:lineCandsRaw|neighborCandsRaw)\)/g, '')
         .replace(/spanBoxIds\(\[[^\]]*\]\)/, '');
       expect(rest, l.trim()).not.toMatch(/\b(?:lineCandsRaw|neighborCandsRaw)\b/);
@@ -111,7 +111,9 @@ describe('stripSpans（送進 planMasks 前的安全保證）', () => {
       expect(hits[0], String(re)).toMatch(decl);
     };
     only(/\blineScope\.kept\b/, /^\s*const lineCandsRaw = lineScope\.kept;\s*$/);
-    only(/\bscan\.cands\b/, /^\s*const neighborCandsRaw = scan\.cands;\s*$/);
+    // v1.8a（核心 12-19 形狀原則）：鄰接候選先過 scopeShapeFilter（只會拿掉候選），取 .kept；沒有 scope 時照舊是 scan.cands
+    only(/\bscan\.cands\b/, /^\s*const neighborCandsRaw = scope \? scopeShapeFilter\(scan\.cands, boxes, scope\)\.kept : scan\.cands;\s*$/);
+    only(/\bscopeShapeFilter\(/, /^\s*const neighborCandsRaw = scope \? scopeShapeFilter\(scan\.cands, boxes, scope\)\.kept : scan\.cands;\s*$/);
     // 還沒過 scope 的行片段候選（帶 span）只能在宣告和 scopeFilterCandidates 那一行出現
     const scoped = code.filter((l) => /\blineCandsScoped\b/.test(l));
     expect(scoped).toHaveLength(2);

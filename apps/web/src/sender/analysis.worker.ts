@@ -25,12 +25,14 @@ import {
   type TextBox,
   rectCoveredByMasks,
   scopeFilterCandidates,
+  scopeShapeFilter,
   type ScopeResult,
 } from '@anon/privacy-core';
 import { p95 } from '../shared/release-status';
 import { CONFIG, SEMANTIC_MODEL_BUILD } from '../shared/config';
-import { blankColumnFn, createPpOcr, runDet, runRec, splitLongBox, timing, warmup, type PpOcr, type RecResult } from './ppocr';
+import { blankColumnFn, createPpOcr, ortWebGpuDevice, runDet, runRec, splitLongBox, timing, warmup, type PpOcr, type RecResult } from './ppocr';
 import { InitError, classifyInitError } from './init-diag';
+import { readGpuInfo } from './gpu-info';
 import { INK_DELTA, RecCache, medianBoxHeight } from './rec-cache';
 import { mergeSegments } from './segments';
 import { FAIL_CLOSED_AMOUNTS, digitNeighborScan, lineCandidates } from './lines';
@@ -464,8 +466,8 @@ async function analyze(
     const lineCandsScoped = lineCandidates(boxes, pageCtx);
     const lineScope = scope ? scopeFilterCandidates(lineCandsScoped, boxes, scope) : { kept: lineCandsScoped, released: [] };
     const lineCandsRaw = lineScope.kept;
-    // 鄰接候選不依區域過濾（PM／核心 12-17）
-    const neighborCandsRaw = scan.cands;
+    // 鄰接候選不依區域過濾（PM／核心 12-17）。v1.8a（使用者 12-19 形狀原則）：只留通知卡片、輸入框內容或有個資形狀的框（「電話 09」放行）
+    const neighborCandsRaw = scope ? scopeShapeFilter(scan.cands, boxes, scope).kept : scan.cands;
     classifyTiming.scope += performance.now() - t;
     // span 止血（PM 12-16 隱私裁定，span-off.ts）：規則、語意、行片段、鄰接的候選一律不帶 span，全部遮整框。
     // 這裡先拿掉是為了讓下面的 whole／conservativeAdded 和探針看同一份；安全保證是送進 planMasks 前的最後一次 stripSpans。
@@ -755,7 +757,10 @@ self.onmessage = async (e: MessageEvent<ToWorker>) => {
         // S2 暖機：自檢畫面尺寸的 det 與每個 rec 分桶（shader 編譯不算進分享時的延遲）
         const t0 = performance.now();
         await warmup(ocr, m.warmupWidth, m.warmupHeight);
-        post({ type: 'ready', warmupMs: Math.round(performance.now() - t0) });
+        const warmupMs = Math.round(performance.now() - t0);
+        // 顯示卡診斷（gpu-info.ts）：暖機之後 ORT 的 GPUDevice 一定已經建好；拿不到就是 null，不影響初始化
+        const gpu = await readGpuInfo(ortWebGpuDevice);
+        post({ type: 'ready', warmupMs, gpu });
       } catch (e) {
         failed('gpu_init_failed', new InitError('warmup', e));
       }

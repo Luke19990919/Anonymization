@@ -79,8 +79,10 @@ describe('v1.7a 登入頁', () => {
       { boxId: 'val_uc', category: 'account', reason: 'ACCOUNT_SHAPE', confidence: 0.6 },
     ];
     const r = scopeFilterCandidates(cands, LOGIN, scope);
-    expect(r.released.map((x) => x.boxId)).toEqual(['promo1']);
-    expect(r.kept.map((x) => x.boxId).sort()).toEqual(['ft_phone', 'promo2', 'val_uc']);
+    // v1.8a（使用者 12-19：人名不遮）：表單外的人名（promo2）沒有個資形狀 → no_shape 放行
+    expect(r.released.map((x) => x.boxId).sort()).toEqual(['promo1', 'promo2']);
+    expect(r.released.find((x) => x.boxId === 'promo2')?.why).toBe('no_shape');
+    expect(r.kept.map((x) => x.boxId).sort()).toEqual(['ft_phone', 'val_uc']);
   });
 
   const notLogin: [string, TextBox[]][] = [
@@ -197,11 +199,12 @@ describe('v1.7a 登入頁：QA 第 22–25 頁 loginPage 全部 false 的修正�
     expect(s.loginReleaseIds.includes('pts')).toBe(true);
     for (const id of ['val_id', 'val_uc', 'val_cap', 'ft_phone', 'ft_mail']) expect(m.has(id), id).toBe(true);
   });
-  it('這一版只修判定：連結、選項字上的「欄位旁」遮罩（PASSWORD_LABEL_ADJ）照遮，不在 loginReleaseIds（放行留到 v1.7b）', () => {
+  it('連結、選項字上的「欄位旁」遮罩（PASSWORD_LABEL_ADJ）不在 loginReleaseIds；PM 12-19 ~12:2x 放行白名單：PASSWORD_LABEL_ADJ 不在已接受的放行類別裡 → 照 v1.7a.1 遮（代價，AI 科學家 12-19 第 22 頁的成因又回來）', () => {
     const s = runFake(P22, mis);
     for (const id of ['first', 'opt1', 'opt2']) {
       expect(s.loginReleaseIds.includes(id), id).toBe(false);
       expect(masked(s).has(id), id).toBe(true);
+      expect(s.released.some((r) => r.boxId === id), id).toBe(false);
     }
   });
   it('欄位外有英數字或遮蔽點的框（可能是值）→ PASSWORD_LABEL_ADJ 照遮；讀不出字的也照遮', () => {
@@ -257,8 +260,11 @@ describe('v1.7a 登入頁：web 行片段投影到標籤框（前端 12-18 診�
     const s = applyScopeV1(boxes, decisions, page, CTX);
     expect(s.loginPage).toBe(false);
     expect(s.loginLabelIds).toEqual([]);
-    const kept = scopeFilterCandidates(lineCands, boxes, s).kept.map((x) => x.boxId);
-    for (const id of ['lab_id', 'val_id']) expect(kept.includes(id), id).toBe(true);
+    const r = scopeFilterCandidates(lineCands, boxes, s);
+    const kept = r.kept.map((x) => x.boxId);
+    // v1.8a：值（有身分證形狀）照遮；標籤框沒有形狀，但 PM 12-19 ~12:2x 放行白名單：身分證類的理由不在已接受的放行類別裡 → 照留（代價）
+    expect(kept.includes('val_id')).toBe(true);
+    expect(kept.includes('lab_id')).toBe(true);
   });
 });
 

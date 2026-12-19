@@ -108,8 +108,8 @@ describe('pipeline 與心跳（靜態檢查）', () => {
     );
     expect(pipeline).toContain("if (smallText && this.smallText.state !== 'live') return 'smallText';");
   });
-  it('心跳：兩處都用 heartbeatMsg；withheld 只帶列舉，lastReleaseAgeMs 的語意不變', () => {
-    expect(main.match(/sig\?\.send\(heartbeatMsg\((pipeline|p)\)\)/g)).toHaveLength(2);
+  it('心跳：三處都用 heartbeatMsg（每秒一次、offer 之前、暫停原因一變就補送）；withheld 只帶列舉，lastReleaseAgeMs 的語意不變', () => {
+    expect(main.match(/sig\?\.send\(heartbeatMsg\((pipeline|p)\)\)/g)).toHaveLength(3);
     expect(main).not.toMatch(/send\(\{ type: 'heartbeat'/);
     expect(main).toContain("return { type: 'heartbeat', seq: ++hbSeq, lastReleaseAgeMs: p.lastReleaseAgeMs(), ...(withheld ? { withheld } : {}) };");
   });

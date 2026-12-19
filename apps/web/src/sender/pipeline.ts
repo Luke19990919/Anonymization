@@ -36,6 +36,7 @@ import { bitmapFromFrame, openTrackFrames, type TrackFrames } from './frame-sour
 import { StopDiagRecorder, type StopDiag } from './stop-diag';
 import { probeTimeline, type ProbeTimeline, type ProbeWait } from './probe-timeline';
 import type { FromWorker, ToWorker } from './worker-protocol';
+import type { GpuInfo } from './gpu-info';
 
 export type PipelineStats = {
   released: number;
@@ -165,19 +166,22 @@ const ANALYSIS_TIMEOUT_MS = probeDeadline > 0 ? Math.max(probeDeadline, CONFIG.a
 
 export type WorkerStartError = 'no_webgpu' | 'gpu_init_failed' | 'worker_error';
 
-/** 建立 analysis worker、載入 PP-OCR（WebGPU）並暖機（det 自檢尺寸＋所有 rec 分桶）。失敗時丟出 Error(message = WorkerStartError)，並帶 diag（診斷代碼）。 */
-export async function startAnalysisWorker(warmupWidth: number, warmupHeight: number): Promise<{ worker: Worker; warmupMs: number }> {
+/**
+ * 建立 analysis worker、載入 PP-OCR（WebGPU）並暖機（det 自檢尺寸＋所有 rec 分桶）。失敗時丟出 Error(message = WorkerStartError)，並帶 diag（診斷代碼）。
+ * gpu：顯示卡診斷（gpu-info.ts），只給 S2 第 4 項的那一行小字用。
+ */
+export async function startAnalysisWorker(warmupWidth: number, warmupHeight: number): Promise<{ worker: Worker; warmupMs: number; gpu: GpuInfo | null }> {
   const w = new Worker(new URL('./analysis.worker.ts', import.meta.url), { type: 'module', name: 'analysis' });
   try {
-    const warmupMs = await new Promise<number>((resolve, rej) => {
+    const { warmupMs, gpu } = await new Promise<{ warmupMs: number; gpu: GpuInfo | null }>((resolve, rej) => {
       w.addEventListener('message', (e: MessageEvent<FromWorker>) => {
-        if (e.data.type === 'ready') resolve(e.data.warmupMs);
+        if (e.data.type === 'ready') resolve({ warmupMs: e.data.warmupMs, gpu: e.data.gpu ?? null });
         else if (e.data.type === 'init-error') rej(Object.assign(new Error(e.data.code), { diag: e.data.diag }));
       });
       w.addEventListener('error', () => rej(Object.assign(new Error('worker_error'), { diag: 'UNKNOWN' })), { once: true });
       w.postMessage({ type: 'init', warmupWidth, warmupHeight } satisfies ToWorker);
     });
-    return { worker: w, warmupMs };
+    return { worker: w, warmupMs, gpu };
   } catch (e) {
     w.terminate();
     throw e;

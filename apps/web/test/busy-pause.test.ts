@@ -14,7 +14,8 @@ import { resolve } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { CONFIG } from '../src/shared/config';
 import { parseSignalMsg } from '../src/shared/protocol';
-import { STALE_RULES } from '../src/shared/stale';
+import { STALE_RULES, StaleTracker } from '../src/shared/stale';
+import type { WithholdReason } from '../src/shared/protocol';
 import { BUSY_FLAP_WINDOW_MS, BUSY_RESUME, BUSY_RESUME_MAX, BusyGuard, VisibilityClock } from '../src/sender/busy-guard';
 import { SanitizedPipeline, type FatalReason, type PipelineStats } from '../src/sender/pipeline';
 
@@ -168,7 +169,7 @@ function fakeFrame(): { displayWidth: number; displayHeight: number; clone(): un
   return { displayWidth: 1280, displayHeight: 720, clone: () => fakeFrame(), close: () => undefined };
 }
 
-function harness(opts: { hidden?: boolean } = {}) {
+function harness(opts: { hidden?: boolean; onStats?: (s: PipelineStats) => void } = {}) {
   vi.useFakeTimers({ now: 0, toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'performance', 'Date'] });
   const log: string[] = [];
   const ctx = { fillStyle: '', fillRect: vi.fn(), drawImage: vi.fn(() => void log.push('draw')) };
@@ -202,7 +203,10 @@ function harness(opts: { hidden?: boolean } = {}) {
   const stats: PipelineStats[] = [];
   const plan = { ok: true as const, scale: 0.5, analysisWidth: W, analysisHeight: H, dpiScale: 1 };
   const p = new SanitizedPipeline(raw as unknown as MediaStream, worker as unknown as Worker, plan, {
-    onStats: (s) => stats.push(s),
+    onStats: (s) => {
+      stats.push(s);
+      opts.onStats?.(s);
+    },
     onFirstRelease: () => undefined,
     onFatal: fatal,
     onSourceEnded: () => undefined,
@@ -522,5 +526,98 @@ describe('心跳 withheld：列舉 smallText | busy', () => {
     });
     for (const w of ['"Busy"', '"busy "', '{"r":"busy"}', '["busy"]', '1'])
       expect(parseSignalMsg(`{"type":"heartbeat","seq":4,"lastReleaseAgeMs":10,"withheld":${w}}`)).toEqual({ type: 'heartbeat', seq: 4, lastReleaseAgeMs: 10 });
+  });
+});
+
+/**
+ * 重新進入字太小暫停前，管理者端先閃 stale（PM 12-19，QA 第 41 → 30 頁；v1.7c 的小問題）。
+ * 字太小要連續 2 次小字才暫停（LIVE → SUSPECT → PAUSED），第 1 次的結果已經不放行，所以暫停時距離上一次放行約 2 次分析。
+ * 舊的做法只有每秒一次的心跳，withheld 最多晚 1 秒才到；這段時間 lastReleaseAgeMs 超過 1.5 秒，管理者端就先顯示 stale。
+ * 修正（main.ts renderStats）：暫停原因一變就立刻補送一次心跳。這裡用同樣的規則模擬心跳和管理者端（StaleTracker + 暫停優先）。
+ */
+describe('smallText re-entry: the viewer does not show stale before paused (PM 12-19, QA p41 → p30)', () => {
+  /** 回傳每一次進入暫停之前，管理者端連續顯示 stale 的最長時間（ms；0 = 沒有閃） */
+  async function staleBeforePaused(delayMs: number, switchOffset: number, immediate: boolean): Promise<number[]> {
+    const beats: Array<{ at: number; age: number; withheld: WithholdReason | null }> = [];
+    let sent: WithholdReason | null = null;
+    let h: ReturnType<typeof harness> | undefined;
+    const beat = () => {
+      if (!h) return;
+      sent = h.p.withheld();
+      beats.push({ at: performance.now(), age: h.p.lastReleaseAgeMs(), withheld: sent });
+    };
+    // main.ts renderStats：暫停原因一變就補送（immediate）；週期心跳每秒一次
+    h = harness({ onStats: () => void (immediate && h && h.p.withheld() !== sent && beat()) });
+    h.worker.delayMs = delayMs;
+    await h.p.start();
+    setInterval(beat, CONFIG.heartbeatIntervalMs);
+    const viewer = new StaleTracker();
+    let paused: WithholdReason | null = null;
+    let bi = 0;
+    const states: Array<'live' | 'stale' | 'paused'> = [];
+    setInterval(() => {
+      const now = performance.now();
+      while (bi < beats.length) {
+        const b = beats[bi++]!;
+        viewer.beat(b.at, b.age);
+        paused = b.withheld;
+      }
+      states.push(paused ? 'paused' : viewer.update(now).stale ? 'stale' : 'live');
+    }, 50);
+    await run(4000 + switchOffset);
+    expect(states.at(-1)).toBe('live');
+    const out: number[] = [];
+    for (let k = 0; k < 3; k++) {
+      const mark = states.length;
+      h.worker.medianBoxH = 11; // 字太小
+      await run(5000);
+      const seg = states.slice(mark);
+      const firstPaused = seg.indexOf('paused');
+      expect(firstPaused, `entry ${k}`).toBeGreaterThanOrEqual(0);
+      let run0 = 0, best = 0;
+      for (const s of seg.slice(0, firstPaused)) {
+        run0 = s === 'stale' ? run0 + 50 : 0;
+        best = Math.max(best, run0);
+      }
+      out.push(best);
+      h.worker.medianBoxH = null; // 恢復
+      await run(6000);
+      expect(states.at(-1), `recovered ${k}`).toBe('live');
+    }
+    return out;
+  }
+
+  it('analysis 700 ms (pause ~1.4 s after the last release): with the immediate heartbeat no stale shows before paused, in any timer phase', async () => {
+    for (let off = 0; off < 1000; off += 100) {
+      const got = await staleBeforePaused(700, off, true);
+      expect(got, `offset ${off}`).toEqual([0, 0, 0]);
+      vi.useRealTimers();
+      vi.unstubAllGlobals();
+    }
+  }, 30_000);
+
+  it('analysis 900 ms: periodic-only heartbeats show stale for up to ~1 s before paused (QA); the immediate heartbeat cuts it to ≤ 2 × 900 − 1500 ms', async () => {
+    let worstOld = 0, worstNew = 0;
+    for (let off = 0; off < 1000; off += 100) {
+      worstOld = Math.max(worstOld, ...(await staleBeforePaused(900, off, false)));
+      vi.useRealTimers();
+      vi.unstubAllGlobals();
+      worstNew = Math.max(worstNew, ...(await staleBeforePaused(900, off, true)));
+      vi.useRealTimers();
+      vi.unstubAllGlobals();
+    }
+    expect(worstOld).toBeGreaterThanOrEqual(700); // 重現：withheld 晚到，stale 先顯示將近 1 秒
+    expect(worstNew).toBeLessThanOrEqual(2 * 900 - STALE_RULES.enterAfterMs + 100);
+  }, 30_000);
+
+  it('main.ts sends a heartbeat as soon as the pause reason changes, with the same conditions as the periodic one, and resets on stop', () => {
+    const main = src('../src/sender/main.ts');
+    const rs = main.slice(main.indexOf('function renderStats('));
+    expect(rs.split('\n').slice(0, 6).join('\n')).toContain('if (pipeline?.isRunning && viewerJoined && pipeline.withheld() !== hbWithheld) sig?.send(heartbeatMsg(pipeline));');
+    const hb = main.slice(main.indexOf('function heartbeatMsg('));
+    expect(hb.slice(0, hb.indexOf('\n}'))).toContain('hbWithheld = withheld;');
+    expect(main).toContain('}, CONFIG.heartbeatIntervalMs);');
+    const stop = main.slice(main.indexOf('function stopAll('));
+    expect(stop.slice(0, stop.indexOf('\n}'))).toContain('hbWithheld = null;');
   });
 });

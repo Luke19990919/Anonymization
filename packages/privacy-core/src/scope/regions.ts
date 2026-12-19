@@ -343,8 +343,14 @@ export type RegionAnalysis = {
   loginLabels?: string[];
   /** v1.7a.1：登入頁密碼欄的帶狀遮罩（見 loginPasswordBands），依 y、x 排序 */
   loginPwBands?: Rect[];
+  /** v1.8a 通知 P1：沒收成卡片的通知候選（不加遮、不給前端畫）；裡面 v1.7a.1 已經遮的框照遮（shapeKeep），依 y、x 排序 */
+  notifSoft?: Rect[];
   /** v1.7a.1 D-B1：本人帳戶頁（見 detectAccountPage） */
   accountPage?: boolean;
+  /** v1.8a 形狀原則：輸入框內容的框（見 inputContent），排序 */
+  inputIds?: string[];
+  /** v1.8a：算輸入框的欄位區域（登入頁的登入欄位、個資填寫頁的欄位；標籤是選單字的不算），排序 */
+  inputRegionIds?: string[];
 };
 
 type Draft = { kind: RegionKind; rect: Rect; seeds: string[]; field?: { type: FieldType; masked: boolean }; values?: string[]; scope?: { ids: string[]; kind: ScopeCandidateKind }; labelH?: number };
@@ -638,6 +644,344 @@ function detectNotifCards(ix: Ix, decisions: ReadonlyMap<string, Decision>, page
     out.push({ kind: 'notif', rect: clampR({ x: bb.x - 3 * h, y: bb.y - 0.75 * h, w: bb.w + 6 * h, h: bb.h + 1.5 * h }, W, H), seeds: [...new Set(g.map((b) => b.id))].sort() });
   }
   return out;
+}
+
+// ---------------------------------------------------------------------------------------------
+// v1.8a 通知卡片 P1（PM 12-19）：只用幾何，不靠 explain 的通知種子
+// ---------------------------------------------------------------------------------------------
+
+/** 通知卡片的時間（整框）：時鐘時間、相對時間（「18m ago」「1 小時前」「Just now」「8h」）。日期（「12/18」）、星期不算。 */
+const NOTIF_TIME_RE =
+  /^(?:(?:(?:上午|下午|早上|晚上|中午|凌晨)\s*)?(?!0[:：])\d{1,2}[:：]\d{2}(?:\s*(?:am|pm))?|\d+\s*(?:s|m|h|d|w|sec|secs|min|mins|minutes?|hr|hrs|hours?|days?|wk|wks|weeks?)(?:\s*ag[o0])?|\d[\dSsOo]*\s*(?:秒|分鐘|分|小時|天|週)前|just\s*now|now|yesterday|today|剛剛|現在|昨天|今天|前天)$/i;
+/** 通知的動作列（整框）：卡片下方的按鈕字。購物、表單的按鈕不在裡面（商品卡、表單不能因此變成通知）。 */
+const NOTIF_ACTION_RE =
+  /^(?:dismiss|reply|mute|archive|view|open|manage|clear|close|snooze|mark\s*as\s*read|call\s*back|message|delete|accept|decline|join|later|remind\s*me|show|details|查看|回覆|回复|靜音|封存|關閉|開啟|打開|管理|清除|稍後提醒|稍後|標示為已讀|標為已讀|已讀|回撥|回電|傳訊息|傳送訊息|發送訊息|撥號|刪除|接受|拒絕|加入|忽略|詳情|檢視)$/i;
+/** 通知面板的標題（整框）。「Messages」不在裡面（它常是 App 名稱，也是聊天清單的標題）。 */
+const NOTIF_PANEL_RE = /^(?:notifications?|notification\s*cent(?:er|re)|alerts|clear\s*all|通知|通知中心|全部清除|清除全部|(?:還有|另有)\s*\d+\s*則.*|\d+\s*則通知|\d+\s*more\s*notifications?)$/i;
+
+const notifTime = (ix: Ix, b: TextBox): boolean => NOTIF_TIME_RE.test(compactSpaces(digitFixNotif(tx(ix, b))));
+const compactSpaces = (t: string): string => t.replace(/\s+/g, ' ').trim();
+/** OCR 把數字讀成字母（「3:2O PM」「9h ag0」「下午 B:12」）：只修和數字、冒號相鄰的 O、o、l、I、B。 */
+const digitFixNotif = (t: string): string =>
+  t.replace(/(?<=\d)[Oo](?=\d|\s*(?:am|pm)?$)|(?<=[:：])[Oo]|[Oo](?=\d)/gi, '0').replace(/(?<=\d)[lI]|[lI](?=\d)/g, '1').replace(/(?<![A-Za-z])B(?=\d?[:：]\d)|(?<=[:：]\d?)B(?![A-Za-z])/g, '8');
+/** 通知時間片語出現在框的尾端（不錨定開頭），和 NOTIF_TIME_RE 同一組。 */
+const NOTIF_TIME_TAIL_RE = new RegExp(`(?:${NOTIF_TIME_RE.source.slice(1, -1)})$`, 'i');
+/** 時間片語出現在框裡任何地方（「上午 12:38 · 線上會議」）：面板欄位的證據。 */
+const NOTIF_TIME_ANY_RE = new RegExp(`(?:^|[\\s·•・|｜,，(（])(?:${NOTIF_TIME_RE.source.slice(1, -1)})(?=$|[\\s·•・|｜,，)）])`, 'i');
+/**
+ * 只給 notifSoft 錨點用（不影響卡片偵測、不加遮）：OCR 把時間裡的數字讀成字母更多種的情況
+ * （「S5m」「Zh」「9:S1」「1:3S」「A5m」「l 小時前」「Z 分鐘前」「5:15p」）。小寫 s 不換（秒）。
+ */
+const softTime = (t: string): boolean => {
+  if (t.length > 12) return false;
+  const f = t
+    .replace(/^[SZzlIGgq|](?=\s*(?:m|h|d|w|min|mins|hr|hrs)(?:\s*ag[o0])?$)/, (c) => SOFT_DIGIT[c] ?? c)
+    .replace(/^[A-Za-z](?=\d{1,2}\s*(?:m|h|d|w)$)/, '')
+    .replace(/[SZzGgqOoBlI](?=\d)|(?<=[:：])[SZzGgqOoBlI]|(?<=\d)[SZGgqOoBlI](?=\d|[:：]|$)/g, (c) => SOFT_DIGIT[c] ?? c)
+    .replace(/[SZzlIGgqOoB|](?=\s*(?:秒|分鐘|分|小時|天|週)前)/g, (c) => SOFT_DIGIT[c] ?? c)
+    .replace(/(?<=\d[:：]\d{2})\s*([ap])$/i, ' $1m');
+  return f !== t && NOTIF_TIME_RE.test(f);
+};
+const SOFT_DIGIT: Record<string, string> = { S: '5', Z: '2', z: '2', l: '1', I: '1', '|': '1', G: '6', g: '9', q: '9', O: '0', o: '0', B: '8' };
+/** 登出倒數、剩餘時間（「系統將於 09:52 後自動登出」「Session expires in 04:59」）：不是通知時間（QA 第 30 頁）。 */
+const COUNTDOWN_RE = /登出|逾時|倒數|剩餘|logout|log\s*out|sign\s*out|session|expire|remaining|\d{1,2}[:：]\d{2}\s*(?:後|later)/i;
+/** 句中的相對時間（「starts at 3h ago」「5 分鐘前」「剛剛」）：通知錨點範圍用；時鐘時間、「5 min」這種時長不算。 */
+const NOTIF_REL_ANY_RE = /(?:\d[\dSsOo]*\s*(?:s|m|h|d|w|sec|secs|min|mins|minutes?|hr|hrs|hours?|days?|wk|wks|weeks?)\s*ag[o0]\b|\d[\dSsOo]*\s*(?:秒|分鐘|分|小時|天|週)前|\bjust\s*n[o0]w\b|\by[e3][s5]t[e3]rday\b|剛剛|昨天|前天)/i;
+/** 「App · 時間」標頭（「Parley • 19m ago」「聊聊 · Yesterday」）：短（緊湊 ≤ 28 字）、尾端是通知時間、前面有字母或中文。 */
+function notifHeaderTail(t0: string, strict = true): boolean {
+  const t = compactSpaces(digitFixNotif(t0)).replace(/[.,;)\]」]+$/, '');
+  if (!t || compact(t).length > 28) return false;
+  const m = NOTIF_TIME_TAIL_RE.exec(t);
+  if (!m || m.index === 0) return false;
+  const pre = t.slice(0, m.index).replace(/(?:上午|下午|早上|晚上|中午|凌晨)\s*$/, '');
+  // 「I know」「Order today」不是標頭：前一個字元要是分隔（空白、·、•、|、-），而且中間有分隔符號或時間裡有數字
+  if (/[A-Za-z0-9]$/.test(pre)) return false;
+  if (!/[·•・|｜\-–—]\s*$/.test(pre) && !/\d/.test(m[0])) return false;
+  // PM 12-19 收緊：「9月2日 剛剛」「Sep 12 · 2h」是日期加時間，不是 App 標頭 → 拿掉日期、星期以後要還有字
+  return /\p{L}/u.test(strict ? stripDateWords(pre) : pre);
+}
+/** 日期、星期字（「9月2日」「2026/09/02」「週四」「Sep 12」「Mon」）拿掉；標頭、標題列判斷用。 */
+const stripDateWords = (t: string): string =>
+  t
+    .replace(/\d{1,4}\s*[年月日\/\-.]\s*(?:\d{1,2}\s*[月日]?)?(?:\s*\d{1,2}\s*日?)?/g, ' ')
+    .replace(/(?:週|周|星期)[一二三四五六日天]/g, ' ')
+    .replace(/\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?\s*\d{0,2}\b/gi, ' ')
+    .replace(/\b(?:mon|tue|tues|wed|thu|thur|thurs|fri|sat|sun)[a-z]*\.?/gi, ' ');
+/** 標題列 H 要像標題：拿掉金額、數字、貨幣字和日期以後還有字（「455 元」「NT$ 571」「11:30」不是標題）。 */
+const hdTextOk = (t: string): boolean => /\p{L}/u.test(stripDateWords(t.normalize('NFKC')).replace(/NT\$|US\$|HK\$|\$|元|圓|TWD|USD|NTD|HKD|JPY|EUR/gi, '').replace(/[\d\s.,:：%+\-/]/g, ''));
+/** 紀錄列（「台中市 · 12月14日」「Chrome · 2026/12/14」）：分隔符號後面是日期，結尾。 */
+const ENTRY_DATE_TAIL_RE = /\S\s*[·•・|｜]\s*(?:\d{2,4}\s*[年\/\-.]\s*)?\d{1,2}\s*[月\/\-.]\s*\d{1,2}\s*日?$/;
+/** 社群貼文的互動列（「141 likes」「Share」「3 則留言」）：有這種列的不是通知卡片。 */
+const SOCIAL_RE = /^(?:\d[\d,.]*\s*[kKmM萬]?\s*)?(?:likes?|comments?|shares?|retweets?|reposts?|replies|views|讚|個讚|則留言|留言|分享|次分享|轉推|觀看次數)$|^(?:like|share|comment|retweet|repost|讚|留言|分享)$/i;
+
+/**
+ * 通知卡片（幾何）：錨點是列右側的通知時間框 T；同一列左邊（≤ 32h 內）最左的框是標題列 H（T 本身是「App · 時間」時 H = T）。
+ * 往下收左緣對齊（−3h … +2h）、行距 ≤ 1h 的連續列（最多 5 列：標題、內文 1–3 行、動作列），遇到另一個錨點列、大字就停；
+ * 正上方 ≤ 0.9h 的短框是 App 標頭（沒有時間的標頭列）。
+ * 要有通知的證據才算卡片（聊天清單的一列、Email 收件匣的一列、留言、通話紀錄、商品卡都沒有）：見第二階段的說明。
+ * 動作字（Reply、Call back…）單獨不算證據：留言串和通話紀錄每一列都有。explain 的通知種子也不算（它在留言串上也會誤判）。
+ */
+function detectNotifBlocks(ix: Ix, chatRects: readonly Rect[], soft?: Rect[]): Draft[] {
+  const { W, H } = ix;
+  const medH = median(ix.boxes.map((b) => b.rect.h).filter((v) => v > 0)) || 1;
+  // PM 12-19 收緊：面板標題要自成一列（左右 6 字高內沒有別的字）；工具列、分頁、選單裡的「Alerts」「通知」不算（Email 的收件匣被整個收成卡片）
+  const panels = ix.byY.filter((b) => {
+    if (!NOTIF_PANEL_RE.test(compactSpaces(tx(ix, b)))) return false;
+    const ph = Math.max(1, b.rect.h);
+    if (rowCands(ix, b.rect).some((o) => o !== b && sameRow(o.rect, b.rect) && tx(ix, o) !== '' && o.rect.x < right(b.rect) + 6 * ph && right(o.rect) > b.rect.x - 6 * ph)) return false;
+    // v1.8a r2（PM 12-19，QA 第 16 頁：帳號設定頁左側選單的「通知」被當成面板標題，整個設定表單變成通知卡片）：
+    // 選單項目 = 正上方和正下方都緊接左緣對齊（±1 字高）、高度相近的短字（≤ 8 字、不是時間）；面板標題在欄位的最上面，上面沒有這種兄弟項目
+    const sib = (o: TextBox): boolean => o !== b && Math.abs(o.rect.x - b.rect.x) <= ph && Math.abs(o.rect.h - ph) <= 0.35 * ph && [...compact(tx(ix, o))].length >= 1 && [...compact(tx(ix, o))].length <= 8 && !notifTime(ix, o);
+    const above = bandBottom(ix, b.rect.y - 1.5 * ph, b.rect.y + 0.1 * ph).some(sib);
+    const below = bandY(ix, bottom(b.rect) - 0.1 * ph, bottom(b.rect) + 1.5 * ph).some((o) => o.rect.y >= bottom(b.rect) - 0.1 * ph && sib(o));
+    return !(above && below);
+  });
+  const bigClock = ix.byY.some((b) => b.rect.h >= 2.5 * medH && b.rect.y < 0.45 * H && /^\d{1,2}[:：]\d{2}$/.test(digitFixNotif(tx(ix, b)).replace(/\s+/g, '')));
+  const shade = ix.byY.filter((b) => b.rect.y < 0.3 * H && shadeToggle(tx(ix, b))).length >= 2;
+  const used = new Set<TextBox>();
+  const out: Draft[] = [];
+  const cands: NotifCand[] = [];
+  // 標頭到時間的最大距離：桌面 32 字高；手機、平板（寬 ≤ 1200）的卡片橫跨整個畫面，時間在最右邊 → 0.95 W
+  const hdReach = (h: number): number => (W <= 1200 ? Math.max(32 * h, 0.95 * W) : Math.max(32 * h, 0.4 * W)); // 桌面：小字（11px）的通知卡片寬 ~600px，32 字高不夠
+  const tmM = new Map<TextBox, boolean>(), hdM = new Map<TextBox, boolean>();
+  const isTm = (b: TextBox): boolean => { let v = tmM.get(b); if (v === undefined) tmM.set(b, (v = notifTime(ix, b))); return v; };
+  // isHd（寬）：切列、停止條件用（任何像標頭的列都停）；isHdStrict（嚴）：能當卡片的 App 標頭（拿掉日期、數字以後要有字：「8月25日 02:47」不算）
+  const isHd = (b: TextBox): boolean => { let v = hdM.get(b); if (v === undefined) hdM.set(b, (v = ix.headerLike.get(b) === true || notifHeaderTail(tx(ix, b), false))); return v; };
+  const isHdStrict = (b: TextBox): boolean => notifHeaderTail(tx(ix, b)) || (ix.headerLike.get(b) === true && hdTextOk(tx(ix, b)));
+  const inRect = (b: TextBox, r: Rect): boolean => {
+    const cx = b.rect.x + b.rect.w / 2, cy = midY(b.rect);
+    return cx >= r.x && cx <= r.x + r.w && cy >= r.y && cy <= r.y + r.h;
+  };
+  for (const T of ix.byY) {
+    if (used.has(T)) continue;
+    let headerTail = isHdStrict(T) && !isTm(T); // 只有時間的框（「Just now」「7 小時前」）不是標頭：往左找標頭
+    // 「9月2日 剛剛」這種日期加時間：不算 App 標頭（weak：不收成卡片），但照樣當候選的標頭列，讓 notifSoft 接住 v1.7a.1 遮的
+    let weak = false;
+    if (!headerTail && !isTm(T) && isHd(T)) { headerTail = true; weak = true; }
+    if (!headerTail && !isTm(T)) continue;
+    const h = Math.max(1, T.rect.h);
+    let Hd: TextBox | undefined;
+    if (headerTail) Hd = T;
+    else {
+      Hd = rowCands(ix, T.rect)
+        .filter((o) => o !== T && sameRow(o.rect, T.rect) && right(o.rect) <= T.rect.x + 0.5 * h && T.rect.x - o.rect.x <= hdReach(h) && tx(ix, o) !== '' && !isTm(o))
+        .sort((a, b) => a.rect.x - b.rect.x || byIdCmp(a, b))[0];
+    }
+    if (!Hd) continue;
+    // PM 12-19 收緊：「455 元」「11:30」不是標題列 → 不收成卡片（weak），但照樣是候選（notifSoft：v1.7a.1 遮的照遮，不能因收緊而多放）
+    if (!headerTail && !hdTextOk(tx(ix, Hd))) weak = true;
+    const L = Hd.rect.x, R = Math.max(right(T.rect), right(Hd.rect));
+    const rowH = Math.max(Hd.rect.h, T.rect.h);
+    const anchorRow = (o: TextBox): boolean =>
+      rowCands(ix, o.rect).some((k) => k !== o && sameRow(k.rect, o.rect) && k.rect.x > right(o.rect) && k.rect.x <= R + h && (isTm(k) || isHd(k)));
+    const rows: TextBox[][] = [];
+    let prevBottom = Math.max(bottom(Hd.rect), bottom(T.rect));
+    for (let k = 0; k < 5; k++) {
+      const next = bandY(ix, prevBottom - 0.3 * rowH, prevBottom + 1.0 * rowH)
+        .filter((o) => o.rect.y >= prevBottom - 0.3 * rowH && o.rect.x >= L - 3 * h && o.rect.x <= L + 2 * h && !used.has(o))
+        .sort((a, b) => a.rect.y - b.rect.y || a.rect.x - b.rect.x || byIdCmp(a, b))[0];
+      if (!next || next.rect.h > 1.6 * rowH || (k > 0 && anchorRow(next)) || isHd(next) || isTm(next)) break;
+      // 內文常比標頭寬：同一列的框只看起點（在 next 右緣 + 2h 以內），next 本身一定算
+      const row = rowCands(ix, next.rect).filter((o) => o === next || (sameRow(o.rect, next.rect) && o.rect.x >= L - 3 * h && o.rect.x <= Math.max(R, right(next.rect)) + 2 * h && !used.has(o)));
+      if (k === 0 && anchorRow(next) && !headerTail) break;
+      rows.push(row);
+      prevBottom = Math.max(...row.map((o) => bottom(o.rect)));
+    }
+    if (!rows.length) continue;
+    const head = bandBottom(ix, Hd.rect.y - 0.9 * rowH, Hd.rect.y + 0.1 * rowH)
+      .filter((o) => o !== Hd && !used.has(o) && o.rect.x >= L - 3 * h && right(o.rect) <= R + h && compact(tx(ix, o)).length <= 24 && !notifTime(ix, o) && !NOTIF_PANEL_RE.test(compactSpaces(tx(ix, o))))
+      .sort((a, b) => bottom(b.rect) - bottom(a.rect) || a.rect.x - b.rect.x || byIdCmp(a, b))[0];
+    const lastRow = rows[rows.length - 1] as TextBox[];
+    const action = lastRow.length > 0 && lastRow.every((o) => NOTIF_ACTION_RE.test(compactSpaces(tx(ix, o))));
+    const bodyRows = action ? rows.length - 1 : rows.length;
+    const threeLevel = (headerTail && bodyRows >= 2) || (!!head && bodyRows >= 1 && head.rect.h <= 1.05 * rowH) || (!headerTail && Hd.rect.h < 0.95 * (rows[0]?.[0]?.rect.h ?? rowH) && bodyRows >= 2);
+    const all = [Hd, T, ...(head ? [head] : []), ...rows.flat()];
+    for (const o of all) used.add(o);
+    const bb = all.map((o) => o.rect).reduce(unionR);
+    const inChat = chatRects.some((r) => inRect(Hd as TextBox, r));
+    const social = rows.some((r) => r.some((o) => SOCIAL_RE.test(compactSpaces(tx(ix, o)))));
+    // v1.8a r2（QA 第 16 頁：帳號設定頁的「最近登入」清單被收成卡片）：內文列裡還有「地點 · 日期」這種紀錄列 → 是一筆筆的紀錄（登入紀錄、活動紀錄）；
+    // 同一疊裡只要有一張是紀錄，整疊都不收成卡片（第二階段；照樣是候選，v1.7a.1 遮的照遮）
+    const entry = rows.slice(0, bodyRows).some((r) => r.some((o) => ENTRY_DATE_TAIL_RE.test(compactSpaces(tx(ix, o)))));
+    cands.push({ all, bb, h, rowH, L, action, threeLevel, inChat, social, weak, nRows: rows.length, entry });
+  }
+  // 第二階段：同一欄（左緣 ±2h）、上下相鄰（間距 ≤ 4h）的候選串成一疊。
+  // 一疊 ≥ 3 張 = 清單（留言串、通話紀錄、聊天、收件匣都長這樣）→ 只認頁面層級的證據：通知面板標題、鎖定畫面的大時鐘、通知欄的快速設定。
+  // 一疊 1–2 張 = 浮動通知 → 另外接受「角落 + （App 標頭三層結構或動作列）」。聊天清單裡的列只認頁面層級的證據。
+  const stackOf = cands.map((_, i) => i);
+  const sf = (i: number): number => {
+    while (stackOf[i] !== i) i = stackOf[i] = stackOf[stackOf[i] as number] as number;
+    return i;
+  };
+  for (let i = 0; i < cands.length; i++)
+    for (let j = 0; j < cands.length; j++) {
+      if (i === j) continue;
+      const a = cands[i] as NotifCand, b = cands[j] as NotifCand;
+      const hh = Math.max(a.h, b.h);
+      if (Math.abs(a.L - b.L) <= 2 * hh && b.bb.y >= a.bb.y && b.bb.y - bottom(a.bb) <= 4 * hh) stackOf[sf(j)] = sf(i);
+    }
+  const stacks = new Map<number, NotifCand[]>();
+  cands.forEach((c, i) => {
+    const s = sf(i);
+    const arr = stacks.get(s);
+    if (arr) arr.push(c);
+    else stacks.set(s, [c]);
+  });
+  const wide = W >= 900;
+  for (const st of stacks.values()) {
+    const sb = st.map((c) => c.bb).reduce(unionR);
+    const hh = median(st.map((c) => c.h)) || 1;
+    const panel = panels.some((p) => bottom(p.rect) <= sb.y + 0.5 * hh && xOverlaps(p.rect, sb.x - 4 * hh, right(sb) + 4 * hh) && sb.y - bottom(p.rect) <= 0.6 * H);
+    const pageCue = panel || bigClock || shade;
+    const corner = wide ? (sb.x >= 0.55 * W && right(sb) >= 0.7 * W) || (sb.y >= 0.6 * H && sb.x >= 0.5 * W) : sb.y <= 0.12 * H && sb.w >= 0.6 * W;
+    // 同一疊裡有卡片有通知證據（動作列、App 標頭三層）→ 這疊是通知，聊天偵測誤判成聊天列的也算候選
+    const stackEv = st.some((c) => !c.weak && (c.action || c.threeLevel));
+    // PM 12-19 收緊：≥ 4 張一樣的卡片（列數相同、高度差 ≤ 15%）、沒有通知證據 = 清單（收件匣、動態、事件紀錄），不收成卡片（照樣進 notifSoft，
+    // v1.7a.1 遮的照遮）。鎖定畫面的大時鐘、通知欄的快速設定是頁面層級的證據，不套用。
+    const medBb = median(st.map((c) => c.bb.h)) || 1;
+    const entryStack = st.some((c) => c.entry);
+    const listy = !bigClock && !shade && !stackEv && st.length >= 4 && st.every((c) => c.nRows === (st[0] as NotifCand).nRows && Math.abs(c.bb.h - medBb) <= 0.15 * medBb);
+    for (const c of st) {
+      const ok = !c.weak && !c.social && !listy && !entryStack && (pageCue || (!c.inChat && st.length <= 2 && corner && (c.threeLevel || c.action)));
+      if (!ok) {
+        // 沒收成卡片的通知候選（例如 3 張以上的浮動通知、沒有頁面證據）：不加遮，只讓 v1.7a.1 已經遮的框照遮（見 notifSoft）。聊天區域裡的只在有通知證據（動作列、App 標頭三層）時才算（一般聊天列照 chatStrict，由使用者決定）
+        if (soft && (!c.inChat || c.action || c.threeLevel || stackEv)) soft.push(clampR({ x: c.bb.x - 0.5 * c.h, y: c.bb.y - 0.5 * c.h, w: c.bb.w + c.h, h: c.bb.h + c.h }, W, H));
+        continue;
+      }
+      const all = c.all.slice();
+      // 卡片左側的圖示（讀不出字的小框）一起遮
+      for (const o of bandY(ix, c.bb.y - c.rowH, bottom(c.bb))) if (!all.includes(o) && right(o.rect) <= c.bb.x + 0.5 * c.h && c.bb.x - right(o.rect) <= 2 * c.h && o.rect.w <= 3 * c.rowH && (tx(ix, o) === '' || !(o.confidence >= 0.6))) all.push(o);
+      const bb = all.map((o) => o.rect).reduce(unionR);
+      out.push({ kind: 'notif', rect: clampR({ x: bb.x - 0.5 * c.h, y: bb.y - 0.5 * c.h, w: bb.w + 1.0 * c.h, h: bb.h + 1.0 * c.h }, W, H), seeds: [...new Set(all.map((o) => o.id))].sort() });
+    }
+  }
+  // PM 12-19「範圍內 mask→keep 和部署版比必須是 0」：通知時間錨點附近退回 v1.7a.1 的遮法（notifSoft，不加遮）。
+  // 錨點 = 整框是通知時間、像標頭（含「App · 時間」「8月25日 02:47」）或句中有時間片語的框；範圍 = 上 2.5 列、下 5 列，
+  // 左邊到手機整個寬度、桌面 0.6 W（通知卡片可能橫跨整個清單）。聊天區域裡只認「App · 時間」標頭（一般聊天列照 chatStrict）。
+  if (soft) {
+    const zones: Array<{ z: Rect; h: number }> = [];
+    // 鎖定畫面（大時鐘 ≥ 1.8 × 中位字高；卡片偵測用 2.5 ×）或通知欄：聊天區域的限制不適用（兩層的通知卡片和聊天列長得一樣）
+    const lockLike = bigClock || shade || ix.byY.some((b) => b.rect.h >= 1.8 * medH && b.rect.y < 0.45 * H && /^\d{1,2}[:：]\d{2}$/.test(digitFixNotif(tx(ix, b)).replace(/\s+/g, '')));
+    for (const T of ix.byY) {
+      const tt = compactSpaces(digitFixNotif(tx(ix, T)));
+      // 句中的時間只認相對時間（「3h ago」「19 分鐘前」「剛剛」）：「系統將於 09:52 後自動登出」這種時鐘時間不算（銀行頁的招呼語在旁邊，QA 第 30 頁）。
+      const standalone = isTm(T) || isHd(T) || softTime(tt);
+      const rel = tt.length <= 80 && NOTIF_REL_ANY_RE.test(tt);
+      const h = Math.max(1, T.rect.h);
+      // 聊天區域裡（chatStrict 等使用者決定；鎖定畫面的大時鐘、通知欄的快捷開關例外）：一般聊天列（標題＋時間、下一行預覽）不退回；
+      // 錨點那一列下面、到下一個時間列之前，同一欄有 ≥ 2 列（App 標頭＋標題＋內文的通知被聊天偵測認成聊天列）才算。
+      if (!lockLike && chatRects.some((r) => inRect(T, r)) && !isHdStrict(T)) {
+        // 和錨點那一列任何一個框左對齊（時間軸左邊的日期欄也在同一列，不能只看最左邊）
+        const xs = [T.rect.x, ...rowCands(ix, T.rect).filter((o) => sameRow(o.rect, T.rect)).map((o) => o.rect.x)];
+        let n = 0;
+        for (const o of bandY(ix, T.rect.y + 0.5 * h, T.rect.y + 8 * h)) {
+          if (o.rect.y <= T.rect.y + 0.5 * h || !xs.some((x) => Math.abs(o.rect.x - x) <= 2 * h)) continue;
+          // 下一個項目的標題列：同一列有時間，或右邊隔開 ≥ 4h、和錨點同一欄（左或右對齊 ±2h）的短字（「阿哲 … 星期一」這種沒認出來的時間）
+          const head = rowCands(ix, o.rect).some((p) => p !== o && sameRow(p.rect, o.rect) && (isTm(p) || softTime(compactSpaces(digitFixNotif(tx(ix, p))))
+            || (p.rect.x - right(o.rect) >= 4 * h && [...tx(ix, p)].length <= 10 && (Math.abs(p.rect.x - T.rect.x) <= 2 * h || Math.abs(right(p.rect) - right(T.rect)) <= 2 * h))));
+          if (head || isTm(o)) break;
+          n++;
+        }
+        if (n < 2) continue;
+      }
+      if (!standalone && !rel) {
+        // 句中的時鐘時間（「20:21 與 曾穎 的會議即將開始」）：只退回這一欄（框本身和上下各 2.5 列），不往左延伸（銀行頁「您好，○○ … 系統將於 09:52 後自動登出」）
+        if (tt.length <= 80 && NOTIF_TIME_ANY_RE.test(tt) && !COUNTDOWN_RE.test(tt) && T.rect.y >= 0.04 * H) soft.push(clampR({ x: T.rect.x - 2 * h, y: T.rect.y - 2.5 * h, w: T.rect.w + 4 * h, h: 6 * h }, W, H));
+        continue;
+      }
+      const reach = W; // 鎖定畫面、桌面通知中心的卡片橫跨整個寬度（App 名稱在最左、時間在最右）
+      const z = clampR({ x: T.rect.x - reach, y: T.rect.y - 6 * h, w: reach + T.rect.w + 2 * h, h: 16 * h }, W, H); // 上 6 列（上一張沒有時間的卡片）、下 10 列（卡片最多 5 列，內文字比時間大）
+      soft.push(z);
+      zones.push({ z, h });
+    }
+    // 同一欄上下兩個錨點範圍之間的空隙 ≤ 6 列 → 補起來（兩個認得的時間之間那張卡片的時間沒認出來，例如 OCR 讀錯）
+    zones.sort((a, b) => a.z.y - b.z.y || a.z.x - b.z.x);
+    zones.forEach((A, i) => {
+      const B = zones.slice(i + 1).find((o) => o.z.y > A.z.y + A.z.h && Math.min(A.z.x + A.z.w, o.z.x + o.z.w) > Math.max(A.z.x, o.z.x));
+      if (!B) return;
+      const top = A.z.y + A.z.h, gap = B.z.y - top;
+      const x = Math.max(A.z.x, B.z.x);
+      if (gap <= 6 * Math.max(A.h, B.h)) soft.push({ x, y: top, w: Math.min(A.z.x + A.z.w, B.z.x + B.z.w) - x, h: gap });
+    });
+  }
+  // 面板欄位：通知面板標題（「通知中心」「Notifications」）下面同一欄的框（左 −3h、寬到標題列最右的框或 22h），遇到 > 4h 的空白就停；
+  // 欄位裡要有時間片語（整框或句中「上午 12:38 · …」）、「App · 時間」標頭或「還有 N 則」。依行距（> 0.9 × 中位字高）切成一張張卡片。
+  // 鎖定畫面的卡片常常沒有右側的時間（錨點找不到），只能靠這條。
+  for (const P of panels) {
+    // 標題才往下找；「Clear all」「還有 8 則」這種不是標題
+    if (!/^(?:notifications?|notification\s*cent(?:er|re)|alerts|通知|通知中心)$/i.test(compactSpaces(tx(ix, P)))) continue;
+    const ph = Math.max(1, P.rect.h);
+    const mates = rowCands(ix, P.rect).filter((o) => o !== P && sameRow(o.rect, P.rect) && o.rect.x > right(P.rect));
+    const x0 = P.rect.x - 3 * ph, x1 = Math.max(P.rect.x + 22 * ph, ...mates.map((o) => right(o.rect)));
+    const col: TextBox[] = [];
+    let last = bottom(P.rect);
+    for (const o of bandY(ix, bottom(P.rect) - 0.2 * ph, H)) {
+      if (o === P || mates.includes(o) || o.rect.x < x0 || right(o.rect) > x1 + 2 * ph) continue;
+      if (o.rect.y - last > 4 * ph) break;
+      col.push(o);
+      last = Math.max(last, bottom(o.rect));
+    }
+    if (col.length < 2) continue;
+    if (!col.some((o) => isHd(o) || NOTIF_TIME_ANY_RE.test(compactSpaces(digitFixNotif(tx(ix, o)))) || NOTIF_PANEL_RE.test(compactSpaces(tx(ix, o))))) continue;
+    const mh = median(col.map((o) => o.rect.h)) || ph;
+    let grp: TextBox[] = [];
+    let gb = -Infinity;
+    const flush = (): void => {
+      const g = grp.filter((o) => !NOTIF_PANEL_RE.test(compactSpaces(tx(ix, o))));
+      if (g.length) {
+        const bb = g.map((o) => o.rect).reduce(unionR);
+        out.push({ kind: 'notif', rect: clampR({ x: bb.x - 0.5 * mh, y: bb.y - 0.5 * mh, w: bb.w + mh, h: bb.h + mh }, W, H), seeds: [...new Set(g.map((o) => o.id))].sort() });
+      }
+      grp = [];
+    };
+    for (const o of col) {
+      if (grp.length && o.rect.y - gb > 0.9 * mh) flush();
+      grp.push(o);
+      gb = Math.max(gb, bottom(o.rect));
+    }
+    flush();
+  }
+  // 鎖定畫面的頁尾「另有 6 則通知」「3 more notifications」：往上收同一欄的框（左緣在頁尾左邊 16h 以內、右緣不超過頁尾右邊 16h、
+  // 空白 ≤ 4h），至少 2 個框才算；一樣依行距切成卡片。
+  for (const P of panels) {
+    if (!/^(?:(?:還有|另有)\s*\d+\s*則.*|\d+\s*則通知|\d+\s*more\s*notifications?)$/i.test(compactSpaces(tx(ix, P)))) continue;
+    const ph = Math.max(1, P.rect.h);
+    const col: TextBox[] = [];
+    let top = P.rect.y;
+    for (const o of ix.byY.filter((o) => bottom(o.rect) <= P.rect.y + 0.2 * ph).reverse()) {
+      if (W >= 1100 && (o.rect.x < P.rect.x - 16 * ph || right(o.rect) > right(P.rect) + 16 * ph)) continue; // 手機、平板：頁尾置中、卡片靠左 → 整個寬度
+      if (top - bottom(o.rect) > 4 * ph) break;
+      col.push(o);
+      top = Math.min(top, o.rect.y);
+    }
+    if (col.length < 2) continue;
+    col.reverse();
+    const mh = median(col.map((o) => o.rect.h)) || ph;
+    let grp: TextBox[] = [];
+    let gb = -Infinity;
+    const flush = (): void => {
+      if (grp.length) {
+        const bb = grp.map((o) => o.rect).reduce(unionR);
+        out.push({ kind: 'notif', rect: clampR({ x: bb.x - 0.5 * mh, y: bb.y - 0.5 * mh, w: bb.w + mh, h: bb.h + mh }, W, H), seeds: [...new Set(grp.map((o) => o.id))].sort() });
+      }
+      grp = [];
+    };
+    for (const o of col) {
+      if (grp.length && o.rect.y - gb > 0.9 * mh) flush();
+      grp.push(o);
+      gb = Math.max(gb, bottom(o.rect));
+    }
+    flush();
+  }
+  return out;
+}
+type NotifCand = { all: TextBox[]; bb: Rect; h: number; rowH: number; L: number; action: boolean; threeLevel: boolean; inChat: boolean; social: boolean; weak: boolean; nRows: number; entry: boolean };
+/** Android 通知欄頂端的快速設定（整框，或被截成「Do no…」「Batte…」）：≥ 2 個在畫面上方 30% → 通知欄頁。 */
+const SHADE_WORDS = ['do not disturb', 'auto-rotate', 'battery saver', 'airplane mode', 'flashlight', 'bluetooth', 'wi-fi', 'hotspot', 'location', 'night light', 'dark theme', '勿擾模式', '自動旋轉', '省電模式', '飛航模式', '手電筒', '藍牙', '行動熱點', '定位'];
+function shadeToggle(t0: string): boolean {
+  const t = t0.toLowerCase().replace(/[…]+$|\.{2,}$/, '').trim();
+  if (t.length < 2) return false;
+  return SHADE_WORDS.some((w) => w === t || (t0.trim().match(/[…]|\.{2,}$/) !== null && t.length >= 4 && w.startsWith(t)));
 }
 
 /** 聊天清單：每列 = 標題 T、同列右側的時間 K、T 下方左緣對齊的預覽 P；至少 2 列左緣對齊、列距相近（設計 §3.3）。 */
@@ -956,6 +1300,74 @@ export function loginOutBands(fields: readonly Rect[], W: number, H: number, pad
   return out;
 }
 
+// ---------------------------------------------------------------------------------------------
+// v1.8a 形狀原則的輸入框內容（使用者 12-19「人名也不用遮」；PM 核准：輸入框三條路的 ①②，③ 在 profile-v1.ts）
+// ---------------------------------------------------------------------------------------------
+
+/**
+ * 選單、連結、功能項目的結尾詞（PM 12-19 核准的 10 個，加上 QA 第 30 頁的「評估」）：「基金業務通訊地址/電話異動」「線上信託開戶申請」
+ * 「投資風險屬性評估」不是欄位，也不是值。
+ */
+export const MENU_SUFFIX_RE = /(?:查詢|申請|變更|異動|設定|申購|贖回|轉換|服務|專區|評估)$/;
+/** 連結開頭的箭頭（QA 第 30 頁：「〉配息紀錄查詢」）。 */
+const LINK_ARROW_RE = /^[〉›>»▸▶►＞→]/;
+/** v1.8a：連結的樣子：開頭是連結箭頭，或結尾是選單詞。 */
+export function linkLike(text: string): boolean {
+  const t = nfkc(text);
+  return LINK_ARROW_RE.test(t) || MENU_SUFFIX_RE.test(compact(t));
+}
+/** 登入頁的勾選框文字（AI 科學家 12-19：「Remember me」「記住我」被當成密碼的值）。 */
+const LOGIN_CHECKBOX_RE = /^(?:rememberme|keepmesignedin|keepmeloggedin|staysignedin|記住我|記住帳號|記住使用者代號|保持登入|自動登入)$/;
+
+/**
+ * ① 登入欄位的值要像打進去的值：讀不出字、密碼圓點，或 ≥ 2 個字、沒有中文、最多一個空白（OCR 偶爾在長帳號中間插空白）、
+ * 有英數字的一段字，而且不是勾選框文字（「Remember me」）、登入介面字（「OR SIGN IN WITH QR」）。「√」這種單一符號不算。
+ */
+function typedLoginValue(b: TextBox): boolean {
+  if (unreadableBox(b)) return true;
+  const t = nfkc(b.text ?? '');
+  if (PW_DOTS_TEXT_RE.test(t.replace(/\s+/g, ''))) return true;
+  if (t.length < 2 || /\p{Script=Han}/u.test(t) || (t.match(/\s+/g)?.length ?? 0) > 1 || !/[0-9A-Za-z]/.test(t)) return false;
+  return !LOGIN_CHECKBOX_RE.test(compact(t)) && !loginUiText(t);
+}
+
+/** ② 個資填寫頁的值：不是選單字、按鈕字、placeholder。讀不出字的框算（OCR 讀不出的小字 autofill）。 */
+function formInputValue(b: TextBox): boolean {
+  const t = b.text ?? '';
+  return !linkLike(t) && !isButtonText(t) && !isPlaceholderText(t);
+}
+
+/**
+ * 輸入框內容（v1.8a，不靠前端的框線偵測；v1.8b 會加上前端的 inputRects）：
+ * ① 登入頁（L1–L6）：登入欄位（detectFields 的登入頁分支只造登入欄位類型，加上沒有標籤的 FORM_*）的值，要像打進去的值。
+ * ② 個資填寫頁（formLike：isPiiForm 而且規則遮了 FORM_*；D-B1 本人帳戶頁不算）：要遮的欄位的值和規則的 FORM_*，選單字、按鈕、placeholder 除外。
+ * 標籤是選單字（「通訊地址變更」）的欄位不算輸入框。其他頁面（展示頁、選單、個人頁）的欄位區域都不算：它們只是「旁邊有像標籤的字」。
+ */
+function inputContent(regions: readonly Region[], fieldValues: RegionAnalysis['fieldValues'], decisions: readonly Decision[], byId: ReadonlyMap<string, TextBox>, login: boolean, formLike: boolean): { ids: string[]; regionIds: string[] } {
+  const menuSeed = (id: string): boolean => linkLike(byId.get(id)?.text ?? '');
+  // v1.8a（12-19 向量 stacked_label_unreadable_value、v17a 的非登入頁密碼欄）：任何頁面上，欄位區域裡有「寬的讀不出字的框」
+  // （寬 ≥ 3 倍高：輸入框裡的圓點或 rec 信心低的值；圖示是方的，不算）→ 這個區域是輸入框，裡面讀不出字的框照遮
+  const wideUnread = [...byId.values()].filter((b) => unreadableBox(b) && b.rect.w >= 3 * b.rect.h);
+  const inputLike = new Set<string>();
+  for (const r of regions) {
+    if (r.kind !== 'field' || !r.field?.masked || r.seedBoxIds.some(menuSeed)) continue;
+    if (wideUnread.some((b) => regionOf(b, [r]) !== null)) inputLike.add(r.id);
+  }
+  if (!login && !formLike) return { ids: [], regionIds: [...inputLike].sort() };
+  const regionIds = new Set<string>(inputLike);
+  for (const r of regions) {
+    if (r.kind !== 'field' || !r.field?.masked || r.seedBoxIds.some(menuSeed)) continue;
+    regionIds.add(r.id);
+  }
+  const ids = new Set<string>();
+  const ok = (b: TextBox | undefined): b is TextBox => !!b && (login ? typedLoginValue(b) : formInputValue(b));
+  for (const v of fieldValues) if (regionIds.has(v.regionId) && ok(byId.get(v.boxId))) ids.add(v.boxId);
+  if (formLike && !login) {
+    for (const d of decisions) if (d.action === 'mask' && (d.reason === 'FORM_PAGE_INPUT' || d.reason === 'FORM_KNOWN_INPUT_FIELD') && ok(byId.get(d.boxId))) ids.add(d.boxId);
+  }
+  return { ids: [...ids].sort(), regionIds: [...regionIds].sort() };
+}
+
 const KIND_ORDER: Record<RegionKind, number> = { field: 0, notif: 1, chat: 2, profile: 3, conversation: 4, page: 5, finance: 6 };
 
 /** 完整分析（regions ＋ 欄位值歸屬 ＋ v1 新候選的框）。applyScopeV1 用；前端只需要 detectRegions 或 applyScopeV1 的結果。 */
@@ -966,7 +1378,10 @@ export function analyzeRegions(boxes: readonly TextBox[], decisions: readonly De
   const cache: LabelCache = { label: new Map(), inline: new Map() };
   // 個資表單頁：explain 的 isPiiForm，而且 explain 遮了至少一個表單輸入框（FORM_*）。只有 isPiiForm 不夠：商店頁的「會員帳號」連結
   // ＋頁尾「客服電話」＋搜尋 placeholder 就會成立，整頁變區域會 over-mask（前端 12-17，fixture store_page_footer_phone_and_account_link）
-  const piiForm = page.isPiiForm === true && decisions.some((d) => d.action === 'mask' && (d.reason === 'FORM_PAGE_INPUT' || d.reason === 'FORM_KNOWN_INPUT_FIELD'));
+  // v1.8a（QA 第 30 頁 12-19：銀行選單頁的「〉配息紀錄查詢」「〉投資風險屬性評估」被 FORM_PAGE_INPUT 遮，isPiiForm 是連結裡的「地址」「電話」撐起來的）：
+  // 規則遮的表單輸入框全部是連結的樣子（linkLike）時，不算個資表單頁
+  const textById = new Map(boxes.map((b) => [b.id, b.text ?? '']));
+  const piiForm = page.isPiiForm === true && decisions.some((d) => d.action === 'mask' && (d.reason === 'FORM_PAGE_INPUT' || d.reason === 'FORM_KNOWN_INPUT_FIELD') && !linkLike(textById.get(d.boxId) ?? ''));
   // v1.2（使用者 12-17「自己的錢要遮」）：金融或消費頁整頁算區域；規則留著的一般金額裡，自己的錢加 SCOPE_OWN_MONEY 候選（money.ts）
   const mix = makeMoneyIx(boxes);
   // v1.3 C：人名欄要真的是人名（規則遮成 NAME_*、LABEL_ADJ_NAME 的框）
@@ -981,8 +1396,13 @@ export function analyzeRegions(boxes: readonly TextBox[], decisions: readonly De
   const captchaImages = new Set<string>();
   const labelIds = new Set<string>();
   const fields = detectFields(ix, dmap, cache, formLike || login, login, captchaImages, labelIds);
-  const notif = detectNotifCards(ix, dmap, page);
+  const notif0 = detectNotifCards(ix, dmap, page);
   const chats = detectChatRows(ix, new Set(page.notificationBoxIds));
+  // v1.8a 通知卡片 P1（PM 12-19）：幾何偵測的卡片；中心已經在 explain 卡片裡的不重複加
+  const notifSoft: Rect[] = [];
+  const blocks = detectNotifBlocks(ix, chats.filter((c) => c.kind === 'chat').map((c) => c.rect), notifSoft)
+    .filter((d) => !notif0.some((n) => d.rect.x >= n.rect.x && d.rect.y >= n.rect.y && right(d.rect) <= right(n.rect) && bottom(d.rect) <= bottom(n.rect)));
+  const notif = [...notif0, ...blocks];
   const profile = detectProfile(ix, fields);
   // PM 12-17：個資表單頁整頁算輸入區域（v1.7a：只給 judge；登入頁沒有）
   const formPage: Draft[] = formLike && !login ? [{ kind: 'page', rect: { x: 0, y: 0, w: W, h: H }, seeds: [] }] : [];
@@ -1048,7 +1468,8 @@ export function analyzeRegions(boxes: readonly TextBox[], decisions: readonly De
     }
   }
   const loginPwBands = login ? loginPasswordBands(fields, byIdBox, W, H) : [];
-  return { regions, fieldValues, scopeBoxes, money: { page: fin, ix: mix }, financeJudge, financeKeep, login, loginOut, loginPwBands, accountPage, loginRelease: [...new Set(loginRelease)].sort(), loginLabels: login ? [...labelIds].filter((id) => !LABEL_VALUE_CHAR_RE.test(ix.boxes.find((b) => b.id === id)?.text ?? '0')).sort() : [] };
+  const input = inputContent(regions, fieldValues, decisions, byIdBox, login, formLike);
+  return { regions, fieldValues, scopeBoxes, notifSoft: notifSoft.sort((a, b) => a.y - b.y || a.x - b.x || a.w - b.w || a.h - b.h), money: { page: fin, ix: mix }, financeJudge, financeKeep, login, loginOut, loginPwBands, accountPage, inputIds: input.ids, inputRegionIds: input.regionIds, loginRelease: [...new Set(loginRelease)].sort(), loginLabels: login ? [...labelIds].filter((id) => !LABEL_VALUE_CHAR_RE.test(ix.boxes.find((b) => b.id === id)?.text ?? '0')).sort() : [] };
 }
 
 /** 區域（設計 §3）。和 applyScopeV1(...).regions 相同。 */

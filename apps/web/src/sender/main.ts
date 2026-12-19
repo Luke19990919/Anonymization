@@ -16,6 +16,7 @@ import { entryVerdict, senderCloseOutcome, type EntryError } from './entry';
 import { startAfterHeartbeat } from './offer-gate';
 import { SanitizedPipeline, runSelftest, startAnalysisWorker, startSemantic, type FatalReason, type PipelineStats } from './pipeline';
 import type { StopDiag } from './stop-diag';
+import { gpuLabel, type GpuInfo } from './gpu-info';
 import { perfUi, sequentialSelftest, type SelftestOutcome } from './selftest-gate';
 import { newResumeSecret, resumeHash } from './resume';
 import { SenderTransport } from './transport';
@@ -53,6 +54,8 @@ let firstReleased = false;
 let viewerJoined = false;
 let sharingSince = 0;
 let hbSeq = 0;
+/** 最近一次送出的心跳帶的暫停原因（null = 沒帶）。暫停原因一變就立刻補送一次（PM 12-19：重新進入暫停前不先閃 stale） */
+let hbWithheld: WithholdReason | null = null;
 let hbTimer: number | undefined;
 let uiTimer: number | undefined;
 let viewerHintTimer: number | undefined;
@@ -63,6 +66,8 @@ let shownPauseReason: WithholdReason | null = null;
 let stopDisplayWatch: (() => void) | null = null;
 /** S2 第 4 項「再測一次速度」已經用了幾次（v8.1 P2，上限 CONFIG.selftestBusyRetries）；重新檢查（goSelfcheck）歸零 */
 let perfRetriesUsed = 0;
+/** 顯示卡診斷（gpu-info.ts）：worker 暖機後拿到；只給 S2 第 4 項速度不夠時的那一行小字用（renderPerfGpu），不送出、不記錄 */
+let perfGpu: GpuInfo | null = null;
 /**
  * 第幾輪完整自檢（goSelfcheck 每次 +1）。兼作 run token（核心審查 12-16）：每個 await 之後比對，舊一輪的結果不能改新一輪的畫面；
  * 量測建置也拿它讓 QA 分開計數「重新檢查」和「再測一次速度」（P3）。
@@ -121,6 +126,9 @@ function setCheck(id: string, state: CheckState, detail = ''): void {
   li.dataset.state = state;
   delete li.dataset.tone; // 只有「電腦較忙」會在 setCheck 之後加上 warning；任何狀態改變都清掉
   $('.checklist__detail', li).textContent = detail;
+  // 顯示卡那一行（只有第 4 項有）：和 data-tone 一樣，任何狀態改變都先藏起來，速度不夠時 renderPerfGpu 再打開
+  const gpuLine = li.querySelector<HTMLElement>('.checklist__gpu');
+  if (gpuLine) gpuLine.hidden = true;
   // 報讀器讀到的是「{label}：通過／未通過」（電腦較忙仍是未通過）；可見的標題 aria-hidden，避免重複朗讀（ui-spec S2，設計師 12-16）
   const label = $('.checklist__label', li);
   let status = li.querySelector<HTMLElement>('.checklist__status');
@@ -269,6 +277,7 @@ async function goSelfcheck(): Promise<void> {
   try {
     const started = await startAnalysisWorker(SELFTEST_W, SELFTEST_H);
     worker = started.worker;
+    perfGpu = started.gpu;
     if (import.meta.env.VITE_PERF_PROBE === '1') (globalThis as { __anonWarmupMs?: number }).__anonWarmupMs = started.warmupMs;
   } catch (e) {
     const code = e instanceof Error ? e.message : '';
@@ -328,7 +337,23 @@ async function checkPerf(): Promise<boolean> {
   }
   if (ui.action === 'perf-retry') showPerfBusy(ui.remaining, seconds);
   else selfcheckFail('perf', ui.detailKey);
+  // 速度不夠的兩種結果（perf.busy、perf.fail.slow）才加顯示卡那一行；覆蓋失敗、其他例外不加
+  if (verdict === 'slow') renderPerfGpu(seconds);
   return false;
+}
+
+/**
+ * S2 第 4 項下面的顯示卡和速度（sender.selfcheck.perf.gpu，gpu-diag-design §3）。中英並列、.fine-print，不在 alert／status 裡（不主動朗讀）。
+ * 拿不到顯示卡資訊就整行不顯示。只寫進本機畫面：不送出、不記錄、不寫 console。
+ */
+function renderPerfGpu(seconds: string): void {
+  const line = $('#perf-gpu');
+  if (!perfGpu) {
+    line.hidden = true;
+    return;
+  }
+  setCopy(line, 'sender.selfcheck.perf.gpu', { gpu: gpuLabel(perfGpu), seconds });
+  line.hidden = false;
 }
 
 /** 電腦較忙（覆蓋通過、速度不夠）：第 4 項 fail＋info 提示（role="status"，版面同「沒有 WebGPU」）＋「再測一次速度」。 */
@@ -596,6 +621,7 @@ async function startPreparing(r: Extract<CaptureResult, { ok: true }>): Promise<
  */
 function heartbeatMsg(p: SanitizedPipeline): Extract<SignalMsg, { type: 'heartbeat' }> {
   const withheld = p.withheld();
+  hbWithheld = withheld;
   return { type: 'heartbeat', seq: ++hbSeq, lastReleaseAgeMs: p.lastReleaseAgeMs(), ...(withheld ? { withheld } : {}) };
 }
 
@@ -701,6 +727,10 @@ function renderPrepPause(on: boolean): void {
 }
 
 function renderStats(s: PipelineStats): void {
+  // 暫停原因變了（進入、換原因、離開）：不等下一次每秒的心跳，立刻補送一次，管理者端馬上換成暫停或回到即時。
+  // 否則 withheld 最多晚 1 秒才到，這段時間 lastReleaseAgeMs 已經超過 1.5 秒，管理者端會先看到 stale（PM 12-19，QA 第 41 → 30 頁）。
+  // 條件和每秒的心跳相同；週期心跳照舊（host-session-contract §2.4）。signaling 的限流是每 10 秒 200 則，多這幾則沒有影響。
+  if (pipeline?.isRunning && viewerJoined && pipeline.withheld() !== hbWithheld) sig?.send(heartbeatMsg(pipeline));
   if (!sharingSince) {
     // S4 只會有字太小暫停：處理不及只在放行過以後才會進入（pipeline.ts onRejected）
     if (active) renderPrepPause(s.withheldReason === 'smallText');
@@ -768,6 +798,7 @@ function stopAll(reason: TerminateReason | null): StopDiag | null {
   sharingSince = 0;
   releaseStatus = null;
   shownPauseReason = null;
+  hbWithheld = null;
   $('#share-smalltext').hidden = true;
   $('#prep-smalltext').hidden = true;
   return diag;
