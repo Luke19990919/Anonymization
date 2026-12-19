@@ -30,7 +30,7 @@ import type { WithholdReason } from '../shared/protocol';
 import { SmallTextGuard } from './small-text';
 import { StallGuard } from './stall-guard';
 import { BusyGuard, VisibilityClock } from './busy-guard';
-import { shouldHold } from './incomplete-failclosed';
+import { ReleaseClock } from './incomplete-failclosed';
 import { countLocal } from './local-telemetry';
 import { bitmapFromFrame, openTrackFrames, type TrackFrames } from './frame-source';
 import { StopDiagRecorder, type StopDiag } from './stop-diag';
@@ -124,6 +124,8 @@ type PerfSample = {
   sinceReleaseMs?: number;
   /** 這段扣住的第一個沒跑完的幀：結果回來時距離上一次放行（ms） */
   firstIncompleteSinceRelease?: number;
+  /** 沒跑完的幀：結果回來時距離上一次**完整**放行（ms；從未完整放行為 −1）——凍結（PM 12-19）的判定看這個 */
+  sinceCompleteMs?: number;
   /** 放行的幀：距離上一次放行的間隔（ms）；> 1500 時 viewer 會出現延遲提示（stale.ts） */
   releaseGapMs?: number;
   /** (b) 額外遮蔽的可讀框數 */
@@ -287,7 +289,8 @@ export class SanitizedPipeline {
   private running = true;
   private seq = 0;
   private timer: number | undefined;
-  private lastReleaseAt: number | null = null;
+  /** 上一次放行與上一次完整放行（凍結，PM 12-19）：心跳的 lastReleaseAgeMs 只在真正放行時歸零，扣住從上一次完整放行起算 */
+  private readonly clock = new ReleaseClock();
   /** 首幀寬限期內（還沒放行過）扣住的起算點：第一幀的擷取時間 */
   private firstCaptureAt: number | null = null;
   /** 目前這段扣住的開始時間（放行任何一幀就清掉） */
@@ -362,7 +365,7 @@ export class SanitizedPipeline {
 
   /** 距上次放行的毫秒數；尚未放行回傳 -1。 */
   lastReleaseAgeMs(): number {
-    return this.lastReleaseAt === null ? -1 : Math.round(performance.now() - this.lastReleaseAt);
+    return this.clock.ageMs(performance.now());
   }
 
   /**
@@ -557,19 +560,24 @@ export class SanitizedPipeline {
         ...(result.escalateFailMs !== undefined ? { escalateFailMs: result.escalateFailMs } : {}),
         ...(result.unkBoxes !== undefined ? { unkBoxes: result.unkBoxes, unkMasked: result.unkMasked ?? 0 } : {}),
       };
-      // 整幀 fail-closed (a)（v8 阻擋項，設計 v3）：rec 預算沒跑完、而且距離上一次放行（或首幀擷取）< T_hold → 不放行這一幀。
-      // 輸出 canvas 不動，viewer 繼續看上一張已放行的影像（從未放行過就什麼都不送）。這不是拒絕：不計入、也不重設連續拒絕，StallGuard 不受影響。
-      // 超過 T_hold 就照常走 release gate，放行的點陣圖已經帶保守遮蔽 (b)（worker 保證）。只有 REC_NO_SPLIT 的幀不扣住（下一幀也切不開）。
+      // 整幀 fail-closed (a)，凍結（PM 12-19）：沒跑完的幀（budget 或 nosplit）、而且距離上一次**完整**放行（或首幀擷取）< T_hold → 不放行這一幀。
+      // 輸出 canvas 不動，viewer 繼續看上一張已放行的影像（從未放行過就什麼都不送）；不重送、不呼叫 onReleased，所以心跳的 lastReleaseAgeMs 照常變大。
+      // 這不是拒絕：不計入、也不重設連續拒絕，StallGuard 不受影響。
+      // 超過 T_hold 就照常走 release gate，放行的點陣圖已經帶保守遮蔽 (b)（worker 保證），之後每個沒跑完的幀都照常放行，直到出現完整幀。
       const holdNow = performance.now();
+      const lastReleaseAt = this.clock.lastReleaseAt;
+      const sinceComplete = this.clock.lastCompleteReleaseAt;
       // 第一個沒跑完的幀：結果回來時距離上一次放行多久（核心 12-16；超過 T_hold 的直接走 (b)）
-      const firstIncompleteSinceRelease = this.holdStartAt === null && result.incomplete === 'budget' && this.lastReleaseAt !== null ? Math.round(holdNow - this.lastReleaseAt) : undefined;
-      if (shouldHold(result.incomplete, holdNow, this.lastReleaseAt, this.firstCaptureAt ?? capturedAt, HOLD_MS)) {
+      const firstIncompleteSinceRelease = this.holdStartAt === null && result.incomplete === 'budget' && lastReleaseAt !== null ? Math.round(holdNow - lastReleaseAt) : undefined;
+      // 量測：距離上一次完整放行（ms；從未完整放行為 −1）——凍結的判定就是看這個
+      const sinceCompleteMs = sinceComplete === null ? -1 : Math.round(holdNow - sinceComplete);
+      if (this.clock.hold(result.incomplete, holdNow, this.firstCaptureAt ?? capturedAt, HOLD_MS)) {
         this.holdStartAt ??= holdNow; // 只用於遙測（heldMs），不影響判定
         result.bitmap.close();
         perfProbe?.push({
           t: holdNow, latency: holdNow - capturedAt, released: false, reason: 'HELD_REC_INCOMPLETE', frameOutcome: 'held', held: true,
           heldMs: Math.round(holdNow - this.holdStartAt), incomplete: result.incomplete, skipped: result.skippedBoxes,
-          sinceReleaseMs: this.lastReleaseAt === null ? -1 : Math.round(holdNow - this.lastReleaseAt),
+          sinceReleaseMs: lastReleaseAt === null ? -1 : Math.round(holdNow - lastReleaseAt), sinceCompleteMs,
           ...(firstIncompleteSinceRelease !== undefined ? { firstIncompleteSinceRelease } : {}),
           mode: result.mode, rows: +result.ocrRowFraction.toFixed(2), analysisMs: Math.round(result.analysisMs), budgetMasked: result.budgetMaskedBoxes, boxes: result.boxes,
           ...(result.probeMs !== undefined ? { probeMs: result.probeMs } : {}), ...(import.meta.env.VITE_PERF_PROBE === '1' && result.probeStages ? { stages: result.probeStages } : {}),
@@ -602,9 +610,9 @@ export class SanitizedPipeline {
               ...(import.meta.env.VITE_PERF_PROBE === '1' && result.probeScope ? { scope: result.probeScope } : {}),
               ...(import.meta.env.VITE_PERF_PROBE === '1' && result.probeSkipped?.length ? { skippedRects: result.probeSkipped } : {}),
               incomplete: result.incomplete, skipped: result.skippedBoxes, frameOutcome: (result.incomplete ? 'fallback' : 'normal') as 'fallback' | 'normal',
-              releaseGapMs: this.lastReleaseAt === null ? -1 : Math.round(holdNow - this.lastReleaseAt),
+              releaseGapMs: lastReleaseAt === null ? -1 : Math.round(holdNow - lastReleaseAt),
               ...(firstIncompleteSinceRelease !== undefined ? { firstIncompleteSinceRelease } : {}),
-              ...(result.incomplete ? { sinceReleaseMs: this.lastReleaseAt === null ? -1 : Math.round(holdNow - this.lastReleaseAt), holdFallback: true, heldMs: this.holdStartAt === null ? 0 : Math.round(performance.now() - this.holdStartAt), conservativeAdded: result.conservativeBoxes } : {}) }
+              ...(result.incomplete ? { sinceReleaseMs: lastReleaseAt === null ? -1 : Math.round(holdNow - lastReleaseAt), sinceCompleteMs, holdFallback: true, heldMs: this.holdStartAt === null ? 0 : Math.round(performance.now() - this.holdStartAt), conservativeAdded: result.conservativeBoxes } : {}) }
           : {}),
       };
       const now = performance.now();
@@ -624,7 +632,7 @@ export class SanitizedPipeline {
         const drawnAt = import.meta.env.VITE_PERF_PROBE === '1' ? performance.now() : 0;
         if (perfProbe && !probeLight) probeRedCheck(this.ctx, result, frame.frameId);
         result.bitmap.close();
-        this.onReleased(now, now - capturedAt, import.meta.env.VITE_PERF_PROBE === '1' ? { ...probeInfo, tl: probeTimeline(capturedAt, performance.timeOrigin, bmpAt, this.probeWait, result.probeClock, result.analysisMs, now, drawnAt, document.hidden) } : probeInfo);
+        this.onReleased(now, now - capturedAt, result.incomplete === null, import.meta.env.VITE_PERF_PROBE === '1' ? { ...probeInfo, tl: probeTimeline(capturedAt, performance.timeOrigin, bmpAt, this.probeWait, result.probeClock, result.analysisMs, now, drawnAt, document.hidden) } : probeInfo);
       } else {
         result.bitmap.close();
         this.onRejected(decision.frame, false, import.meta.env.VITE_PERF_PROBE === '1' ? { ...probeInfo, tl: probeTimeline(capturedAt, performance.timeOrigin, bmpAt, this.probeWait, result.probeClock, result.analysisMs, now, undefined, document.hidden) } : probeInfo);
@@ -632,12 +640,13 @@ export class SanitizedPipeline {
     }
   }
 
-  private onReleased(now: number, latency: number, info?: Partial<PerfSample>): void {
+  /** 真正放行了一張影格（已經畫到 maskedCanvas）。complete = 這一幀沒有沒跑完的框（不是帶 (b) 的版本）。 */
+  private onReleased(now: number, latency: number, complete: boolean, info?: Partial<PerfSample>): void {
     perfProbe?.push({ t: now, latency, released: true, ...info });
     const first = this.stats.released === 0;
     this.stats.released += 1;
     this.stats.lastLatencyMs = latency;
-    this.lastReleaseAt = now;
+    this.clock.released(now, complete);
     this.holdStartAt = null;
     // 暫停：恢復後第一張放行影格才收起（心跳的 lastReleaseAgeMs 已經很小，管理者端不會先閃一下 stale）。
     // 能放行就表示兩個守衛都已經恢復（字太小在 hold 之前、處理不及在 drawImage 前一行），所以兩個原因一起收起（核心 P1-4）
