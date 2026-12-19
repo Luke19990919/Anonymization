@@ -288,7 +288,7 @@ async function goSelfcheck(): Promise<void> {
 }
 
 /**
- * S2 第 4 項（ADR-005 §5：1080p 約 400 字的合成畫面，p95 < 1000 ms；v8.1 序列檢定，selftest-gate.ts）。回傳 true ＝ 通過。
+ * S2 第 4 項（ADR-005 §5：1080p 約 400 字的合成畫面，p95 < CONFIG.selftestP95MaxMs，12-19 起 1300 ms，補充 D；v8.1 序列檢定，selftest-gate.ts）。回傳 true ＝ 通過。
  * ui-spec S2「第 4 項的三種結果」：覆蓋失敗 → .perf.fail.coverage（不重試）；速度不夠 → 電腦較忙＋「再測一次速度」
  * （最多 CONFIG.selftestBusyRetries 次）→ .perf.fail.slow；其他例外 → 通用的 .perf.fail。
  */
