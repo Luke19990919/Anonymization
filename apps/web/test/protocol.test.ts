@@ -15,7 +15,13 @@ describe('client signaling parsing', () => {
       reason: 'privacy_failure',
     });
   });
-  it("heartbeat withheld: only 'smallText' is kept; other values are dropped (the heartbeat itself still counts)", () => {
+  it("heartbeat withheld: only the enum values ('smallText', 'busy') are kept; other values are dropped (the heartbeat itself still counts)", () => {
+    expect(parseSignalMsg('{"type":"heartbeat","seq":5,"lastReleaseAgeMs":4200,"withheld":"busy"}')).toEqual({
+      type: 'heartbeat',
+      seq: 5,
+      lastReleaseAgeMs: 4200,
+      withheld: 'busy',
+    });
     expect(parseSignalMsg('{"type":"heartbeat","seq":3,"lastReleaseAgeMs":2400,"withheld":"smallText"}')).toEqual({
       type: 'heartbeat',
       seq: 3,

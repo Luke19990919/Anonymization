@@ -178,6 +178,8 @@
           <p class="screen__lead" data-copy="sender.preparing.lead"></p>
         </header>
         <div class="screen__body stack">
+          <!-- 預防處理不及暫停（設計師 12-19）：導言下方、checklist 上方；和 S5 共用同一個 key -->
+          <p data-copy="sender.sharing.keepVisible"></p>
           <ul class="checklist" role="status">
             <li class="checklist__item" data-check="warmup" data-state="running"><span class="checklist__label" data-copy="sender.preparing.warmup" data-copy-en="none"></span><span class="checklist__detail" data-copy="sender.preparing.warmup.note" data-copy-en="none"></span></li>
             <li class="checklist__item" data-check="viewer" data-state="pending"><span class="checklist__label" data-copy="sender.preparing.viewer" data-copy-en="none"></span><span class="checklist__detail"></span></li>
@@ -212,6 +214,12 @@
           <p class="alert__title" data-copy="sender.sharing.smallText.title"></p>
           <p class="alert__body" data-copy="sender.sharing.smallText.text" data-copy-en="none"></p>
         </div>
+        <!-- 處理不及暫停（PM 12-19 P0：逾時改成暫停不終止）：同一個位置和樣式；兩個原因同時成立時只顯示字太小（pipeline.withheld() 的優先順序） -->
+        <div class="alert" data-tone="warning" role="status" id="share-busy" hidden>
+          <svg class="icon" aria-hidden="true"><use href="#i-pause" /></svg>
+          <p class="alert__title" data-copy="sender.sharing.busy.title"></p>
+          <p class="alert__body" data-copy="sender.sharing.busy.text" data-copy-en="none"></p>
+        </div>
         <div class="hud">
           <div class="hud__row"><span class="hud__label" data-copy="sender.sharing.hud.processing" data-copy-en="none"></span>
             <span class="hud__value"><span class="status" data-tone="local"><svg class="icon" aria-hidden="true"><use href="#i-lock" /></svg><span data-copy="sender.sharing.hud.processing.value" data-copy-en="none"></span></span></span></div>
@@ -230,6 +238,7 @@
           <button class="btn btn--stop btn--block" type="button" id="btn-stop"><svg class="icon" aria-hidden="true"><use href="#i-stop" /></svg><span data-copy="sender.sharing.stop" data-copy-en="inline"></span></button>
         </div>
         <p class="fine-print" data-copy="sender.sharing.keepOpen"></p>
+        <p class="fine-print" data-copy="sender.sharing.keepVisible"></p>
         <p class="fine-print" data-copy="sender.sharing.keepZoom"></p>
       </section>
 

@@ -102,13 +102,13 @@ DO 看不到媒體。現有的 heartbeat 已經帶 `lastReleaseAgeMs`，`-1` 表
   - 空窗的上限是 0 張影格到達 viewer。如果在送出 heartbeat 和送出 offer 之間斷線，DO 可能還停在 `joined`，但這時 offer 還沒送出，viewer 不可能收到任何影格。所以回到 `checked`、讓連結可以重新使用是正確的。
 - 現有每秒一次的週期 heartbeat 不變。
 - 這個定義會稍微偏保守：本機放行了、但 WebRTC 還沒連上就斷線，也會算成已開始分享，因為 heartbeat 在 offer 之前就送了。這個方向只會讓連結提早作廢，不會讓它被重複使用。
-- **`withheld`（2026-12-18，字太小暫停；ADR-013 §7）**：sender 的 heartbeat 可以多帶一個可省略的欄位 `withheld: 'smallText'`。
-  - 只是列舉，目前只有 `'smallText'` 一個值；不帶框高、影像或任何畫面資訊。
+- **`withheld`（2026-12-18，字太小暫停；ADR-013 §7。12-19 加上處理不及暫停；ADR-010 補充 E）**：sender 的 heartbeat 可以多帶一個可省略的欄位 `withheld: 'smallText' | 'busy'`。
+  - 只是列舉，兩個值：`'smallText'`（字太小）、`'busy'`（處理不及）；不帶框高、延遲、影像或任何畫面資訊。兩個原因同時成立時帶 `'smallText'`。
   - sender 從進入暫停開始帶，帶到恢復後**第一張放行影格**為止。所以 viewer 在恢復時拿到的 `lastReleaseAgeMs` 已經很小，不會先閃一下 stale。
   - **`lastReleaseAgeMs` 的語意不變**：DO 照舊只用它是否 ≥ 0 轉成 `sharing`，`withheld` 不影響狀態轉換。暫停發生在第一張放行之前時，DO 停在 `joined`（沒有 ≥ 0 的 heartbeat，也沒有 offer），3 小時從第一張放行影格起算，照上面的規則。
-  - signaling 的 `validateClientMessage` 重建訊息時只留 `withheld === 'smallText'`，其他值直接丟掉、**不拒絕**（不關閉連線）；照原樣轉送給 viewer。web 的 `parseSignalMsg` 也一樣只認 `'smallText'`。
+  - signaling 的 `validateClientMessage` 重建訊息時只留列舉裡的值（`'smallText'`、`'busy'`），其他值直接丟掉、**不拒絕**（不關閉連線）；照原樣轉送給 viewer。web 的 `parseSignalMsg` 也一樣只認這兩個值。
   - 部署順序：signaling 先上（只多驗證、轉送一個列舉欄位），再上 web。web 先上也不會出錯：欄位被舊的 signaling 丟掉，viewer 退回顯示 stale。
-  - viewer 收到帶 `withheld` 的 heartbeat 就顯示暫停說明（ui-spec §4「字太小暫停」），收到不帶的就收起。
+  - viewer 收到帶 `withheld` 的 heartbeat 就顯示暫停說明（ui-spec §4「字太小暫停」；`'busy'` 用處理不及的文案），收到不帶的就收起；原因換了就換文案。
 
 ### 2.5 加入的條件與憑證（A1、B6–B9）
 

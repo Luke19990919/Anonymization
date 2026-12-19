@@ -3,7 +3,7 @@
  * terminated／lost／ended：同一個 tick 內先移除 video（含最後一幀），再切換狀態、顯示說明（ui-spec §4）。
  */
 import { setCopy, t } from '../shared/i18n';
-import type { SignalMsg } from '../shared/protocol';
+import type { SignalMsg, WithholdReason } from '../shared/protocol';
 import type { StaleView } from '../shared/stale';
 
 export type StageState = 'waiting' | 'live' | 'stale' | 'paused' | 'ended' | 'terminated' | 'lost' | 'replaced';
@@ -153,10 +153,13 @@ export function setStale(view: StageView, v: StaleView): void {
  * - overlay 置中：#i-pause、viewer.smallText.title（中英）、viewer.smallText.body（只有中文）；role 照舊 status，焦點不移動。
  * - 徽章：#i-pause、viewer.smallText.badge；狀態列：warning、data-live=false、viewer.smallText.status。延遲說明（#stage-stale）收起。
  * 朗讀和分頁標題由 session-view 負責（每 30 秒最多一次）。
+ *
+ * 處理不及暫停（PM 12-19 P0，withheld: 'busy'）：同一個畫面，title、body、徽章換成 viewer.busy.*；狀態列共用 viewer.smallText.status（「已暫停」）。
+ * 已經在 paused 時再呼叫（原因換了）：只換文字，回傳 true。
  */
-export function showPaused(view: StageView): boolean {
+export function showPaused(view: StageView, reason: WithholdReason = 'smallText'): boolean {
   const s = view.stage.dataset.state;
-  if (s !== 'waiting' && s !== 'live' && s !== 'stale') return false;
+  if (s !== 'waiting' && s !== 'live' && s !== 'stale' && s !== 'paused') return false;
   const doc = view.stage.ownerDocument;
   view.stage.dataset.state = 'paused';
   // 區域名稱「直播中」和暫停的內容矛盾：和結束類畫面一樣拿掉（離開暫停、真的回到 live 時 leavePaused 補回）
@@ -165,12 +168,12 @@ export function showPaused(view: StageView): boolean {
   const icon = doc.getElementById('stage-pause-icon');
   if (icon) icon.hidden = false;
   view.overlay.setAttribute('role', 'status');
-  setCopy(view.overlayTitle, 'viewer.smallText.title');
-  view.result.replaceChildren(para(doc, 'muted', t('viewer.smallText.body')));
+  setCopy(view.overlayTitle, `viewer.${reason}.title`);
+  view.result.replaceChildren(para(doc, 'muted', t(`viewer.${reason}.body`)));
   const staleBox = doc.getElementById('stage-stale');
   if (staleBox) staleBox.hidden = true;
   const badge = doc.getElementById('stage-badge-text');
-  if (badge) setCopy(badge, 'viewer.smallText.badge', undefined, 'none');
+  if (badge) setCopy(badge, `viewer.${reason}.badge`, undefined, 'none');
   doc.getElementById('stage-badge-icon')?.setAttribute('href', '#i-pause');
   const status = doc.getElementById('viewer-status');
   if (status) {

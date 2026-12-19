@@ -5,7 +5,7 @@
 import { CONFIG, SEMANTIC_MODEL_BUILD } from '../shared/config';
 import { requiredScalePercent } from '../shared/display';
 import { applyCopy, setCopy, setTitle, t, tEn } from '../shared/i18n';
-import type { JoinCreds, SignalMsg, TerminateReason } from '../shared/protocol';
+import type { JoinCreds, SignalMsg, TerminateReason, WithholdReason } from '../shared/protocol';
 import type { ReleaseStatus } from '../shared/release-status';
 import { getSession } from '../shared/session-api';
 import { parseSenderLink } from '../shared/session-link';
@@ -57,6 +57,8 @@ let hbTimer: number | undefined;
 let uiTimer: number | undefined;
 let viewerHintTimer: number | undefined;
 let releaseStatus: ReleaseStatus | 'paused' | null = null;
+/** S5 目前顯示的暫停原因（字太小／處理不及；PM 12-19 P0）：原因換了，提示和分頁標題跟著換 */
+let shownPauseReason: WithholdReason | null = null;
 /** 分享中監看頁面縮放、dpr、螢幕尺寸（ADR-004 補充 A） */
 let stopDisplayWatch: (() => void) | null = null;
 /** S2 第 4 項「再測一次速度」已經用了幾次（v8.1 P2，上限 CONFIG.selftestBusyRetries）；重新檢查（goSelfcheck）歸零 */
@@ -589,8 +591,8 @@ async function startPreparing(r: Extract<CaptureResult, { ok: true }>): Promise<
 }
 
 /**
- * 心跳（host-session-contract §2.4）：lastReleaseAgeMs 的語意不變；字太小暫停中多帶 withheld: 'smallText'
- * （ADR-013 §7，帶到恢復後第一張放行影格為止）。只有列舉，不帶框高或任何畫面資訊。
+ * 心跳（host-session-contract §2.4）：lastReleaseAgeMs 的語意不變；暫停中多帶 withheld: 'smallText'（字太小，ADR-013 §7）
+ * 或 'busy'（處理不及，PM 12-19 P0），帶到恢復後第一張放行影格為止。只有列舉，不帶框高、延遲或任何畫面資訊。
  */
 function heartbeatMsg(p: SanitizedPipeline): Extract<SignalMsg, { type: 'heartbeat' }> {
   const withheld = p.withheld();
@@ -683,7 +685,7 @@ function enterSharing(): void {
   }, 1000);
 }
 
-/** S5 的放行狀態：pipeline 的 ReleaseStatus，加上字太小暫停（ui-spec S5：releaseShort.paused、warning）。 */
+/** S5 的放行狀態：pipeline 的 ReleaseStatus，加上暫停（字太小、處理不及共用 ui-spec S5 的 releaseShort.paused、warning）。 */
 type ShownRelease = ReleaseStatus | 'paused';
 const RELEASE_TONE: Record<ShownRelease, Tone> = { normal: 'success', slow: 'warning', critical: 'danger', paused: 'warning' };
 
@@ -700,10 +702,12 @@ function renderPrepPause(on: boolean): void {
 
 function renderStats(s: PipelineStats): void {
   if (!sharingSince) {
-    if (active) renderPrepPause(s.withheld);
+    // S4 只會有字太小暫停：處理不及只在放行過以後才會進入（pipeline.ts onRejected）
+    if (active) renderPrepPause(s.withheldReason === 'smallText');
     return;
   }
   const shown: ShownRelease = s.withheld ? 'paused' : s.status;
+  const reason: WithholdReason | null = s.withheld ? (s.withheldReason ?? 'smallText') : null;
   const tone = RELEASE_TONE[shown];
   const meter = $('#hud-meter');
   if (s.withheld) {
@@ -721,15 +725,17 @@ function renderStats(s: PipelineStats): void {
     meter.setAttribute('aria-valuetext', text);
   }
   meter.dataset.tone = tone;
-  if (shown !== releaseStatus) {
+  if (shown !== releaseStatus || reason !== shownPauseReason) {
     releaseStatus = shown;
+    shownPauseReason = reason;
     $('#hud-release').dataset.tone = tone;
     $('#hud-release-short').textContent = t(`sender.sharing.releaseShort.${shown}`);
-    // 暫停時長說明由上方的提示負責（sender.sharing.smallText.*），這裡留空
+    // 暫停時長說明由上方的提示負責（sender.sharing.smallText.*／sender.sharing.busy.*），這裡留空
     $('#hud-release-long').textContent = shown === 'paused' ? '' : t(`sender.sharing.release.${shown}`);
     $('#share-status').dataset.tone = tone;
-    $('#share-smalltext').hidden = shown !== 'paused';
-    setTitle(shown === 'paused' ? 'title.sender.paused' : shown === 'normal' ? 'title.sender.sharing' : 'title.sender.slow');
+    $('#share-smalltext').hidden = reason !== 'smallText';
+    $('#share-busy').hidden = reason !== 'busy';
+    setTitle(reason === 'busy' ? 'title.sender.busy' : reason === 'smallText' ? 'title.sender.paused' : shown === 'normal' ? 'title.sender.sharing' : 'title.sender.slow');
   }
 }
 
@@ -761,6 +767,7 @@ function stopAll(reason: TerminateReason | null): StopDiag | null {
   viewerJoined = false;
   sharingSince = 0;
   releaseStatus = null;
+  shownPauseReason = null;
   $('#share-smalltext').hidden = true;
   $('#prep-smalltext').hidden = true;
   return diag;

@@ -138,7 +138,20 @@ describe('heartbeat', () => {
     expect(validateClientMessage(j({ type: 'heartbeat', seq: 1 }), 'sender').ok).toBe(false);
   });
 
-  it("withheld: only 'smallText' is relayed; any other value is dropped, never rejected (a 1008 would end the share)", () => {
+  it("withheld: 'busy' (PM 12-19: slow processing pauses instead of ending) is relayed like 'smallText'; variants are dropped", () => {
+    expect(validateClientMessage(j({ type: 'heartbeat', seq: 7, lastReleaseAgeMs: 4200, withheld: 'busy' }), 'sender')).toEqual({
+      ok: true,
+      msg: { type: 'heartbeat', seq: 7, lastReleaseAgeMs: 4200, withheld: 'busy' },
+    });
+    for (const withheld of ['BUSY', 'busy ', ' busy', { r: 'busy' }, ['busy'], 'smallText,busy'])
+      expect(validateClientMessage(j({ type: 'heartbeat', seq: 8, lastReleaseAgeMs: 10, withheld }), 'sender'), JSON.stringify(withheld)).toEqual({
+        ok: true,
+        msg: { type: 'heartbeat', seq: 8, lastReleaseAgeMs: 10 },
+      });
+    expect(validateClientMessage(j({ type: 'heartbeat', seq: 1, lastReleaseAgeMs: 0, withheld: 'busy' }), 'viewer').ok).toBe(false);
+  });
+
+  it("withheld: only the enum values are relayed; any other value is dropped, never rejected (a 1008 would end the share)", () => {
     expect(validateClientMessage(j({ type: 'heartbeat', seq: 4, lastReleaseAgeMs: 2300, withheld: 'smallText' }), 'sender')).toEqual({
       ok: true,
       msg: { type: 'heartbeat', seq: 4, lastReleaseAgeMs: 2300, withheld: 'smallText' },

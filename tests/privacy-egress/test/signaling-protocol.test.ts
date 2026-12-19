@@ -58,6 +58,7 @@ describe.skipIf(!parse)('signaling whitelist (services/signaling/src/protocol.ts
       ['ice end-of-candidates (null)', { type: 'ice', candidate: null }, 'viewer'],
       ['heartbeat', { type: 'heartbeat', seq: 1, lastReleaseAgeMs: 120 }, 'sender'],
       ['heartbeat withheld (small text)', { type: 'heartbeat', seq: 2, lastReleaseAgeMs: -1, withheld: 'smallText' }, 'sender'],
+      ['heartbeat withheld (busy, PM 12-19)', { type: 'heartbeat', seq: 3, lastReleaseAgeMs: 4200, withheld: 'busy' }, 'sender'],
     ];
     for (const [name, msg, role] of cases) {
       it(name, () => {
@@ -83,7 +84,7 @@ describe.skipIf(!parse)('signaling whitelist (services/signaling/src/protocol.ts
 
   it('heartbeat: strips smuggled fields, and keeps withheld only as the enum value (never free text or data)', () => {
     expect(p(j({ type: 'heartbeat', seq: 3, lastReleaseAgeMs: 50, frame: 'AAAA', medianPx: 12, debug: { ocr: 'x' } }), 'sender')).toEqual({ type: 'heartbeat', seq: 3, lastReleaseAgeMs: 50 });
-    for (const withheld of ['data:image/png;base64,AAAA', 'smallText ', { reason: 'smallText' }, ['smallText'], 12])
+    for (const withheld of ['data:image/png;base64,AAAA', 'smallText ', { reason: 'smallText' }, ['smallText'], 12, 'busy ', 'busy:4200', { reason: 'busy' }, ['busy']])
       expect(p(j({ type: 'heartbeat', seq: 4, lastReleaseAgeMs: 50, withheld }), 'sender'), JSON.stringify(withheld)).toEqual({ type: 'heartbeat', seq: 4, lastReleaseAgeMs: 50 });
   });
 

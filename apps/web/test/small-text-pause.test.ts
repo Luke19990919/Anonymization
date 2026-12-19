@@ -87,7 +87,7 @@ describe('pipeline 與心跳（靜態檢查）', () => {
     const i = pipeline.indexOf('const st = this.smallText.observe(result.medianBoxH);');
     const block = pipeline.slice(i, pipeline.indexOf('continue;', i) + 'continue;'.length);
     expect(i).toBeGreaterThan(0);
-    expect(block).toContain('if (st.enteredPause) this.enterWithheld();');
+    expect(block).toContain("if (st.enteredPause) this.enterWithheld('smallText');");
     expect(block).toContain('if (!st.pass) {');
     expect(block).toContain('result.bitmap.close();');
     expect(block).toContain("reason: 'HELD_SMALL_TEXT'");
@@ -96,14 +96,17 @@ describe('pipeline 與心跳（靜態檢查）', () => {
     expect(i).toBeLessThan(pipeline.indexOf("frame = transition(transition(transition(transition(frame, 'TRIAGED')"));
   });
   it('進入暫停：輸出畫布用 maskColor 不透明填滿整張；withheld 在第一張放行影格時收起', () => {
-    const e = pipeline.slice(pipeline.indexOf('private enterWithheld(): void {'));
+    // 12-19 P0：enterWithheld 帶原因（字太小／處理不及），各原因各自的旗標（核心 P1-4）；行為見 busy-pause.test.ts
+    const e = pipeline.slice(pipeline.indexOf('private enterWithheld(reason: WithholdReason): void {'));
     const body = e.slice(0, e.indexOf('\n  }\n'));
     expect(body).toContain('const [r, g, b] = CONFIG.maskColor;');
     expect(body).toContain('this.ctx.fillRect(0, 0, this.maskedCanvas.width, this.maskedCanvas.height);');
-    expect(body).toContain('this.stats.withheld = true;');
+    expect(body).toContain('this.withheldBy[reason] = true;');
     const r = pipeline.slice(pipeline.indexOf('private onReleased('));
-    expect(r.slice(0, r.indexOf('\n  }\n'))).toMatch(/if \(this\.stats\.withheld\) \{\n\s+this\.stats\.withheld = false;/);
-    expect(pipeline).toContain("return this.stats.withheld ? 'smallText' : null;");
+    expect(r.slice(0, r.indexOf('\n  }\n'))).toMatch(
+      /if \(this\.withheldBy\.smallText \|\| this\.withheldBy\.busy\) \{\n\s+this\.withheldBy\.smallText = false;\n\s+this\.withheldBy\.busy = false;/,
+    );
+    expect(pipeline).toContain("if (smallText && this.smallText.state !== 'live') return 'smallText';");
   });
   it('心跳：兩處都用 heartbeatMsg；withheld 只帶列舉，lastReleaseAgeMs 的語意不變', () => {
     expect(main.match(/sig\?\.send\(heartbeatMsg\((pipeline|p)\)\)/g)).toHaveLength(2);
@@ -112,8 +115,8 @@ describe('pipeline 與心跳（靜態檢查）', () => {
   });
   it('S5：暫停時顯示提示、HUD 換成 paused、延遲顯示「—」、分頁標題換成 title.sender.paused', () => {
     expect(main).toContain("const shown: ShownRelease = s.withheld ? 'paused' : s.status;");
-    expect(main).toContain("$('#share-smalltext').hidden = shown !== 'paused';");
-    expect(main).toContain("setTitle(shown === 'paused' ? 'title.sender.paused'");
+    expect(main).toContain("$('#share-smalltext').hidden = reason !== 'smallText';");
+    expect(main).toContain("reason === 'smallText' ? 'title.sender.paused'");
     const index = src('../index.html');
     expect(index).toMatch(/<div class="alert" data-tone="warning" role="status" id="share-smalltext" hidden>/);
     expect(index).toContain('<symbol id="i-pause"');
@@ -135,7 +138,7 @@ describe('pipeline 與心跳（靜態檢查）', () => {
     expect(body).toContain("setTitle(on ? 'title.sender.paused' : 'title.sender.idle');");
     expect(body).not.toMatch(/setCheck|checklist/);
     const r = main.slice(main.indexOf('function renderStats('));
-    expect(r.slice(0, r.indexOf('\n}\n'))).toMatch(/if \(!sharingSince\) \{\n\s+if \(active\) renderPrepPause\(s\.withheld\);\n\s+return;/);
+    expect(r.slice(0, r.indexOf('\n}\n'))).toMatch(/if \(!sharingSince\) \{\n(\s+\/\/.*\n)?\s+if \(active\) renderPrepPause\(s\.withheldReason === 'smallText'\);\n\s+return;/);
     const e = main.slice(main.indexOf('function enterSharing('));
     expect(e.slice(0, e.indexOf('\n}\n'))).toContain("$('#prep-smalltext').hidden = true;");
     const st = main.slice(main.indexOf('function stopAll('));
@@ -178,6 +181,28 @@ describe('管理者端：.stage[data-state="paused"]', () => {
     expect(view.stage.dataset.state).toBe('live');
     expect(document.getElementById('stage-pause-icon')!.hidden).toBe(true);
     expect(view.overlayTitle.textContent).toBe('');
+  });
+  it('處理不及（busy，PM 12-19 P0）：同一個暫停畫面，標題、說明、徽章換成 viewer.busy.*，狀態列共用「已暫停」；暫停中換原因只換文字', () => {
+    const view = getView();
+    attachStream(view, stream());
+    expect(showPaused(view, 'busy')).toBe(true);
+    expect(view.stage.dataset.state).toBe('paused');
+    expect(view.overlayTitle.textContent).toContain(t('viewer.busy.title'));
+    expect(view.result.textContent).toBe(t('viewer.busy.body'));
+    expect(document.getElementById('stage-badge-text')!.textContent).toBe(t('viewer.busy.badge'));
+    expect(document.getElementById('stage-badge-icon')!.getAttribute('href')).toBe('#i-pause');
+    expect(document.getElementById('viewer-status-text')!.textContent).toBe(t('viewer.smallText.status'));
+    expect(document.getElementById('stage-pause-icon')!.hidden).toBe(false);
+    // 原因換成字太小：還是 paused，文字換掉
+    expect(showPaused(view, 'smallText')).toBe(true);
+    expect(view.overlayTitle.textContent).toContain(t('viewer.smallText.title'));
+    expect(view.result.textContent).toBe(t('viewer.smallText.body'));
+    expect(document.getElementById('stage-badge-text')!.textContent).toBe(t('viewer.smallText.badge'));
+    expect(leavePaused(view)).toBe(true);
+    expect(view.stage.dataset.state).toBe('live');
+    // 新 key 兩種語言都有
+    for (const k of ['viewer.busy.announce', 'sender.sharing.busy.title', 'sender.sharing.busy.text', 'title.sender.busy', 'sender.sharing.keepVisible'])
+      expect(() => t(k), k).not.toThrow();
   });
   it('還沒有畫面（waiting）也能暫停；離開回到 waiting', () => {
     const view = getView();
@@ -222,8 +247,8 @@ describe('管理者端：.stage[data-state="paused"]', () => {
     expect(view.stage.dataset.state).toBe('live');
     const sv = src('../src/viewer/session-view.ts');
     const ontrack = sv.slice(sv.indexOf('conn.ontrack = (e) => {'), sv.indexOf('conn.onicecandidate'));
-    expect(ontrack).toMatch(/if \(paused && showPaused\(view\)\) \{\n\s+setTitle\('title\.viewer\.paused'\);\n\s+return;\n\s+\}/);
-    const repause = ontrack.indexOf('if (paused && showPaused(view)) {');
+    expect(ontrack).toMatch(/if \(paused && showPaused\(view, paused\)\) \{\n\s+setTitle\('title\.viewer\.paused'\);\n\s+return;\n\s+\}/);
+    const repause = ontrack.indexOf('if (paused && showPaused(view, paused)) {');
     expect(repause).toBeGreaterThan(ontrack.indexOf('attachStream(view,'));
     expect(repause).toBeLessThan(ontrack.indexOf("setTitle('title.viewer.live');"));
     expect(repause).toBeLessThan(ontrack.indexOf("view.overlay.setAttribute('aria-label', t('viewer.live.announce'));"));
@@ -249,10 +274,11 @@ describe('管理者端：.stage[data-state="paused"]', () => {
   });
   it('session-view：withheld 進入、不帶就離開；暫停時不呼叫 setStale；朗讀每 30 秒最多一次、恢復時朗讀一次', () => {
     const sv = src('../src/viewer/session-view.ts');
-    expect(sv).toContain("setPaused(m.withheld === 'smallText', now);");
-    expect(sv.indexOf("setPaused(m.withheld === 'smallText', now);")).toBeLessThan(sv.indexOf('if (m.lastReleaseAgeMs < 0) showPreparing(view);'));
+    expect(sv).toContain('setPaused(m.withheld ?? null, now);');
+    expect(sv.indexOf('setPaused(m.withheld ?? null, now);')).toBeLessThan(sv.indexOf('if (m.lastReleaseAgeMs < 0) showPreparing(view);'));
     expect(sv).toMatch(/if \(!paused\) \{\n\s+setStale\(view, resumedFromPause && sv\.announce === 'recovered' \? \{ \.\.\.sv, announce: null \} : sv\);/);
-    expect(sv).toContain('if (now - lastPauseAnnounce >= STALE_RULES.announceEveryMs) {');
+    expect(sv).toContain('if (!entering || now - lastPauseAnnounce >= STALE_RULES.announceEveryMs) {');
+    expect(sv).toContain('announce.textContent = t(`viewer.${reason}.announce`);');
     expect(sv).toContain("announce.textContent = t('viewer.smallText.resumed');");
     expect(sv).toContain("setTitle('title.viewer.paused');");
   });
