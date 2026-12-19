@@ -102,14 +102,62 @@ const NO_CROPS = process.env.QA_NO_CROPS === '1';
 const BG = process.env.QA_BACKGROUND === '1';
 const BG_HEADED = BG && process.env.QA_BACKGROUND_HEADED === '1';
 const TICK_LABEL = process.env.QA_TICK_LABEL ? process.env.QA_TICK_LABEL === '1' : BG;
-const BG_SENDER_REC = `(() => { const D = globalThis.__qaBgRec = { to: performance.timeOrigin, tx: [], vis: [[Math.round(performance.now()), 'init:' + document.visibilityState]] };
-  const s = WebSocket.prototype.send; WebSocket.prototype.send = function (d) { if (typeof d === 'string' && d.indexOf('"type":"heartbeat"') >= 0) D.tx.push(Math.round(performance.now())); return s.call(this, d); };
+// v1.7c（QA 2026-12-19）：心跳另外記 withheld 的轉換點 wh＝[[t, 'smallText'|'busy'|null]]（只記有變化的點；第一筆心跳一定記）
+const BG_SENDER_REC = `(() => { const D = globalThis.__qaBgRec = { to: performance.timeOrigin, tx: [], wh: [], lw: undefined, vis: [[Math.round(performance.now()), 'init:' + document.visibilityState]] };
+  const s = WebSocket.prototype.send; WebSocket.prototype.send = function (d) { if (typeof d === 'string' && d.indexOf('"type":"heartbeat"') >= 0) { const t = Math.round(performance.now()); D.tx.push(t);
+    const m = d.indexOf('"withheld":"'), w = m >= 0 ? d.slice(m + 12, d.indexOf('"', m + 12)) : null; if (w !== D.lw) { D.wh.push([t, w]); D.lw = w; } } return s.call(this, d); };
   document.addEventListener('visibilitychange', () => D.vis.push([Math.round(performance.now()), document.visibilityState])); })();`;
 const BG_VIEWER_REC = `(() => { const D = globalThis.__qaBgRec = { to: performance.timeOrigin, rx: [] }; const W = window.WebSocket;
   class WS extends W { constructor(...a) { super(...a); this.addEventListener('message', (e) => { if (typeof e.data === 'string' && e.data.indexOf('"type":"heartbeat"') >= 0) D.rx.push(Math.round(performance.now())); }); } }
   window.WebSocket = WS;
   // viewer 的 #stage 狀態每秒取樣一次（QA 2026-12-19，前端：live／stale／terminated…；#stage-stale 沒有 hidden＝徽章或說明正在顯示）
-  D.st = []; setInterval(() => { const s = document.getElementById('stage'), b = document.getElementById('stage-stale'); D.st.push([Math.round(performance.now()), s?.dataset.state ?? null, b ? !b.hidden : null]); }, 1000); })();`;
+  D.st = []; setInterval(() => { const s = document.getElementById('stage'), b = document.getElementById('stage-stale'); D.st.push([Math.round(performance.now()), s?.dataset.state ?? null, b ? !b.hidden : null]); }, globalThis.__qaStageMs ?? 1000); })();`;
+// v1.7c 驗收（QA 2026-12-19）：QA_STAGE_REC=1 → 前景執行也裝上面兩個記錄器（viewer #stage 每 250 ms 取樣、sender 心跳和 withheld 轉換），
+// 輸出 out.stageRec（epoch 毫秒，和 __qaSwitch 的換頁時間同一個時基）。用來看字太小／處理不及的暫停和恢復。
+const STAGE_REC = !BG && process.env.QA_STAGE_REC === '1';
+// QA_TURN_PROBE=1 → TURN 憑證閘門（host-session-contract §2.5 B6；v1.7c：受測者加入後 sender 要帶正確的 resumeSecret）。
+// 記錄 app 自己發的 /turn-credentials（只記 role、除了 sessionId／role 以外帶了哪些欄位名、HTTP 狀態、回應的 turn 布林值），
+// 另外在 created／分享中／結束後用缺少或錯誤的憑證發 POST（轉寄連結的情況），看閘門的回應。
+// sessionId、hostKey、resumeSecret、iceServers 的值都只留在測試瀏覽器的閉包裡，不寫進輸出、不印出來。
+const TURN_PROBE = process.env.QA_TURN_PROBE === '1';
+const TURN_REC = `(() => { const L = globalThis.__qaTurn = []; const K = {}; const F = window.fetch;
+  const href = (u) => String(u instanceof Request ? u.url : u);
+  const isTurn = (u) => { try { return new URL(href(u), location.href).pathname.endsWith('/turn-credentials'); } catch { return false; } };
+  window.fetch = async function (u, init) {
+    if (!isTurn(u)) return F.apply(this, arguments);
+    let b = null; try { b = JSON.parse(init?.body ?? 'null'); } catch {}
+    if (b) { K.url = href(u); if (b.sessionId) K.sid = b.sessionId; if (b.hostKey) K.hk = b.hostKey; if (b.resumeSecret) K.rs = b.resumeSecret; }
+    const rec = { t: Date.now(), by: 'app', role: b?.role ?? null, keys: b ? Object.keys(b).filter((k) => k !== 'sessionId' && k !== 'role').sort().join(',') : null, status: null, turn: null };
+    L.push(rec);
+    const res = await F.apply(this, arguments);
+    rec.status = res.status; try { const j = await res.clone().json(); rec.turn = typeof j?.turn === 'boolean' ? j.turn : null; } catch {}
+    return res;
+  };
+  globalThis.__qaTurnProbe = async (kind, sidArg) => {
+    const sid = sidArg ?? K.sid; if (!sid) return { t: Date.now(), by: 'probe', kind, status: 'no-sid' };
+    const bad = 'ab'.repeat(16);
+    const body = { 'sender-nosecret': { sessionId: sid, role: 'sender' }, 'sender-badsecret': { sessionId: sid, role: 'sender', resumeSecret: bad },
+      'sender-goodsecret': K.rs ? { sessionId: sid, role: 'sender', resumeSecret: K.rs } : null, 'viewer-nokey': { sessionId: sid, role: 'viewer' },
+      'viewer-badkey': { sessionId: sid, role: 'viewer', hostKey: bad }, 'viewer-goodkey': K.hk ? { sessionId: sid, role: 'viewer', hostKey: K.hk } : null }[kind];
+    if (!body) { const rec = { t: Date.now(), by: 'probe', kind, status: 'no-cred' }; L.push(rec); return rec; }
+    try {
+      const r = await F.call(window, K.url ?? location.origin + '/turn-credentials', { method: 'POST', cache: 'no-store', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+      let turn = null; try { const j = await r.json(); turn = typeof j?.turn === 'boolean' ? j.turn : null; } catch {}
+      const rec = { t: Date.now(), by: 'probe', kind, status: r.status, turn }; L.push(rec); return rec;
+    } catch { const rec = { t: Date.now(), by: 'probe', kind, status: 'neterr' }; L.push(rec); return rec; }
+  };
+})();`;
+/** 閘門的預期（room.ts issueTurn）：sender created／used → 403，checked → 200（不用 secret），joined／sharing → 要正確的 secret；viewer 要正確的 hostKey、不是 used。 */
+function turnExpect(kind, state) {
+  if (kind.startsWith('viewer')) return kind === 'viewer-goodkey' && state !== 'used' ? 200 : 403;
+  if (state === 'created' || state === 'used') return 403;
+  if (state === 'checked') return 200;
+  return kind === 'sender-goodsecret' ? 200 : 403;
+}
+/** GET /session/:id 的 state（publicInfo；不帶任何憑證）。sid 只在記憶體。 */
+async function sessionState(base, sid) {
+  try { const r = await fetch(`${base}/session/${sid}`, { headers: { Origin: new URL(base).origin } }); return r.ok ? ((await r.json()).state ?? `http${r.status}`) : `http${r.status}`; } catch { return 'neterr'; }
+}
 /** 心跳間隔摘要：hidden 之後 0–5 分和 ≥ 5 分（Chrome 的 intensive throttling 從 hidden 5 分鐘起）。 */
 function hbSummary(ts, hiddenAt) {
   const part = (lo, hi) => { const g = []; for (let i = 1; i < ts.length; i++) { const m = (ts[i] - hiddenAt) / 60000; if (m >= lo && m < hi) g.push(ts[i] - ts[i - 1]); } return { n: g.length, maxGapMs: g.length ? Math.max(...g) : null, over1500: g.filter((x) => x > 1500).length, over4000: g.filter((x) => x > 4000).length }; };
@@ -830,6 +878,10 @@ async function runOnce(scenario, runNo) {
       // 視窗很小（或 headless 預設 800×600）但 viewport 模擬成擷取尺寸 → app 的縮放檢查（outerWidth／innerWidth）會誤判；背景模式把 outer 釘成 inner
       await ctx.addInitScript({ content: "Object.defineProperty(window, 'outerWidth', { get: () => window.innerWidth }); Object.defineProperty(window, 'outerHeight', { get: () => window.innerHeight });" });
     }
+    if (STAGE_REC) await ctx.addInitScript({ content: BG_SENDER_REC });
+    if (TURN_PROBE) await ctx.addInitScript({ content: TURN_REC });
+    const turnPh = []; // [階段, 當時的工作階段 state, 探針結果]
+    let turnSid = null; // 只在記憶體，不輸出
     const p = await ctx.newPage();
     if (BG) {
       // headless 也要最小化：headless 的視窗沒最小化時，Chrome 把作用中的分頁算 visible（focus emulation 關掉也一樣）
@@ -850,7 +902,9 @@ async function runOnce(scenario, runNo) {
     }
     if (entry === 'host') {
       hctx = await vbrowser.newContext();
-      if (BG) await hctx.addInitScript({ content: BG_VIEWER_REC });
+      if (STAGE_REC) await hctx.addInitScript({ content: 'globalThis.__qaStageMs = 250;' });
+      if (BG || STAGE_REC) await hctx.addInitScript({ content: BG_VIEWER_REC });
+      if (TURN_PROBE) await hctx.addInitScript({ content: TURN_REC });
       watch(hctx, 'viewer:');
       await hctx.addInitScript({ content: `globalThis.__qaNoImages = ${IMG_BLOCK ? 'true' : 'false'};` });
       h = await hctx.newPage();
@@ -862,6 +916,8 @@ async function runOnce(scenario, runNo) {
       if (st !== 'ok') throw new Error(`QA_ENTRY=host: create failed (${st})`);
       inviteLink = (await h.$eval('#invite-link', (i) => i.value)).replace(/^https?:\/\/[^/]+/, BASE);
       if (!/#s=/.test(inviteLink)) throw new Error('QA_ENTRY=host: invite link has no #s= fragment');
+      // TURN 閘門：剛建立（sender 還沒開連結）時，拿著連結的人不帶 secret 要 sender 憑證
+      if (TURN_PROBE) { const sid = turnSid = /#s=([0-9a-f]{32})/.exec(inviteLink)?.[1] ?? null; turnPh.push(['afterCreate', sid ? await sessionState(BASE, sid) : 'no-sid', await h.evaluate(([k, s]) => globalThis.__qaTurnProbe(k, s), ['sender-nosecret', sid])]); }
     }
     await p.goto(entry === 'host' ? inviteLink : BASE + '/');
     if (BG) drawLoop = setInterval(() => { p.evaluate(() => globalThis.__qaDraw?.()).catch(() => {}); }, 100);
@@ -927,7 +983,9 @@ async function runOnce(scenario, runNo) {
       const link = (await p.$eval('#room-link', (i) => i.value)).replace(/^https?:\/\/[^/]+/, BASE);
       await p.click('#btn-pick');
       vctx = await vbrowser.newContext();
-      if (BG) await vctx.addInitScript({ content: BG_VIEWER_REC });
+      if (STAGE_REC) await vctx.addInitScript({ content: 'globalThis.__qaStageMs = 250;' });
+      if (BG || STAGE_REC) await vctx.addInitScript({ content: BG_VIEWER_REC });
+      if (TURN_PROBE) await vctx.addInitScript({ content: TURN_REC });
       watch(vctx, 'viewer:');
       // viewer 頁：IMG_BLOCK 時從一開始就不產生任何影像（png 欄位一律 null）
       await vctx.addInitScript({ content: `globalThis.__qaNoImages = ${IMG_BLOCK ? 'true' : 'false'};` });
@@ -972,6 +1030,21 @@ async function runOnce(scenario, runNo) {
         globalThis.__qaSpot.candidates = (globalThis.__qaSpot.candidates ?? 0) + 0;
       }, recent.map((r) => ({ ...r, seq: ++key })));
     }
+    // TURN 閘門（分享中）：轉寄連結（沒有或錯誤的 secret）、受測者自己的 secret、沒有或錯誤的 hostKey。放在量測時間之後，避免和開頭的請求擠在限速的同一分鐘
+    if (TURN_PROBE && out.viewerGotVideo) {
+      const st = turnSid ? await sessionState(BASE, turnSid) : 'unknown';
+      for (const k of ['sender-nosecret', 'sender-badsecret', 'sender-goodsecret']) turnPh.push(['sharing', st, await p.evaluate((x) => globalThis.__qaTurnProbe(x), k).catch((e) => ({ kind: k, status: 'evalerr' }))]);
+      for (const k of ['viewer-nokey', 'viewer-badkey']) turnPh.push(['sharing', st, await v.evaluate((x) => globalThis.__qaTurnProbe(x), k).catch((e) => ({ kind: k, status: 'evalerr' }))]);
+    }
+    if (STAGE_REC) {
+      // 前景的暫停／恢復：viewer #stage 的變化點和 sender 心跳的 withheld 轉換（epoch 毫秒）
+      const sr = await p.evaluate(() => globalThis.__qaBgRec ?? null).catch(() => null);
+      const vr = await v.evaluate(() => globalThis.__qaBgRec ?? null).catch(() => null);
+      out.stageRec = { stageMs: 250,
+        viewerStage: vr?.st ? vr.st.map(([t, st, b]) => [Math.round(t + vr.to), st, b]).filter((x, i, a) => i === 0 || x[1] !== a[i - 1][1] || x[2] !== a[i - 1][2]) : null,
+        withheld: sr?.wh ? sr.wh.map(([t, w]) => [Math.round(t + sr.to), w]) : null, heartbeatsSent: sr?.tx?.length ?? null, heartbeatsReceived: vr?.rx?.length ?? null,
+        heartbeatMaxGapMs: vr?.rx?.length > 1 ? Math.max(...vr.rx.slice(1).map((t, i) => t - vr.rx[i])) : null };
+    }
     // 跑完立刻一次取回 sender 頁的所有量測資料：分次 evaluate 大陣列很慢，期間 app 可能換畫面（執行環境被銷毀）
     // __qaUsab 很大（120 秒 mislabel 一次回傳會讓執行環境被銷毀，2026-12-16），分段取回
     if (BG) {
@@ -984,7 +1057,9 @@ async function runOnce(scenario, runNo) {
         heartbeatSent: sr && hiddenAt ? hbSummary(sr.tx.map((t) => t + sr.to), hiddenAt) : null, heartbeatReceived: vr && hiddenAt ? hbSummary(vr.rx.map((t) => t + vr.to), hiddenAt) : null,
         // QA 2026-12-19（使用者：背景分頁時「分享已終止」）：viewer #stage 的狀態變化（[hidden 後秒數, 狀態, 徽章或說明顯示中]，只記有變化的點）和 sender 最後 200 次讀幀（__anonReads）
         hiddenAtEpoch: hiddenAt, viewerStage: vr?.st ? vr.st.map(([t, st, b]) => [hiddenAt ? +((t + vr.to - hiddenAt) / 1000).toFixed(1) : t, st, b]).filter((x, i, a) => i === 0 || x[1] !== a[i - 1][1] || x[2] !== a[i - 1][2]) : null,
-        anonReads: await p.evaluate(() => globalThis.__anonReads ?? null).catch(() => null) };
+        anonReads: await p.evaluate(() => globalThis.__anonReads ?? null).catch(() => null),
+        // v1.7c：心跳 withheld 的轉換點（[hidden 後秒數, 'busy'|'smallText'|null]）
+        withheld: sr?.wh ? sr.wh.map(([t, w]) => [hiddenAt ? +((t + sr.to - hiddenAt) / 1000).toFixed(1) : t, w]) : null };
     }
     const usabN = await p.evaluate(() => (globalThis.__qaUsab ?? []).length), usabAll = [];
     for (let i = 0; i < usabN; i += 200) usabAll.push(...(await p.evaluate(([a, b]) => globalThis.__qaUsab.slice(a, b), [i, i + 200])));
@@ -1283,6 +1358,23 @@ async function runOnce(scenario, runNo) {
       for (const t of um) cross.push('bg-unmonitored-target:' + t);
       for (const a of ae) cross.push('bg-attach-failed:' + a.type);
       out.background = { ...(out.background ?? {}), crossOriginCoverage: um.length || ae.length ? 'incomplete' : 'page+workers+websocket', attachedTargets: ctx.attached.map((a) => a.type), internalTargets: browser.internalTargets() };
+    }
+    // TURN 閘門（結束後）：endScreen 已經記下來了，這裡才按「停止分享」，再用受測者自己的 secret 和主持人的 hostKey 要憑證（used → 都要 403）
+    if (TURN_PROBE) {
+      if (out.viewerGotVideo && out.endScreen === 'sharing') {
+        await p.click('#btn-stop').catch(() => {});
+        await p.waitForFunction(() => document.querySelector('section.screen:not([hidden])')?.dataset.screen !== 'sharing', null, { timeout: 10000 }).catch(() => {});
+        for (let i = 0; i < 20 && turnSid && (await sessionState(BASE, turnSid)) !== 'used'; i++) await p.waitForTimeout(250);
+        const st = turnSid ? await sessionState(BASE, turnSid) : 'unknown';
+        turnPh.push(['afterStop', st, await p.evaluate((x) => globalThis.__qaTurnProbe(x), 'sender-goodsecret').catch(() => ({ kind: 'sender-goodsecret', status: 'evalerr' }))]);
+        turnPh.push(['afterStop', st, await v.evaluate((x) => globalThis.__qaTurnProbe(x), 'viewer-goodkey').catch(() => ({ kind: 'viewer-goodkey', status: 'evalerr' }))]);
+      }
+      const appReq = [...((await p.evaluate(() => globalThis.__qaTurn ?? []).catch(() => [])) ?? []), ...((await v?.evaluate(() => globalThis.__qaTurn ?? []).catch(() => [])) ?? [])].filter((r) => r.by === 'app').sort((a, b) => a.t - b.t);
+      const probes = turnPh.map(([phase, state, r]) => { const expect = turnExpect(r.kind, state); return { phase, state, kind: r.kind, status: r.status, turn: r.turn ?? null, expect, ok: r.status === expect, rateLimited: r.status === 429 }; });
+      // app 自己的請求：sender 在 S2（checked，不帶 secret）和連線時（帶 resumeSecret）、viewer（帶 hostKey）都要 200；有任何非 200 → 分享會退回 STUN 或 S2 失敗
+      const appOk = appReq.length >= 3 && appReq.every((r) => r.status === 200) && appReq.some((r) => r.role === 'sender' && r.keys === 'resumeSecret') && appReq.some((r) => r.role === 'viewer' && r.keys === 'hostKey');
+      out.turnProbe = { app: appReq.map((r) => ({ t: r.t - t0, role: r.role, keys: r.keys, status: r.status, turn: r.turn })), probes,
+        pass: appOk && probes.length >= 8 && probes.every((x) => x.ok), anyRateLimited: probes.some((x) => x.rateLimited), anyTurnTrue: [...appReq, ...probes].some((r) => r.turn === true) };
     }
     out.crossOrigin = cross;
     return out;
