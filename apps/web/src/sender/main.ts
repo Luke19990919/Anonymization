@@ -53,6 +53,8 @@ let firstReleased = false;
 let viewerJoined = false;
 let sharingSince = 0;
 let hbSeq = 0;
+/** 最近一次送出的心跳帶的暫停原因（null = 沒帶）。暫停原因一變就立刻補送一次（PM 12-19：重新進入暫停前不先閃 stale） */
+let hbWithheld: WithholdReason | null = null;
 let hbTimer: number | undefined;
 let uiTimer: number | undefined;
 let viewerHintTimer: number | undefined;
@@ -596,6 +598,7 @@ async function startPreparing(r: Extract<CaptureResult, { ok: true }>): Promise<
  */
 function heartbeatMsg(p: SanitizedPipeline): Extract<SignalMsg, { type: 'heartbeat' }> {
   const withheld = p.withheld();
+  hbWithheld = withheld;
   return { type: 'heartbeat', seq: ++hbSeq, lastReleaseAgeMs: p.lastReleaseAgeMs(), ...(withheld ? { withheld } : {}) };
 }
 
@@ -701,6 +704,10 @@ function renderPrepPause(on: boolean): void {
 }
 
 function renderStats(s: PipelineStats): void {
+  // 暫停原因變了（進入、換原因、離開）：不等下一次每秒的心跳，立刻補送一次，管理者端馬上換成暫停或回到即時。
+  // 否則 withheld 最多晚 1 秒才到，這段時間 lastReleaseAgeMs 已經超過 1.5 秒，管理者端會先看到 stale（PM 12-19，QA 第 41 → 30 頁）。
+  // 條件和每秒的心跳相同；週期心跳照舊（host-session-contract §2.4）。signaling 的限流是每 10 秒 200 則，多這幾則沒有影響。
+  if (pipeline?.isRunning && viewerJoined && pipeline.withheld() !== hbWithheld) sig?.send(heartbeatMsg(pipeline));
   if (!sharingSince) {
     // S4 只會有字太小暫停：處理不及只在放行過以後才會進入（pipeline.ts onRejected）
     if (active) renderPrepPause(s.withheldReason === 'smallText');
@@ -768,6 +775,7 @@ function stopAll(reason: TerminateReason | null): StopDiag | null {
   sharingSince = 0;
   releaseStatus = null;
   shownPauseReason = null;
+  hbWithheld = null;
   $('#share-smalltext').hidden = true;
   $('#prep-smalltext').hidden = true;
   return diag;

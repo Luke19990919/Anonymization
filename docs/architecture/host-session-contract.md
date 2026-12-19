@@ -105,6 +105,7 @@ DO 看不到媒體。現有的 heartbeat 已經帶 `lastReleaseAgeMs`，`-1` 表
 - **`withheld`（2026-12-18，字太小暫停；ADR-013 §7。12-19 加上處理不及暫停；ADR-010 補充 E）**：sender 的 heartbeat 可以多帶一個可省略的欄位 `withheld: 'smallText' | 'busy'`。
   - 只是列舉，兩個值：`'smallText'`（字太小）、`'busy'`（處理不及）；不帶框高、延遲、影像或任何畫面資訊。兩個原因同時成立時帶 `'smallText'`。
   - sender 從進入暫停開始帶，帶到恢復後**第一張放行影格**為止。所以 viewer 在恢復時拿到的 `lastReleaseAgeMs` 已經很小，不會先閃一下 stale。
+  - **原因一變就立刻補送（2026-12-19，PM 核准）**：進入暫停、換原因、離開暫停時，sender 不等下一次每秒的心跳，立刻補送一則 heartbeat（條件和週期心跳相同：分享中而且 viewer 已加入）。週期心跳照舊。否則 `withheld` 最多晚 1 秒才到，這段時間 `lastReleaseAgeMs` 可能已經超過 1.5 秒，viewer 會先顯示 stale 才變成暫停（QA 第 41 → 30 頁）。每次原因改變只多一則，signaling 的限流（每 10 秒 200 則）不受影響。
   - **`lastReleaseAgeMs` 的語意不變**：DO 照舊只用它是否 ≥ 0 轉成 `sharing`，`withheld` 不影響狀態轉換。暫停發生在第一張放行之前時，DO 停在 `joined`（沒有 ≥ 0 的 heartbeat，也沒有 offer），3 小時從第一張放行影格起算，照上面的規則。
   - signaling 的 `validateClientMessage` 重建訊息時只留列舉裡的值（`'smallText'`、`'busy'`），其他值直接丟掉、**不拒絕**（不關閉連線）；照原樣轉送給 viewer。web 的 `parseSignalMsg` 也一樣只認這兩個值。
   - 部署順序：signaling 先上（只多驗證、轉送一個列舉欄位），再上 web。web 先上也不會出錯：欄位被舊的 signaling 丟掉，viewer 退回顯示 stale。
