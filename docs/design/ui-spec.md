@@ -219,6 +219,13 @@ QA 驗收：
     - 按「再測一次」**只重跑第 4 項**：保留已載入的 worker，不呼叫 `dropWorker()`；第 1–3 項維持 `pass`，第 5 項維持 `pending`。重跑時，第 4 項回到 `running`，提示移除，按鈕隱藏，焦點移到第 4 項（`tabindex="-1"`）。
     - **最多重試 2 次**，所以速度測試最多跑 3 次。一次速度測試指的是一整輪的速度判定：採用序列檢定的話，就是整輪序列檢定。
   - **第 3 次還是速度不夠** → 最終失敗，照現行流程：第 4 項 `fail`，文案 `sender.selfcheck.perf.fail.slow`，`.screen__actions` 顯示「重新檢查」（重跑全部檢查）。**按「重新檢查」時，重試次數歸零**，因為受測者可能剛關掉其他程式或重新啟動瀏覽器。
+  - **顯示卡和速度（回報用，2026-12-19，前端 gpu-diag-design.md）**：速度不夠的兩種結果（`perf.busy` 和最後的 `perf.fail.slow`）都在第 4 項的 `.checklist__detail` 下面加一行 `.fine-print`：`sender.selfcheck.perf.gpu`，中英並列（§0，和停止畫面的診斷行相同）。
+    - `{gpu}`：ORT 實際使用的那張卡的 `adapterInfo.vendor` 和 `architecture`，中間一個空格（例如 `nvidia ampere`）；`architecture` 是空字串時只放 vendor（例如 `intel`，只有廠商也有參考價值，前端 12-19 確認）。照瀏覽器給的小寫原文顯示，兩種語言都不翻譯。`{seconds}` 和 `perf.busy` 的算法相同（p95 ÷ 1000，一位小數）。
+    - 拿不到顯示卡資訊（舊版瀏覽器沒有 `adapterInfo`，或 `vendor` 是空字串）時**整行不顯示**。通過、覆蓋失敗、其他例外時也不顯示。
+    - 用途：受測者回報「速度沒過」時，管理者能分辨是不是內顯或比較舊的顯示卡。開頭「如果管理者問起」和診斷行的說明一致，讓受測者知道這行是給人看的，不用自己處理。
+    - 隱私：只顯示在受測者自己的畫面，不送出、不記錄（只在 worker 和主執行緒之間傳）。vendor 和 architecture 是任何網頁都拿得到的資訊。
+    - 不放進任何 `role="alert"` 或 `role="status"`，不主動朗讀。
+    - 不加「到 chrome://flags 打開 force-high-performance-gpu」的建議：我們分不出內顯或獨顯，只能寫成條件句；改的是受測者整個瀏覽器的設定，而且要重開 Chrome。需要時由管理者看了這行再口頭建議。
   - **其他例外**（例如自檢途中 worker 出錯）→ `sender.selfcheck.perf.fail`，加「重新檢查」。這句文案不說原因，也不宣稱遮蔽結果，所以前端如果漏接了上面的分支，最差也只會顯示它，不會說錯。
   - 文案原則：不寫「遮蔽可能不完整」或「避免送出沒遮好的畫面」；說「較忙」時加「可能」，因為電腦也可能真的比較慢；不寫門檻數字，因為門檻在設定裡，寫進文案會和設定不同步。
   - 主持人端 H2 的自檢沿用第 1–4 項，這個流程和文案同樣適用。
@@ -229,6 +236,13 @@ QA 驗收：
 只有一步（第 1 步「把連結傳給管理者」已隨 B2 刪除，主持人建立工作階段，見 §4A.4）：
 
 - **選擇整個螢幕**：說明文字加上 `.btn.btn--primary`「選擇螢幕」。
+- **勿擾提醒（2026-12-19，PM P1）**：在 `sender.select.step2.title` 下面、說明文字上面，放一則 `.alert[data-tone="info"]`：title `sender.select.dnd.title`、body `.dnd.body`，下面一個 `ul` 列 `.dnd.howto.windows`、`.dnd.howto.mac`。
+  - 一律顯示，**不偵測作業系統**，兩行都列；不是勾選項，也不擋「選擇螢幕」（網頁讀不到系統的勿擾狀態）。
+  - 不加 `role="alert"`／`role="status"`：進入 S3 時它就在頁面上，不是新出現的訊息。「選擇螢幕」按鈕加 `aria-describedby`，指向這則提醒的標題（給標題一個 id），報讀器停在按鈕上時也會讀到。
+  - 用 info 不用 warning：warning 在 S3 留給「已取消分享」的錯誤，提醒和錯誤要一眼分得出來。錯誤出現時，提醒照樣留在原位。
+  - 原因：QA 12-19 用 Windows 11 風格的合成通知頁（harness 44–48）量線上 v1.7c.1，應遮 36 行裡有 17 行每一幀都沒遮，11 張卡片只有 2 張整張遮滿。核心修好以前，請受測者先打開勿擾。說法上不寫「通知一定會被遮」；S1 `promise.3.text`、管理者端 `viewer.guide.2` 的通知那一項也加了「目前不是每一則都遮得住」，`step2.text` 拿掉了說通知會跟著一起遮的那半句。
+  - 怎麼打開只寫一行：Windows 寫設定的路徑（Windows 11 叫勿擾，Windows 10 叫專注輔助），macOS 寫控制中心的專注模式。不叫受測者改瀏覽器設定。
+  - 核心修好、QA 量過以後，由 PM 決定要不要保留這則提醒（保留也沒有壞處），以及通知那一項的限定要不要拿掉。
 
 **呼叫 `getDisplayMedia` 的建議參數**（給前端參考）：`video: { displaySurface: 'monitor' }`、`audio: false`、`selfBrowserSurface: 'exclude'`、`surfaceSwitching: 'exclude'`、`monitorTypeSurfaces: 'include'`。
 
@@ -414,8 +428,8 @@ QA 驗收：
 | `SEMANTIC_LOAD_FAILED` | S2 #3b | checklist fail + 重試 | `sender.selfcheck.semantic.fail.load` |
 | `SEMANTIC_VERSION_MISMATCH` | S2 #3b | checklist fail＋warning alert，不顯示重試 | `sender.selfcheck.semantic.fail.mismatch`、`.fail.mismatch.*` |
 | `SEMANTIC_DEVICE_LOST` | S4／S5 | → S7（privacy_failure） | `sender.terminated.reason.gpu` |
-| `perf_busy`（v8.1；覆蓋通過、速度不夠） | S2 #4 | checklist fail＋info alert＋「再測一次」，最多 2 次 | `sender.selfcheck.perf.busy`、`.perf.busy.*` |
-| `perf_insufficient`（重試 2 次後仍然不夠） | S2 #4 | checklist fail + 重新檢查 | `sender.selfcheck.perf.fail.slow` |
+| `perf_busy`（v8.1；覆蓋通過、速度不夠） | S2 #4 | checklist fail＋info alert＋「再測一次」，最多 2 次 | `sender.selfcheck.perf.busy`、`.perf.busy.*`、`.perf.gpu` |
+| `perf_insufficient`（重試 2 次後仍然不夠） | S2 #4 | checklist fail + 重新檢查 | `sender.selfcheck.perf.fail.slow`、`.perf.gpu` |
 | `selftest_coverage_failed`（測試畫面沒遮好） | S2 #4 | checklist fail + 重新檢查，不給「再測一次」 | `sender.selfcheck.perf.fail.coverage` |
 | 自檢途中的其他例外 | S2 #4 | checklist fail + 重新檢查 | `sender.selfcheck.perf.fail` |
 | `signaling_unreachable` | S2 #5 | checklist fail + 重試 | `sender.selfcheck.network.fail` |
@@ -702,7 +716,7 @@ z2（表單填寫與編輯）、z3（自由版面）是**版面類型**，不是
 #### H2a 準備 `data-screen="check-prepare"`
 
 - 標題與導言：`host.check.title`／`.lead`。
-- `.card`「開始前請確認」：`host.check.before.title`，`ul` 列 `.before.1`–`.before.3`。這是說明，不是勾選項；聲明放在 H2d。
+- `.card`「開始前請確認」：`host.check.before.title`，`ul` 列 `.before.1`–`.before.4`（`.before.4` 是 2026-12-19 加的勿擾提醒，和受測者端 S3 的提醒呼應。v1 沒有 H2，v1 的主持人提醒由 H3 的 `host.invite.dnd` 負責）。這是說明，不是勾選項；聲明放在 H2d。
 - 自檢：沿用 S2 的 `ul.checklist` 第 1–4 項（瀏覽器、GPU 加速、遮蔽程式、速度測試）和同一套失敗處理與文案（`sender.selfcheck.*`）。標題改用 `host.check.selfcheck`。第 5 項（連線服務）不需要，因為 H2 不送出任何東西。
 - 全部通過後，`.btn--primary`「選擇螢幕並開始檢查」（`host.check.start`）。`getDisplayMedia` 參數、頁面縮放、多螢幕和字太小的判斷都和 S3 相同，錯誤沿用 `sender.select.error.*`（同樣的版面）。
 
@@ -770,6 +784,7 @@ z2（表單填寫與編輯）、z3（自由版面）是**版面類型**，不是
 
 - 標題與導言：`host.invite.title`／`.lead`。
 - `.card`：`.copyfield`（受測者連結，`aria-label` 用 `a11y.inviteLink`），複製按鈕 `host.invite.copy` → 按下後變成 `.copied`，2 秒後還原（同 S3 的舊規則）。
+- **勿擾提醒（2026-12-19，PM）**：`.copyfield` 下面、`.fine-print` 上面，一段一般大小的 `<p>`：`host.invite.dnd`。不用 `.fine-print`，因為這是主持人傳連結時要做的事。v1 和 v1.1 都顯示；v1 沒有 H2，所以主持人的提醒放在這裡，主持人傳連結時就會看到。後半句處理「要測產品本身的通知」的情況：勿擾會讓那些通知不出現，所以先試跑確認有遮好，再決定要不要請受測者打開勿擾。
 - `.fine-print`：`host.invite.note`、`host.invite.recheck`。
 - `.btn--primary`「前往觀看頁，等待受測者」（`host.invite.cta`）→ 管理者觀看頁的 `waiting` 狀態。觀看頁的 `.viewer__meta` 加一行 `viewer.meta.domain`。
 
@@ -957,7 +972,7 @@ python3 -I docs/design/tools/copy-export.py --check  # 只檢查 JSON 是否和 
 | `.promise.2.title` | 只送出已完成遮蔽的畫面 | Only masked frames are sent |
 | `.promise.2.text` | 每一張畫面都要先通過遮蔽檢查才會送出。來不及處理的畫面直接捨棄，不會送出。 | Every frame must pass the masking check before it is sent. Frames that can't be processed in time are discarded, not sent. |
 | `.promise.3.title` | 會被遮蔽的內容 | What gets masked |
-| `.promise.3.text` | 輸入欄位裡填的內容（例如帳號、密碼、姓名、地址、生日、銀行帳號）；畫面上任何地方的 Email 和電話號碼（公司的客服電話、專線、總機，以及 service@ 這類公司共用信箱除外），以及身分證字號、信用卡號和驗證碼；個人資料頁的姓名、電話和 Email；網路銀行、信用卡、電子錢包和帳單頁面上的帳戶餘額、交易金額、消費紀錄、帳號、卡號、電話和 Email；購物網站購物車、結帳頁和訂單紀錄裡的金額；通訊 App 聊天列表的訊息預覽；跳出的通知，連同 App 圖示。網址列或分頁標題裡如果有會遮的 Email、電話號碼這類資料，那一段會整段遮住。 | Anything entered in input fields (such as account names, passwords, names, addresses, birthdays and bank account numbers); email addresses and phone numbers anywhere on screen (except companies' customer-service lines, hotlines and switchboards, and shared company mailboxes such as service@), as well as ID numbers, credit card numbers and verification codes; the name, phone number and email address on profile pages; balances, transaction amounts, transaction history, account and card numbers, phone numbers and email addresses on online banking, credit card, e-wallet and billing pages; amounts in shopping sites' carts, checkout pages and order history; message previews in messaging apps' chat lists; and pop-up notifications, including the app icon. If the address bar or a tab title contains an email address, phone number or similar item that would be masked, that whole entry is masked. |
+| `.promise.3.text` | 輸入欄位裡填的內容（例如帳號、密碼、姓名、地址、生日、銀行帳號）；畫面上任何地方的 Email 和電話號碼（公司的客服電話、專線、總機，以及 service@ 這類公司共用信箱除外），以及身分證字號、信用卡號和驗證碼；個人資料頁的姓名、電話和 Email；網路銀行、信用卡、電子錢包和帳單頁面上的帳戶餘額、交易金額、消費紀錄、帳號、卡號、電話和 Email；購物網站購物車、結帳頁和訂單紀錄裡的金額；通訊 App 聊天列表的訊息預覽；跳出的通知，連同 App 圖示（目前不是每一則都遮得住，所以開始分享前會請你打開勿擾）。網址列或分頁標題裡如果有會遮的 Email、電話號碼這類資料，那一段會整段遮住。 | Anything entered in input fields (such as account names, passwords, names, addresses, birthdays and bank account numbers); email addresses and phone numbers anywhere on screen (except companies' customer-service lines, hotlines and switchboards, and shared company mailboxes such as service@), as well as ID numbers, credit card numbers and verification codes; the name, phone number and email address on profile pages; balances, transaction amounts, transaction history, account and card numbers, phone numbers and email addresses on online banking, credit card, e-wallet and billing pages; amounts in shopping sites' carts, checkout pages and order history; message previews in messaging apps' chat lists; and pop-up notifications, including the app icon (not every notification can be masked yet, so you'll be asked to turn on Do Not Disturb before sharing). If the address bar or a tab title contains an email address, phone number or similar item that would be masked, that whole entry is masked. |
 | `.promise.4.title` | 管理者看得到的內容 | What the facilitator can see |
 | `.promise.4.text` | 只有上一項列出的內容會被遮蔽。其他內容管理者都看得到，才能引導測試，例如你的操作、一般文字、圖片、商品頁上的價格、公司的客服電話和共用信箱、網址列和分頁標題。 | Only the items above are masked. The facilitator can see everything else so they can guide the session, such as your actions, ordinary text, images, prices on product pages, companies' customer-service numbers and shared mailboxes, the address bar and tab titles. |
 | `.promise.5.title` | 不錄影，隨時可以停止 | No recording, stop any time |
@@ -1021,6 +1036,7 @@ python3 -I docs/design/tools/copy-export.py --check  # 只檢查 JSON 是否和 
 | `.perf.busy.retry` | 再測一次速度 | Test speed again |
 | `.perf.busy.remaining` | 還可以再測 {count} 次。 | You can test {count} more time(s). |
 | `.perf.fail.slow` | 處理速度還是不夠，這台電腦目前無法開始分享。測試畫面都有完整遮住，只是速度跟不上即時分享。可以關閉其他程式或重新啟動瀏覽器後按「重新檢查」，或改用另一台電腦。 | Still not fast enough, so sharing can't start on this computer right now. The test image was fully masked; processing just can't keep up with live sharing. Close other apps or restart the browser, then select Check again, or use another computer. |
+| `.perf.gpu` | 如果管理者問起：顯示卡 {gpu}・約 {seconds} 秒處理一張畫面 | If the facilitator asks: graphics card {gpu} · about {seconds}s per frame |
 | `.perf.fail.coverage` | 測試畫面沒有全部遮好，為了安全，這台電腦目前無法開始分享。你的螢幕沒有被讀取，也沒有送出任何畫面。請按「重新檢查」；如果還是一樣，請聯絡管理者。 | The test image wasn't fully masked, so for safety sharing can't start on this computer. Your screen hasn't been read and nothing has been sent. Select Check again. If this keeps happening, contact the facilitator. |
 | `.perf.fail` | 遮蔽測試沒有完成，這台電腦目前無法開始分享。你的螢幕沒有被讀取，也沒有送出任何畫面。請按「重新檢查」。 | The masking test didn't finish, so sharing can't start on this computer. Your screen hasn't been read and nothing has been sent. Select Check again. |
 | `.network` | 連線服務 | Relay service |
@@ -1038,7 +1054,11 @@ python3 -I docs/design/tools/copy-export.py --check  # 只檢查 JSON 是否和 
 |---|---|---|
 | `.title` | 選擇要分享的螢幕 | Choose the screen to share |
 | `.step2.title` | 選擇「整個螢幕」 | Choose "Entire screen" |
-| `.step2.text` | 按下按鈕後，瀏覽器會請你選擇要分享的內容。請選「整個螢幕」，不要選單一視窗或分頁，這樣跳出的通知才會一起被遮蔽。如果你有多個螢幕，請選這個瀏覽器視窗所在的那一個。不需要分享音訊。 | Your browser will ask what to share. Choose "Entire screen", not a window or tab, so pop-up notifications are masked too. If you have several screens, pick the one this browser window is on. Audio is not needed. |
+| `.step2.text` | 按下按鈕後，瀏覽器會請你選擇要分享的內容。請選「整個螢幕」，不要選單一視窗或分頁。如果你有多個螢幕，請選這個瀏覽器視窗所在的那一個。不需要分享音訊。 | Your browser will ask what to share. Choose "Entire screen", not a window or tab. If you have several screens, pick the one this browser window is on. Audio is not needed. |
+| `.dnd.title` | 選擇螢幕前，請先打開勿擾 | Turn on Do Not Disturb before you choose a screen |
+| `.dnd.body` | 分享整個螢幕時，跳出來的通知也會一起被分享。通知裡可能有寄件人和訊息內容，目前不是每一則都遮得住。 | When you share your entire screen, pop-up notifications are shared too. They can show who sent a message and what it says, and not every notification can be masked yet. |
+| `.dnd.howto.windows` | Windows：設定 → 系統 → 通知，打開勿擾（Windows 10 是專注輔助）。 | Windows: Settings → System → Notifications, turn on Do not disturb (Focus assist on Windows 10). |
+| `.dnd.howto.mac` | macOS：按選單列右上角的控制中心，打開專注模式。 | macOS: open Control Center at the top right of the menu bar and turn on Focus. |
 | `.cta` | 選擇螢幕 | Choose screen |
 | `.error.cancelled` | 你取消了選擇。準備好之後，再按一次「選擇螢幕」。 | You cancelled. Press "Choose screen" when you're ready. |
 | `.error.wrongSurface` | 你選的是單一視窗或分頁，已取消，沒有送出任何畫面。請改選「整個螢幕」。 | You picked a window or tab, so it was cancelled and nothing was sent. Please choose "Entire screen". |
@@ -1167,7 +1187,7 @@ python3 -I docs/design/tools/copy-export.py --check  # 只檢查 JSON 是否和 
 | `.preparing.body` | 第一次處理整個螢幕需要一點時間，最多約 15 秒。準備完成前不會送出任何畫面，完成後畫面會自動出現。 | Processing the whole screen the first time takes a moment, up to about 15 seconds. Nothing is sent until it's ready; the screen then appears automatically. |
 | `.guide.title` | 觀看須知 | Before you watch |
 | `.guide.1` | 你看到的是受測者電腦上已經遮蔽過的畫面，原始畫面不會傳到你這裡。 | You see a view that was masked on the participant's computer; the original screen never reaches you. |
-| `.guide.2` | 灰色方塊是遮罩，蓋住了：輸入欄位的內容；Email 和電話號碼（公司的客服電話、專線、總機，以及 service@ 這類公司共用信箱除外）；身分證字號、信用卡號和驗證碼；個人資料頁的姓名、電話和 Email；網路銀行、信用卡、電子錢包和帳單頁面上的帳戶餘額、交易金額、消費紀錄、帳號、卡號、電話和 Email；購物車、結帳頁和訂單紀錄裡的金額；聊天列表的預覽；跳出的通知，連同 App 圖示。商品頁上的價格和圖片不會遮。 | Grey blocks are masks covering: input-field contents; email addresses and phone numbers (except companies' customer-service lines, hotlines and switchboards, and shared company mailboxes such as service@); ID numbers, credit card numbers and verification codes; the name, phone and email on profile pages; balances, transaction amounts, transaction history, account and card numbers, phones and emails on online banking, credit card, e-wallet and billing pages; amounts in shopping carts, checkout pages and order history; chat-list previews; and pop-up notifications, including the app icon. Prices on product pages and images aren't masked. |
+| `.guide.2` | 灰色方塊是遮罩，蓋住了：輸入欄位的內容；Email 和電話號碼（公司的客服電話、專線、總機，以及 service@ 這類公司共用信箱除外）；身分證字號、信用卡號和驗證碼；個人資料頁的姓名、電話和 Email；網路銀行、信用卡、電子錢包和帳單頁面上的帳戶餘額、交易金額、消費紀錄、帳號、卡號、電話和 Email；購物車、結帳頁和訂單紀錄裡的金額；聊天列表的預覽；跳出的通知，連同 App 圖示（目前不是每一則都遮得住，受測者開始分享前會被提醒打開勿擾）。商品頁上的價格和圖片不會遮。 | Grey blocks are masks covering: input-field contents; email addresses and phone numbers (except companies' customer-service lines, hotlines and switchboards, and shared company mailboxes such as service@); ID numbers, credit card numbers and verification codes; the name, phone and email on profile pages; balances, transaction amounts, transaction history, account and card numbers, phones and emails on online banking, credit card, e-wallet and billing pages; amounts in shopping carts, checkout pages and order history; chat-list previews; and pop-up notifications, including the app icon (not every notification can be masked yet; participants are asked to turn on Do Not Disturb before sharing). Prices on product pages and images aren't masked. |
 | `.guide.3` | 畫面大約比受測者的操作晚 1–2 秒。受測者捲動或換頁時，畫面可能暫停更新，這是為了不送出沒遮好的畫面；這時畫面會變暗，並標示「畫面暫停更新」。 | The view runs about 1–2 seconds behind. While the participant scrolls or switches pages, updates may pause so unmasked frames are never sent; the view then dims and shows "Paused". |
 | `.guide.4` | 請勿截圖、錄影或轉傳畫面。 | Please don't capture, record or forward the screen. |
 | `.guide.5` | 為了不漏遮，可能會多遮一些不是個資的數字，例如沒標明是客服或專線的公司電話、看起來像證件或卡號的編號，或是商品頁上的價格。需要看清楚的內容，請在測試後用假資料重現。 | To avoid misses, some numbers that aren't personal may be masked too, such as company phone numbers not labelled as customer service or a hotline, numbers that look like ID or card numbers, or prices on product pages. If you need to see them, recreate them with dummy data after the session. |
@@ -1293,6 +1313,7 @@ H1–H3（§4A）。文案裡稱主持人為「你」，稱受測者為「受測
 | `.check.before.1` | 產品裡只有假資料或測試帳號，沒有真實的個人資料。 | The product shows only dummy data or test accounts, no real personal data. |
 | `.check.before.2` | 準備好這次測試會用到的畫面，包括列表、詳細資料、表單和通知。 | The screens for this test are ready, including lists, detail pages, forms and notifications. |
 | `.check.before.3` | 這台電腦的解析度和縮放，盡量和受測者的電腦相同。 | This computer's resolution and scaling match the participant's as closely as possible. |
+| `.check.before.4` | 請受測者在開始分享前打開勿擾：目前不是每一則跳出的通知都遮得住。 | Ask the participant to turn on Do Not Disturb before sharing: not every pop-up notification can be masked yet. |
 | `.check.selfcheck` | 先確認這台電腦能執行遮蔽 | First, checking that this computer can run masking |
 | `.check.start` | 選擇螢幕並開始檢查 | Choose screen and start the check |
 | `.check.collect.title` | 切到產品視窗，逐一打開要測試的畫面 | Switch to the product and open each screen you'll test |
@@ -1339,6 +1360,7 @@ H1–H3（§4A）。文案裡稱主持人為「你」，稱受測者為「受測
 | `.invite.copy` | 複製連結 | Copy link |
 | `.invite.copied` | 已複製 | Copied |
 | `.invite.note` | 這個連結只能給一位受測者分享一次。連結裡沒有任何畫面內容或個人資料。 | This link lets one participant share once. It contains no screen content or personal data. |
+| `.invite.dnd` | 傳連結時，請提醒受測者在開始分享前打開勿擾：目前不是每一則跳出的通知都遮得住。如果這次要測產品本身的通知，勿擾會讓它們不出現；請先試跑，確認那些通知有遮好，再決定要不要請受測者打開勿擾（不開的話，其他 App 的通知也會跳出來）。 | When you send the link, remind the participant to turn on Do Not Disturb before sharing: not every pop-up notification can be masked yet. If this session tests the product's own notifications, Do Not Disturb will hide them; do a dry run first to check those notifications are masked, then decide whether to ask the participant to turn it on (without it, other apps' notifications will pop up too). |
 | `.invite.dryRun` | 如果這次是練習，請自己打開這個連結試跑，不要傳給受測者；試跑完再建立新的測試。 | If this is a practice session, open the link yourself for the dry run instead of sending it, then set up a new session afterwards. |
 | `.invite.recheck` | 下一位受測者要用新的連結，請再建立一次測試。今天已經試跑過、產品和畫面也沒變的話，不用再試跑。 | The next participant needs a new link, so set up another session. If you've already done a dry run today and the product and screens haven't changed, there's no need to repeat it. |
 | `.invite.cta` | 前往觀看頁，等待受測者 | Go to the viewer and wait for the participant |
