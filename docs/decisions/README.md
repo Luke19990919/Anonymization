@@ -18,6 +18,8 @@
 | [012](ADR-012-staging-site-behind-access.md) | 只限授權者登入的 Cloudflare 測試站（Access＋TURN） | 2026-12-14 | **使用者** | 部署 |
 | [013](ADR-013-web-ocr-engine-and-semantic-model.md) | 網頁版改用 PP-OCRv5 WebGPU；語意模型暫不整合；外露判定 | 2026-12-14 | PM | apps/web、評測 |
 | [014](ADR-014-masking-scope-boundaries.md) | 遮蔽範圍邊界：可識別編號、車牌、病名、備用碼、外國身分號都遮；部分遮蔽的殘留碼也遮；規則在新生成器上驗證格式型召回 ≥ 99% | 2026-12-14 | PM | privacy-core policy、標註指引、評測 |
+| [015](ADR-015-semantic-model-failure-behavior.md) | 語意模型逾時或失敗時的行為（**草稿**，等使用者確認；模型旗標維持關閉） | 2026-12-16 | 核心工程師草擬 | privacy-core、apps/web |
+| [016](ADR-016-web-v1-masking-principle.md) | 網頁版 v1 的遮蔽原則（形狀原則：只遮個資形狀、輸入框內容、通知）與網頁版優先 | 2026-12-19 | **使用者** | privacy-core scope、apps/web、驗收 |
 
 ## 其他記錄變更的地方
 
