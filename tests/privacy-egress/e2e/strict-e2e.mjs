@@ -101,6 +101,37 @@ const NO_CROPS = process.env.QA_NO_CROPS === '1';
 // QA_BACKGROUND_HEADED=1：有畫面的 Chrome、開了馬上最小化（會出現在使用者螢幕上，每次都要先經 PM 取得使用者同意）。
 const BG = process.env.QA_BACKGROUND === '1';
 const BG_HEADED = BG && process.env.QA_BACKGROUND_HEADED === '1';
+// QA_SLOW_DUTY=<runMs>:<stopMs>（v1.7c.1 慢機器模擬，QA 2026-12-19）：sender 用自己的 headless Chrome（viewer 另開一個，不受影響），
+// 另一個子程序以 SIGSTOP／SIGCONT 讓那個 Chrome 的所有程序（主程序、GPU、renderer 和 worker）只跑 runMs／(runMs＋stopMs) 的時間。
+// 為什麼不用 CDP：Emulation.setCPUThrottlingRate 只拖慢頁面主執行緒，分析所在的 dedicated worker 照樣全速
+//（QA 實測；對 worker target 送這個指令，Chrome 回「Operation is only supported for pages, not workers」）。
+// 只動這個 harness 自己啟動、帶 --qa-slow-sender 標記、父程序是本程序的 Chrome；結束、出錯或 harness 消失時一律先 SIGCONT。
+const SLOW = BG ? null : /^(\d{1,4}):(\d{1,4})$/.exec(process.env.QA_SLOW_DUTY ?? '');
+const DUTY_SRC = `
+const [owner, run, stop] = process.argv.slice(1).map(Number);
+const { execFileSync } = require('node:child_process');
+let pids = [];
+const scan = () => {
+  const rows = execFileSync('/bin/ps', ['-axo', 'pid=,ppid=,command='], { encoding: 'utf8' }).split('\\n').map((l) => /^\\s*(\\d+)\\s+(\\d+)\\s+(.*)$/.exec(l)).filter(Boolean).map((m) => [+m[1], +m[2], m[3]]);
+  // 標記字串拆開寫：這段原始碼就在本程序的命令列上，整串寫出來會把自己也算進去（12-19 試跑：子程序把自己 SIGSTOP，Chrome 一直停著）
+  const mark = '--qa-slow-' + 'sender';
+  const roots = rows.filter((r) => r[0] !== process.pid && r[1] === owner && r[2].includes(mark) && !r[2].includes('DUTY')).map((r) => r[0]);
+  const set = new Set(roots); let grew = true;
+  while (grew) { grew = false; for (const r of rows) if (set.has(r[1]) && !set.has(r[0])) { set.add(r[0]); grew = true; } }
+  set.delete(process.pid); set.delete(owner);
+  pids = [...set];
+};
+const sig = (s) => { for (const p of pids) { try { process.kill(p, s); } catch {} } };
+const done = () => { sig('SIGCONT'); process.exit(0); };
+['SIGTERM', 'SIGINT', 'SIGHUP'].forEach((s) => process.on(s, done));
+let last = 0;
+const tick = () => {
+  try { process.kill(owner, 0); } catch { done(); }
+  if (Date.now() - last > 1000) { last = Date.now(); scan(); }
+  sig('SIGSTOP'); setTimeout(() => { sig('SIGCONT'); setTimeout(tick, run); }, stop);
+};
+tick();
+`;
 const TICK_LABEL = process.env.QA_TICK_LABEL ? process.env.QA_TICK_LABEL === '1' : BG;
 // v1.7c（QA 2026-12-19）：心跳另外記 withheld 的轉換點 wh＝[[t, 'smallText'|'busy'|null]]（只記有變化的點；第一筆心跳一定記）
 const BG_SENDER_REC = `(() => { const D = globalThis.__qaBgRec = { to: performance.timeOrigin, tx: [], wh: [], lw: undefined, vis: [[Math.round(performance.now()), 'init:' + document.visibilityState]] };
@@ -848,8 +879,11 @@ async function runOnce(scenario, runNo) {
   const ARGS = ['--disable-features=WebRtcHideLocalIpsWithMdns,LocalNetworkAccessChecks', '--enable-unsafe-webgpu', '--enable-features=Vulkan,WebGPU', '--use-angle=metal'];
   // 背景分頁模式：sender 用 rawcdp（不是 Playwright），viewer 用另一個 headless 的 Playwright 瀏覽器
   const browser = BG ? await (await import('./rawcdp.mjs')).launchRaw(CHROME, [...ARGS, ...(BG_HEADED ? ['--window-size=480,360', '--window-position=60,60'] : ['--headless=new'])])
-    : await chromium.launch({ executablePath: CHROME, headless: true, args: ARGS });
-  const vbrowser = BG ? await chromium.launch({ executablePath: CHROME, headless: true, args: ARGS }) : browser;
+    : await chromium.launch({ executablePath: CHROME, headless: true, args: SLOW ? [...ARGS, '--qa-slow-sender'] : ARGS });
+  const vbrowser = BG || SLOW ? await chromium.launch({ executablePath: CHROME, headless: true, args: ARGS }) : browser;
+  const duty = SLOW ? (await import('node:child_process')).spawn(process.execPath, ['-e', DUTY_SRC, String(process.pid), SLOW[1], SLOW[2]], { stdio: ['ignore', 'ignore', 'inherit'] }) : null;
+  const dutyStop = () => { try { duty?.kill('SIGTERM'); } catch {} };
+  if (duty) process.once('exit', dutyStop);
   if (BG && process.env.QA_BACKGROUND_PIDFILE) writeFileSync(process.env.QA_BACKGROUND_PIDFILE, String(browser.pid));
   let drawLoop = null;
   const bgLog = [];
@@ -929,7 +963,7 @@ async function runOnce(scenario, runNo) {
     const s2Done = () => p.waitForFunction(() => !document.querySelector('#btn-next').hidden || !document.querySelector('#btn-retry').hidden, null, { timeout: 240000 });
     const s2Checks = () => p.$$eval('.checklist__item', (l) => l.map((e) => `${e.dataset.check}:${e.dataset.state}${e.dataset.diag ? `(${e.dataset.diag})` : ''}`));
     await s2Done();
-    const out = { scenario, run: runNo, at: new Date().toISOString(), base: BASE, probeMode, ...(FAKE_NOTEXT ? { fakeNotext: 'QA_FAKE_NOTEXT=1 — harness self-test only, not a verdict' } : {}), ...(BASELINE_ONLY ? { baselineOnly: 'QA_ALLOW_FRACTIONAL_MASKS=1 — pre-v0.10 baseline comparison only, not a v8.1 verdict' } : {}) };
+    const out = { scenario, run: runNo, at: new Date().toISOString(), base: BASE, probeMode, ...(SLOW ? { slowDuty: { runMs: +SLOW[1], stopMs: +SLOW[2], fraction: +(+SLOW[1] / (+SLOW[1] + +SLOW[2])).toFixed(3) } } : {}), ...(FAKE_NOTEXT ? { fakeNotext: 'QA_FAKE_NOTEXT=1 — harness self-test only, not a verdict' } : {}), ...(BASELINE_ONLY ? { baselineOnly: 'QA_ALLOW_FRACTIONAL_MASKS=1 — pre-v0.10 baseline comparison only, not a v8.1 verdict' } : {}) };
     outRef = out; out.senderEvents = senderEvents; out.entry = entry;
     if (hctx && IMG_BLOCK) { await hctx.addInitScript({ content: 'globalThis.__qaNoImages = true;' }); await h.evaluate(() => { globalThis.__qaNoImages = true; }); }
     out.checks = await s2Checks();
@@ -1383,8 +1417,9 @@ async function runOnce(scenario, runNo) {
     return { ...(outRef ?? { scenario, run: runNo }), crossOrigin: cross, error: String(e?.message ?? e).split('\n')[0] };
   } finally {
     if (drawLoop) clearInterval(drawLoop);
+    if (duty) { dutyStop(); await new Promise((r) => (duty.exitCode !== null ? r() : duty.once('exit', r))); }
     await browser.close();
-    if (BG) await vbrowser.close();
+    if (BG || SLOW) await vbrowser.close();
   }
 }
 
