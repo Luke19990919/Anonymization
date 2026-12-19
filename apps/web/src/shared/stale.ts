@@ -1,7 +1,12 @@
 /**
  * 管理者端「畫面更新延遲」判定（ADR-011 §3、ui-spec §4 stale）。純邏輯，不碰 DOM。
  *
- * age = 最近一次心跳的 lastReleaseAgeMs + (現在 − 收到那次心跳的時間)；lastReleaseAgeMs = −1 或尚未收到心跳 → 視為無限大。
+ * age = 最近一次心跳的 lastReleaseAgeMs + max(0, 現在 − 收到那次心跳的時間 − 心跳間隔 1000 ms)；
+ *   lastReleaseAgeMs = −1 或尚未收到心跳 → 視為無限大。
+ *   只把「心跳比預期晚到」的時間算進去（PM 12-19，QA bg：背景時回報最高約 850、心跳間隔最高約 1020，
+ *   舊算法 回報 + 心跳後經過 會超過 1500，畫面一直在更新卻約 2/3 的時間顯示 stale）。
+ *   心跳正常時 age 就是 sender 回報的距上次放行時間；sender 停止放行時，回報值每次心跳都變大，約 2 秒內進入；
+ *   心跳停止時，最後一次回報加上超過 1 秒的部分，約 2 秒內進入（回報 500 → 2.0 秒）；5 秒心跳逾時照舊結束。
  * 進入：age > 1500 ms 立即進入。
  * 離開：最近一次心跳回報 ≤ 1000 ms（且推算的 age 仍 ≤ 1500）而且 stale 已持續 ≥ 2000 ms。
  * 第二段說明：age > 5000 ms 時顯示，同一段 stale 期間不收起。
@@ -9,6 +14,8 @@
  */
 export const STALE_RULES = {
   enterAfterMs: 1500,
+  /** 心跳預期間隔（= CONFIG.heartbeatIntervalMs，stale.test.ts 會檢查兩者一致）；在這之內收到下一次心跳不算延遲 */
+  heartbeatGraceMs: 1000,
   leaveAtOrBelowMs: 1000,
   minStaleMs: 2000,
   detailAfterMs: 5000,
@@ -39,7 +46,7 @@ export class StaleTracker {
 
   age(nowMs: number): number {
     if (this.beatAt === null || this.reported < 0) return Number.POSITIVE_INFINITY;
-    return this.reported + Math.max(0, nowMs - this.beatAt);
+    return this.reported + Math.max(0, nowMs - this.beatAt - STALE_RULES.heartbeatGraceMs);
   }
 
   update(nowMs: number): StaleView {
