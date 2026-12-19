@@ -14,6 +14,7 @@
       <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 4l9 16H3z"/><path d="M12 10v4M12 17h.01"/></symbol>
       <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
       <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></symbol>
+      <symbol id="i-pause" viewBox="0 0 24 24"><path d="M9 6v12M15 6v12"/></symbol>
     </svg>
 
     <!-- ui-spec §2.1：頁首與試用版橫幅包在 .masthead，大視窗一起 sticky。觀看時橫幅換成 common.banner.viewer -->
@@ -117,6 +118,7 @@
         <div class="stage" id="stage" data-state="waiting">
           <div class="stage__overlay" id="stage-overlay" role="status">
             <span class="spinner" id="stage-spinner" aria-hidden="true"></span>
+            <span class="stage__overlay-icon" id="stage-pause-icon" aria-hidden="true" hidden><svg class="icon"><use href="#i-pause" /></svg></span>
             <p class="stage__overlay-title" id="overlay-title" tabindex="-1"></p>
             <div class="result" id="overlay-result"></div>
           </div>

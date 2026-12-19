@@ -60,7 +60,7 @@ const STUN_FALLBACK: RTCIceServer[] = [{ urls: 'stun:stun.cloudflare.com:3478' }
 
 /**
  * host-session v2 的 TURN 憑證（契約 §2.5 B6）：`POST /turn-credentials`，body `{ sessionId, role, hostKey?, resumeSecret? }`。
- * viewer 帶 hostKey；sender 在 checked／joined 時只帶 sessionId 和 role（sharing 時的重連才帶 resumeSecret）。
+ * viewer 帶 hostKey；sender 在 checked（S2 第 5 項）只帶 sessionId 和 role；加入以後（joined、sharing）要帶 resumeSecret（12-18）。
  */
 export async function fetchSessionIceServers(sessionId: string, creds: JoinCreds, f: typeof fetch = fetch): Promise<{ ok: boolean; iceServers: RTCIceServer[] }> {
   const body: Record<string, string> = { sessionId, role: creds.role };

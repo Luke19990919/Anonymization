@@ -1,6 +1,16 @@
 // 與 services/signaling/src/protocol.ts 相同的信令訊息（contracts.md §3 + heartbeat，ADR-002 §7）
 export type Role = 'sender' | 'viewer';
 export type TerminateReason = 'privacy_failure' | 'user_stop' | 'performance_insufficient';
+/**
+ * 送出端暫停的原因（host-session-contract §2.4）：暫停分享、什麼都不送，恢復正常後自動恢復。
+ * smallText：字太小（ADR-013 §7）；busy：處理不及（PM 12-19 P0，逾時改成暫停不終止）。只有列舉，沒有數值。
+ */
+export type WithholdReason = 'smallText' | 'busy';
+const WITHHOLD_REASONS: readonly WithholdReason[] = ['smallText', 'busy'];
+/** 只認得列舉裡的字串；其他值（含將來新增的原因）一律當成沒有帶 */
+function withholdReason(v: unknown): WithholdReason | null {
+  return typeof v === 'string' && (WITHHOLD_REASONS as readonly string[]).includes(v) ? (v as WithholdReason) : null;
+}
 export type IceCandidateJson = {
   candidate: string;
   sdpMid?: string | null;
@@ -13,7 +23,7 @@ export type SignalMsg =
   | { type: 'answer'; sdp: string }
   | { type: 'ice'; candidate: IceCandidateJson | null }
   | { type: 'terminate'; reason: TerminateReason }
-  | { type: 'heartbeat'; seq: number; lastReleaseAgeMs: number }
+  | { type: 'heartbeat'; seq: number; lastReleaseAgeMs: number; withheld?: WithholdReason }
   | { type: 'peer-left' };
 
 /** 信令伺服器在角色已被占用時使用的關閉碼。 */
@@ -97,10 +107,11 @@ export function parseSignalMsg(raw: unknown): SignalMsg | null {
       return o.reason === 'privacy_failure' || o.reason === 'user_stop' || o.reason === 'performance_insufficient'
         ? { type: 'terminate', reason: o.reason }
         : null;
-    case 'heartbeat':
-      return Number.isInteger(o.seq) && typeof o.lastReleaseAgeMs === 'number'
-        ? { type: 'heartbeat', seq: o.seq as number, lastReleaseAgeMs: o.lastReleaseAgeMs }
-        : null;
+    case 'heartbeat': {
+      if (!Number.isInteger(o.seq) || typeof o.lastReleaseAgeMs !== 'number') return null;
+      const withheld = withholdReason(o.withheld);
+      return { type: 'heartbeat', seq: o.seq as number, lastReleaseAgeMs: o.lastReleaseAgeMs, ...(withheld ? { withheld } : {}) };
+    }
     case 'peer-left':
       return { type: 'peer-left' };
     default:

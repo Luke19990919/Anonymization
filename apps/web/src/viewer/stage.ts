@@ -3,10 +3,10 @@
  * terminated／lost／ended：同一個 tick 內先移除 video（含最後一幀），再切換狀態、顯示說明（ui-spec §4）。
  */
 import { setCopy, t } from '../shared/i18n';
-import type { SignalMsg } from '../shared/protocol';
+import type { SignalMsg, WithholdReason } from '../shared/protocol';
 import type { StaleView } from '../shared/stale';
 
-export type StageState = 'waiting' | 'live' | 'stale' | 'ended' | 'terminated' | 'lost' | 'replaced';
+export type StageState = 'waiting' | 'live' | 'stale' | 'paused' | 'ended' | 'terminated' | 'lost' | 'replaced';
 /** time_limit：到達 3 小時上限（4411，或 sharing 的 expiresAt ±60 s 內斷線；ui-spec §4「分享時間上限」）。 */
 export type EndKind = 'privacy_failure' | 'performance_insufficient' | 'user_stop' | 'lost' | 'time_limit';
 /** 管理者端錯誤（ui-spec §4）：舊流程的 invalid_link、room_occupied 隨 B2 刪除（舊連結改成靜態的 view.html）。 */
@@ -77,6 +77,7 @@ export function attachStream(view: StageView, stream: MediaStream): HTMLVideoEle
   }
   v.srcObject = stream;
   void v.play?.()?.catch?.(() => undefined);
+  hidePauseIcon(view);
   view.stage.dataset.state = 'live';
   view.overlay.setAttribute('role', 'status');
   view.overlayTitle.textContent = '';
@@ -84,7 +85,14 @@ export function attachStream(view: StageView, stream: MediaStream): HTMLVideoEle
   return v;
 }
 
+/** 字太小暫停的圖示（#stage-pause-icon）只在 paused 顯示：其他畫面接手時一律收起。 */
+function hidePauseIcon(view: StageView): void {
+  const icon = view.stage.ownerDocument.getElementById('stage-pause-icon');
+  if (icon) icon.hidden = true;
+}
+
 export function showWaiting(view: StageView, connecting: boolean): void {
+  hidePauseIcon(view);
   view.stage.dataset.state = 'waiting';
   view.spinner.hidden = false;
   setCopy(view.overlayTitle, connecting ? 'viewer.connecting.title' : 'viewer.waiting.title');
@@ -139,6 +147,66 @@ export function setStale(view: StageView, v: StaleView): void {
 }
 
 /**
+ * 字太小暫停（ADR-013 §7；ui-spec §4「字太小暫停」）：收到帶 withheld 的心跳就**立即**進入（不像 stale 等 5 秒才說明）。
+ * - 從 waiting（還沒有畫面）、live、stale 進入；結束類畫面（ended／terminated／lost／replaced）不受影響，回傳 false。
+ * - video 保留在 DOM（送出端畫的是單色全遮；CSS 只在 live／stale 顯示 video），不壓暗、不加內框。
+ * - overlay 置中：#i-pause、viewer.smallText.title（中英）、viewer.smallText.body（只有中文）；role 照舊 status，焦點不移動。
+ * - 徽章：#i-pause、viewer.smallText.badge；狀態列：warning、data-live=false、viewer.smallText.status。延遲說明（#stage-stale）收起。
+ * 朗讀和分頁標題由 session-view 負責（每 30 秒最多一次）。
+ *
+ * 處理不及暫停（PM 12-19 P0，withheld: 'busy'）：同一個畫面，title、body、徽章換成 viewer.busy.*；狀態列共用 viewer.smallText.status（「已暫停」）。
+ * 已經在 paused 時再呼叫（原因換了）：只換文字，回傳 true。
+ */
+export function showPaused(view: StageView, reason: WithholdReason = 'smallText'): boolean {
+  const s = view.stage.dataset.state;
+  if (s !== 'waiting' && s !== 'live' && s !== 'stale' && s !== 'paused') return false;
+  const doc = view.stage.ownerDocument;
+  view.stage.dataset.state = 'paused';
+  // 區域名稱「直播中」和暫停的內容矛盾：和結束類畫面一樣拿掉（離開暫停、真的回到 live 時 leavePaused 補回）
+  clearLiveLabel(view);
+  view.spinner.hidden = true;
+  const icon = doc.getElementById('stage-pause-icon');
+  if (icon) icon.hidden = false;
+  view.overlay.setAttribute('role', 'status');
+  setCopy(view.overlayTitle, `viewer.${reason}.title`);
+  view.result.replaceChildren(para(doc, 'muted', t(`viewer.${reason}.body`)));
+  const staleBox = doc.getElementById('stage-stale');
+  if (staleBox) staleBox.hidden = true;
+  const badge = doc.getElementById('stage-badge-text');
+  if (badge) setCopy(badge, `viewer.${reason}.badge`, undefined, 'none');
+  doc.getElementById('stage-badge-icon')?.setAttribute('href', '#i-pause');
+  const status = doc.getElementById('viewer-status');
+  if (status) {
+    status.dataset.tone = 'warning';
+    status.dataset.live = 'false';
+  }
+  const statusText = doc.getElementById('viewer-status-text');
+  if (statusText) setCopy(statusText, 'viewer.smallText.status', undefined, 'none');
+  return true;
+}
+
+/**
+ * 離開字太小暫停（收到不帶 withheld 的心跳）：有 video → 回到 live（徽章、狀態列由下一次 setStale 更新，之後照 stale 的規則）；
+ * 還沒有 video → 回到 waiting。不是 paused 時什麼都不做，回傳 false。
+ */
+export function leavePaused(view: StageView): boolean {
+  if (view.stage.dataset.state !== 'paused') return false;
+  const doc = view.stage.ownerDocument;
+  const icon = doc.getElementById('stage-pause-icon');
+  if (icon) icon.hidden = true;
+  if (view.stage.querySelector('video')) {
+    view.stage.dataset.state = 'live';
+    view.overlayTitle.textContent = '';
+    view.result.replaceChildren();
+    // 真的回到 live 才補回區域名稱（showPaused 拿掉了它）；回到 waiting 時不補，那時還沒有直播
+    view.overlay.setAttribute('aria-label', t('viewer.live.announce'));
+  } else {
+    showWaiting(view, false);
+  }
+  return true;
+}
+
+/**
  * 離開 live：拿掉 session-view 進入 live 時設在 overlay 上的 aria-label（viewer.live.announce）。
  * 留著的話，結束、被取代和錯誤畫面的區域名稱會和內容矛盾（設計師 12-18）。
  */
@@ -172,6 +240,7 @@ export function showEnd(view: StageView, kind: EndKind, opts: EndOptions = {}): 
           : 'viewer.lost';
   view.stage.dataset.state = state;
   view.spinner.hidden = true;
+  hidePauseIcon(view);
   clearLiveLabel(view);
   view.overlay.setAttribute('role', state === 'ended' ? 'status' : 'alert');
   setCopy(view.overlayTitle, `${base}.title`);
@@ -199,6 +268,7 @@ export function showReplaced(view: StageView): void {
   if (staleBox) staleBox.hidden = true;
   view.stage.dataset.state = 'replaced';
   view.spinner.hidden = true;
+  hidePauseIcon(view);
   clearLiveLabel(view);
   view.overlay.setAttribute('role', 'status');
   setCopy(view.overlayTitle, 'viewer.replaced.title');
@@ -224,6 +294,7 @@ export function showError(view: StageView, kind: ErrorKind, opts: EndOptions = {
   removeVideo(view.stage);
   view.stage.dataset.state = 'waiting';
   view.spinner.hidden = true;
+  hidePauseIcon(view);
   clearLiveLabel(view);
   view.overlay.setAttribute('role', 'alert');
   // 和其他 overlay 標題一樣附英文（block；設計師 12-18），文案不變

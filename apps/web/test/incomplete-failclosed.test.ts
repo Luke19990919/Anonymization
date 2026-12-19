@@ -1,7 +1,9 @@
 /** rec 沒跑完的幀的整幀 fail-closed（v8 阻擋項，設計 v3）：(b) 保守遮蔽的範圍、(a) 扣住的判定。 */
+import { readFileSync as readSrc } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { clampRect, coverageBounds, planMasks, rectCoveredByMasks, type Candidate, type TextBox } from '@anon/privacy-core';
-import { b2Relation, conservativeCandidates, HOLD_CONSERVATIVE, isB2Neighbor, NOSPLIT_BIG_RATIO, NOSPLIT_MAX_RELATION, noSplitAllBig, noSplitCandidates, shouldHold } from '../src/sender/incomplete-failclosed';
+import { b2Relation, conservativeCandidates, HOLD_CONSERVATIVE, isB2Neighbor, NOSPLIT_BIG_RATIO, NOSPLIT_MAX_RELATION, noSplitAllBig, noSplitCandidates, ReleaseClock, shouldHold } from '../src/sender/incomplete-failclosed';
+import { STALE_RULES, StaleTracker } from '../src/shared/stale';
 
 let n = 0;
 const rd = (text: string, x: number, y: number, w: number, h = 24): TextBox => ({ id: `r${++n}`, text, rect: { x, y, w, h }, confidence: 0.97, fontPx: h / 1.5 });
@@ -204,25 +206,106 @@ describe('(b2) 幾何（保留給 UN 與段落層級 S2；正式 (b) 已改成�
   });
 });
 
-describe('(a) 扣住的判定（PM 定案 (A)：從上一次放行起算）', () => {
-  it('budget、距離上一次放行 < T_hold → 扣住；≥ T_hold → 放行（帶 (b)）', () => {
+describe('(a) 扣住（凍結）的判定（PM 12-19：從上一次完整放行起算；budget 和 nosplit）', () => {
+  it('budget、距離上一次完整放行 < T_hold → 扣住；≥ T_hold → 放行（帶 (b)）', () => {
     expect(shouldHold('budget', 1100, 0, 0, 1200)).toBe(true);
+    expect(shouldHold('budget', 1199, 0, 0, 1200)).toBe(true);
     expect(shouldHold('budget', 1200, 0, 0, 1200)).toBe(false);
   });
-  it('扣住期間第二個沒跑完的幀：仍以上一次放行起算，不能讓扣住疊加超過 T_hold', () => {
-    expect(shouldHold('budget', 1100, 0, 0, 1200)).toBe(true); // 第 1 幀
-    expect(shouldHold('budget', 1450, 0, 0, 1200)).toBe(false); // 第 2 幀也沒跑完 → (b)
+  it('選項 N：nosplit 也在上限內扣住（輪播頁不閃整幀全遮）；超過上限照常放行 (b)', () => {
+    expect(shouldHold('nosplit', 100, 0, 0, 1200)).toBe(true);
+    expect(shouldHold('nosplit', 1199, 0, 0, 1200)).toBe(true);
+    expect(shouldHold('nosplit', 1200, 0, 0, 1200)).toBe(false);
   });
-  it('nosplit 不扣住；完整的幀不扣住', () => {
-    expect(shouldHold('nosplit', 100, 0, 0, 1200)).toBe(false);
+  it('完整的幀不扣住', () => {
     expect(shouldHold(null, 100, 0, 0, 1200)).toBe(false);
   });
   it('T_hold = 0（量測開關）一律不扣住，單獨證明 (b)', () => {
     expect(shouldHold('budget', 1, 0, 0, 0)).toBe(false);
+    expect(shouldHold('nosplit', 1, 0, 0, 0)).toBe(false);
   });
-  it('從未放行過：從第一幀的擷取時間起算，不會無限扣住', () => {
+  it('從未完整放行過：從第一幀的擷取時間起算，不會無限扣住', () => {
     expect(shouldHold('budget', 1000, null, 0, 1200)).toBe(true);
     expect(shouldHold('budget', 1300, null, 0, 1200)).toBe(false);
+    expect(shouldHold('nosplit', 1300, null, 0, 1200)).toBe(false);
+  });
+});
+
+describe('ReleaseClock（凍結，PM 12-19）', () => {
+  it('帶 (b) 的放行不重設完整放行：超過上限以後每個沒跑完的幀都照常放行，不會「凍結 → 全遮 → 再凍結」', () => {
+    const c = new ReleaseClock();
+    c.released(0, true); // 完整幀
+    expect(c.hold('budget', 700, 0, 1200)).toBe(true); // 換頁後第 1 個沒跑完的幀：凍結
+    expect(c.hold('budget', 1300, 0, 1200)).toBe(false); // 超過上限 → 放行 (b)
+    c.released(1300, false);
+    // 以前從「任何放行」起算，這一幀（距上一次放行 700 ms）會再扣住；現在照常放行，畫面會動
+    expect(c.hold('budget', 2000, 0, 1200)).toBe(false);
+    expect(shouldHold('budget', 2000, 1300, 0, 1200)).toBe(true); // 對照：舊的起算點
+    c.released(2000, false);
+    expect(c.lastCompleteReleaseAt).toBe(0);
+    expect(c.lastReleaseAt).toBe(2000);
+    // 出現完整幀 → 回到正常：之後沒跑完的幀又會在上限內凍結
+    c.released(2600, true);
+    expect(c.hold('nosplit', 3000, 0, 1200)).toBe(true);
+  });
+  it('ageMs（心跳的 lastReleaseAgeMs）：只有真正放行才歸零；帶 (b) 的放行是新內容，也歸零；從未放行 = -1', () => {
+    const c = new ReleaseClock();
+    expect(c.ageMs(500)).toBe(-1);
+    c.released(1000, true);
+    expect(c.ageMs(1400)).toBe(400);
+    c.released(2000, false);
+    expect(c.ageMs(2250)).toBe(250);
+  });
+  it('PM 硬性條件：凍結 > 1.5 秒時，心跳的 lastReleaseAgeMs 持續增加，管理者端進入 stale（顯示徽章）', () => {
+    const c = new ReleaseClock();
+    const viewer = new StaleTracker();
+    const hold = 3000; // 換頁的上限候選（第 30 頁的資料定案）
+    c.released(0, true);
+    // 凍結開始時管理者端是 live（v1.7c：先有一次心跳，否則「還沒收到心跳」本身就是 stale，這個測試會白白通過）
+    viewer.beat(0, c.ageMs(0));
+    expect(viewer.update(0).stale).toBe(false);
+    const ages: number[] = [];
+    let stale = false;
+    let staleAt = -1;
+    // 每 350 ms 回來一個沒跑完的幀（扣住，不呼叫 released）；每 1000 ms 一次心跳
+    for (let t = 350; t < hold; t += 350) {
+      expect(c.hold('budget', t, 0, hold)).toBe(true);
+      if (t % 1000 < 350) {
+        const age = c.ageMs(t);
+        ages.push(age);
+        viewer.beat(t, age);
+      }
+      if (!stale && viewer.update(t).stale) staleAt = t;
+      stale ||= staleAt >= 0;
+    }
+    // 凍結 > 1.5 秒以後的第一次心跳（回報 2100）才進入；之前（回報 1050）不會（v1.7c stale 公式：只算心跳晚到的部分）
+    expect(staleAt).toBe(2100);
+    expect(ages.length).toBeGreaterThanOrEqual(2);
+    for (let i = 1; i < ages.length; i++) expect(ages[i]).toBeGreaterThan(ages[i - 1]!);
+    expect(c.ageMs(2800)).toBe(2800);
+    expect(stale).toBe(true);
+    expect(viewer.update(2800).ageMs).toBeGreaterThan(STALE_RULES.enterAfterMs);
+  });
+});
+
+describe('pipeline 的接線（凍結，PM 12-19）', () => {
+  const pl = readSrc(new URL('../src/sender/pipeline.ts', import.meta.url), 'utf8');
+  it('lastReleaseAgeMs 用 ReleaseClock.ageMs；沒有另一個放行時間', () => {
+    expect(pl).toContain('return this.clock.ageMs(performance.now());');
+    expect(pl).not.toContain('this.lastReleaseAt');
+  });
+  it('扣住的分支不畫、不放行、不重送：只關掉點陣圖、記遙測、continue', () => {
+    const start = pl.indexOf('if (this.clock.hold(result.incomplete, holdNow, this.firstCaptureAt ?? capturedAt, HOLD_MS)) {');
+    expect(start).toBeGreaterThan(0);
+    const branch = pl.slice(start, pl.indexOf('continue;', start));
+    expect(branch).toContain('result.bitmap.close();');
+    expect(branch).not.toContain('drawImage');
+    expect(branch).not.toContain('onReleased');
+    expect(branch).not.toContain('clock.released');
+  });
+  it('放行時告訴時鐘這一幀是否完整（帶 (b) 的版本不算完整）', () => {
+    expect(pl).toContain('this.onReleased(now, now - capturedAt, result.incomplete === null,');
+    expect(pl).toContain('this.clock.released(now, complete);');
   });
 });
 

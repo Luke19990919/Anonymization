@@ -689,7 +689,16 @@ describe('C1 pipeline (static)', () => {
 
   it('(c) nothing but a worker-sanitized, gate-released bitmap is drawn; the VideoFrame never reaches the canvas or the worker', () => {
     expect(PIPELINE.match(/drawImage\(/g)).toHaveLength(1);
-    expect(PIPELINE).toContain("      if (decision.decision === 'RELEASED' && this.running) {\n        this.ctx.drawImage(result.bitmap, 0, 0);\n");
+    // 12-19 P0：drawImage 前一行是處理不及暫停的檢查（busy-pause.test.ts），中間沒有 await
+    const gate = PIPELINE.indexOf("      if (decision.decision === 'RELEASED' && this.running) {\n");
+    const draw = PIPELINE.indexOf('        this.ctx.drawImage(result.bitmap, 0, 0);\n');
+    expect(gate).toBeGreaterThan(0);
+    expect(draw).toBeGreaterThan(gate);
+    const code = PIPELINE.slice(gate, draw)
+      .split('\n')
+      .filter((l) => !l.trim().startsWith('//'))
+      .join('\n');
+    expect(code).not.toMatch(/\bawait\b/);
     // worker 只收縮好的點陣圖（和 <video> 路徑相同）
     expect(PIPELINE).toContain('const result = await this.analyze(frame.frameId, bitmap, dpiScale, capturedAt);');
     expect(PIPELINE).toContain("{ type: 'frame', frameId, bitmap, dpiScale, budgetMs,");

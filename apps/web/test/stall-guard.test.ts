@@ -3,7 +3,11 @@ import { describe, expect, it } from 'vitest';
 import { CONFIG } from '../src/shared/config';
 import { StallGuard } from '../src/sender/stall-guard';
 
-/** 模擬管線：每 tickMs 呼叫 guard.tick，把拒絕記入終止狀態；回傳終止時間（ms，相對擷取時間）或 null。 */
+/**
+ * 模擬管線：每 tickMs 呼叫 guard.tick，把拒絕記入終止狀態；回傳終止時間（ms，相對擷取時間）或 null。
+ * PM 12-19 P0：放行過以後，pipeline 不再把這些期限拒絕記入終止狀態，改交給 BusyGuard（同一個門檻 → 處理不及暫停，不終止；
+ * busy-pause.test.ts）。這裡的 terminatedAt 因此是「到達門檻」的時間，StallGuard 本身的語意沒有變。
+ */
 function simulate(
   stallMs: number,
   opts: { tickMs?: number; horizonMs?: number; grace?: boolean } = {},
@@ -116,14 +120,14 @@ describe('createImageBitmap blind spot (PM 12-18): the frame is watched from cap
     expect(analyse).toBeGreaterThan(skip);
     const cap = src.slice(src.indexOf('private async captureBitmap('), src.indexOf('private analyze('));
     expect(cap).toContain('createImageBitmap(this.video, { resizeWidth: aw, resizeHeight: ah, resizeQuality: \'high\' })');
-    expect(cap).toContain('}, ANALYSIS_TIMEOUT_MS);');
-    expect(cap).toContain('this.fatal(this.timeoutReason());');
+    // 12-19：監視器改用 this.watchdog（還沒放行過時隱藏期間不計時；busy-pause.test.ts）
+    expect(cap).toMatch(/cancel = this\.watchdog\(\(\) => \{\n\s+this\.fatal\(this\.timeoutReason\(\)\);\n\s+resolve\(null\);/);
     expect(cap).toContain('if (!this.stallTick()) resolve(null);');
     expect(cap).toContain('}, 33);');
     expect(cap).toContain('Promise.race([pending, watchdog])');
     // 逾時後才回來的點陣圖要關閉；計時器在 finally 清掉
     expect(cap).toContain('if (r === null) void pending.then((b) => b.close(), () => undefined);');
-    expect(cap).toMatch(/finally \{\n\s*window\.clearTimeout\(timer\);\n\s*window\.clearInterval\(stallTimer\);/);
+    expect(cap).toMatch(/finally \{\n\s*cancel\(\);\n\s*window\.clearInterval\(stallTimer\);/);
     // 等待 worker 時也是同一個 stallTick
     const ana = src.slice(src.indexOf('private analyze('), src.indexOf('private timeoutReason('));
     expect(ana).toContain('if (!this.stallTick()) return done(null);');

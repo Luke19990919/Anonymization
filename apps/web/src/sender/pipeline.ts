@@ -9,6 +9,8 @@
  *  - maskedCanvas 只會被畫上 release gate 放行的遮蔽後影像；stop() 不會清除畫布
  *    （清除也算一次重畫，必須等傳輸 track 停止後再呼叫 wipe()）。
  *  - 連續拒絕達門檻、fatal 拒絕、分析逾時或來源錯誤 → onFatal（呼叫端送 terminate(privacy_failure)）。
+ *  - 例外（PM 12-19 P0）：放行過以後，期限拒絕（DEADLINE_EXCEEDED）不再走連續門檻，改成「處理不及」暫停（busy-guard.ts）；
+ *    還沒放行過時，期限拒絕只在頁面可見時計入。其他拒絕照舊。
  */
 import {
   INITIAL_TERMINATION_STATE,
@@ -24,9 +26,11 @@ import {
 import { CONFIG, SEMANTIC_MODEL_BUILD } from '../shared/config';
 import type { DisplayPlan } from '../shared/display';
 import { ReleaseStatusTracker, type ReleaseStatus } from '../shared/release-status';
+import type { WithholdReason } from '../shared/protocol';
 import { SmallTextGuard } from './small-text';
 import { StallGuard } from './stall-guard';
-import { shouldHold } from './incomplete-failclosed';
+import { BusyGuard, VisibilityClock } from './busy-guard';
+import { ReleaseClock } from './incomplete-failclosed';
 import { countLocal } from './local-telemetry';
 import { bitmapFromFrame, openTrackFrames, type TrackFrames } from './frame-source';
 import { StopDiagRecorder, type StopDiag } from './stop-diag';
@@ -44,12 +48,21 @@ export type PipelineStats = {
   unreadableBoxes: number;
   /** 累計：rec 沒跑完而扣住、沒有放行的幀數（HELD_REC_INCOMPLETE；不是拒絕） */
   held: number;
+  /**
+   * 暫停中（字太小 ADR-013 §7，使用者 12-18；處理不及，PM 12-19 P0；兩者都是暫停不終止）：從進入暫停起，到恢復後第一張放行影格為止。
+   * 和心跳的 withheld 同一個來源（SanitizedPipeline.withheld()），所以兩端同時切換（S5 提示、管理者端暫停說明）。
+   */
+  withheld: boolean;
+  /** 暫停的原因（withheld 為 false 時是 null）；兩個原因同時成立時 smallText 優先（PM 12-19） */
+  withheldReason: WithholdReason | null;
 };
 
 /** displayChanged：分享中頁面縮放、dpr 或螢幕改變（ADR-004 補充 A），由 main.ts 的監看觸發。 */
 /** firstFrameTimeout：尚未放行任何影格就逾時（ADR-011 補充 A；對外送 performance_insufficient，contracts v0.9）。 */
 /** gpu：WebGPU 裝置遺失（OCR 與語意模型共用；S7 用 sender.terminated.reason.gpu） */
-export type FatalReason = 'timeout' | 'firstFrameTimeout' | 'engine' | 'gpu' | 'capture' | 'unknown' | 'displayChanged' | 'smallText';
+/** 字太小（ADR-013 §7）從 2026-12-18 起不再是終止原因：改成暫停（small-text.ts、PipelineStats.withheld）。 */
+/** timeout：放行過以後只剩 analysisTimeoutMs 監視器（worker 15 秒沒有回應）；期限連續拒絕從 2026-12-19 起改成暫停（busy-guard.ts）。 */
+export type FatalReason = 'timeout' | 'firstFrameTimeout' | 'engine' | 'gpu' | 'capture' | 'unknown' | 'displayChanged';
 
 export type PipelineCallbacks = {
   onStats: (s: PipelineStats) => void;
@@ -96,6 +109,8 @@ type PerfSample = {
   frameOutcome?: 'normal' | 'held' | 'fallback';
   incomplete?: 'budget' | 'nosplit' | null;
   held?: boolean;
+  /** HELD_SMALL_TEXT 幀：這次整頁分析的中位框高（null = 行數不足 8）；QA 量「暫停 → 恢復」用 */
+  medianBoxH?: number | null;
   holdFallback?: boolean;
   /** 這段扣住到目前為止的時間（ms） */
   heldMs?: number;
@@ -109,6 +124,8 @@ type PerfSample = {
   sinceReleaseMs?: number;
   /** 這段扣住的第一個沒跑完的幀：結果回來時距離上一次放行（ms） */
   firstIncompleteSinceRelease?: number;
+  /** 沒跑完的幀：結果回來時距離上一次**完整**放行（ms；從未完整放行為 −1）——凍結（PM 12-19）的判定看這個 */
+  sinceCompleteMs?: number;
   /** 放行的幀：距離上一次放行的間隔（ms）；> 1500 時 viewer 會出現延遲提示（stale.ts） */
   releaseGapMs?: number;
   /** (b) 額外遮蔽的可讀框數 */
@@ -119,6 +136,8 @@ type PerfSample = {
   stages?: { classify: number; scope: number; plan: number; cards: number };
   /** 擷取到放行的時間點（probe-timeline.ts，PM／QA 12-18 逾時調查） */
   tl?: ProbeTimeline;
+  /** 逾期（StallGuard 已判期限拒絕）之後才回來的 worker 拒絕，照它自己的原因計數（核心 P0-2，12-19） */
+  late?: boolean;
 };
 const perfProbe: PerfSample[] | null = import.meta.env.VITE_PERF_PROBE === '1' ? [] : null;
 if (perfProbe) (globalThis as { __anonPerf?: PerfSample[] }).__anonPerf = perfProbe;
@@ -251,16 +270,27 @@ export class SanitizedPipeline {
   private frames: TrackFrames<VideoFrame> | null = null;
   /** 停止畫面的診斷行（stop-diag.ts）：只有處理時間和是否在背景，只在記憶體裡 */
   private readonly diag = new StopDiagRecorder();
-  private readonly onVisibility = () => this.diag.visibility(document.hidden, performance.now());
+  /** 頁面可見時間（PM 12-19：還沒放行過時，隱藏期間的期限拒絕不計入、首幀監視器不計時） */
+  private readonly vis = new VisibilityClock(document.hidden, performance.now());
+  private readonly onVisibility = () => {
+    const now = performance.now();
+    this.diag.visibility(document.hidden, now);
+    this.vis.change(document.hidden, now);
+  };
   private readonly ctx: CanvasRenderingContext2D;
   private readonly status = new ReleaseStatusTracker();
   private readonly stall = new StallGuard(DEADLINE_MS);
   private readonly smallText = new SmallTextGuard();
+  /** 處理不及暫停（PM 12-19 P0）：進入門檻 = 今天終止的連續門檻 */
+  private readonly busy = new BusyGuard(CONFIG.consecutiveRejectThreshold);
+  /** 各原因的暫停旗標（核心 P1-4：分原因記，一個原因已經在暫停時，另一個原因照樣記得到）。恢復後第一張放行影格一起收起 */
+  private readonly withheldBy: Record<WithholdReason, boolean> = { smallText: false, busy: false };
   private termination: TerminationState = INITIAL_TERMINATION_STATE;
   private running = true;
   private seq = 0;
   private timer: number | undefined;
-  private lastReleaseAt: number | null = null;
+  /** 上一次放行與上一次完整放行（凍結，PM 12-19）：心跳的 lastReleaseAgeMs 只在真正放行時歸零，扣住從上一次完整放行起算 */
+  private readonly clock = new ReleaseClock();
   /** 首幀寬限期內（還沒放行過）扣住的起算點：第一幀的擷取時間 */
   private firstCaptureAt: number | null = null;
   /** 目前這段扣住的開始時間（放行任何一幀就清掉） */
@@ -271,7 +301,7 @@ export class SanitizedPipeline {
   private lastRecBudgetMs = 0;
   /** 量測建置：上一次等待 worker 的時間點（probe-timeline.ts） */
   private probeWait: ProbeWait = { post: 0, msg: 0, lag: 0 };
-  private stats: PipelineStats = { released: 0, rejected: 0, lastLatencyMs: null, p95Ms: null, status: 'normal', unreadableBoxes: 0, held: 0 };
+  private stats: PipelineStats = { released: 0, rejected: 0, lastLatencyMs: null, p95Ms: null, status: 'normal', unreadableBoxes: 0, held: 0, withheld: false, withheldReason: null };
 
   constructor(
     private readonly raw: MediaStream,
@@ -335,7 +365,41 @@ export class SanitizedPipeline {
 
   /** 距上次放行的毫秒數；尚未放行回傳 -1。 */
   lastReleaseAgeMs(): number {
-    return this.lastReleaseAt === null ? -1 : Math.round(performance.now() - this.lastReleaseAt);
+    return this.clock.ageMs(performance.now());
+  }
+
+  /**
+   * 心跳的 withheld（host-session-contract §2.4）：暫停中回傳原因，否則 null。
+   * 兩個原因同時成立時 smallText 優先（PM 12-19：受測者自己能處理；處理不及回到前景就會恢復）。
+   * 一個原因的守衛已經恢復、另一個還在暫停 → 回傳還在暫停的那個；兩個都恢復了、還沒有放行 → 照優先順序回傳旗標。
+   */
+  withheld(): WithholdReason | null {
+    const { smallText, busy } = this.withheldBy;
+    if (smallText && this.smallText.state !== 'live') return 'smallText';
+    if (busy && this.busy.paused) return 'busy';
+    if (smallText) return 'smallText';
+    if (busy) return 'busy';
+    return null;
+  }
+
+  private syncWithheld(): void {
+    this.stats.withheldReason = this.withheld();
+    this.stats.withheld = this.stats.withheldReason !== null;
+  }
+
+  /**
+   * 進入暫停（字太小 ADR-013 §7 I2；處理不及 PM 12-19 P0）：輸出畫布用 maskColor 不透明填滿一次，之後到恢復為止都不再畫；
+   * 恢復後第一張放行影格會整張蓋掉它。這張全遮不含任何畫面內容，所以不經過 release gate。
+   * 處理不及是 stallTick 在 await analyze 期間進入的（主執行緒的同步程式，不會插在 gate 和 drawImage 之間）。
+   */
+  private enterWithheld(reason: WithholdReason): void {
+    const [r, g, b] = CONFIG.maskColor;
+    this.ctx.fillStyle = `rgb(${r}, ${g}, ${b})`;
+    this.ctx.fillRect(0, 0, this.maskedCanvas.width, this.maskedCanvas.height);
+    if (this.withheldBy[reason]) return;
+    this.withheldBy[reason] = true;
+    this.syncWithheld();
+    this.cb.onStats({ ...this.stats });
   }
 
   private tick(): void {
@@ -343,6 +407,8 @@ export class SanitizedPipeline {
     const now = performance.now();
     this.stats.p95Ms = this.status.p95(now);
     this.stats.status = this.status.status(now);
+    // 一個原因恢復、另一個還在暫停時，原因會換（S5 的提示跟著換）
+    this.syncWithheld();
     this.cb.onStats({ ...this.stats });
   }
 
@@ -435,8 +501,16 @@ export class SanitizedPipeline {
         return;
       }
       if (alreadyRejected && result !== null) {
-        // 已被 StallGuard 判為逾期並記錄過：結果丟棄，不再判定第二次
+        // 已被 StallGuard 判為逾期並記錄過（期限拒絕）：遮蔽後影像丟棄，不再判定第二次
         if (result.type === 'sanitized') result.bitmap.close();
+        // 核心 P0-2（PM 12-19 必修）：逾期才回來的 worker **拒絕**不能丟，要用它自己的 reason 和 fatal 計數。
+        // 以前期限連續拒絕約 1 秒就終止，丟掉沒差；現在期限拒絕改成暫停，背景時每一幀都可能逾期，
+        // 不計數的話，驗證失敗、PIPELINE_FAULT 這些真正的錯誤永遠不會被數到。量測建置的樣本帶 late: true
+        if (result.type === 'rejected') {
+          if (result.detail) countLocal(result.detail);
+          this.onRejected(reject(frame, result.reason), result.fatal, perfProbe ? { late: true } : undefined);
+          if (!this.running) return;
+        }
         // 量測建置：逾期幀最後花了多久、時間花在哪（不進 __anonPerf，不影響 QA 既有的拒絕計數）
         if (import.meta.env.VITE_PERF_PROBE === '1') {
           const g = globalThis as { __anonLate?: unknown[] };
@@ -449,17 +523,31 @@ export class SanitizedPipeline {
         this.fatal(this.timeoutReason());
         return;
       }
+      // 處理不及暫停（PM 12-19 P0）：結果在期限內回來 = 處理跟得上。LIVE 時歸零連續期限拒絕；暫停中算一次恢復。
+      // 期限已過、StallGuard 還沒來得及判（背景時計時器被節流）的結果不算，它會在下面的 gate 以 DEADLINE_EXCEEDED 拒絕。
+      {
+        const backAt = performance.now();
+        if (backAt - capturedAt <= DEADLINE_MS) this.busy.onTime(backAt);
+      }
       if (result.type === 'rejected') {
         if (result.detail) countLocal(result.detail);
         frame = reject(frame, result.reason);
         this.onRejected(frame, result.fatal, import.meta.env.VITE_PERF_PROBE === '1' ? { tl: probeTimeline(capturedAt, performance.timeOrigin, bmpAt, this.probeWait, result.probeClock, undefined, performance.now(), undefined, document.hidden) } : undefined);
         continue;
       }
-      // ADR-013 §7：中位框高連續 2 次整頁分析 < 17 px → 終止（這一幀也不放行）
-      if (this.smallText.observe(result.medianBoxH)) {
+      // ADR-013 §7（2026-12-18 修訂）：字太小 → 不放行；連續 2 次就暫停（全遮一次、心跳帶 withheld），連續 3 次 ok 才恢復。
+      // 不放行的幀和 hold (a) 一樣：不算拒絕、不重設連續拒絕，StallGuard 不受影響；恢復後的幀照常通過下面所有閘門。
+      const st = this.smallText.observe(result.medianBoxH);
+      if (st.enteredPause) this.enterWithheld('smallText');
+      if (!st.pass) {
         result.bitmap.close();
-        this.fatal('smallText');
-        return;
+        const now = performance.now();
+        perfProbe?.push({
+          t: now, latency: now - capturedAt, released: false, reason: 'HELD_SMALL_TEXT', frameOutcome: 'held', held: true,
+          mode: result.mode, analysisMs: Math.round(result.analysisMs), boxes: result.boxes,
+          ...(import.meta.env.VITE_PERF_PROBE === '1' && result.medianBoxH !== undefined ? { medianBoxH: result.medianBoxH } : {}),
+        });
+        continue;
       }
       // MVP 不做快路：TRIAGED → FULL_ANALYSIS → MASK_READY → SANITIZED（worker 已驗證遮罩）
       frame = transition(transition(transition(transition(frame, 'TRIAGED'), 'FULL_ANALYSIS'), 'MASK_READY'), 'SANITIZED');
@@ -472,19 +560,24 @@ export class SanitizedPipeline {
         ...(result.escalateFailMs !== undefined ? { escalateFailMs: result.escalateFailMs } : {}),
         ...(result.unkBoxes !== undefined ? { unkBoxes: result.unkBoxes, unkMasked: result.unkMasked ?? 0 } : {}),
       };
-      // 整幀 fail-closed (a)（v8 阻擋項，設計 v3）：rec 預算沒跑完、而且距離上一次放行（或首幀擷取）< T_hold → 不放行這一幀。
-      // 輸出 canvas 不動，viewer 繼續看上一張已放行的影像（從未放行過就什麼都不送）。這不是拒絕：不計入、也不重設連續拒絕，StallGuard 不受影響。
-      // 超過 T_hold 就照常走 release gate，放行的點陣圖已經帶保守遮蔽 (b)（worker 保證）。只有 REC_NO_SPLIT 的幀不扣住（下一幀也切不開）。
+      // 整幀 fail-closed (a)，凍結（PM 12-19）：沒跑完的幀（budget 或 nosplit）、而且距離上一次**完整**放行（或首幀擷取）< T_hold → 不放行這一幀。
+      // 輸出 canvas 不動，viewer 繼續看上一張已放行的影像（從未放行過就什麼都不送）；不重送、不呼叫 onReleased，所以心跳的 lastReleaseAgeMs 照常變大。
+      // 這不是拒絕：不計入、也不重設連續拒絕，StallGuard 不受影響。
+      // 超過 T_hold 就照常走 release gate，放行的點陣圖已經帶保守遮蔽 (b)（worker 保證），之後每個沒跑完的幀都照常放行，直到出現完整幀。
       const holdNow = performance.now();
+      const lastReleaseAt = this.clock.lastReleaseAt;
+      const sinceComplete = this.clock.lastCompleteReleaseAt;
       // 第一個沒跑完的幀：結果回來時距離上一次放行多久（核心 12-16；超過 T_hold 的直接走 (b)）
-      const firstIncompleteSinceRelease = this.holdStartAt === null && result.incomplete === 'budget' && this.lastReleaseAt !== null ? Math.round(holdNow - this.lastReleaseAt) : undefined;
-      if (shouldHold(result.incomplete, holdNow, this.lastReleaseAt, this.firstCaptureAt ?? capturedAt, HOLD_MS)) {
+      const firstIncompleteSinceRelease = this.holdStartAt === null && result.incomplete === 'budget' && lastReleaseAt !== null ? Math.round(holdNow - lastReleaseAt) : undefined;
+      // 量測：距離上一次完整放行（ms；從未完整放行為 −1）——凍結的判定就是看這個
+      const sinceCompleteMs = sinceComplete === null ? -1 : Math.round(holdNow - sinceComplete);
+      if (this.clock.hold(result.incomplete, holdNow, this.firstCaptureAt ?? capturedAt, HOLD_MS)) {
         this.holdStartAt ??= holdNow; // 只用於遙測（heldMs），不影響判定
         result.bitmap.close();
         perfProbe?.push({
           t: holdNow, latency: holdNow - capturedAt, released: false, reason: 'HELD_REC_INCOMPLETE', frameOutcome: 'held', held: true,
           heldMs: Math.round(holdNow - this.holdStartAt), incomplete: result.incomplete, skipped: result.skippedBoxes,
-          sinceReleaseMs: this.lastReleaseAt === null ? -1 : Math.round(holdNow - this.lastReleaseAt),
+          sinceReleaseMs: lastReleaseAt === null ? -1 : Math.round(holdNow - lastReleaseAt), sinceCompleteMs,
           ...(firstIncompleteSinceRelease !== undefined ? { firstIncompleteSinceRelease } : {}),
           mode: result.mode, rows: +result.ocrRowFraction.toFixed(2), analysisMs: Math.round(result.analysisMs), budgetMasked: result.budgetMaskedBoxes, boxes: result.boxes,
           ...(result.probeMs !== undefined ? { probeMs: result.probeMs } : {}), ...(import.meta.env.VITE_PERF_PROBE === '1' && result.probeStages ? { stages: result.probeStages } : {}),
@@ -517,9 +610,9 @@ export class SanitizedPipeline {
               ...(import.meta.env.VITE_PERF_PROBE === '1' && result.probeScope ? { scope: result.probeScope } : {}),
               ...(import.meta.env.VITE_PERF_PROBE === '1' && result.probeSkipped?.length ? { skippedRects: result.probeSkipped } : {}),
               incomplete: result.incomplete, skipped: result.skippedBoxes, frameOutcome: (result.incomplete ? 'fallback' : 'normal') as 'fallback' | 'normal',
-              releaseGapMs: this.lastReleaseAt === null ? -1 : Math.round(holdNow - this.lastReleaseAt),
+              releaseGapMs: lastReleaseAt === null ? -1 : Math.round(holdNow - lastReleaseAt),
               ...(firstIncompleteSinceRelease !== undefined ? { firstIncompleteSinceRelease } : {}),
-              ...(result.incomplete ? { sinceReleaseMs: this.lastReleaseAt === null ? -1 : Math.round(holdNow - this.lastReleaseAt), holdFallback: true, heldMs: this.holdStartAt === null ? 0 : Math.round(performance.now() - this.holdStartAt), conservativeAdded: result.conservativeBoxes } : {}) }
+              ...(result.incomplete ? { sinceReleaseMs: lastReleaseAt === null ? -1 : Math.round(holdNow - lastReleaseAt), sinceCompleteMs, holdFallback: true, heldMs: this.holdStartAt === null ? 0 : Math.round(performance.now() - this.holdStartAt), conservativeAdded: result.conservativeBoxes } : {}) }
           : {}),
       };
       const now = performance.now();
@@ -527,11 +620,19 @@ export class SanitizedPipeline {
         ? releaseGate(frame, now, { deadlineMs: DEADLINE_MS })
         : ({ decision: 'REJECTED', frame: reject(frame, 'STALE_VERSION') } as const);
       if (decision.decision === 'RELEASED' && this.running) {
+        // 處理不及暫停（PM 12-19 P0；核心 P1-3）：判斷緊貼在 drawImage 前面。busy 是 stallTick 在 await analyze 期間非同步進入的，
+        // 從這一行到 drawImage 之間沒有 await。暫停中（含恢復中）的幀過了 gate 也不畫、不呼叫 onReleased：
+        // 不算拒絕、不重設連續拒絕，心跳的 lastReleaseAgeMs 繼續變大。
+        if (this.busy.paused) {
+          result.bitmap.close();
+          perfProbe?.push({ t: now, latency: now - capturedAt, released: false, reason: 'HELD_BUSY', frameOutcome: 'held', held: true, ...probeInfo });
+          continue;
+        }
         this.ctx.drawImage(result.bitmap, 0, 0);
         const drawnAt = import.meta.env.VITE_PERF_PROBE === '1' ? performance.now() : 0;
         if (perfProbe && !probeLight) probeRedCheck(this.ctx, result, frame.frameId);
         result.bitmap.close();
-        this.onReleased(now, now - capturedAt, import.meta.env.VITE_PERF_PROBE === '1' ? { ...probeInfo, tl: probeTimeline(capturedAt, performance.timeOrigin, bmpAt, this.probeWait, result.probeClock, result.analysisMs, now, drawnAt, document.hidden) } : probeInfo);
+        this.onReleased(now, now - capturedAt, result.incomplete === null, import.meta.env.VITE_PERF_PROBE === '1' ? { ...probeInfo, tl: probeTimeline(capturedAt, performance.timeOrigin, bmpAt, this.probeWait, result.probeClock, result.analysisMs, now, drawnAt, document.hidden) } : probeInfo);
       } else {
         result.bitmap.close();
         this.onRejected(decision.frame, false, import.meta.env.VITE_PERF_PROBE === '1' ? { ...probeInfo, tl: probeTimeline(capturedAt, performance.timeOrigin, bmpAt, this.probeWait, result.probeClock, result.analysisMs, now, undefined, document.hidden) } : probeInfo);
@@ -539,13 +640,22 @@ export class SanitizedPipeline {
     }
   }
 
-  private onReleased(now: number, latency: number, info?: Partial<PerfSample>): void {
+  /** 真正放行了一張影格（已經畫到 maskedCanvas）。complete = 這一幀沒有沒跑完的框（不是帶 (b) 的版本）。 */
+  private onReleased(now: number, latency: number, complete: boolean, info?: Partial<PerfSample>): void {
     perfProbe?.push({ t: now, latency, released: true, ...info });
     const first = this.stats.released === 0;
     this.stats.released += 1;
     this.stats.lastLatencyMs = latency;
-    this.lastReleaseAt = now;
+    this.clock.released(now, complete);
     this.holdStartAt = null;
+    // 暫停：恢復後第一張放行影格才收起（心跳的 lastReleaseAgeMs 已經很小，管理者端不會先閃一下 stale）。
+    // 能放行就表示兩個守衛都已經恢復（字太小在 hold 之前、處理不及在 drawImage 前一行），所以兩個原因一起收起（核心 P1-4）
+    if (this.withheldBy.smallText || this.withheldBy.busy) {
+      this.withheldBy.smallText = false;
+      this.withheldBy.busy = false;
+      this.syncWithheld();
+      this.cb.onStats({ ...this.stats });
+    }
     this.status.released(now, latency);
     this.termination = recordFrameOutcome(this.termination, { decision: 'RELEASED' });
     if (first) this.cb.onFirstRelease();
@@ -556,13 +666,26 @@ export class SanitizedPipeline {
     perfProbe?.push({ t: now, latency: now - frame.capturedAtMs, released: false, reason: frame.rejectReason, ...info });
     this.stats.rejected += 1;
     this.status.rejected(now, now - frame.capturedAtMs);
+    // PM 12-19 P0（核心 P0-1）：依這一幀自己的 rejectReason 分流，不依 FatalReason。
+    // 非 fatal 的期限拒絕：放行過以後交給 BusyGuard（暫停、不終止）；還沒放行過時只在頁面可見時計入（PM 12-19 裁定）。
+    // 這兩種情況都不計入、也不重設下面的連續門檻，所以「驗證失敗＋期限拒絕」交錯時，驗證失敗照樣累積。
+    if (!fatal && frame.rejectReason === 'DEADLINE_EXCEEDED') {
+      if (this.stats.released > 0) {
+        if (this.busy.deadline(now)) this.enterWithheld('busy');
+        return;
+      }
+      if (this.vis.hiddenDuring(frame.capturedAtMs, now)) return;
+    }
     this.termination = recordFrameOutcome(
       this.termination,
       { decision: 'REJECTED', fatal },
       { consecutiveRejectThreshold: CONFIG.consecutiveRejectThreshold },
     );
     if (this.termination.terminated) {
-      this.fatal(fatal ? fatalReasonFor(frame.rejectReason ?? 'PIPELINE_FAULT') : this.timeoutReason());
+      // 非期限的連續終止用最後一次拒絕自己的原因（核心 P0-1：不再一律寫成 'timeout'）；
+      // 還沒放行過的連續終止照舊是 firstFrameTimeout（送 performance_insufficient，沒有送出任何畫面）
+      const r = frame.rejectReason ?? 'PIPELINE_FAULT';
+      this.fatal(fatal || this.stats.released > 0 ? fatalReasonFor(r) : this.timeoutReason());
     }
   }
 
@@ -587,13 +710,13 @@ export class SanitizedPipeline {
     const pending = vf
       ? bitmapFromFrame(vf, { resizeWidth: aw, resizeHeight: ah, resizeQuality: 'high' })
       : createImageBitmap(this.video, { resizeWidth: aw, resizeHeight: ah, resizeQuality: 'high' });
-    let timer = 0;
+    let cancel = () => {};
     let stallTimer = 0;
     const watchdog = new Promise<null>((resolve) => {
-      timer = window.setTimeout(() => {
+      cancel = this.watchdog(() => {
         this.fatal(this.timeoutReason());
         resolve(null);
-      }, ANALYSIS_TIMEOUT_MS);
+      });
       stallTimer = window.setInterval(() => {
         if (!this.stallTick()) resolve(null);
       }, 33);
@@ -603,9 +726,31 @@ export class SanitizedPipeline {
       if (r === null) void pending.then((b) => b.close(), () => undefined);
       return r;
     } finally {
-      window.clearTimeout(timer);
+      cancel();
       window.clearInterval(stallTimer);
     }
+  }
+
+  /**
+   * analysisTimeoutMs 卡死監視器。放行過以後照舊：到期就結束（PM 12-19：worker 15 秒完全沒有回應，暫停也等不回來）。
+   * 還沒放行過任何幀時，隱藏期間不計時（PM 12-19 裁定，和期限拒絕只在可見時計入一致）：到期時算這段等待裡可見的時間，
+   * 不夠就再等剩下的（至少 250 ms）。這段期間沒有送出任何畫面，所以隱私中性。回傳取消函式。
+   */
+  private watchdog(onExpire: () => void): () => void {
+    const start = performance.now();
+    let timer = 0;
+    const check = () => {
+      if (this.stats.released === 0) {
+        const visible = this.vis.visibleMs(start, performance.now());
+        if (visible < ANALYSIS_TIMEOUT_MS) {
+          timer = window.setTimeout(check, Math.max(250, ANALYSIS_TIMEOUT_MS - visible));
+          return;
+        }
+      }
+      onExpire();
+    };
+    timer = window.setTimeout(check, ANALYSIS_TIMEOUT_MS);
+    return () => window.clearTimeout(timer);
   }
 
   private analyze(
@@ -620,14 +765,14 @@ export class SanitizedPipeline {
       let lastTick = 0;
       let lag = 0;
       const done = (v: Extract<FromWorker, { type: 'sanitized' | 'rejected' }> | null) => {
-        window.clearTimeout(timeout);
+        cancelWatchdog();
         window.clearInterval(stallTimer);
         this.worker.removeEventListener('message', onMsg);
         if (import.meta.env.VITE_PERF_PROBE === '1') this.probeWait = { post: postAt, msg: performance.now(), lag };
         resolve(v);
       };
-      // analysisTimeoutMs 只是卡死監視器；逾期影格由 StallGuard 依 release gate 拒絕並計入連續門檻（ADR-010 §6）
-      const timeout = window.setTimeout(() => done(null), ANALYSIS_TIMEOUT_MS);
+      // analysisTimeoutMs 只是卡死監視器；逾期影格由 StallGuard 依 release gate 拒絕（ADR-010 §6；放行過以後改成處理不及暫停，PM 12-19）
+      const cancelWatchdog = this.watchdog(() => done(null));
       const stallTimer = window.setInterval(() => {
         if (import.meta.env.VITE_PERF_PROBE === '1') {
           const t = performance.now();

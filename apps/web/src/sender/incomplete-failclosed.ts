@@ -65,12 +65,47 @@ export function conservativeCandidates(boxes: readonly TextBox[], skipped: Reado
 }
 
 /**
- * (a) 扣住的判定（PM 12-16 定案 (A)：**從上一次放行起算**；從未放行過就從第一幀的擷取時間起算）。
- * 只有預算沒跑完（'budget'）、而且距離上一次放行 < T_hold 才扣住，所以扣住不會讓 viewer 的空窗超過「T_hold + 一次分析」，
- * 換頁時不會因為扣住而出現延遲提示（stale.ts 1500 ms）。'nosplit' 不扣住（下一幀也切不開）；T_hold = 0 一律不扣住。
+ * (a) 扣住（凍結）的判定（PM 12-19 裁定，取代 12-16 的定案 (A)）：
+ * - **從上一次完整放行起算**（frameOutcome 'normal'；帶 (b) 的放行不算）；從未完整放行過就從第一幀的擷取時間起算。
+ *   以前從「任何放行」起算：新頁一直讀不完時會變成「扣住 → 放一張全遮 → 再扣住 …」，管理者端每 T_hold 才動一次，最像當機。
+ *   現在超過 T_hold 以後，每一個沒跑完的幀都照常放行 (b)，畫面會動；一出現完整幀就回到正常。
+ * - **'budget' 和 'nosplit' 都扣住**（選項 N）：輪播頁的 nosplit 幀夾在完整幀之間（QA p2728：第 23–25 頁全部如此），
+ *   扣住就不會閃出整幀全遮；一直切不開的靜止頁面，超過 T_hold 以後和以前一樣放行 (b)。
+ * - 隱私中性：扣住不放出任何東西，能放行的仍然只有完整幀和帶 (b) 的版本，只改時機。
+ * - T_hold = 0（量測開關）一律不扣住。
  */
-export function shouldHold(incomplete: 'budget' | 'nosplit' | null, nowMs: number, lastReleaseAt: number | null, firstCaptureAt: number, holdMs: number): boolean {
-  return incomplete === 'budget' && nowMs - (lastReleaseAt ?? firstCaptureAt) < holdMs;
+export function shouldHold(incomplete: 'budget' | 'nosplit' | null, nowMs: number, lastCompleteReleaseAt: number | null, firstCaptureAt: number, holdMs: number): boolean {
+  return incomplete !== null && nowMs - (lastCompleteReleaseAt ?? firstCaptureAt) < holdMs;
+}
+
+/**
+ * 放行時鐘（凍結，PM 12-19）：上一次放行（任何一種）和上一次完整放行。
+ * - `ageMs` = 心跳的 lastReleaseAgeMs（ADR-011 §3、ui-spec §4 stale）：**只有真正放行**（`released`）才歸零。
+ *   扣住（凍結）時不呼叫 `released`，所以 age 照常變大，管理者端 1.5 秒後顯示延遲徽章，舊畫面不會被當成即時畫面（PM 硬性條件）。
+ *   帶 (b) 的放行是真的有新內容，照樣歸零。
+ * - `hold` 用上一次**完整**放行判斷要不要扣住（shouldHold）。
+ */
+export class ReleaseClock {
+  private last: number | null = null;
+  private lastComplete: number | null = null;
+  /** 真正放行了一張影格；complete = 這一幀沒有沒跑完的框（frameOutcome 'normal'）。 */
+  released(nowMs: number, complete: boolean): void {
+    this.last = nowMs;
+    if (complete) this.lastComplete = nowMs;
+  }
+  get lastReleaseAt(): number | null {
+    return this.last;
+  }
+  get lastCompleteReleaseAt(): number | null {
+    return this.lastComplete;
+  }
+  /** 距上次放行的毫秒數；尚未放行回傳 -1。 */
+  ageMs(nowMs: number): number {
+    return this.last === null ? -1 : Math.round(nowMs - this.last);
+  }
+  hold(incomplete: 'budget' | 'nosplit' | null, nowMs: number, firstCaptureAt: number, holdMs: number): boolean {
+    return shouldHold(incomplete, nowMs, this.lastComplete, firstCaptureAt, holdMs);
+  }
 }
 
 /**

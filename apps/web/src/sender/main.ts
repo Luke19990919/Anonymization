@@ -5,7 +5,7 @@
 import { CONFIG, SEMANTIC_MODEL_BUILD } from '../shared/config';
 import { requiredScalePercent } from '../shared/display';
 import { applyCopy, setCopy, setTitle, t, tEn } from '../shared/i18n';
-import type { JoinCreds, SignalMsg, TerminateReason } from '../shared/protocol';
+import type { JoinCreds, SignalMsg, TerminateReason, WithholdReason } from '../shared/protocol';
 import type { ReleaseStatus } from '../shared/release-status';
 import { getSession } from '../shared/session-api';
 import { parseSenderLink } from '../shared/session-link';
@@ -56,7 +56,9 @@ let hbSeq = 0;
 let hbTimer: number | undefined;
 let uiTimer: number | undefined;
 let viewerHintTimer: number | undefined;
-let releaseStatus: ReleaseStatus | null = null;
+let releaseStatus: ReleaseStatus | 'paused' | null = null;
+/** S5 目前顯示的暫停原因（字太小／處理不及；PM 12-19 P0）：原因換了，提示和分頁標題跟著換 */
+let shownPauseReason: WithholdReason | null = null;
 /** 分享中監看頁面縮放、dpr、螢幕尺寸（ADR-004 補充 A） */
 let stopDisplayWatch: (() => void) | null = null;
 /** S2 第 4 項「再測一次速度」已經用了幾次（v8.1 P2，上限 CONFIG.selftestBusyRetries）；重新檢查（goSelfcheck）歸零 */
@@ -206,7 +208,7 @@ function showEntryError(error: EntryError): void {
   showScreen('entry');
 }
 
-function senderCreds(): JoinCreds {
+function senderCreds(): Extract<JoinCreds, { role: 'sender' }> {
   return { role: 'sender', resumeHash: resumeHashHex };
 }
 
@@ -581,13 +583,20 @@ async function startPreparing(r: Extract<CaptureResult, { ok: true }>): Promise<
     return;
   }
   hbTimer = window.setInterval(() => {
-    if (pipeline?.isRunning && viewerJoined) {
-      sig?.send({ type: 'heartbeat', seq: ++hbSeq, lastReleaseAgeMs: pipeline.lastReleaseAgeMs() });
-    }
+    if (pipeline?.isRunning && viewerJoined) sig?.send(heartbeatMsg(pipeline));
   }, CONFIG.heartbeatIntervalMs);
   viewerHintTimer = window.setTimeout(() => {
     if (active && !viewerJoined) $('#viewer-timeout').hidden = false;
   }, CONFIG.viewerJoinHintMs);
+}
+
+/**
+ * 心跳（host-session-contract §2.4）：lastReleaseAgeMs 的語意不變；暫停中多帶 withheld: 'smallText'（字太小，ADR-013 §7）
+ * 或 'busy'（處理不及，PM 12-19 P0），帶到恢復後第一張放行影格為止。只有列舉，不帶框高、延遲或任何畫面資訊。
+ */
+function heartbeatMsg(p: SanitizedPipeline): Extract<SignalMsg, { type: 'heartbeat' }> {
+  const withheld = p.withheld();
+  return { type: 'heartbeat', seq: ++hbSeq, lastReleaseAgeMs: p.lastReleaseAgeMs(), ...(withheld ? { withheld } : {}) };
 }
 
 async function onSignal(m: SignalMsg): Promise<void> {
@@ -622,7 +631,8 @@ async function maybeConnect(): Promise<void> {
   if (!active || !firstReleased || !viewerJoined || transport || !pipeline) return;
   setCheck('connect', 'running', '');
   const p = pipeline;
-  const { iceServers } = await fetchSessionIceServers(sessionId, senderCreds());
+  // 12-18：受測者加入以後（joined）signaling 只對帶正確 resumeSecret 的 sender 發 TURN（轉寄連結不能拿）
+  const { iceServers } = await fetchSessionIceServers(sessionId, resumeSecret ? { ...senderCreds(), resumeSecret } : senderCreds());
   if (!active || pipeline !== p || transport) return;
   transport = new SenderTransport(p.maskedCanvas, iceServers, {
     send: (msg) => sig?.send(msg),
@@ -637,7 +647,7 @@ async function maybeConnect(): Promise<void> {
   const tr = transport;
   // 契約 §2.4：offer 之前同步送一次 heartbeat（帶 lastReleaseAgeMs）
   await startAfterHeartbeat(
-    () => sig?.send({ type: 'heartbeat', seq: ++hbSeq, lastReleaseAgeMs: p.lastReleaseAgeMs() }),
+    () => sig?.send(heartbeatMsg(p)),
     () => tr.start(),
   ).catch(() => endSession({ kind: 'lost' }));
 }
@@ -662,6 +672,8 @@ async function cancelPreparing(): Promise<void> {
 
 // ───────────── S5 分享中 ─────────────
 function enterSharing(): void {
+  // S4 的暫停提示交給 S5：還在暫停的話，pipeline 下一次 stats（≤ 500 ms）會打開 S5 的提示並換標題
+  $('#prep-smalltext').hidden = true;
   sharingSince = performance.now();
   showScreen('sharing');
   setStep(4);
@@ -673,13 +685,38 @@ function enterSharing(): void {
   }, 1000);
 }
 
-const RELEASE_TONE: Record<ReleaseStatus, Tone> = { normal: 'success', slow: 'warning', critical: 'danger' };
+/** S5 的放行狀態：pipeline 的 ReleaseStatus，加上暫停（字太小、處理不及共用 ui-spec S5 的 releaseShort.paused、warning）。 */
+type ShownRelease = ReleaseStatus | 'paused';
+const RELEASE_TONE: Record<ShownRelease, Tone> = { normal: 'success', slow: 'warning', critical: 'danger', paused: 'warning' };
+
+/**
+ * S4 的字太小暫停（設計師 12-18）：S4 沒有自己的分頁標題（沿用 title.sender.idle），暫停時換成 title.sender.paused，恢復時換回。
+ * 只在狀態改變時更新，避免每 500 ms 的 stats 重設 role="status" 的內容或標題。
+ */
+function renderPrepPause(on: boolean): void {
+  const el = $('#prep-smalltext');
+  if (el.hidden === !on) return;
+  el.hidden = !on;
+  setTitle(on ? 'title.sender.paused' : 'title.sender.idle');
+}
 
 function renderStats(s: PipelineStats): void {
-  if (!sharingSince) return;
-  const tone = RELEASE_TONE[s.status];
+  if (!sharingSince) {
+    // S4 只會有字太小暫停：處理不及只在放行過以後才會進入（pipeline.ts onRejected）
+    if (active) renderPrepPause(s.withheldReason === 'smallText');
+    return;
+  }
+  const shown: ShownRelease = s.withheld ? 'paused' : s.status;
+  const reason: WithholdReason | null = s.withheld ? (s.withheldReason ?? 'smallText') : null;
+  const tone = RELEASE_TONE[shown];
   const meter = $('#hud-meter');
-  if (s.lastLatencyMs !== null) {
+  if (s.withheld) {
+    // 暫停中沒有送出任何畫面：送出延遲顯示「—」（ui-spec S5）
+    $('#hud-latency').textContent = '—';
+    meter.style.setProperty('--value', '0');
+    meter.setAttribute('aria-valuenow', '0');
+    meter.setAttribute('aria-valuetext', '—');
+  } else if (s.lastLatencyMs !== null) {
     const sec = s.lastLatencyMs / 1000;
     const text = t('sender.sharing.hud.latency.value', { seconds: sec.toFixed(1) });
     $('#hud-latency').textContent = text;
@@ -688,13 +725,17 @@ function renderStats(s: PipelineStats): void {
     meter.setAttribute('aria-valuetext', text);
   }
   meter.dataset.tone = tone;
-  if (s.status !== releaseStatus) {
-    releaseStatus = s.status;
+  if (shown !== releaseStatus || reason !== shownPauseReason) {
+    releaseStatus = shown;
+    shownPauseReason = reason;
     $('#hud-release').dataset.tone = tone;
-    $('#hud-release-short').textContent = t(`sender.sharing.releaseShort.${s.status}`);
-    $('#hud-release-long').textContent = t(`sender.sharing.release.${s.status}`);
+    $('#hud-release-short').textContent = t(`sender.sharing.releaseShort.${shown}`);
+    // 暫停時長說明由上方的提示負責（sender.sharing.smallText.*／sender.sharing.busy.*），這裡留空
+    $('#hud-release-long').textContent = shown === 'paused' ? '' : t(`sender.sharing.release.${shown}`);
     $('#share-status').dataset.tone = tone;
-    setTitle(s.status === 'normal' ? 'title.sender.sharing' : 'title.sender.slow');
+    $('#share-smalltext').hidden = reason !== 'smallText';
+    $('#share-busy').hidden = reason !== 'busy';
+    setTitle(reason === 'busy' ? 'title.sender.busy' : reason === 'smallText' ? 'title.sender.paused' : shown === 'normal' ? 'title.sender.sharing' : 'title.sender.slow');
   }
 }
 
@@ -726,6 +767,9 @@ function stopAll(reason: TerminateReason | null): StopDiag | null {
   viewerJoined = false;
   sharingSince = 0;
   releaseStatus = null;
+  shownPauseReason = null;
+  $('#share-smalltext').hidden = true;
+  $('#prep-smalltext').hidden = true;
   return diag;
 }
 
@@ -787,8 +831,9 @@ function endSession(e: EndKind): void {
       {
         // 有專屬 lead／tip 的原因（ui-spec S7）；其他用預設
         const r = e.reason;
-        const ownLead = r === 'displayChanged' || r === 'firstFrameTimeout' || r === 'smallText';
-        const ownTip = r === 'displayChanged' || r === 'smallText';
+        // 字太小（ADR-013 §7）從 12-18 起不終止，改成在 S5 暫停，所以這裡沒有 smallText
+        const ownLead = r === 'displayChanged' || r === 'firstFrameTimeout';
+        const ownTip = r === 'displayChanged';
         setCopy($('#terminated-lead'), ownLead ? `sender.terminated.lead.${r}` : 'sender.terminated.lead');
         setCopy($('#terminated-tip'), ownTip ? `sender.terminated.tip.${r}` : 'sender.terminated.tip');
       }

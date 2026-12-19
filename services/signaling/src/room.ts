@@ -228,7 +228,8 @@ export class Room extends DurableObject<RoomEnv> {
   /**
    * POST /turn-credentials（§2.5 B6、PM 12-17 錯誤表）：
    * - viewer：hostKey 正確、不是 used → 發；沒帶或錯誤 → 403。
-   * - sender：checked、joined → 發（不用 secret）；sharing → 要帶正確的 resumeSecret；created、used → 403。
+   * - sender：checked → 發（不用 secret，S2 第 5 項）；joined、sharing → 要帶正確的 resumeSecret（12-18，轉寄連結不能拿 TURN）；created、used → 403。
+   *   joined／sharing 發的憑證在呼叫 Cloudflare 的期間 resumeHash 換了，或離開 joined／sharing → 撤銷，回 403。
    * - 403 的 body 對所有原因都一樣。每個工作階段 sender 最多 10 張、viewer 最多 {@link VIEWER_TURN_CAP} 張，超過 429。
    * 先保留張數再呼叫 Cloudflare；拿到的 username 記在工作階段，結束時撤銷。拿到時工作階段已經結束 → 立刻撤銷，回 403。
    */
@@ -243,8 +244,11 @@ export class Room extends DurableObject<RoomEnv> {
       if (s.viewerTurnCount >= VIEWER_TURN_CAP) return CAPPED;
       s.viewerTurnCount += 1;
     } else {
+      // 12-18（core/turnsec/TURN-SECRET-DESIGN.md §7）：受測者加入以後（joined、sharing），sender 的 TURN 一律要帶正確的 resumeSecret。
+      // 拿到轉寄連結的人 join 不進來（4409），也不能拿 TURN、用掉受測者的 10 張（比對通過才計數）。
+      // checked 照舊不用 secret：S2 第 5 項在加入前就要拿憑證；這時持有連結的人本來就能以 sender 加入，沒有多開放什麼
       if (s.state === 'created' || s.state === 'used') return FORBIDDEN;
-      if (s.state === 'sharing' && !hashEquals(rs, s.resumeHash)) return FORBIDDEN;
+      if ((s.state === 'joined' || s.state === 'sharing') && !hashEquals(rs, s.resumeHash)) return FORBIDDEN;
       if (s.senderTurnCount >= SENDER_TURN_CAP) return CAPPED;
       s.senderTurnCount += 1;
     }
@@ -255,7 +259,10 @@ export class Room extends DurableObject<RoomEnv> {
     if (creds.length) {
       // 呼叫 Cloudflare 的期間可能有其他事件（input gate 打開），重新讀
       const cur = await this.load();
-      if (!cur || cur.state === 'used') {
+      // sender：這期間受測者斷線又重新加入（resumeHash 換了）或回到 checked → 這張憑證沒有人會用，撤銷
+      const bound = s.state === 'joined' || s.state === 'sharing';
+      const senderStale = r.role === 'sender' && bound && (!cur || cur.resumeHash !== s.resumeHash || (cur.state !== 'joined' && cur.state !== 'sharing'));
+      if (!cur || cur.state === 'used' || senderStale) {
         const failed = await this.revokeCreds(creds);
         if (failed.length) await this.retryRevokeLater(failed);
         return cur ? FORBIDDEN : NOT_FOUND;

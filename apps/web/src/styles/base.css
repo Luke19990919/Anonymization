@@ -1111,8 +1111,10 @@ main > .steps:not([hidden]) ~ .screen {
 
 /* ===================== Stage（管理者觀看區） ===================== */
 /*
- * data-state: waiting | live | stale | ended | terminated | lost | replaced
+ * data-state: waiting | live | stale | paused | ended | terminated | lost | replaced
  * stale：畫面更新延遲（ADR-011 §3），video 保留但壓暗、徽章改成警示，見 ui-spec §4。
+ * paused：字太小暫停（ADR-013 §7）。video 保留在 DOM 但不顯示（送出端畫的是單色全遮），overlay 置中說明，
+ *   不壓暗、不加內框；徽章條照常顯示並改成警示色（ui-spec §4「字太小暫停」）。
  * terminated / lost / replaced：前端會從 DOM 移除 video.stage__video；
  * 下方 CSS 隱藏規則只是第二道保險，不可取代移除。
  */
@@ -1172,13 +1174,15 @@ main > .steps:not([hidden]) ~ .screen {
 }
 
 .viewer:has(.stage[data-state="live"]) .stage-bar,
-.viewer:has(.stage[data-state="stale"]) .stage-bar {
+.viewer:has(.stage[data-state="stale"]) .stage-bar,
+.viewer:has(.stage[data-state="paused"]) .stage-bar {
   display: flex;
 }
 
-/* live、stale 時 .stage 四角都是直角：圓角會切掉影片四角的像素（影片區域內不能少任何一塊） */
+/* live、stale 時 .stage 四角都是直角：圓角會切掉影片四角的像素（影片區域內不能少任何一塊）；paused 跟著徽章條接成一體 */
 .viewer:has(.stage[data-state="live"]) .stage,
-.viewer:has(.stage[data-state="stale"]) .stage {
+.viewer:has(.stage[data-state="stale"]) .stage,
+.viewer:has(.stage[data-state="paused"]) .stage {
   border-radius: 0;
 }
 
@@ -1252,12 +1256,29 @@ main > .steps:not([hidden]) ~ .screen {
   transition: none;
 }
 
-.viewer:has(.stage[data-state="stale"]) .stage__badge {
+.viewer:has(.stage[data-state="stale"]) .stage__badge,
+.viewer:has(.stage[data-state="paused"]) .stage__badge {
   border-color: var(--stage-warning);
 }
 
-.viewer:has(.stage[data-state="stale"]) .stage__badge .icon {
+.viewer:has(.stage[data-state="stale"]) .stage__badge .icon,
+.viewer:has(.stage[data-state="paused"]) .stage__badge .icon {
   color: var(--stage-warning);
+}
+
+/* 字太小暫停的圖示（overlay 裡，取代 waiting 的轉圈圖示；JS 用 hidden 控制） */
+.stage__overlay-icon {
+  display: inline-flex;
+  color: var(--stage-warning);
+}
+
+.stage__overlay-icon[hidden] {
+  display: none;
+}
+
+.stage__overlay-icon .icon {
+  width: 2rem;
+  height: 2rem;
 }
 
 /* 延遲超過 5 秒才顯示的說明，放在影片正下方（不疊在影片上）；JS 用 hidden 控制，非 stale 時 CSS 再保險隱藏 */

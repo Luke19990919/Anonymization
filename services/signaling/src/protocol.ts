@@ -16,8 +16,19 @@ export type AnswerMsg = { type: 'answer'; sdp: string };
 export type IceMsg = { type: 'ice'; candidate: IceCandidate | null };
 export type TerminateMsg = { type: 'terminate'; reason: TerminateReason };
 export type PeerLeftMsg = { type: 'peer-left' };
-/** 心跳（ADR-002 §7：控制訊息一律走信令）。lastReleaseAgeMs = 送出端距上次放行影格的毫秒數，-1 表示尚未放行。 */
-export type HeartbeatMsg = { type: 'heartbeat'; seq: number; lastReleaseAgeMs: number };
+/**
+ * 暫停原因：暫停分享，什麼都不送；恢復正常後自動恢復。
+ *  - smallText：送出端畫面上的字太小（ADR-013 §7，使用者 2026-12-18）；
+ *  - busy：送出端處理不及（PM 2026-12-19 P0：逾時改成暫停，不終止）。
+ * 只是列舉，不帶任何影像資訊或數值。
+ */
+export type WithholdReason = 'smallText' | 'busy';
+const WITHHOLD_REASONS: readonly WithholdReason[] = ['smallText', 'busy'];
+/**
+ * 心跳（ADR-002 §7：控制訊息一律走信令）。lastReleaseAgeMs = 送出端距上次放行影格的毫秒數，-1 表示尚未放行。
+ * withheld：送出端因為這個原因暫停送出畫面（host-session-contract §2.4；不叫 paused，避免和連結重用 B 的 DO 狀態 paused 混淆）。不影響 joined → sharing 的轉移（只看 lastReleaseAgeMs）。
+ */
+export type HeartbeatMsg = { type: 'heartbeat'; seq: number; lastReleaseAgeMs: number; withheld?: WithholdReason };
 
 export type ClientMsg = JoinMsg | OfferMsg | AnswerMsg | IceMsg | TerminateMsg | HeartbeatMsg;
 export type SignalMsg = ClientMsg | PeerLeftMsg;
@@ -157,7 +168,13 @@ export function validateClientMessage(raw: string | ArrayBuffer, role: Role): Va
       ) {
         return { ok: false, error: 'invalid_heartbeat' };
       }
-      return { ok: true, msg: { type: 'heartbeat', seq: seq as number, lastReleaseAgeMs: Math.round(lastReleaseAgeMs) } };
+      // withheld 只認得的值才轉送；其他值（含將來新增的原因）直接丟掉、不拒絕：拒絕會以 1008 關掉送出端的連線，等於結束分享
+      const withheld =
+        typeof data.withheld === 'string' && (WITHHOLD_REASONS as readonly string[]).includes(data.withheld) ? (data.withheld as WithholdReason) : null;
+      return {
+        ok: true,
+        msg: { type: 'heartbeat', seq: seq as number, lastReleaseAgeMs: Math.round(lastReleaseAgeMs), ...(withheld ? { withheld } : {}) },
+      };
     }
     default:
       return { ok: false, error: 'type_not_allowed' };

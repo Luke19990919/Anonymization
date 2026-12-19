@@ -24,9 +24,10 @@ export const CONFIG = {
    */
   recBudgetMs: 1100,
   /**
-   * rec 沒跑完的幀的扣住上限 T_hold（v8 阻擋項，PM 12-16 暫定）：距離上一次放行 < T_hold 時，預算沒跑完的幀不放行（輸出保留上一張已放行的影像），
-   * 否則放行帶保守遮罩 (b) 的版本。安全由 (b) 保證，T_hold 只影響可用性：1200 讓「第 1 幀扣住、第 2 幀放行」（實測 1.33–1.43 s）
-   * 落在 viewer 延遲提示（stale.ts enterAfterMs 1500）之前。等 QA 的換頁分布定案。
+   * 沒跑完的幀的凍結上限 T_hold（PM 12-19：凍結）：距離上一次**完整**放行 < T_hold 時，沒跑完的幀（budget 或 nosplit）不放行，
+   * 輸出保留上一張已放行的影像；否則放行帶保守遮罩 (b) 的版本。安全由 (b) 保證，T_hold 只影響可用性（incomplete-failclosed.ts shouldHold）。
+   * 1200：QA p2728 第 23–25 頁的 nosplit 幀全部在這個上限內被扣住，最長凍結約 1.06 s，在 viewer 延遲提示（stale.ts enterAfterMs 1500）之前。
+   * 換頁（budget）要不要加長（p90 ≤ 3 s → 3000），等 QA 第 30 頁的收斂時間分布定案。
    */
   recHoldMs: 1200,
   /**

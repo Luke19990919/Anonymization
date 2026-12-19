@@ -241,6 +241,21 @@ describe('狀態機（§2.3、§5）', () => {
     expect(rec(h)?.expiresAt).toBe(h.clock.t - 60_000 + SHARING_TTL_MS);
   });
 
+  it('字太小暫停（withheld）不影響轉移：-1 + withheld 停在 joined；≥ 0 + withheld 照常轉成 sharing；withheld 原樣轉送給 viewer', async () => {
+    const h = makeHarness();
+    await checked(h);
+    const sender = await joinSender(h);
+    const viewer = await joinViewer(h);
+    await h.send(sender, { type: 'heartbeat', seq: 1, lastReleaseAgeMs: -1, withheld: 'smallText' });
+    expect(rec(h)?.state).toBe('joined');
+    expect(viewer.last()).toEqual({ type: 'heartbeat', seq: 1, lastReleaseAgeMs: -1, withheld: 'smallText' });
+    await h.send(sender, { type: 'heartbeat', seq: 2, lastReleaseAgeMs: 3100, withheld: 'smallText' });
+    expect(rec(h)).toMatchObject({ state: 'sharing', expiresAt: h.clock.t + SHARING_TTL_MS });
+    expect(viewer.last()).toEqual({ type: 'heartbeat', seq: 2, lastReleaseAgeMs: 3100, withheld: 'smallText' });
+    await h.send(sender, { type: 'heartbeat', seq: 3, lastReleaseAgeMs: 40 });
+    expect(viewer.last()).toEqual({ type: 'heartbeat', seq: 3, lastReleaseAgeMs: 40 });
+  });
+
   it('只收到 offer（heartbeat 一直是 -1）也會轉成 sharing', async () => {
     const h = makeHarness();
     await checked(h);
@@ -379,7 +394,7 @@ describe('TURN 憑證（§2.5 B6、PM 12-17：上限、相同的 403、撤銷）
     }
   });
 
-  it('sender：created、used → 403；checked、joined → 200；sharing 沒帶或帶錯 secret → 403，正確 → 200；不存在 → 404', async () => {
+  it('sender：created、used → 403；checked → 200（不用 secret）；joined、sharing 沒帶或帶錯 secret → 403，正確 → 200；不存在 → 404', async () => {
     const h = makeHarness();
     expect((await h.room.issueTurn({ sessionId: SID, role: 'sender' })).status).toBe(404);
     await created(h);
@@ -387,7 +402,10 @@ describe('TURN 憑證（§2.5 B6、PM 12-17：上限、相同的 403、撤銷）
     expect(await h.room.markChecked(HOST_KEY, FP)).toBe(204);
     expect((await h.room.issueTurn({ sessionId: SID, role: 'sender' })).status).toBe(200);
     const sender = await joinSender(h);
-    expect((await h.room.issueTurn({ sessionId: SID, role: 'sender' })).status).toBe(200);
+    // 12-18（TURN-SECRET-DESIGN §7）：受測者加入以後，沒帶或帶錯 secret 一律 403
+    expect(await h.room.issueTurn({ sessionId: SID, role: 'sender' })).toEqual(forbiddenBody);
+    expect(await h.room.issueTurn({ sessionId: SID, role: 'sender', resumeSecret: '0'.repeat(32) })).toEqual(forbiddenBody);
+    expect((await h.room.issueTurn({ sessionId: SID, role: 'sender', resumeSecret: SECRET })).status).toBe(200);
     await h.send(sender, { type: 'offer', sdp: 'v=0' });
     expect(await h.room.issueTurn({ sessionId: SID, role: 'sender' })).toEqual(forbiddenBody);
     expect(await h.room.issueTurn({ sessionId: SID, role: 'sender', resumeSecret: '0'.repeat(32) })).toEqual(forbiddenBody);
@@ -395,6 +413,18 @@ describe('TURN 憑證（§2.5 B6、PM 12-17：上限、相同的 403、撤銷）
     await h.send(sender, { type: 'terminate', reason: 'user_stop' });
     expect(await h.room.issueTurn({ sessionId: SID, role: 'sender', resumeSecret: SECRET })).toEqual(forbiddenBody);
     expect(await h.room.issueTurn({ sessionId: SID, role: 'viewer', hostKey: HOST_KEY })).toEqual(forbiddenBody);
+  });
+
+  it('轉寄連結（12-18）：受測者加入以後，不帶 secret 連打 SENDER_TURN_CAP + 1 次全部 403、不計數、不呼叫 Cloudflare；受測者自己的請求照樣 200', async () => {
+    const h = makeHarness();
+    await checked(h);
+    await joinSender(h);
+    const calls = h.fetchCalls.length;
+    for (let i = 0; i <= SENDER_TURN_CAP; i++) expect(await h.room.issueTurn({ sessionId: SID, role: 'sender' })).toEqual(forbiddenBody);
+    expect(h.fetchCalls.length).toBe(calls);
+    expect(rec(h)?.senderTurnCount).toBe(0);
+    expect((await h.room.issueTurn({ sessionId: SID, role: 'sender', resumeSecret: SECRET })).status).toBe(200);
+    expect(rec(h)?.senderTurnCount).toBe(1);
   });
 
   it(`上限：sender ${SENDER_TURN_CAP} 張、viewer ${VIEWER_TURN_CAP} 張，之後 429，不呼叫 Cloudflare`, async () => {
@@ -579,7 +609,7 @@ describe('TURN 憑證（§2.5 B6、PM 12-17：上限、相同的 403、撤銷）
     await checked(h);
     sender = await joinSender(h);
     room = h.room;
-    expect(await h.room.issueTurn({ sessionId: SID, role: 'sender' })).toEqual(forbiddenBody);
+    expect(await h.room.issueTurn({ sessionId: SID, role: 'sender', resumeSecret: SECRET })).toEqual(forbiddenBody);
     await new Promise((res) => setTimeout(res, 0));
     expect(rec(h)?.state).toBe('used');
     expect(rec(h)?.turnCreds.map((c) => c.u)).toEqual(['late']);
@@ -633,10 +663,46 @@ describe('TURN 憑證（§2.5 B6、PM 12-17：上限、相同的 403、撤銷）
     await checked(h);
     sender = await joinSender(h);
     room = h.room;
-    const r = await h.room.issueTurn({ sessionId: SID, role: 'sender' });
+    const r = await h.room.issueTurn({ sessionId: SID, role: 'sender', resumeSecret: SECRET });
     await new Promise((res) => setTimeout(res, 0));
     expect(r).toEqual(forbiddenBody);
     expect(h.fetchCalls.some((c) => c.url.endsWith('/credentials/late/revoke'))).toBe(true);
+  });
+
+  it('產生憑證的期間受測者斷線、回到 checked（resumeHash 清掉）→ 撤銷剛發的憑證，回 403（12-18）', async () => {
+    let room: Harness['room'] | null = null;
+    let sender: FakeWs | null = null;
+    const h: Harness = makeHarness({
+      generate: () => {
+        void room?.webSocketClose(sender as unknown as WebSocket, 1006);
+        return new Response(JSON.stringify({ iceServers: [{ urls: ['turn:x'], username: 'late', credential: 'c' }] }), { status: 201 });
+      },
+    });
+    await checked(h);
+    sender = await joinSender(h);
+    room = h.room;
+    const r = await h.room.issueTurn({ sessionId: SID, role: 'sender', resumeSecret: SECRET });
+    await new Promise((res) => setTimeout(res, 0));
+    expect(r).toEqual(forbiddenBody);
+    expect(rec(h)?.state).toBe('checked');
+    expect(rec(h)?.resumeHash).toBeUndefined();
+    expect(h.fetchCalls.some((c) => c.url.endsWith('/credentials/late/revoke'))).toBe(true);
+    expect(rec(h)?.turnCreds.map((c) => c.u) ?? []).not.toContain('late');
+  });
+
+  it('checked 時發的 sender 憑證不受之後 join 的影響（S2 第 5 項在加入前拿憑證）', async () => {
+    const h: Harness = makeHarness({
+      generate: () => {
+        // 呼叫 Cloudflare 期間受測者加入（input gate 打開）：直接把儲存的工作階段改成 joined、帶 resumeHash
+        const s0 = rec(h)!;
+        h.state.storage.data.set(SESSION_KEY, { ...s0, state: 'joined', resumeHash: 'a'.repeat(64) });
+        return new Response(JSON.stringify({ iceServers: [{ urls: ['turn:x'], username: 'early', credential: 'c' }] }), { status: 201 });
+      },
+    });
+    await checked(h);
+    expect((await h.room.issueTurn({ sessionId: SID, role: 'sender' })).status).toBe(200);
+    expect(rec(h)?.state).toBe('joined');
+    expect(rec(h)?.turnCreds.map((c) => c.u)).toEqual(['early']);
   });
 });
 

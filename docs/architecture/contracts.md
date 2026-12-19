@@ -41,9 +41,11 @@ type FrameState = 'CAPTURED'|'TRIAGED'|'FULL_ANALYSIS'|'MASK_READY'|'SANITIZED'|
 { "type": "ice",    "candidate": {...} }
 { "type": "terminate", "reason": "privacy_failure|user_stop" }
 { "type": "peer-left" }
+{ "type": "heartbeat", "seq": 1, "lastReleaseAgeMs": 1234, "withheld": "smallText" }
 ```
 
 - 信令伺服器**只轉送上述訊息**，不接受影像，也不記錄 SDP 內容。
+- `heartbeat` 只有 sender 能送（viewer 送的一律拒絕），每秒一次。`lastReleaseAgeMs` 是距離上一次放行的毫秒數，`-1` 表示還沒放行過。`withheld` 可以省略，只能是列舉 `"smallText"`（字太小、暫停送出）或 `"busy"`（處理不及、暫停送出）；不認得的值由伺服器丟掉、不轉送，也不拒絕，不影響任何狀態轉移。語意見 host-session-contract §2.4 和 ADR-002 第 7 點（v0.16）。
 - 房間 ID 用 128-bit 隨機值，由受測者端產生，管理者透過連結加入。
 - `terminate` 的原因是 `privacy_failure` 時，觀看端必須立即移除 video 與最後一幀，並顯示「分享因隱私處理異常而結束」。
 - TURN 憑證由 Worker 的 `/turn-credentials` 發出短效憑證（Cloudflare Realtime TURN）。沒有設定時，只用 STUN。
@@ -308,3 +310,22 @@ type FrameState = 'CAPTURED'|'TRIAGED'|'FULL_ANALYSIS'|'MASK_READY'|'SANITIZED'|
 7. **驗收**：
    - QA：seams 和 pxUncovered（契約硬性 FAIL）；repo harness 全部情境外露 0；第 0–14 頁誤遮面積和 v8.2 交錯比較；第 13 頁必須照樣遮的控制組；第 15 頁的 12 個值不能少遮。
    - 前端審查 web 端：只有行為改變，介面不變。
+
+### v0.16（2026-12-18 提案、12-19 擴充 `busy`；PM 核准；提案者：前端工程師；審查：核心工程師）：§3 補上 heartbeat，加上 `withheld`
+
+（版本號以合併時的下一個空號為準。12-19：PM 裁定處理不及也改成暫停（ADR-010 補充 E），`withheld` 的列舉多一個 `"busy"`，和這一版一起上。）
+
+1. **原有缺口**：v0.4 已經把 `heartbeat` 加進信令白名單，但 §3 的訊息清單一直沒有跟著更新，而 §3 又寫「信令伺服器只轉送上述訊息」。這一版把它補進 §3 的清單（ADR-002 第 7 點：控制訊息走信令）。
+2. **格式**：`{ "type": "heartbeat", "seq": <整數>, "lastReleaseAgeMs": <整數，-1 = 還沒放行>, "withheld"?: "smallText" | "busy" }`。
+   - 只有 sender 能送，viewer 送的一律拒絕（和以前相同）。
+   - 伺服器會重建訊息：只保留這四個欄位，`lastReleaseAgeMs` 取整數。
+3. **`withheld`（新增）**：送出端因為這個原因暫停送出畫面。兩個值：
+   - `"smallText"`：字太小（ADR-013 §7：暫停、不終止）；
+   - `"busy"`：處理不及，放行過以後連續期限拒絕達門檻（ADR-010 補充 E，PM 12-19：暫停、不終止）。
+   - 兩個原因同時成立時只帶一個，`"smallText"` 優先。
+   - 省略 = 沒有暫停。
+   - 不認得的值由伺服器丟掉、不轉送、**不拒絕**。拒絕會以 1008 關掉 sender 的連線，等於結束分享。
+   - 不影響 DO 的任何狀態轉移（joined → sharing 仍然只看 `lastReleaseAgeMs ≥ 0` 或 offer，host-session-contract §2.4）。
+   - 名稱刻意不叫 `paused`，避免和連結重用（B）的 DO 狀態 `paused` 混淆。
+4. **隱私**：`withheld` 只是列舉值，不含任何畫面內容。privacy-egress 的 signaling-protocol 測試同步更新：withheld 只能是列舉，其他值不出現在轉送的訊息裡。
+5. **部署順序**：signaling 先上，web 後上。web 先上的話，舊的 signaling 會丟掉 `withheld`（重建訊息時只取已知欄位），管理者端看不到暫停說明，但不會出錯，也不會露出。

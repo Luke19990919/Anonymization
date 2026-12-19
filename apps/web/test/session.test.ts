@@ -255,6 +255,27 @@ describe('signaling client v2 (contract §2.5)', () => {
       { url: expect.stringMatching(/\/turn-credentials$/), body: { sessionId: ID, role: 'sender' }, credentials: 'same-origin' },
     ]);
   });
+  it('TURN request (12-18): a sender resumeSecret goes in the POST body only, never in the URL', async () => {
+    const seen: { url: string; body: unknown }[] = [];
+    const f = (async (url: string, init?: RequestInit) => {
+      seen.push({ url, body: JSON.parse(String(init?.body)) });
+      return new Response(JSON.stringify({ iceServers: [{ urls: 'turn:x' }] }), { status: 200 });
+    }) as typeof fetch;
+    const secret = 'e'.repeat(32);
+    await fetchSessionIceServers(ID, { role: 'sender', resumeHash: 'c'.repeat(64), resumeSecret: secret }, f);
+    expect(seen[0]!.body).toEqual({ sessionId: ID, role: 'sender', resumeSecret: secret });
+    expect(seen[0]!.url).not.toContain(secret);
+  });
+  it('sender page (12-18): the TURN request after the viewer joins carries resumeSecret (signaling refuses it otherwise once joined)', () => {
+    const main = readFileSync(new URL('../src/sender/main.ts', import.meta.url), 'utf8');
+    const i = main.indexOf('async function maybeConnect');
+    expect(i).toBeGreaterThan(0);
+    const body = main.slice(i, main.indexOf('\n}\n', i));
+    expect(body).toContain('fetchSessionIceServers(sessionId, resumeSecret ? { ...senderCreds(), resumeSecret } : senderCreds())');
+    // S2 第 5 項（checked，加入前）照舊不帶 secret
+    const j = main.indexOf('async function checkNetwork');
+    expect(main.slice(j, main.indexOf('\n}\n', j))).toContain('fetchSessionIceServers(sessionId, senderCreds())');
+  });
 });
 
 describe('C3: the masking pipeline cannot read session link data', () => {

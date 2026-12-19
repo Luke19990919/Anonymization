@@ -7,13 +7,13 @@
 import { CONFIG } from '../shared/config';
 import { HeartbeatMonitor } from '../shared/heartbeat';
 import { setTitle, t } from '../shared/i18n';
-import { candidateJson, type SignalMsg } from '../shared/protocol';
+import { candidateJson, type SignalMsg, type WithholdReason } from '../shared/protocol';
 import { getSession } from '../shared/session-api';
 import { connectSession, fetchSessionIceServers, type Signaling } from '../shared/signaling';
-import { StaleTracker } from '../shared/stale';
+import { STALE_RULES, StaleTracker } from '../shared/stale';
 import { formatElapsed } from '../shared/ui';
 import { classifyHostClose, expiryNoticeAt, formatHHMM } from '../host/flow';
-import { attachStream, endKindForSignal, getView, setStale, showEnd, showError, showPreparing, showReplaced, showWaiting, type EndKind } from './stage';
+import { attachStream, endKindForSignal, getView, leavePaused, setStale, showEnd, showError, showPaused, showPreparing, showReplaced, showWaiting, type EndKind } from './stage';
 
 export type SessionViewEvents = {
   /** 受測者送出 offer（工作階段轉成 sharing）：離開提醒換成 viewer.live.leaveNote。 */
@@ -48,6 +48,37 @@ export async function startSessionView(sessionId: string, hostKey: string, ev: S
   let sharingExpiresAt: number | null = null;
   let expiryLookups = 0;
   let expiryLookupBusy = false;
+  /**
+   * 暫停（字太小 ADR-013 §7；處理不及 PM 12-19 P0；ui-spec §4）：收到帶 withheld 的心跳就進入，收到不帶的就離開；原因換了就換文字。
+   * 優先順序：terminate、peer-left、心跳逾時（finish）> 暫停 > stale。暫停期間 StaleTracker 照常計算，但不顯示。
+   * paused = 目前的原因；null = 沒有暫停。
+   */
+  let paused: WithholdReason | null = null;
+  let lastPauseAnnounce = Number.NEGATIVE_INFINITY;
+  /** 剛離開暫停：已經朗讀 viewer.smallText.resumed，這段 stale 的「已恢復」不再朗讀第二次 */
+  let resumedFromPause = false;
+
+  function setPaused(reason: WithholdReason | null, now: number): void {
+    if (reason === paused) return;
+    if (reason) {
+      if (!showPaused(view, reason)) return;
+      const entering = paused === null;
+      paused = reason;
+      setTitle('title.viewer.paused');
+      // 進入時朗讀，每 30 秒最多一次（和 stale 相同）。暫停中換原因（設計師 12-19）：換成新原因的文案，並朗讀新原因的 announce
+      // （不受 30 秒限制；原因要等守衛轉換才會換，不會連續觸發），不朗讀 resumed
+      if (!entering || now - lastPauseAnnounce >= STALE_RULES.announceEveryMs) {
+        lastPauseAnnounce = now;
+        announce.textContent = t(`viewer.${reason}.announce`);
+      }
+      return;
+    }
+    paused = null;
+    leavePaused(view);
+    resumedFromPause = true;
+    setTitle(view.stage.querySelector('video') ? 'title.viewer.live' : 'title.viewer.waiting');
+    announce.textContent = t('viewer.smallText.resumed');
+  }
 
   function teardown(): void {
     finished = true;
@@ -124,6 +155,12 @@ export async function startSessionView(sessionId: string, hostKey: string, ev: S
       monitor.arm(liveSince);
       meta.hidden = false;
       guide.open = false;
+      // 暫停中才收到 track（第一張放行後馬上暫停、offer 之後才到；或連結重用時正在暫停）：attachStream 把畫面設成 live，
+      // 這裡蓋回暫停（核心 12r2 審查）。paused 維持原因、不重複朗讀；之後不帶 withheld 的心跳照常離開暫停、回到 live。
+      if (paused && showPaused(view, paused)) {
+        setTitle('title.viewer.paused');
+        return;
+      }
       setTitle('title.viewer.live');
       view.overlay.setAttribute('aria-label', t('viewer.live.announce'));
     };
@@ -155,6 +192,7 @@ export async function startSessionView(sessionId: string, hostKey: string, ev: S
         const now = performance.now();
         monitor.beat(now);
         staleTracker.beat(now, m.lastReleaseAgeMs);
+        setPaused(m.withheld ?? null, now);
         if (m.lastReleaseAgeMs < 0) showPreparing(view);
         else void lookupExpiry();
         return;
@@ -193,8 +231,12 @@ export async function startSessionView(sessionId: string, hostKey: string, ev: S
       finish('lost');
       return;
     }
-    // 每 250 ms 推算延遲（兩次心跳之間也會累加），只在 live／stale 時生效
-    setStale(view, staleTracker.update(now));
+    // 每 250 ms 推算延遲（兩次心跳之間也會累加），只在 live／stale 時生效；字太小暫停時照常計算、不顯示
+    const sv = staleTracker.update(now);
+    if (!paused) {
+      setStale(view, resumedFromPause && sv.announce === 'recovered' ? { ...sv, announce: null } : sv);
+      if (!sv.stale) resumedFromPause = false;
+    }
     if (liveSince) {
       doc.getElementById('viewer-elapsed')!.textContent = t('viewer.live.elapsed', { elapsed: formatElapsed(now - liveSince) });
     }
