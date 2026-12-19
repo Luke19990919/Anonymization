@@ -1,6 +1,8 @@
 /**
  * 放行狀態（ADR-003 §5、ui-spec S5）：以 capture→release 延遲的滑動視窗 p95 判斷。
- *  normal ≤ 1000ms；slow > 1000ms；critical > 1300ms 或連續拒絕 ≥ 10 幀。
+ *  normal ≤ 1300ms；slow > 1300ms；critical > 1500ms 或連續拒絕 ≥ 10 幀。
+ *  （2026-12-19 起，原本 1000／1300；ADR-005 補充 D：slow = 自檢門檻 selftestP95MaxMs，critical = 幀期限 frameDeadlineMs。
+ *  只影響受測者畫面上的顯示，不影響放行。通過自檢的電腦不會一開始就顯示黃色或紅色。）
  *  惡化立即切換；好轉要連續 3 秒符合較佳條件才切換（避免閃爍）。
  */
 export type ReleaseStatus = 'normal' | 'slow' | 'critical';
@@ -15,8 +17,8 @@ export type ReleaseStatusConfig = {
 
 export const DEFAULT_RELEASE_STATUS: ReleaseStatusConfig = {
   windowMs: 10_000,
-  slowP95Ms: 1000,
-  criticalP95Ms: 1300,
+  slowP95Ms: 1300,
+  criticalP95Ms: 1500,
   criticalConsecutiveRejects: 10,
   recoverHoldMs: 3000,
 };

@@ -314,9 +314,9 @@ QA 驗收：
 
 | 狀態 | 條件 | tone | 膠囊文字 key | 說明文字 key |
 |---|---|---|---|---|
-| normal | p95 ≤ 1000 ms | success | `sender.sharing.releaseShort.normal` | `sender.sharing.release.normal` |
-| slow | p95 > 1000 ms | warning | `sender.sharing.releaseShort.slow` | `sender.sharing.release.slow` |
-| critical | p95 > 1300 ms，或連續拒絕 ≥ 10 幀 | danger | `sender.sharing.releaseShort.critical` | `sender.sharing.release.critical` |
+| normal | p95 ≤ 1300 ms | success | `sender.sharing.releaseShort.normal` | `sender.sharing.release.normal` |
+| slow | p95 > 1300 ms | warning | `sender.sharing.releaseShort.slow` | `sender.sharing.release.slow` |
+| critical | p95 > 1500 ms，或連續拒絕 ≥ 10 幀 | danger | `sender.sharing.releaseShort.critical` | `sender.sharing.release.critical` |
 | （暫停：busy） | 期限拒絕（擷取後 1500 ms 還沒處理完）接著連續 30 個時槽，約擷取後 2.5 秒。門檻和原本的終止相同，2026-12-19 起改成暫停 | warning | `sender.sharing.releaseShort.paused` | 提示 `sender.sharing.busy.*`（見下方「處理跟不上時暫停傳送」） |
 | （終止） | 非期限類的連續拒絕 30 幀（驗證失敗、繪製錯誤、分析失敗）、fatal 拒絕、worker 15 秒沒有回應、擷取或引擎錯誤 | — | — | → S7 `sender.terminated.*` |
 
@@ -342,7 +342,7 @@ QA 驗收：
   - `releaseShort.critical`、`release.critical` 改成「可能暫停」：只是慢的話，最多就是暫停，不會終止。
 - 外層主狀態 `.status--hero` 一律維持「分享中」（tone 跟隨放行狀態），讓受測者清楚分享仍在進行。
 
-**延遲條**：`.meter` 的 `--value` = 實際 p95 秒數 ÷ 2，並加上 `role="meter"`、`aria-valuemin="0"`、`aria-valuemax="2"`、`aria-valuetext`（`sender.sharing.hud.latency.value`）。`data-tone` 和放行狀態同步：≤ 1.0 秒用 `success`，> 1.0 秒用 `warning`，> 1.3 秒用 `danger`。
+**延遲條**：`.meter` 的 `--value` = 實際 p95 秒數 ÷ 2，並加上 `role="meter"`、`aria-valuemin="0"`、`aria-valuemax="2"`、`aria-valuetext`（`sender.sharing.hud.latency.value`）。`data-tone` 和放行狀態同步，用上面放行狀態表的 tone 欄：normal 用 `success`，slow 用 `warning`，critical 用 `danger`，暫停用 `warning`。門檻只寫在放行狀態表，這裡不重複寫數字。
 
 **分享中的縮放監測**（ADR-004 補充 A）：視窗 resize 或 dpr 改變時重新判定縮放和 `s × dpr`。不再符合時，依 release gate 終止分享 → S7，導言用 `sender.terminated.lead.displayChanged`，原因用 `sender.terminated.reason.displayChanged`，提示用 `sender.terminated.tip.displayChanged`。送給管理者的 terminate 原因是 `privacy_failure`，所以管理者端顯示的是一般的異常終止文案。為了事先預防，HUD 下方的提示文字加上 `sender.sharing.keepZoom`。
 
@@ -1498,7 +1498,7 @@ S6、S7、S8 共用（位置見 §3 S6）。前半句和 E0 的 `sender.entry.er
 | 2 | 瀏覽器「停止共用」（track ended） | 網頁版視為 `user_stop`：受測者端顯示「已停止分享」，管理者端顯示正常結束。桌面版 OS 權限撤回仍屬重大故障。 | S6 `sender.stopped.lead.browser`、管理者 `ended` |
 | 3 | 管理者中途離開（`peer-left`） | 受測者端立即結束分享，不等待、不重連；再分享要重新自檢並產生新連結 | S6 `sender.stopped.lead.peerLeft` |
 | 4 | 房間規則 | 一個測試只給一位受測者和一個觀看分頁，每次測試都產生新連結。v1 沒有重新整理恢復：測試結束前重新整理或關閉主持人頁，就要重新建立測試和連結（恢復和另一個分頁的處理在 v1.1；B2，PM 2026-12-17） | `host.invite.note`、`host.leaveNote`、`viewer.live.leaveNote` |
-| 5 | 放行狀態門檻（暫定） | normal p95 ≤ 1000 ms；slow > 1000 ms；critical > 1300 ms 或連續拒絕 ≥ 10 幀；暫停（busy，2026-12-19）：期限拒絕連續 30 個時槽（約擷取後 2.5 秒）；終止：非期限類的連續拒絕 30 幀、fatal、worker 15 秒沒有回應 | S5 放行狀態表 |
+| 5 | 放行狀態門檻（暫定） | normal p95 ≤ 1300 ms；slow > 1300 ms；critical > 1500 ms 或連續拒絕 ≥ 10 幀（2026-12-19 起，原本 1000／1300，ADR-005 補充 D）；暫停（busy，2026-12-19）：期限拒絕連續 30 個時槽（約擷取後 2.5 秒）；終止：非期限類的連續拒絕 30 幀、fatal、worker 15 秒沒有回應 | S5 放行狀態表 |
 | 6 | 文案格式 | 設計師提供 `apps/web/src/copy/zh-TW.json`、`en.json` | §5 |
 | 7 | 螢幕規格（ADR-004） | 以「分析時字形不小於 1080p、100% 基準」判定（`s × dpr ≥ 1.0`），不寫死解析度；Retina Mac、4K 200% 支援；2560×1440 100%、4K 150%、多螢幕擋下；一律不做降解析度。補充 A：頁面縮放必須是 100%（±3%），無法可靠判斷也擋下；分享中縮放或 dpr 改變就重新判定，不符合即終止。執行期最低字高檢查列為待驗證。 | S3 結果處理、S5 縮放監測、`sender.select.error.pageZoom.*`、`.display.*`、`.multiDisplay.*`、`sender.terminated.*.displayChanged` |
 | 8 | 畫面更新延遲（ADR-011 §3） | 捲動或換頁時沒有影格放行，不送凍結或黑畫面；管理者端依心跳的 `lastReleaseAgeMs` 標示延遲，不能讓舊畫面看起來像即時畫面。設計：> 1500 ms 立即進入，≤ 1000 ms 且至少顯示 2 秒才離開，> 5 秒在影片下方加說明 | §4 stale、`viewer.stale.*` |

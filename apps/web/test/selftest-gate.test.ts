@@ -12,7 +12,7 @@ import {
 import { CONFIG } from '../src/shared/config';
 
 /**
- * S2 速度門檻的序列檢定（ADR-005 §5 的 p95 < 1000 ms，v8.1 PM 12-16 核准）與「電腦較忙」的畫面決定（P2、設計師草稿 §1）。
+ * S2 速度門檻的序列檢定（ADR-005 §5 的 p95 < CONFIG.selftestP95MaxMs，12-19 起 1300 ms，補充 D；v8.1 PM 12-16 核准）與「電腦較忙」的畫面決定（P2、設計師草稿 §1）。
  * 安全條件：覆蓋失敗（合成 PII 沒有全部遮住）→ 不追加、不重試，畫面上不能出現任何 slow／busy 的文案。
  */
 const L = CONFIG.selftestP95MaxMs;
@@ -42,11 +42,11 @@ describe('speedVerdict (sequential p95 test)', () => {
   it('5 runs: all under → pass; exactly one at/over → more; two → fail', () => {
     expect(speedVerdict(fast(5))).toBe('pass');
     expect(speedVerdict([500, 500, L, 500, 500])).toBe('more'); // 剛好等於門檻算超過（p95 < 門檻）
-    expect(speedVerdict([500, 1200, 500, 1100, 500])).toBe('fail');
+    expect(speedVerdict([500, L + 200, 500, L + 100, 500])).toBe('fail');
   });
   it('20 runs: at most one at/over → pass (nearest-rank p95 < limit); two → fail', () => {
-    expect(speedVerdict([...fast(19), 1500])).toBe('pass');
-    expect(speedVerdict([...fast(18), 1500, 1001])).toBe('fail');
+    expect(speedVerdict([...fast(19), L + 200])).toBe('pass');
+    expect(speedVerdict([...fast(18), L + 200, L + 1])).toBe('fail');
   });
   it('NaN / Infinity count as over; any other length fails', () => {
     expect(speedVerdict([500, 500, Number.NaN, 500, 500])).toBe('more');
@@ -66,7 +66,7 @@ describe('sequentialSelftest', () => {
   });
 
   it('one slow run → 15 more; ≤ 1 slow in 20 passes, and the reported ms is the p95 of all 20', async () => {
-    const f = fakeRun([res([500, 1300, 500, 500, 500]), res(fast(15))]);
+    const f = fakeRun([res([500, L, 500, 500, 500]), res(fast(15))]);
     const o = await sequentialSelftest(f.run);
     expect(f.asked).toEqual([SELFTEST_FIRST_RUNS, SELFTEST_EXTRA_RUNS]);
     expect(o.verdict).toBe('pass');
@@ -75,12 +75,12 @@ describe('sequentialSelftest', () => {
   });
 
   it('one slow run, then another slow run in the extra 15 → slow', async () => {
-    const f = fakeRun([res([500, 1300, 500, 500, 500]), res([...fast(14), 1001])]);
+    const f = fakeRun([res([500, L, 500, 500, 500]), res([...fast(14), L + 1])]);
     expect((await sequentialSelftest(f.run)).verdict).toBe('slow');
   });
 
   it('two slow runs in the first 5 → slow without extra runs', async () => {
-    const f = fakeRun([res([1200, 1300, 500, 500, 500])]);
+    const f = fakeRun([res([L + 200, L, 500, 500, 500])]);
     expect((await sequentialSelftest(f.run)).verdict).toBe('slow');
     expect(f.asked).toEqual([SELFTEST_FIRST_RUNS]);
   });
@@ -93,7 +93,7 @@ describe('sequentialSelftest', () => {
   });
 
   it('coverage failure in the extra batch → coverage (never slow, never pass)', async () => {
-    const f = fakeRun([res([500, 1300, 500, 500, 500]), res(fast(15), false)]);
+    const f = fakeRun([res([500, L, 500, 500, 500]), res(fast(15), false)]);
     const o = await sequentialSelftest(f.run);
     expect(o.verdict).toBe('coverage');
     expect(o.result.ok).toBe(false);
@@ -135,5 +135,23 @@ describe('perfUi (S2 item 4, designer draft §1)', () => {
   it('every verdict maps to exactly one action; only slow can offer the speed retry', () => {
     const vs: SelftestVerdict[] = ['pass', 'slow', 'coverage', 'error'];
     for (const v of vs) for (let used = 0; used <= 3; used++) if (perfUi(v, used).action === 'perf-retry') expect(v).toBe('slow');
+  });
+});
+
+describe('S2 speed limit (ADR-005 supplement D, PM 12-19: 1000 → 1300 ms)', () => {
+  const runs = (n: number, ms: number) => Array.from({ length: n }, () => ms);
+  it('the limit is 1300 ms and stays below the release deadline', () => {
+    expect(L).toBe(1300);
+    expect(L).toBeLessThan(CONFIG.frameDeadlineMs);
+  });
+  it('a machine at about 1.2 s per frame passes (user report 12-19); 1299 passes, 1300 counts as over', () => {
+    expect(speedVerdict(runs(5, 1200))).toBe('pass');
+    expect(speedVerdict(runs(5, 1299))).toBe('pass');
+    expect(speedVerdict([1299, 1299, 1300, 1299, 1299])).toBe('more');
+    expect(speedVerdict([...runs(19, 1250), 1300])).toBe('pass');
+    expect(speedVerdict([...runs(18, 1250), 1300, 1400])).toBe('fail');
+  });
+  it('the old 1000 ms limit fails the same 1.2 s machine (what this hotfix changes)', () => {
+    expect(speedVerdict(runs(5, 1200), 1000)).toBe('fail');
   });
 });

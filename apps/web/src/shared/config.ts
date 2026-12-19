@@ -46,8 +46,11 @@ export const CONFIG = {
    * 留給 planMasks、繪製、驗證與放行的餘裕 = frameDeadlineMs − semanticDeadlineMs。數字待 QA 量完 768 框與帳號密集頁後校正。
    */
   semanticDeadlineMs: 1350,
-  /** 自檢：1080p 約 400 字合成畫面的整頁處理 p95 必須小於此值（ADR-005 §5）。 */
-  selftestP95MaxMs: 1000,
+  /**
+   * 自檢：1080p 約 400 字合成畫面的整頁處理 p95 必須小於此值（ADR-005 §5）。
+   * 2026-12-19 起 1300（原 1000，ADR-005 補充 D）：v1.7c 起處理跟不上是暫停、慢的影格不放行，不再終止；仍要小於 frameDeadlineMs（1500）。
+   */
+  selftestP95MaxMs: 1300,
   /** 自檢速度不合格（覆蓋通過）時，「再測一次速度」最多幾次（P2，PM 12-16）；之後顯示 .perf.fail.slow。「重新檢查」會歸零。 */
   selftestBusyRetries: 2,
   /** 心跳（走信令 WebSocket，ADR-002 §7）。 */
