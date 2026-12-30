@@ -27,8 +27,9 @@ export type InputRectScan = { rects: InputRect[]; anchors: number; rejected: Par
  * 認不得的值當成預設的 'recall'（驗收通過的模式）。
  */
 export type InputRectMode = 'add' | 'recall' | 'off';
-export const inputRectModeOf = (v: unknown): InputRectMode => (v === 'add' || v === 'off' ? v : 'recall');
-export const INPUT_RECTS_MODE: InputRectMode = inputRectModeOf(import.meta.env.VITE_INPUT_RECTS);
+export const inputRectModeOf = (v: unknown): InputRectMode => (v === 'add' ? 'add' : v === 'off' ? 'off' : 'recall');
+/** 直接比對 import.meta.env，建置時折成常數；和 inputRectModeOf 同一條規則（測試逐值比對） */
+export const INPUT_RECTS_MODE: InputRectMode = import.meta.env.VITE_INPUT_RECTS === 'add' ? 'add' : import.meta.env.VITE_INPUT_RECTS === 'off' ? 'off' : 'recall';
 
 export const INPUT_RECT_RULES = {
   /** 邊的對比門檻：T = clamp(contrastFrac × 文字對比, min, max)。分析圖每 CSS px 至少 1 像素（display.ts），1 px 的線最差對比減半 */
@@ -121,6 +122,60 @@ function iou(a: Rect, b: Rect): number {
 function centerInside(b: TextBox, r: Rect): boolean {
   const cx = b.rect.x + b.rect.w / 2, cy = b.rect.y + b.rect.h / 2;
   return cx > r.x && cx < r.x + r.w - 1 && cy > r.y && cy < r.y + r.h - 1;
+}
+
+/**
+ * 墨跡範圍（v1.8b 修正 A，PM 12-31）：det 框裡真正有字的那幾列。det 框上下的留白不固定（同樣 14 px 的字，det 框 20 ～ 26 px），
+ * 所以「字高」改用墨跡高度。底色取 det 框自己那一圈（不取框外那一列：det 框可能緊貼輸入框的邊）。
+ * 一列裡和底色差 ≥ 門檻的像素 ≥ 2 個就算有墨跡；橫跨 ≥ lineCover 寬的列是框線或底線，不是字，不算。
+ * null = 量不到（框太小、沒有對比）。
+ */
+export function inkExtent(luma: Uint8Array, W: number, H: number, r: Rect): { top: number; bottom: number; h: number; bg: number } | null {
+  const x0 = Math.max(0, Math.floor(r.x)), x1 = Math.min(W - 1, Math.ceil(r.x + r.w) - 1);
+  const y0 = Math.max(0, Math.floor(r.y)), y1 = Math.min(H - 1, Math.ceil(r.y + r.h) - 1);
+  if (x1 - x0 < 2 || y1 - y0 < 2) return null;
+  // 底色：det 框四周那一圈的中位數（det 框在字的外面留白；粗體字可能佔框裡一半以上的像素，所以不用整框的中位數）
+  const rim: number[] = [];
+  for (let x = x0; x <= x1; x++) rim.push(luma[y0 * W + x]!, luma[y1 * W + x]!);
+  for (let y = y0 + 1; y < y1; y++) rim.push(luma[y * W + x0]!, luma[y * W + x1]!);
+  const bg = median(rim);
+  const px: number[] = [];
+  for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x += 2) px.push(luma[y * W + x]!);
+  const d = px.map((v) => Math.abs(v - bg)).sort((p, q) => p - q);
+  const contrast = d[Math.floor(d.length * 0.9)] ?? 0;
+  if (contrast < 2 * R.minContrast) return null;
+  const t = Math.max(R.minContrast, 0.5 * contrast);
+  let top = -1, bottom = -1;
+  for (let y = y0; y <= y1; y++) {
+    let n = 0;
+    for (let x = x0; x <= x1; x++) if (Math.abs(luma[y * W + x]! - bg) >= t) n++;
+    if (n < 2 || n >= R.lineCover * (x1 - x0 + 1)) continue;
+    if (top < 0) top = y;
+    bottom = y;
+  }
+  return top < 0 ? null : { top, bottom, h: bottom - top + 1, bg };
+}
+
+/** 量測用（只在 VITE_PERF_PROBE 建置呼叫）：字的類別代碼，不帶文字。0 中文、1 純小寫拉丁、2 數字、3 其他 */
+export function glyphClass(text: string): 0 | 1 | 2 | 3 {
+  const s = text.replace(/\s+/g, '');
+  if (s === '') return 3;
+  if (/^[\p{Script=Han}\u3000-\u303f\uff00-\uffef]+$/u.test(s) && /\p{Script=Han}/u.test(s)) return 0;
+  if (/^[a-z.,'’-]+$/.test(s) && /[a-z]/.test(s)) return 1;
+  if (/^[0-9.,:/\-]+$/.test(s) && /[0-9]/.test(s)) return 2;
+  return 3;
+}
+
+/** 量測用：每個 det 框 [類別, det 高, 墨跡高]（取整數；最多 GLYPH_MAX 筆）。只在 VITE_PERF_PROBE 建置呼叫 */
+export const GLYPH_MAX = 400;
+export function glyphStats(luma: Uint8Array, W: number, H: number, boxes: readonly TextBox[]): number[][] {
+  const out: number[][] = [];
+  for (const b of boxes) {
+    if (out.length >= GLYPH_MAX) break;
+    const ink = inkExtent(luma, W, H, b.rect);
+    if (ink) out.push([glyphClass(b.text), Math.round(b.rect.h), ink.h]);
+  }
+  return out;
 }
 
 /**

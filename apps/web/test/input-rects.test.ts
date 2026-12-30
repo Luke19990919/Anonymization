@@ -1,8 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { SCOPE_REASONS, applyScopeV1, explain, toLuma, type Rect, type TextBox } from '@anon/privacy-core';
-import { INPUT_RECTS_MODE, INPUT_RECT_RULES, detectInputRects, inputRectModeOf, type InputRectReject } from '../src/sender/input-rects';
+import { GLYPH_MAX, INPUT_RECTS_MODE, INPUT_RECT_RULES, detectInputRects, glyphClass, glyphStats, inkExtent, inputRectModeOf, type InputRectReject } from '../src/sender/input-rects';
 
 /**
  * v1.8b 輸入框框線偵測（設計 input-rects-design.md，PM 12-19 核准；偏向精確，寧可漏）。
@@ -333,13 +333,44 @@ describe('inputRects: switch and worker wiring (PM 12-19 D1)', () => {
   const worker = readFileSync(resolve(import.meta.dirname, '../src/sender/analysis.worker.ts'), 'utf8');
   const body = worker.slice(worker.indexOf('async function analyze('));
 
-  it('VITE_INPUT_RECTS: default recall; add and off must be spelled out; anything else is recall (the accepted mode)', () => {
-    expect(inputRectModeOf(undefined)).toBe('recall');
-    expect(inputRectModeOf('add')).toBe('add');
-    expect(inputRectModeOf('off')).toBe('off');
-    expect(inputRectModeOf('Add')).toBe('recall');
-    expect(inputRectModeOf('0')).toBe('recall');
-    expect(INPUT_RECTS_MODE).toBe('recall');
+  /** QA 12-31：只有字面值 'add' 開 add；沒設、空字串、認不得的值都是 recall */
+  const MODE_CASES: Array<[unknown, string]> = [
+    [undefined, 'recall'], ['', 'recall'], ['recall', 'recall'], ['off', 'off'], ['add', 'add'],
+    ['ADD ', 'recall'], ['ADD', 'recall'], [' add', 'recall'], ['add ', 'recall'], ['Add', 'recall'], ['yes', 'recall'], ['true', 'recall'],
+    ['1', 'recall'], ['Off', 'recall'], ['0', 'recall'], [true, 'recall'], [1, 'recall'], [null, 'recall'],
+  ];
+
+  it('VITE_INPUT_RECTS: default recall; only the literal add turns on add; off is off; anything else is recall (QA 12-31)', () => {
+    for (const [v, want] of MODE_CASES) expect(inputRectModeOf(v), String(v)).toBe(want);
+    expect(INPUT_RECTS_MODE).toBe('recall'); // 測試環境沒設
+  });
+
+  it('the build-time constant follows the same rule as inputRectModeOf for every string value', async () => {
+    try {
+      for (const [v, want] of MODE_CASES) {
+        if (typeof v !== 'string') continue;
+        vi.stubEnv('VITE_INPUT_RECTS', v);
+        vi.resetModules();
+        const m = await import('../src/sender/input-rects');
+        expect(m.INPUT_RECTS_MODE, JSON.stringify(v)).toBe(want);
+      }
+    } finally {
+      vi.unstubAllEnvs();
+      vi.resetModules();
+    }
+  });
+
+  it("no other source turns on add: 'add' appears only in the switch, and the worker always passes the mode explicitly", () => {
+    const src = readFileSync(resolve(import.meta.dirname, '../src/sender/input-rects.ts'), 'utf8').replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+    const addLines = src.split('\n').filter((l) => l.includes("'add'")).map((l) => l.trim());
+    expect(addLines).toEqual([
+      "export type InputRectMode = 'add' | 'recall' | 'off';",
+      "export const inputRectModeOf = (v: unknown): InputRectMode => (v === 'add' ? 'add' : v === 'off' ? 'off' : 'recall');",
+      "export const INPUT_RECTS_MODE: InputRectMode = import.meta.env.VITE_INPUT_RECTS === 'add' ? 'add' : import.meta.env.VITE_INPUT_RECTS === 'off' ? 'off' : 'recall';",
+    ]);
+    const worker = readFileSync(resolve(import.meta.dirname, '../src/sender/analysis.worker.ts'), 'utf8').replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+    expect(worker).not.toMatch(/'add'|"add"|VITE_INPUT_RECTS/); // worker 只用 INPUT_RECTS_MODE；核心的 inputRectMode ?? 'add' 因此走不到
+    expect(worker).toContain('inputRectMode: INPUT_RECTS_MODE }');
   });
 
   it('computed from this frame right after recognize, inside the try (an error rejects the frame), before the raw pixels are painted over', () => {
@@ -391,8 +422,8 @@ describe('inputRects probe (measurement builds only: geometry and reject counts,
   it('rows are [x, y, w, h, kind] of the input rects; counts come from this frame’s scan, −1 anchors when reused from the cache', () => {
     const set = worker.split('\n').filter((l) => /^\s*probeInputRects = \{ rects: inputRects/.test(l));
     expect(set).toHaveLength(1);
-    expect(set[0]!.trim()).toBe("probeInputRects = { rects: inputRects.map((r) => [r.x, r.y, r.w, r.h, r.kind === 'filled' ? 1 : 0]), anchors: probeInputRects?.anchors ?? -1, rejected: probeInputRects?.rejected ?? {} };");
-    expect(worker).toContain(`if (${GATE}) probeInputRects = { rects: [], anchors: irScan.anchors, rejected: irScan.rejected };`);
+    expect(set[0]!.trim()).toBe("probeInputRects = { rects: inputRects.map((r) => [r.x, r.y, r.w, r.h, r.kind === 'filled' ? 1 : 0]), anchors: probeInputRects?.anchors ?? -1, rejected: probeInputRects?.rejected ?? {}, ...(probeInputRects?.glyph ? { glyph: probeInputRects.glyph } : {}) };");
+    expect(worker).toContain(`if (${GATE}) probeInputRects = { rects: [], anchors: irScan.anchors, rejected: irScan.rejected, glyph: glyphStats(luma, w, h, boxes) };`);
   });
 
   it('copied into the __anonMasks entry as inputRects, behind the VITE_PERF_PROBE constant; probeInputRects is a check:dist marker', async () => {
@@ -743,5 +774,52 @@ describe('v1.8b end to end: QA page 29 at DPR 1 → detectInputRects → applySc
     const recall = scopeOf(boxes, { inputRects: geometry(c.detect(boxes).rects), inputRectMode: 'recall' });
     expect(recall.candidates.some((q) => q.reason === SCOPE_REASONS.INPUT_RECT)).toBe(false);
     expect(recall.regions.some((r) => r.kind === 'input')).toBe(false);
+  });
+});
+
+describe('inkExtent / glyph probe (v1.8b fix A step 1, PM 12-31)', () => {
+  const lumaOf = (c: Canvas) => toLuma(c.rgba, c.w, c.h, 'RGBA');
+
+  it('measures the rows that carry ink, not the det box padding', () => {
+    const c = new Canvas();
+    const t = c.text('a', { x: 100, y: 100, w: 120, h: 26 }); // 筆畫在 y 102..123
+    expect(inkExtent(lumaOf(c), c.w, c.h, t.rect)).toEqual({ top: 102, bottom: 123, h: 22, bg: 255 });
+  });
+
+  it('a border or underline crossing the det box is not ink (QA raw winA, page 46: det 1558,785,166×26, reply box 1553,784,298×32)', () => {
+    const c = new Canvas(1920, 1080, [249, 249, 249]);
+    c.box({ x: 1553, y: 784, w: 298, h: 32 }, { border: [43, 108, 212], fill: [255, 255, 255], radius: 4, t: 2 });
+    c.fill({ x: 1555, y: 810, w: 294, h: 2 }, [43, 108, 212]); // 底線落在 det 框裡（最壞的情況）
+    for (let x = 1564; x < 1718; x += 3) for (let y = 793; y < 807; y++) { c.set(x, y, [26, 26, 26]); c.set(x + 1, y, [26, 26, 26]); }
+    const ink = inkExtent(lumaOf(c), c.w, c.h, { x: 1558, y: 785, w: 166, h: 26 });
+    expect(ink).toMatchObject({ top: 793, bottom: 806, h: 14 });
+  });
+
+  it('no contrast or a degenerate box → null', () => {
+    const c = new Canvas();
+    expect(inkExtent(lumaOf(c), c.w, c.h, { x: 10, y: 10, w: 50, h: 20 })).toBeNull();
+    expect(inkExtent(lumaOf(c), c.w, c.h, { x: 10, y: 10, w: 2, h: 20 })).toBeNull();
+  });
+
+  it('glyph classes carry no text: 0 Han, 1 lowercase Latin, 2 digits, 3 other', () => {
+    for (const [t, k] of [['收到，我下午三點前回覆', 0], ['王小明', 0], ['search', 1], ["don't stop", 1], ['0912-468-357', 2], ['186,000', 2], ['2026/12/31', 2],
+      ['Search', 3], ['ABC', 3], ['報價單v3', 3], ['', 3], ['   ', 3], ['…', 3], ['，', 3]] as const)
+      expect(glyphClass(t), t).toBe(k);
+  });
+
+  it('glyphStats: [class, det h, ink h] integers only, capped at GLYPH_MAX', () => {
+    const c = new Canvas();
+    const t = c.text('a', { x: 100, y: 100, w: 120, h: 26 }, INK, '收到');
+    expect(glyphStats(lumaOf(c), c.w, c.h, [t])).toEqual([[0, 26, 22]]);
+    const many = Array.from({ length: GLYPH_MAX + 5 }, () => t);
+    expect(glyphStats(lumaOf(c), c.w, c.h, many)).toHaveLength(GLYPH_MAX);
+    for (const row of glyphStats(lumaOf(c), c.w, c.h, [t])) for (const v of row) expect(Number.isInteger(v)).toBe(true);
+  });
+
+  it('the worker calls glyphStats only on the VITE_PERF_PROBE line', () => {
+    const w = readFileSync(resolve(import.meta.dirname, '../src/sender/analysis.worker.ts'), 'utf8');
+    const lines = w.split('\n').filter((l) => /\bglyphStats\(/.test(l));
+    expect(lines).toHaveLength(1);
+    expect(lines[0]!.trim().startsWith("if (import.meta.env.VITE_PERF_PROBE === '1') probeInputRects = {")).toBe(true);
   });
 });

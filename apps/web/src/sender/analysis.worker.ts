@@ -37,7 +37,7 @@ import { INK_DELTA, RecCache, medianBoxHeight } from './rec-cache';
 import { mergeSegments } from './segments';
 import { FAIL_CLOSED_AMOUNTS, digitNeighborScan, lineCandidates } from './lines';
 import { SCOPE_V1, amountContext, cardMasks, scopeProbe, scopeUnreadable, withCardMasks, withCardOrigins, type ScopeProbe } from './scope-v1';
-import { INPUT_RECTS_MODE, detectInputRects, type InputRect, type InputRectReject } from './input-rects';
+import { INPUT_RECTS_MODE, detectInputRects, glyphStats, type InputRect, type InputRectReject } from './input-rects';
 import { isUnreadable, unreadableCandidates } from './unreadable';
 import { maskProbe, type ProbeMaskInfo } from './mask-probe';
 import { spanBoxIds, spanOffOutcome, stripSpans } from './span-off';
@@ -314,7 +314,7 @@ let probeSkipped: number[][] | undefined;
  * 量測建置：這一幀的輸入框外框（v1.8b，input-rects.ts），每框 [x, y, w, h, kind]（kind 0 = 框線、1 = 填色；分析座標），
  * 加上錨點數和各排除理由的次數（整幀沒變、沿用快取時 anchors = -1）。只有幾何，NOTEXT／LIGHT 也送；正式建置裡不存在（check:dist 標記）。
  */
-let probeInputRects: { rects: number[][]; anchors: number; rejected: Partial<Record<InputRectReject, number>> } | undefined;
+let probeInputRects: { rects: number[][]; anchors: number; rejected: Partial<Record<InputRectReject, number>>; glyph?: number[][] } | undefined;
 /** 量測建置：這一幀各階段的耗時（ms）（QA 12-18：逾時重現要逐幀分得出 classify／scope／planMasks／卡片） */
 let probeStages: { classify: number; scope: number; plan: number; cards: number } | undefined;
 /** 量測建置：這一幀花在探針（maskOrigins、spanOutcome、maskProbe）上的時間，算在 analysisMs 裡；QA 用 analysisMs − probeMs 對照正式建置（PM 12-16） */
@@ -387,7 +387,7 @@ async function analyze(
       if (INPUT_RECTS_MODE !== 'off') {
         const irScan = detectInputRects(luma, pixels, w, h, boxes);
         inputRects = irScan.rects;
-        if (import.meta.env.VITE_PERF_PROBE === '1') probeInputRects = { rects: [], anchors: irScan.anchors, rejected: irScan.rejected };
+        if (import.meta.env.VITE_PERF_PROBE === '1') probeInputRects = { rects: [], anchors: irScan.anchors, rejected: irScan.rejected, glyph: glyphStats(luma, w, h, boxes) };
       }
     }
   } catch (e) {
@@ -535,7 +535,7 @@ async function analyze(
       if (cards.length) origins = withCardOrigins(origins, masks);
       if (scope) probeScope = scopeProbe(scope, lineScope.released, unreadableSplit, scan.keptUnreadable, scope.regions, boxes);
       probeSkipped = boxes.filter((b) => notRecognized.has(b.id)).map((b) => [b.rect.x, b.rect.y, b.rect.w, b.rect.h, b.fontPx ?? b.rect.h]);
-      probeInputRects = { rects: inputRects.map((r) => [r.x, r.y, r.w, r.h, r.kind === 'filled' ? 1 : 0]), anchors: probeInputRects?.anchors ?? -1, rejected: probeInputRects?.rejected ?? {} };
+      probeInputRects = { rects: inputRects.map((r) => [r.x, r.y, r.w, r.h, r.kind === 'filled' ? 1 : 0]), anchors: probeInputRects?.anchors ?? -1, rejected: probeInputRects?.rejected ?? {}, ...(probeInputRects?.glyph ? { glyph: probeInputRects.glyph } : {}) };
       probeMs = performance.now() - tp;
     }
   } catch (e) {
