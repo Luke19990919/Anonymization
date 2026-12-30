@@ -432,7 +432,7 @@ describe('TURN 憑證（§2.5 B6、PM 12-17：上限、相同的 403、撤銷）
     await checked(h);
     for (let i = 0; i < SENDER_TURN_CAP; i++) expect((await h.room.issueTurn({ sessionId: SID, role: 'sender' })).status).toBe(200);
     const calls = h.fetchCalls.length;
-    expect(await h.room.issueTurn({ sessionId: SID, role: 'sender' })).toEqual({ status: 429, body: { error: 'rate_limited' } });
+    expect(await h.room.issueTurn({ sessionId: SID, role: 'sender' })).toEqual({ status: 429, body: { error: 'capped' } });
     expect(h.fetchCalls.length).toBe(calls);
     for (let i = 0; i < VIEWER_TURN_CAP; i++) expect((await h.room.issueTurn({ sessionId: SID, role: 'viewer', hostKey: HOST_KEY })).status).toBe(200);
     expect((await h.room.issueTurn({ sessionId: SID, role: 'viewer', hostKey: HOST_KEY })).status).toBe(429);

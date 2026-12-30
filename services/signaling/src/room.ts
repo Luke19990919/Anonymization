@@ -24,7 +24,26 @@ import {
   type TurnCred,
   type TurnRequest,
 } from './session';
-import { TURN_TTL_SECONDS, getIceServers, json, revokeTurnCredentialsDetailed, turnUsernames, type TurnEnv, type TurnIssueResult } from './turn';
+import {
+  METERED_MARGIN_S,
+  METERED_PENDING_MS,
+  METERED_READY_MS,
+  STUN_ONLY,
+  TURN_TTL_SECONDS,
+  createMeteredCredential,
+  getIceServers,
+  getMeteredIceServers,
+  hasTurnRelay,
+  json,
+  revokeMeteredCredentialsDetailed,
+  revokeTurnCredentialsDetailed,
+  turnProvider,
+  turnUsernames,
+  type MeteredCred,
+  type RevokeResult,
+  type TurnEnv,
+  type TurnIssueResult,
+} from './turn';
 
 /**
  * 工作階段兼房間（host-session-contract v2：同一個 DO 同時是工作階段和房間，idFromName(sessionId)）。
@@ -80,7 +99,11 @@ const logRevoke = (o: Record<string, string | number>): void => console.error(JS
 
 const FORBIDDEN: TurnIssueResult = { status: 403, body: { error: 'forbidden' } };
 const NOT_FOUND: TurnIssueResult = { status: 404, body: { error: 'not_found' } };
-const CAPPED: TurnIssueResult = { status: 429, body: { error: 'rate_limited' } };
+/** 每個工作階段的張數上限（前端 12-30：和 IP 限速的 rate_limited 分開，前端不重試 capped） */
+const CAPPED: TurnIssueResult = { status: 429, body: { error: 'capped' } };
+/** Metered 憑證正在由另一個請求建立（極短的競態）：503，前端的 5xx 重試會再要一次 */
+const UNAVAILABLE: TurnIssueResult = { status: 503, body: { error: 'unavailable' } };
+const STUN_FALLBACK: TurnIssueResult = { status: 200, body: { iceServers: STUN_ONLY, turn: false } };
 
 export class Room extends DurableObject<RoomEnv> {
   deps: RoomDeps = {
@@ -147,7 +170,11 @@ export class Room extends DurableObject<RoomEnv> {
    */
   private async revokeCreds(creds: readonly TurnCred[], attempt = 1): Promise<TurnCred[]> {
     if (creds.length === 0) return [];
-    const res = await revokeTurnCredentialsDetailed(this.env, creds.map((c) => c.u), this.deps.fetch);
+    // Metered 的（p: 'm'）走 Metered，其他走 Cloudflare；哪一家沒設定，那一家的就當成不用撤銷
+    const res: RevokeResult[] = [
+      ...(await revokeTurnCredentialsDetailed(this.env, creds.filter((c) => c.p !== 'm').map((c) => c.u), this.deps.fetch)),
+      ...(await revokeMeteredCredentialsDetailed(this.env, creds.filter((c) => c.p === 'm').map((c) => c.u), this.deps.fetch)),
+    ];
     const ok = res.filter((r) => r.result === 'ok').length;
     const gone = res.filter((r) => r.result === 'gone').length;
     if (ok + gone > 0) logRevoke({ event: REVOKE_OK_EVENT, credentials: ok, ...(gone ? { gone } : {}), ...(attempt > 1 ? { attempt } : {}) });
@@ -166,6 +193,8 @@ export class Room extends DurableObject<RoomEnv> {
     s.deleteAt = now + USED_DELETE_MS;
     delete s.graceAt;
     s.turnCreds = [];
+    delete s.metered;
+    delete s.meteredPendingAt;
     await this.save(s);
     for (const v of this.live('viewer')) {
       this.send(v, { type: 'peer-left' });
@@ -216,7 +245,55 @@ export class Room extends DurableObject<RoomEnv> {
     s.state = 'checked';
     s.fingerprint = fingerprint;
     await this.save(s);
+    // Metered（ADR-002 補充 B）：新憑證最多 2 分鐘才生效，所以在主持人完成設定時就建立，受測者開連結時通常已經生效。
+    // 失敗不影響 204：第一次要 TURN 時會再試
+    if (turnProvider(this.env) === 'metered' && !s.metered) await this.ensureMetered(s, now);
     return 204;
+  }
+
+  /**
+   * 確保工作階段有一張 Metered 憑證（每個工作階段一張，兩端共用）：
+   * - 已經有 → 'ok'；另一個請求正在建立（標記未滿 {@link METERED_PENDING_MS}）→ 'pending'；
+   * - 否則先寫入建立中的標記，再呼叫 Metered。有效期涵蓋工作階段最晚可能的結束時間：還沒分享時 = expiresAt + 分享上限 3 小時，
+   *   分享中 = expiresAt（已經是硬上限），再加 {@link METERED_MARGIN_S}。Metered 到期是硬切，通話中也會斷，所以不能短。
+   * - 呼叫期間工作階段被刪除、變成 used，或已經有別的憑證 → 立刻撤銷這張（失敗就照舊排重試），回 'failed'。
+   */
+  private async ensureMetered(s: SessionRecord, now: number): Promise<'ok' | 'pending' | 'failed'> {
+    if (s.metered) return 'ok';
+    if (s.meteredPendingAt !== undefined && now - s.meteredPendingAt < METERED_PENDING_MS) return 'pending';
+    const mark = now;
+    s.meteredPendingAt = mark;
+    await this.ctx.storage.put(SESSION_KEY, s);
+    const end = s.state === 'sharing' ? s.expiresAt : s.expiresAt + SHARING_TTL_MS;
+    const expiryInSeconds = Math.ceil((end - now) / 1000) + METERED_MARGIN_S;
+    const c = await createMeteredCredential(this.env, expiryInSeconds, this.deps.fetch);
+    // 呼叫 Metered 的期間可能有其他事件（input gate 打開），重新讀
+    const cur = await this.load();
+    if (!c) {
+      if (cur && cur.meteredPendingAt === mark) {
+        delete cur.meteredPendingAt;
+        await this.ctx.storage.put(SESSION_KEY, cur);
+      }
+      return 'failed';
+    }
+    // 生效和到期都從拿到回應的時間算（比 Metered 實際建立的時間晚一點，到期點不會早於真正的到期點）
+    const at = this.deps.now();
+    const m: MeteredCred = { u: c.u, apiKey: c.apiKey, createdAt: at, exp: at + expiryInSeconds * 1000 };
+    if (!cur || cur.state === 'used' || cur.metered) {
+      // 先清標記再撤銷：retryRevokeLater 會自己讀寫工作階段，不能在它之後寫回舊的 cur
+      if (cur && cur.meteredPendingAt === mark) {
+        delete cur.meteredPendingAt;
+        await this.ctx.storage.put(SESSION_KEY, cur);
+      }
+      const failed = await this.revokeCreds([{ u: m.u, exp: m.exp, p: 'm' }]);
+      if (failed.length) await this.retryRevokeLater(failed);
+      return cur?.metered && cur.state !== 'used' ? 'ok' : 'failed';
+    }
+    cur.metered = m;
+    delete cur.meteredPendingAt;
+    cur.turnCreds = [...cur.turnCreds, { u: m.u, exp: m.exp, p: 'm' }];
+    await this.ctx.storage.put(SESSION_KEY, cur);
+    return 'ok';
   }
 
   /** GET /session/:id：不存在或已到期 → null。 */
@@ -229,40 +306,41 @@ export class Room extends DurableObject<RoomEnv> {
    * POST /turn-credentials（§2.5 B6、PM 12-17 錯誤表）：
    * - viewer：hostKey 正確、不是 used → 發；沒帶或錯誤 → 403。
    * - sender：checked → 發（不用 secret，S2 第 5 項）；joined、sharing → 要帶正確的 resumeSecret（12-18，轉寄連結不能拿 TURN）；created、used → 403。
-   *   joined／sharing 發的憑證在呼叫 Cloudflare 的期間 resumeHash 換了，或離開 joined／sharing → 撤銷，回 403。
-   * - 403 的 body 對所有原因都一樣。每個工作階段 sender 最多 10 張、viewer 最多 {@link VIEWER_TURN_CAP} 張，超過 429。
-   * 先保留張數再呼叫 Cloudflare；拿到的 username 記在工作階段，結束時撤銷。拿到時工作階段已經結束 → 立刻撤銷，回 403。
+   * - 403 的 body 對所有原因都一樣。每個工作階段 sender 最多 10 張、viewer 最多 {@link VIEWER_TURN_CAP} 張，超過 429 capped。
+   *
+   * Cloudflare 模式：先保留張數再呼叫 Cloudflare，每次發一張新的；拿到的 username 記在工作階段，結束時撤銷。
+   *   joined／sharing 發的憑證在呼叫期間 resumeHash 換了，或離開 joined／sharing → 撤銷，回 403；工作階段已經結束 → 立刻撤銷，回 403／404。
+   * Metered 模式（ADR-002 補充 B）：兩端共用工作階段的那一張（還沒有就先建立；另一個請求正在建立 → 503），每次發放只向 Metered 取 iceServers。
+   *   回應帶 ttl（剩下的秒數）和 turnReadyInMs（還要多久才生效，已生效就省略）。Metered 失敗 → 200 只有 STUN、turn:false。
    */
   async issueTurn(r: TurnRequest): Promise<TurnIssueResult> {
     const now = this.deps.now();
     const hk = r.hostKey !== undefined ? await sha256Hex(r.hostKey) : undefined;
     const rs = r.resumeSecret !== undefined ? await sha256Hex(r.resumeSecret) : undefined;
-    const s = await this.current(now);
-    if (!s) return NOT_FOUND;
-    if (r.role === 'viewer') {
-      if (!hashEquals(hk, s.hostKeyHash) || s.state === 'used') return FORBIDDEN;
-      if (s.viewerTurnCount >= VIEWER_TURN_CAP) return CAPPED;
-      s.viewerTurnCount += 1;
-    } else {
-      // 12-18（core/turnsec/TURN-SECRET-DESIGN.md §7）：受測者加入以後（joined、sharing），sender 的 TURN 一律要帶正確的 resumeSecret。
-      // 拿到轉寄連結的人 join 不進來（4409），也不能拿 TURN、用掉受測者的 10 張（比對通過才計數）。
-      // checked 照舊不用 secret：S2 第 5 項在加入前就要拿憑證；這時持有連結的人本來就能以 sender 加入，沒有多開放什麼
-      if (s.state === 'created' || s.state === 'used') return FORBIDDEN;
-      if ((s.state === 'joined' || s.state === 'sharing') && !hashEquals(rs, s.resumeHash)) return FORBIDDEN;
-      if (s.senderTurnCount >= SENDER_TURN_CAP) return CAPPED;
-      s.senderTurnCount += 1;
+    let s = await this.current(now);
+    let denied = this.turnDenied(s, r, hk, rs);
+    if (denied || !s) return denied ?? NOT_FOUND;
+    const metered = turnProvider(this.env) === 'metered';
+    if (metered && !s.metered) {
+      const e = await this.ensureMetered(s, now);
+      if (e === 'pending') return UNAVAILABLE;
+      if (e === 'failed') return STUN_FALLBACK;
+      // 建立期間狀態可能變了：重新讀、重新判斷
+      s = await this.current(this.deps.now());
+      denied = this.turnDenied(s, r, hk, rs);
+      if (denied || !s) return denied ?? NOT_FOUND;
     }
+    if (r.role === 'viewer') s.viewerTurnCount += 1;
+    else s.senderTurnCount += 1;
     await this.save(s);
+    if (metered) return this.meteredIce(s, r);
     const ice = await getIceServers(this.env, this.deps.fetch);
     const exp = this.deps.now() + TURN_TTL_SECONDS * 1000;
     const creds = turnUsernames(ice.iceServers).map((u): TurnCred => ({ u, exp }));
     if (creds.length) {
       // 呼叫 Cloudflare 的期間可能有其他事件（input gate 打開），重新讀
       const cur = await this.load();
-      // sender：這期間受測者斷線又重新加入（resumeHash 換了）或回到 checked → 這張憑證沒有人會用，撤銷
-      const bound = s.state === 'joined' || s.state === 'sharing';
-      const senderStale = r.role === 'sender' && bound && (!cur || cur.resumeHash !== s.resumeHash || (cur.state !== 'joined' && cur.state !== 'sharing'));
-      if (!cur || cur.state === 'used' || senderStale) {
+      if (!cur || cur.state === 'used' || this.senderStale(s, cur, r)) {
         const failed = await this.revokeCreds(creds);
         if (failed.length) await this.retryRevokeLater(failed);
         return cur ? FORBIDDEN : NOT_FOUND;
@@ -271,6 +349,50 @@ export class Room extends DurableObject<RoomEnv> {
       await this.ctx.storage.put(SESSION_KEY, cur);
     }
     return { status: 200, body: ice };
+  }
+
+  /** issueTurn 的權限和張數檢查：不存在 → 404；不能發 → 403；超過上限 → 429 capped；可以發 → null。 */
+  private turnDenied(s: SessionRecord | undefined, r: TurnRequest, hk: string | undefined, rs: string | undefined): TurnIssueResult | null {
+    if (!s) return NOT_FOUND;
+    if (r.role === 'viewer') {
+      if (!hashEquals(hk, s.hostKeyHash) || s.state === 'used') return FORBIDDEN;
+      return s.viewerTurnCount >= VIEWER_TURN_CAP ? CAPPED : null;
+    }
+    // 12-18（core/turnsec/TURN-SECRET-DESIGN.md §7）：受測者加入以後（joined、sharing），sender 的 TURN 一律要帶正確的 resumeSecret。
+    // 拿到轉寄連結的人 join 不進來（4409），也不能拿 TURN、用掉受測者的 10 張（比對通過才計數）。
+    // checked 照舊不用 secret：S2 第 5 項在加入前就要拿憑證；這時持有連結的人本來就能以 sender 加入，沒有多開放什麼
+    if (s.state === 'created' || s.state === 'used') return FORBIDDEN;
+    if ((s.state === 'joined' || s.state === 'sharing') && !hashEquals(rs, s.resumeHash)) return FORBIDDEN;
+    return s.senderTurnCount >= SENDER_TURN_CAP ? CAPPED : null;
+  }
+
+  /** sender：發放期間受測者斷線又重新加入（resumeHash 換了）或回到 checked → 這次發的憑證沒有人會用。 */
+  private senderStale(s: SessionRecord, cur: SessionRecord, r: TurnRequest): boolean {
+    const bound = s.state === 'joined' || s.state === 'sharing';
+    return r.role === 'sender' && bound && (cur.resumeHash !== s.resumeHash || (cur.state !== 'joined' && cur.state !== 'sharing'));
+  }
+
+  /**
+   * Metered 模式的發放：用工作階段那張憑證的 apiKey 取 iceServers。取的期間工作階段結束或 sender 失效 → 403／404
+   * （憑證是共用的，不在這裡撤銷，由工作階段結束時撤銷）。取不到 → 200 只有 STUN。
+   */
+  private async meteredIce(s: SessionRecord, r: TurnRequest): Promise<TurnIssueResult> {
+    const m = s.metered;
+    if (!m) return STUN_FALLBACK;
+    const list = await getMeteredIceServers(this.env, m.apiKey, this.deps.fetch);
+    const cur = await this.load();
+    if (!cur || cur.state === 'used' || this.senderStale(s, cur, r)) return cur ? FORBIDDEN : NOT_FOUND;
+    if (!list) return STUN_FALLBACK;
+    const t = this.deps.now();
+    const turn = hasTurnRelay(list);
+    const readyIn = Math.min(METERED_READY_MS, Math.max(0, m.createdAt + METERED_READY_MS - t));
+    const body = {
+      iceServers: list,
+      turn,
+      ...(turn ? { ttl: Math.max(0, Math.floor((m.exp - t) / 1000)) } : {}),
+      ...(turn && readyIn > 0 ? { turnReadyInMs: Math.ceil(readyIn) } : {}),
+    };
+    return { status: 200, body };
   }
 
   // ---------------------------------------------------------------------------------------------

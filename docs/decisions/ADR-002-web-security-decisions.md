@@ -46,3 +46,25 @@
      - **放棄以後的處理方式（使用者 2026-12-17 決定）**：只改程式，不新增帳號資源（不用 Tail Worker、Analytics Engine）。DO 在放棄快速重試以後，每 30 分鐘再補撤銷一次，直到最後一張憑證的 TTL 到期為止。效果：Cloudflare 的撤銷 API 只要在 TTL 之前恢復，沒撤銷到的憑證最晚在恢復後 30 分鐘內撤銷；一直沒恢復的，憑證在 TTL 自己失效。
   2. B1 開放給外部受測者之前，**如果使用者核准一把測試用的 TURN key 或 Access service token**，就做一次 25 分鐘的純中繼實測。600 秒如果不會斷，就改回短的 TTL，加上通話中換憑證的機制。沒有核准的話，照 Cloudflare 的建議維持長 TTL，搭配撤銷。
      - **狀態（2026-12-17）**：使用者已核准測試用的 TURN key（測試前才建立、測完立刻刪除）。A 組 TTL 11400 必跑：純中繼 25 分鐘不能斷。B 組 TTL 600 只是診斷，時間夠才跑，判斷規則同上。計畫在 QA 那邊。
+
+## 補充 B：TURN 改用 Metered（PM，2026-12-30；使用者核准）
+
+- **問題**：staging 的 `POST /turn-credentials` 回 200 但 `turn:false`、只有 STUN。原因是帳號沒有 Cloudflare Realtime 的訂閱，使用者不打算訂閱。
+- **決定**：外部 TURN 服務改用 Metered（TURN Trial，每月 500 MB，不綁卡）。Cloudflare 的路徑保留：
+  - 兩個 Worker 祕密 `METERED_DOMAIN`、`METERED_SECRET_KEY` 都有，而且 `METERED_DOMAIN` 是單層的 `<app>.metered.live` 主機名（不含 scheme、路徑、port）→ 用 Metered；
+  - 否則維持原本的 Cloudflare 路徑（`TURN_KEY_ID`、`TURN_KEY_API_TOKEN`）；都沒有就只回 STUN。
+  - 主機名要驗證，是為了避免設定錯誤時把 secretKey 送到別的主機。
+- **Metered 看得到什麼**：和 Cloudflare TURN 一樣，中繼業者看得到兩端的 IP 位址、連線時間和流量大小，**看不到畫面內容**：媒體是瀏覽器之間的 DTLS-SRTP 端到端加密，中繼只轉送加密後的封包。建立憑證時送出的 label 是固定字串（`anonymization-session`），不含工作階段 ID 或任何識別。
+- **每個工作階段一張、兩端共用**：Metered 的新憑證最多要 2 分鐘才生效，所以不能等連線時才建立。
+  - 建立時點：主持人 `POST /session/:id/checked` 成功（created→checked）時建立；失敗不影響 204，第一次 `/turn-credentials` 時再補建。不在 `POST /session` 時建立，因為未完成設定的工作階段不該用掉額度；checked 要帶 hostKey，而且同一個工作階段只會建一張，重複呼叫不會多建。
+  - 濫用面：建立工作階段本來就依 IP 限速（每分鐘 10 次），每個工作階段最多一張 Metered 憑證。發放條件（hostKey、resumeSecret、張數上限、IP 限速）不變，每次發放只用該憑證的 apiKey 向 Metered 取 iceServers，不建立新憑證。
+  - **有效期**：Metered 到期是硬切，通話中也會斷，所以有效期要涵蓋工作階段最晚可能的結束時間：還沒分享時 = 當時的 expiresAt（建立後 2 小時）+ 分享上限 3 小時 + 10 分鐘，正常是 5 小時 10 分；分享中才補建時 = expiresAt（已經是硬上限）+ 10 分鐘。
+- **回應（前端 12-30 談定）**：`{ iceServers, turn, ttl?, turnReadyInMs? }`。
+  - `turn` 只有在 iceServers 裡真的有 `turn:`／`turns:` 而且帶帳密時才是 true。
+  - `turnReadyInMs`：還要多久才生效（整數、0–120000，用伺服器時鐘算，已經生效就省略）。前端在第一次連上之前，ICE 第一次失敗而且還在等待時間內 → 等到生效，重拿一次再連。
+  - 張數上限改回 `429 {"error":"capped"}`（IP 限速維持 `rate_limited`）；另一個請求正在建立憑證的極短競態回 `503 {"error":"unavailable"}`。
+- **撤銷**：工作階段變成 used 或到期刪除時，用 `DELETE /api/v1/turn/credential`（body `{username}`）撤銷。Metered 找不到憑證時回 400，當成已經撤銷（gone）。其他失敗的重試方式和補充 A 相同（60 秒 ×3，之後每 30 分鐘，直到憑證過期）。撤銷事件的日誌格式不變。
+- **祕密**：secretKey 只能放在 query string，所以任何錯誤、日誌、回應都不帶 Metered 的 URL；網路錯誤的錯誤物件直接丟掉。apiKey（以憑證為範圍）和 secretKey 都不回給前端；apiKey 只存在工作階段的 DO storage，工作階段結束時刪除。
+- **已知限制**：
+  - 500 MB 額度用完時 Metered 會停用憑證。如果這時 Metered 的 iceServers API 照樣回清單（文件沒有寫），伺服器會回 `turn:true`，但中繼實際上連不上。前端會在 ICE 失敗後重試一次，還失敗就判定成沒有中繼；伺服器端沒有預先偵測額度用完。
+  - Workers 的自動追蹤或日誌功能如果開啟，可能記錄子請求的 URL（含 secretKey）。§1 已經關閉 observability，開啟前要重新檢查。

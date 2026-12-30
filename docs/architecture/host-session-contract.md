@@ -171,10 +171,13 @@ type JoinMsg =
     | 工作階段不存在或已到期 | `404` | `not_found` |
     | viewer 沒帶或帶錯 hostKey；viewer 在 `used`；sender 在 `created`、`used`；sender 在 `sharing` 沒帶或帶錯 resumeSecret | `403` | `forbidden`（**所有原因的 body 都一樣**） |
     | Origin 不允許 | `403` | `forbidden_origin` |
-    | 依 IP 限速，或超過張數上限 | `429` | `rate_limited`，帶 `Retry-After` |
-    | 其他 | `200` | `{ iceServers, turn, ttl? }`；沒有設定 TURN 時只有 STUN（`turn: false`） |
+    | 依 IP 限速 | `429` | `rate_limited`，帶 `Retry-After` |
+    | 超過張數上限（前端 12-30：和 IP 限速分開，前端不重試） | `429` | `capped`，帶 `Retry-After` |
+    | Metered 憑證正在由另一個請求建立（ADR-002 補充 B） | `503` | `unavailable` |
+    | 其他 | `200` | `{ iceServers, turn, ttl?, turnReadyInMs? }`；沒有設定 TURN，或 TURN 服務失敗時只有 STUN（`turn: false`）。`turnReadyInMs` 只有 Metered 才有：憑證還要多久生效（0–120000，已生效就省略） |
 
   - **張數上限**：每個工作階段 sender 最多 10 張（PM 12-17），viewer 最多 20 張（核心提案、PM 12-17 核准：v1 的主持人不重連，正常 1–2 張，上限只是讓 storage 和撤銷次數有界）。DO 先保留張數、再呼叫 Cloudflare，所以同時的請求也不會超過。
+  - **Metered（ADR-002 補充 B，2026-12-30）**：每個工作階段在 checked 時建一張、兩端共用；發放只取 iceServers，不建立新憑證。撤銷用 `DELETE /api/v1/turn/credential`，`400` 當成已撤銷。
   - **撤銷（ADR-002 補充 A，PM 12-17：v1 必備）**：發出去的 username 記在 DO。工作階段轉成 `used` 或到期刪除時，DO 呼叫 Cloudflare 的 `POST /v1/turn/keys/:keyId/credentials/:username/revoke` 逐一撤銷；`404` 當成已撤銷，其他失敗重試（見 §2.3）。產生憑證期間工作階段剛好結束，就立刻撤銷，回 `403`，不發出去。
 - **CORS preflight**：`POST /session`、`POST /session/:id/checked`、`POST /turn-credentials` 都帶 JSON body，瀏覽器會先送 `OPTIONS`。三個端點都要處理 `OPTIONS`，回應 `Access-Control-Allow-Origin`（只回允許的 Origin）、`Allow-Methods: POST`、`Allow-Headers: content-type`。正式回應也要帶 CORS header。
 - **resumeSecret**：受測者頁在 S2 產生 128-bit 的值，只存在分頁記憶體。分頁重新整理或關閉後就沒了，這時視同斷線，到期後轉成 `used`。

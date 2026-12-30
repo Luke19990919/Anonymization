@@ -1,4 +1,4 @@
-// POST /turn-credentials：Cloudflare Realtime TURN 短效憑證；未設定時只回 STUN。
+// POST /turn-credentials：TURN 短效憑證（Metered 或 Cloudflare Realtime，見 turnProvider）；都沒設定時只回 STUN。
 // host-session-contract v2 §2.5 B6：body {sessionId, role, hostKey?, resumeSecret?}；發不發由工作階段的 DO 依狀態決定，
 // 發出去的 username 存在 DO，工作階段結束（used、到期）時撤銷（ADR-002 補充 A）。依 IP 限速、每個工作階段有張數上限。
 import { isOriginAllowed } from './protocol';
@@ -18,10 +18,140 @@ export const TURN_RATE_LIMIT = { limit: 10, periodMs: 60_000 };
 export type TurnEnv = {
   TURN_KEY_ID?: string;
   TURN_KEY_API_TOKEN?: string;
+  /** Metered 的 app 主機名（`<app>.metered.live`，不含 scheme 和路徑）。和 METERED_SECRET_KEY 都有、而且格式正確才走 Metered（ADR-002 補充 B）。 */
+  METERED_DOMAIN?: string;
+  /** Metered 的 secretKey（只在伺服器端用，不回給前端、不記錄）。 */
+  METERED_SECRET_KEY?: string;
   ALLOWED_ORIGINS?: string;
   /** Workers Rate Limiting binding（wrangler.toml [[ratelimits]]）。 */
   TURN_RATE_LIMITER?: { limit(opts: { key: string }): Promise<{ success: boolean }> };
 };
+
+// -------------------------------------------------------------------------------------------------
+// Metered（ADR-002 補充 B，PM 12-30）：每個工作階段建一張、兩端共用；新憑證最多 2 分鐘才生效，到期硬切。
+// secretKey 只能放在 query string，所以任何錯誤、日誌、回應都不帶 URL；apiKey 和 secretKey 都不回給前端。
+// -------------------------------------------------------------------------------------------------
+
+/** `<app>.metered.live`：只接受一層 DNS label（小寫英數和連字號），避免把 secretKey 送到別的主機。 */
+const METERED_HOST_RE = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.metered\.live$/;
+/** 新憑證生效需要的時間（Metered 文件：最多 2 分鐘）。 */
+export const METERED_READY_MS = 120_000;
+/** Metered 憑證有效期在工作階段最晚的結束時間之後再多留的秒數。 */
+export const METERED_MARGIN_S = 600;
+/** 對 Metered 的單次呼叫逾時（毫秒）；markChecked 的回應最多因此多慢這麼久。 */
+export const METERED_TIMEOUT_MS = 5_000;
+/** 建立中的標記多久之後視為失效（呼叫逾時 + 餘裕），之後的請求可以再試一次。 */
+export const METERED_PENDING_MS = 15_000;
+/** 建立憑證時給 Metered 的 label（固定字串，不含工作階段 ID）。 */
+export const METERED_LABEL = 'anonymization-session';
+
+/** 用哪一家：Metered 的兩個祕密都有而且主機名合法 → metered；否則 Cloudflare 的兩個祕密都有 → cloudflare；都沒有 → null（只回 STUN）。 */
+export function turnProvider(env: TurnEnv): 'metered' | 'cloudflare' | null {
+  if (meteredHost(env)) return 'metered';
+  if (env.TURN_KEY_ID && env.TURN_KEY_API_TOKEN) return 'cloudflare';
+  return null;
+}
+
+/** 合法的 Metered 主機名，或 null（沒設定、沒有 secretKey、格式不對）。 */
+export function meteredHost(env: TurnEnv): string | null {
+  const d = (env.METERED_DOMAIN ?? '').trim().toLowerCase();
+  if (!env.METERED_SECRET_KEY || !METERED_HOST_RE.test(d)) return null;
+  return d;
+}
+
+/** 一張 Metered 憑證在 DO 裡的紀錄（不回給前端）。password 不存：每次發放時用 apiKey 向 Metered 取 iceServers。 */
+export type MeteredCred = { u: string; apiKey: string; createdAt: number; exp: number };
+
+const okStr = (v: unknown): v is string => typeof v === 'string' && v.length > 0 && v.length <= 512;
+
+async function meteredFetch(fetchImpl: typeof fetch, url: string, init: RequestInit): Promise<Response | null> {
+  try {
+    return await fetchImpl(url, { ...init, signal: AbortSignal.timeout(METERED_TIMEOUT_MS) });
+  } catch {
+    // 錯誤物件可能帶 URL（含 secretKey）：丟掉，不往外傳
+    return null;
+  }
+}
+
+/**
+ * 建立一張 Metered 憑證（POST /api/v1/turn/credential?secretKey=…）。失敗、逾時、回應格式不對 → null。
+ * 回傳 username 和 apiKey（password 不留）；createdAt／exp 由呼叫端依回應時間填。
+ */
+export async function createMeteredCredential(
+  env: TurnEnv,
+  expiryInSeconds: number,
+  fetchImpl: typeof fetch = fetch,
+): Promise<{ u: string; apiKey: string } | null> {
+  const host = meteredHost(env);
+  if (!host || !Number.isInteger(expiryInSeconds) || expiryInSeconds <= 0) return null;
+  const res = await meteredFetch(fetchImpl, `https://${host}/api/v1/turn/credential?secretKey=${encodeURIComponent(env.METERED_SECRET_KEY ?? '')}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ expiryInSeconds, label: METERED_LABEL }),
+  });
+  if (!res || !res.ok) return null;
+  try {
+    const b = (await res.json()) as { username?: unknown; apiKey?: unknown };
+    return okStr(b.username) && okStr(b.apiKey) ? { u: b.username, apiKey: b.apiKey } : null;
+  } catch {
+    return null;
+  }
+}
+
+const isUrls = (v: unknown): v is string | string[] =>
+  (typeof v === 'string' && v.length > 0 && v.length <= 512) || (Array.isArray(v) && v.length > 0 && v.length <= 16 && v.every((x) => typeof x === 'string' && x.length > 0 && x.length <= 512));
+
+/**
+ * 用憑證的 apiKey 取 iceServers（GET /api/v1/turn/credentials?apiKey=…）。只留 {urls, username, credential} 三個欄位；
+ * 失敗、逾時、格式不對、空陣列 → null。
+ */
+export async function getMeteredIceServers(env: TurnEnv, apiKey: string, fetchImpl: typeof fetch = fetch): Promise<IceServer[] | null> {
+  const host = meteredHost(env);
+  if (!host) return null;
+  const res = await meteredFetch(fetchImpl, `https://${host}/api/v1/turn/credentials?apiKey=${encodeURIComponent(apiKey)}`, { method: 'GET' });
+  if (!res || !res.ok) return null;
+  let body: unknown;
+  try {
+    body = await res.json();
+  } catch {
+    return null;
+  }
+  if (!Array.isArray(body) || body.length === 0 || body.length > 16) return null;
+  const out: IceServer[] = [];
+  for (const e of body as Record<string, unknown>[]) {
+    if (typeof e !== 'object' || e === null || !isUrls(e.urls)) return null;
+    const s: IceServer = { urls: e.urls };
+    if (e.username !== undefined || e.credential !== undefined) {
+      if (!okStr(e.username) || !okStr(e.credential)) return null;
+      s.username = e.username;
+      s.credential = e.credential;
+    }
+    out.push(s);
+  }
+  return out;
+}
+
+/** 清單裡有沒有可用的中繼：scheme 是 turn: 或 turns:，而且帶 username 和 credential。 */
+export function hasTurnRelay(list: readonly IceServer[]): boolean {
+  return list.some((s) => !!s.username && !!s.credential && (Array.isArray(s.urls) ? s.urls : [s.urls]).some((u) => /^turns?:/i.test(u)));
+}
+
+/**
+ * 撤銷 Metered 憑證（DELETE /api/v1/turn/credential?secretKey=…，body {username}），逐張回傳結果：
+ * 2xx = ok；400（Metered 找不到 username 時回 400，不是 404）= gone；其他狀態或網路錯誤 = failed（要重試）。
+ * 沒有設定 Metered → 空陣列（不呼叫）。
+ */
+export async function revokeMeteredCredentialsDetailed(env: TurnEnv, usernames: readonly string[], fetchImpl: typeof fetch = fetch): Promise<RevokeResult[]> {
+  const host = meteredHost(env);
+  if (!host || usernames.length === 0) return [];
+  const url = `https://${host}/api/v1/turn/credential?secretKey=${encodeURIComponent(env.METERED_SECRET_KEY ?? '')}`;
+  const out: RevokeResult[] = [];
+  for (const u of usernames) {
+    const res = await meteredFetch(fetchImpl, url, { method: 'DELETE', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: u }) });
+    out.push({ u, result: !res ? 'failed' : res.ok ? 'ok' : res.status === 400 ? 'gone' : 'failed' });
+  }
+  return out;
+}
 
 export interface RateLimiterLike {
   allow(key: string, now: number): Promise<boolean>;

@@ -19,6 +19,8 @@ ALLOWED_ORIGINS = ""
 # 機密值不要寫在這裡，請用：
 #   wrangler secret put TURN_KEY_ID
 #   wrangler secret put TURN_KEY_API_TOKEN
+#   wrangler secret put METERED_DOMAIN       （<app>.metered.live；和下一個都有就改用 Metered，ADR-002 補充 B）
+#   wrangler secret put METERED_SECRET_KEY
 # 本機開發可放在 .dev.vars（已被 .gitignore 排除）。
 
 # /turn-credentials 依 IP 限速（ADR-002 §4）：每個 IP 每 60 秒 10 次

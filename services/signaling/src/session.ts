@@ -1,5 +1,6 @@
 // 主持人先建立的工作階段（host-session-contract v2 §2.2–§2.5）：常數、storage 的形狀、請求 body 驗證、雜湊比對。
 // 純函式（只用 Web Crypto），不依賴 Workers runtime，方便 vitest 測試。不記錄任何值（§2.8）。
+import type { MeteredCred } from './turn';
 
 /** 工作階段狀態（§2.3）。 */
 export type SessionState = 'created' | 'checked' | 'joined' | 'sharing' | 'used';
@@ -28,10 +29,20 @@ export type SessionRecord = {
   viewerTurnCount: number;
   /** 發出去、還沒撤銷的 TURN 憑證（username 和到期時間，工作階段結束時撤銷，ADR-002 補充 A）。不記錄、不回傳 */
   turnCreds: TurnCred[];
+  /**
+   * Metered 模式（ADR-002 補充 B）：這個工作階段共用的一張憑證（兩端都用它）。它的 username 同時也在 turnCreds（p: 'm'），結束時撤銷。
+   * apiKey 只用來向 Metered 取 iceServers，不回傳、不記錄。
+   */
+  metered?: MeteredCred;
+  /** 正在向 Metered 建立憑證（epoch ms）：其他請求看到這個標記就不重複建立（turn.ts 的 METERED_PENDING_MS 之後失效） */
+  meteredPendingAt?: number;
 };
 
-/** 一張 TURN 憑證：Cloudflare 的 username，和它自己失效的時間（發出時間 + TURN_TTL_SECONDS，epoch ms）。 */
-export type TurnCred = { u: string; exp: number };
+/**
+ * 一張 TURN 憑證：username，和它自己失效的時間（epoch ms）。p: 'm' = Metered 的憑證（撤銷走 Metered）；沒有 p = Cloudflare
+ * （發出時間 + TURN_TTL_SECONDS）。
+ */
+export type TurnCred = { u: string; exp: number; p?: 'm' };
 
 export const SESSION_KEY = 'session';
 
