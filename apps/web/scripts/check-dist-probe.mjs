@@ -12,7 +12,8 @@ import { fileURLToPath } from 'node:url';
 // probeScope：v1 範圍的探針計數（QA 12-17：正式建置不得出現；worker 裡的每一處都包在 VITE_PERF_PROBE 常數裡）
 // probeStages、probeClock、PERF_LIGHT：逐幀的階段耗時與 F1、worker 的時間點、輕量探針模式（QA 12-18；同樣只在量測建置）
 // probeSkipped、skippedRects：rec 沒跑過的框的幾何（QA 12-18 量 nosplit 鄰框範圍；只在量測建置）。__anonPerf 的 scope 欄位字太常見不能當標記，它的值 result.probeScope 已由 probeScope 標記擋住
-export const PROBE_MARKERS = ['UNBOUND', 'VITE_PERF', '__anon', 'probe_fault', 'PROBE_FAULT', 'semantic-missing', 'REC_FAULT', 'rec_fault', 'halfbudget', 'random30', 'REC_SWEEP', 'PERF_NOTEXT', 'probeScope', 'probeStages', 'probeClock', 'PERF_LIGHT', 'probeSkipped', 'skippedRects'];
+// probeInputRects：v1.8b 輸入框外框的幾何和排除計數（只在量測建置；__anonMasks 的 inputRects 欄位的值 result.probeInputRects 帶這個標記）
+export const PROBE_MARKERS = ['UNBOUND', 'VITE_PERF', '__anon', 'probe_fault', 'PROBE_FAULT', 'semantic-missing', 'REC_FAULT', 'rec_fault', 'halfbudget', 'random30', 'REC_SWEEP', 'PERF_NOTEXT', 'probeScope', 'probeStages', 'probeClock', 'PERF_LIGHT', 'probeSkipped', 'skippedRects', 'probeInputRects'];
 
 const walk = (d) => readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(join(d, e.name)) : [join(d, e.name)]));
 

@@ -115,6 +115,8 @@ export type FromWorker =
       probeScope?: import('./scope-v1').ScopeProbe;
       /** 只在量測建置存在：沒跑 rec 的框（切不開或預算內沒送），每框 [x, y, w, h, fontPx]（分析座標）；只有幾何，NOTEXT／LIGHT 也送 */
       probeSkipped?: number[][];
+      /** 只在量測建置存在：輸入框外框（v1.8b），每框 [x, y, w, h, kind]（0 = 框線、1 = 填色；分析座標）＋錨點數、排除理由次數（沿用快取時 anchors = -1）；只有幾何 */
+      probeInputRects?: { rects: number[][]; anchors: number; rejected: Partial<Record<import('./input-rects').InputRectReject, number>> };
       /** 只在量測建置存在：讀不出字的框被幾何放行的哪一條擋下（RELEASED = 放行），每條的框數 */
     }
   | { type: 'rejected'; frameId: string; reason: RejectReason; fatal: boolean; detail?: RejectDetail; probeClock?: import('./probe-timeline').ProbeClock }

@@ -1,0 +1,453 @@
+/**
+ * v1.8b 輸入框框線偵測（inputRects；設計 input-rects-design，PM 12-19 核准）。
+ *
+ * 在 worker 裡、recognize 之後，用亮度圖（luma）和 RGBA 像素，以 det 框為錨點往外找輸入框的外框。
+ * 結果交給核心 applyScopeV1 的 opts.inputRects（核心把框裡的值加進 inputBoxIds；'add' 模式也新增遮罩）。
+ *
+ * 方向：偏向精確，寧可漏（漏掉 = 退回 v1.8a）。只認：
+ * - 四邊閉合的細框線（outline），或和外面底色不同的填色長方形（filled）；
+ * - 單行、一群連續的文字，靠左；多行只認聊天輸入列（D5：畫面下半部、2 ～ 3 行、底下沒有別的文字、旁邊有送出鈕或圖示）；
+ * - 內部底色彩度低（彩色的是按鈕）、均勻（圖片、橫幅不算）；
+ * - 孤立（表格格線會穿過角、或緊貼平行線；斑馬紋表格每隔一列就有同樣的填色帶）。
+ * 不做：只有底線的輸入框（D4）、聊天輸入列以外的多行輸入框（D5 只要聊天輸入列）。
+ *
+ * 純函式：不讀 DOM、不送出 worker、不保留像素。座標是分析幀的像素（和 det 框相同）。
+ */
+import type { Rect, TextBox } from '@anon/privacy-core';
+
+export type InputRect = Rect & { kind: 'outline' | 'filled' };
+export type InputRectReject = 'noEdges' | 'notClosed' | 'grid' | 'size' | 'lines' | 'chroma' | 'centered' | 'interior' | 'notBottom' | 'noSend';
+export type InputRectScan = { rects: InputRect[]; anchors: number; rejected: Partial<Record<InputRectReject, number>> };
+
+/**
+ * 開關（PM 12-19 D1：可以新增遮罩，但要能退回只補召回）。建置時的 VITE_INPUT_RECTS：
+ * - 預設 'add'：框裡的值算輸入框的值（核心 inputBoxIds），框本身也新增遮罩（applyScopeV1 opts.inputRectMode）；
+ * - 'recall'：只把框裡的值算輸入框的值，不新增遮罩；
+ * - 'off'：不偵測，等於 v1.8a。
+ * 認不得的值當成 'add'（多遮的方向）。
+ */
+export type InputRectMode = 'add' | 'recall' | 'off';
+export const inputRectModeOf = (v: unknown): InputRectMode => (v === 'recall' || v === 'off' ? v : 'add');
+export const INPUT_RECTS_MODE: InputRectMode = inputRectModeOf(import.meta.env.VITE_INPUT_RECTS);
+
+export const INPUT_RECT_RULES = {
+  /** 邊的對比門檻：T = clamp(contrastFrac × 文字對比, min, max)。分析圖每 CSS px 至少 1 像素（display.ts），1 px 的線最差對比減半 */
+  minContrast: 8,
+  maxContrast: 20,
+  contrastFrac: 0.25,
+  /** 上下邊的搜尋距離（字高的倍數） */
+  vSearchH: 1.5,
+  /** 左邊的搜尋距離（字高的倍數；內距加上左側圖示） */
+  leftSearchH: 3,
+  /** 輸入框高度範圍（字高的倍數，單行） */
+  minHeightH: 1.3,
+  maxHeightH: 4,
+  /** 寬 ≥ minAspect × 框高（排除方形的勾選框、驗證碼格、圖示）；寬 ≤ maxWidthFrac × 畫面寬 */
+  minAspect: 3,
+  maxWidthFrac: 0.8,
+  /** 框線最寬幾欄（1–2 px 的線加上反鋸齒）；更寬、而且碰不到上下邊的是框裡的圖示，跳過（maxIconH 字高以內） */
+  maxSideW: 4,
+  maxIconH: 1.5,
+  /**
+   * 游標（12-19，QA 第 46 頁：通知回覆框打好的字後面有游標，被當成右邊框，接著被判成格線）：
+   * 離文字 caretReachH 字高以內、不超過 maxSideW 寬、碰不到上下邊內側一列的直線 → 不是邊，跳過。真的邊框會接到上下邊。
+   */
+  caretReachH: 0.5,
+  /** 上下邊的直線段（扣掉圓角）是邊的比例 */
+  lineCover: 0.85,
+  /** 內部底色的彩度上限（RGB 最大差；彩色填滿的是按鈕） */
+  maxChroma: 24,
+  /** 內部均勻：和內部底色差 ≤ uniformTol 的比例 ≥ uniformFrac（扣掉文字框） */
+  uniformTol: 8,
+  uniformFrac: 0.9,
+  /** 靠左：最左邊文字到左邊的距離 ≤ maxLeftPadH × 字高 */
+  maxLeftPadH: 1.5,
+  /**
+   * 斑馬紋的例外（12-19，QA 第 29 頁：上下兩個無邊框填色框，間距剛好一個框高，被當成斑馬紋）：
+   * 兩個填色帶之間有一個左緣貼齊框外緣（差 ≤ max(2, labelAlignH × 字高)）的文字框（框上方的標籤），
+   * 而且框裡的文字離框外緣至少 minInnerPadH 字高（輸入框的內距）→ 這一側是上下排列的表單欄位，不算斑馬紋。
+   * 斑馬紋表格空白列的字和色帶裡的字在同一個內距，所以不會符合；空白列沒有字的照舊算斑馬紋。
+   */
+  labelAlignH: 0.2,
+  minInnerPadH: 0.4,
+  /** 置中：左右空白差 ≤ centeredTol × 框寬，而且左邊空白 ≥ 0.5 字高 */
+  centeredTol: 0.15,
+  /** 同一群文字：相鄰文字框的水平間距 ≤ clusterGapH × 字高 */
+  clusterGapH: 2,
+  /** 同一個輸入框被多個錨點找到：IoU ≥ mergeIoU 視為同一個 */
+  mergeIoU: 0.9,
+  /**
+   * D5 聊天輸入列（PM 12-19）：多行的框只認「底部固定、旁邊有送出鈕或圖示」的版型，最多 chatMaxLines 行。
+   * 只有單行偵測不成立、而且錨點在畫面下半部（chatBottomFrac）時才試。上下邊的搜尋距離 chatSearchH 字高（跳過其他文字框）；
+   * 框高 2 字高 ～ chatMaxHeightH 字高，寬 ≥ chatMinWidthH 字高；框下方 chatBelowH 字高內不能有水平重疊的文字框（聊天泡泡下面還有輸入列）。
+   */
+  chatMaxLines: 3,
+  chatBottomFrac: 0.5,
+  chatSearchH: 4,
+  chatMaxHeightH: 7.5,
+  chatMinWidthH: 12,
+  chatBelowH: 6,
+  /** 換行的文字靠左對齊：每一行的左緣和第一行差 ≤ chatAlignH 字高；行距 ≤ chatLineGapH 字高 */
+  chatAlignH: 1,
+  chatLineGapH: 1,
+  /** 送出圖示：框內文字右邊、或框外右側 sendReachH 字高內，一塊不是文字的墨跡，寬高各 sendMinH ～ sendMaxH 字高、長寬比 ≤ 2、填滿 ≥ sendFill */
+  sendReachH: 3,
+  sendMinH: 0.8,
+  sendMaxH: 2.6,
+  sendFill: 0.2,
+} as const;
+
+/** 文字的送出鈕（框右側的文字框；整個框的文字完全相同才算） */
+const SEND_WORDS = /^(?:送出|傳送|发送|發送|送信|send)$/iu;
+
+const R = INPUT_RECT_RULES;
+
+type Img = { luma: Uint8Array; rgba: Uint8Array; w: number; h: number };
+
+function median(a: number[]): number {
+  if (a.length === 0) return NaN;
+  const s = [...a].sort((p, q) => p - q);
+  return s[s.length >> 1]!;
+}
+
+function iou(a: Rect, b: Rect): number {
+  const ix = Math.max(0, Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x));
+  const iy = Math.max(0, Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y));
+  const i = ix * iy;
+  return i === 0 ? 0 : i / (a.w * a.h + b.w * b.h - i);
+}
+
+/** 文字框的中心在長方形裡（左右邊之內、上下邊之內）。 */
+function centerInside(b: TextBox, r: Rect): boolean {
+  const cx = b.rect.x + b.rect.w / 2, cy = b.rect.y + b.rect.h / 2;
+  return cx > r.x && cx < r.x + r.w - 1 && cy > r.y && cy < r.y + r.h - 1;
+}
+
+/**
+ * 找出畫面上的輸入框。boxes：det 框（含讀不出字的框），座標是分析幀像素。
+ * 回傳接受的長方形，以及被排除的候選數量（遙測用，不含文字）。
+ */
+export function detectInputRects(luma: Uint8Array, rgba: Uint8Array, w: number, h: number, boxes: readonly TextBox[]): InputRectScan {
+  const img: Img = { luma, rgba, w, h };
+  const rects: InputRect[] = [];
+  const rejected: InputRectScan['rejected'] = {};
+  let anchors = 0;
+  if (luma.length !== w * h || rgba.length !== w * h * 4) return { rects, anchors, rejected };
+  for (const b of boxes) {
+    if (rects.some((r) => centerInside(b, r))) continue; // 已經在找到的輸入框裡
+    let r = fromAnchor(img, b, boxes, false);
+    // D5：單行不成立時，下半部的錨點再試一次聊天輸入列（null = 不在下半部，保留單行的結果）
+    if (typeof r === 'string') r = fromAnchor(img, b, boxes, true) ?? r;
+    if (r === null) continue;
+    anchors += 1;
+    if (typeof r === 'string') {
+      rejected[r] = (rejected[r] ?? 0) + 1;
+      continue;
+    }
+    if (rects.some((q) => iou(q, r) >= R.mergeIoU)) continue;
+    rects.push(r);
+  }
+  return { rects, anchors, rejected };
+}
+
+/**
+ * 一個錨點：null = 不能當錨點（太小、貼邊、沒有文字對比；聊天模式還要在畫面下半部）；字串 = 排除原因；否則是找到的輸入框。
+ * chat = D5 聊天輸入列：上下邊找得比較遠、跳過其他文字框；內容要 2 ～ 3 行靠左的文字；框要在底部、旁邊有送出鈕或圖示。
+ */
+function fromAnchor(img: Img, b: TextBox, boxes: readonly TextBox[], chat: boolean): InputRect | InputRectReject | null {
+  const { luma, w: W, h: H } = img;
+  const L = (x: number, y: number): number => luma[y * W + x]!;
+  const th = Math.round(b.rect.h);
+  const x0 = Math.floor(b.rect.x), x1 = Math.ceil(b.rect.x + b.rect.w) - 1;
+  const y0 = Math.floor(b.rect.y), y1 = Math.ceil(b.rect.y + b.rect.h) - 1;
+  if (th < 6 || x1 - x0 < 2 || x0 < 2 || y0 < 3 || x1 > W - 3 || y1 > H - 4) return null;
+  if (chat && y1 < R.chatBottomFrac * H) return null;
+
+  // 內部底色：緊貼文字框上下的那一列（輸入框的內距）
+  const pad: number[] = [];
+  for (let x = x0; x <= x1; x++) pad.push(L(x, y0 - 1), L(x, y1 + 1));
+  const bgIn = median(pad);
+  const diffs: number[] = [];
+  for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x += 2) diffs.push(Math.abs(L(x, y) - bgIn));
+  diffs.sort((p, q) => p - q);
+  const textContrast = diffs[Math.floor(diffs.length * 0.9)] ?? 0;
+  if (textContrast < 2 * R.minContrast) return null;
+  const T = Math.max(R.minContrast, Math.min(R.maxContrast, R.contrastFrac * textContrast));
+  const off = (x: number, y: number): boolean => Math.abs(L(x, y) - bgIn) >= T;
+
+  // 1. 上下邊：文字框寬度內 5 條垂直掃描線，往外找第一個不是內部底色的像素，5 條要一致（差 ≤ 1）
+  // 聊天模式：其他行的文字不是邊，掃描時跳過附近文字框（外擴 1 px）裡的像素
+  const reach = Math.ceil((chat ? R.chatSearchH : R.vSearchH) * th);
+  const near = chat ? boxes.filter((q) => q !== b && q.rect.x <= x1 + 1 && q.rect.x + q.rect.w >= x0 - 1 && q.rect.y <= y1 + reach && q.rect.y + q.rect.h >= y0 - reach) : [];
+  const inText = (x: number, y: number): boolean => near.some((q) => x >= q.rect.x - 1 && x <= q.rect.x + q.rect.w && y >= q.rect.y - 1 && y <= q.rect.y + q.rect.h);
+  const xs = [1, 2, 3, 4, 5].map((i) => Math.round(x0 + ((x1 - x0) * i) / 6));
+  const scan = (dir: -1 | 1): number | null => {
+    const hits: number[] = [];
+    for (const x of xs) {
+      let hit = -1;
+      for (let k = 1; k <= reach; k++) {
+        const y = dir < 0 ? y0 - k : y1 + k;
+        if (y < 1 || y > H - 2) break;
+        if (chat && inText(x, y)) continue;
+        if (off(x, y)) {
+          hit = y;
+          break;
+        }
+      }
+      if (hit < 0) return null;
+      hits.push(hit);
+    }
+    if (Math.max(...hits) - Math.min(...hits) > 1) return null;
+    return dir < 0 ? Math.min(...hits) : Math.max(...hits);
+  };
+  const yTop = scan(-1), yBot = scan(1);
+  if (yTop === null || yBot === null) return 'noEdges';
+  const fh = yBot - yTop + 1;
+
+  // 2. 左右邊：中間一段（中心 ± 10% 框高）每一列都不是內部底色的欄。跳過其他文字框蓋住的欄（字的筆畫不是邊）
+  const cy = Math.round((yTop + yBot) / 2);
+  const m = Math.max(2, Math.round(0.1 * fh));
+  const band = (b2: TextBox): boolean => b2.rect.y < cy + m && b2.rect.y + b2.rect.h > cy - m;
+  const others = boxes.filter((q) => q !== b && band(q));
+  const covered = (x: number): boolean => others.some((q) => x >= Math.floor(q.rect.x) && x <= Math.ceil(q.rect.x + q.rect.w) - 1);
+  const isSide = (x: number): boolean => {
+    if (covered(x)) return false;
+    let n = 0;
+    for (let y = cy - m; y <= cy + m; y++) if (off(x, y)) n++;
+    return n >= R.lineCover * (2 * m + 1);
+  };
+  // 框裡的圖示（搜尋鏡、眼睛、清除鈕；不是 det 框）：比框線寬（> maxSideW）、不超過 maxIconH 字高，
+  // 前後都回到內部底色，而且上下邊內側一列都是內部底色（碰不到上下邊）→ 跳過，繼續找真正的邊。
+  // 兩個填色框之間的空隙會碰到上下邊內側，所以照樣當成邊。
+  const iconCap = Math.ceil((chat ? R.sendMaxH : R.maxIconH) * th);
+  // 從中間那一列沿著墨跡往上（ydir -1）或往下走：下一列在這一段左右各 2 px 內有墨跡就接著走（容許斷 1 列），
+  // 走得到上下邊內側 2 列 = 接到框的上下邊（直的框線、圓角的弧線都會接上；游標走不到）
+  const reachesEdge = (a0: number, b0: number, ydir: -1 | 1): boolean => {
+    let a = a0, b = b0, gap = 0;
+    const stop = ydir < 0 ? yTop + 2 : yBot - 2;
+    for (let y = cy + ydir; ydir < 0 ? y >= stop : y <= stop; y += ydir) {
+      let na = -1, nb = -1;
+      for (let xx = Math.max(0, a - 2); xx <= Math.min(W - 1, b + 2); xx++) if (off(xx, y)) { if (na < 0) na = xx; nb = xx; }
+      if (na < 0) {
+        if (++gap > 1) return false;
+        continue;
+      }
+      gap = 0;
+      while (na > 0 && nb - na < fh && off(na - 1, y)) na--;
+      while (nb < W - 1 && nb - na < fh && off(nb + 1, y)) nb++;
+      a = na; b = nb;
+    }
+    return true;
+  };
+  const findSide =(from: number, dir: 1 | -1, lim: number): number => {
+    for (let x = from; dir > 0 ? x <= lim : x >= lim; x += dir) {
+      if (!isSide(x)) continue;
+      let k = 0;
+      while (k <= iconCap && (dir > 0 ? x + k * dir <= lim : x + k * dir >= lim) && isSide(x + k * dir)) k++;
+      const end = x + k * dir;
+      let icon = k > R.maxSideW && k <= iconCap && (dir > 0 ? end <= lim : end >= lim);
+      for (let j = 0; icon && j < k; j++) icon = !off(x + j * dir, yTop + 2) && !off(x + j * dir, yBot - 2);
+      // 游標（caretReachH）：緊貼文字的細直線，沿著墨跡往上、往下都走不到上下邊 → 不是邊
+      const lo = Math.min(x, end - dir), hi = Math.max(x, end - dir);
+      const caret = !icon && k <= R.maxSideW && (dir > 0 ? x - x1 : x0 - x) <= R.caretReachH * th && !reachesEdge(lo, hi, -1) && !reachesEdge(lo, hi, 1);
+      if (!icon && !caret) return x;
+      x = end - dir;
+    }
+    return -1;
+  };
+  const xL = findSide(x0 - 1, -1, Math.max(1, x0 - Math.ceil(R.leftSearchH * th)));
+  if (xL < 0) return 'notClosed';
+  const xR = findSide(x1 + 1, 1, Math.min(W - 2, x0 + Math.floor(R.maxWidthFrac * W)));
+  if (xR < 0) return 'notClosed';
+  const fw = xR - xL + 1;
+
+  // 3. 上下邊閉合：扣掉圓角（半徑 ≤ 框高／2），直線段的 85% 是邊（容許上下 1 px 的反鋸齒）
+  const r0 = Math.min(Math.floor(fh / 2), Math.floor(fw / 2) - 1);
+  const edgeCover = (y: number): number => {
+    let n = 0, t = 0;
+    for (let x = xL + r0; x <= xR - r0; x++) {
+      t++;
+      if (off(x, y) || off(x, y - 1) || off(x, y + 1)) n++;
+    }
+    return t === 0 ? 0 : n / t;
+  };
+  if (edgeCover(yTop) < R.lineCover || edgeCover(yBot) < R.lineCover) return 'notClosed';
+
+  // 4. 孤立：表格格線會穿過角，或緊貼平行線；填色帶要檢查斑馬紋
+  const outside = L(Math.max(0, xL - 3), cy);
+  const kind: InputRect['kind'] = Math.abs(outside - bgIn) < T ? 'outline' : 'filled';
+  if (kind === 'outline') {
+    const lineOut = (x: number, y: number): boolean => x >= 0 && y >= 0 && x < W && y < H && off(x, y);
+    // 線穿過角：上下邊往左右延伸、左右邊往上下延伸
+    if (lineOut(xL - 3, yTop) || lineOut(xR + 3, yTop) || lineOut(xL - 3, yBot) || lineOut(xR + 3, yBot)) return 'grid';
+    if (lineOut(xL, yTop - 3) || lineOut(xR, yTop - 3) || lineOut(xL, yBot + 3) || lineOut(xR, yBot + 3)) return 'grid';
+    // 緊貼的平行線（相鄰的格子或雙線）
+    for (const y of [yTop - 2, yTop - 3, yTop - 4, yBot + 2, yBot + 3, yBot + 4]) {
+      if (y < 0 || y >= H) continue;
+      let n = 0;
+      for (let x = xL + r0; x <= xR - r0; x++) if (off(x, y)) n++;
+      if (n >= R.lineCover * Math.max(1, xR - xL - 2 * r0 + 1)) return 'grid';
+    }
+  } else {
+    // 斑馬紋：大約一個框高之外，又有一條同樣底色、同樣寬度的帶
+    // 例外（labelAlignH、minInnerPadH）：兩條帶之間是貼齊框外緣的標籤、框裡的字有內距 → 上下排列的表單欄位，這一側不算
+    const labelBetween = (dir: -1 | 1, k: number): boolean => {
+      if (x0 - xL < R.minInnerPadH * th) return false;
+      const lo = dir < 0 ? yTop - k : yBot + 1, hi = dir < 0 ? yTop - 1 : yBot + k;
+      const tol = Math.max(2, R.labelAlignH * th);
+      return boxes.some((q) => q !== b && q.rect.y >= lo && q.rect.y + q.rect.h <= hi + 1 && Math.abs(q.rect.x - xL) <= tol && q.rect.x + q.rect.w <= xR);
+    };
+    for (const dir of [-1, 1] as const) {
+      for (let k = Math.round(fh * 0.8); k <= Math.round(fh * 1.25); k++) {
+        const y = dir < 0 ? yTop - k : yBot + k;
+        if (y < 0 || y >= H) continue;
+        let n = 0, t = 0;
+        for (let x = xL + 2; x <= xR - 2; x += 2) {
+          t++;
+          if (Math.abs(L(x, y) - bgIn) <= T / 2) n++;
+        }
+        if (t > 0 && n / t >= R.lineCover && Math.abs(L(Math.max(0, xL - 3), y) - outside) < T) {
+          if (labelBetween(dir, k)) break;
+          return 'grid';
+        }
+      }
+    }
+  }
+
+  // 5. 尺寸（聊天模式：2 字高以上、最多 chatMaxHeightH 字高，而且夠寬）
+  if (chat ? fh < 2 * th || fh > R.chatMaxHeightH * th || fw < R.chatMinWidthH * th || fw > R.maxWidthFrac * W : fh < R.minHeightH * th || fh > R.maxHeightH * th || fw < R.minAspect * fh || fw > R.maxWidthFrac * W) return 'size';
+  const rect: Rect = { x: xL, y: yTop, w: fw, h: fh };
+
+  // 6. 內容：單行、一群連續的文字（聊天模式：2 ～ chatMaxLines 行、靠左換行、行距緊）
+  const inside = boxes.filter((q) => centerInside(q, rect));
+  const overlapV = (p: TextBox, q: TextBox): number => Math.min(p.rect.y + p.rect.h, q.rect.y + q.rect.h) - Math.max(p.rect.y, q.rect.y);
+  const sorted = [...inside].sort((p, q) => p.rect.x - q.rect.x);
+  /** 每一行的左右範圍（聊天模式）；單行時就是 sorted 的範圍 */
+  const rows: { x0: number; x1: number; y0: number; y1: number }[] = [];
+  if (!chat) {
+    if (inside.some((q) => overlapV(q, b) < 0.5 * Math.min(q.rect.h, b.rect.h))) return 'lines';
+    for (let i = 1; i < sorted.length; i++) {
+      const gap = sorted[i]!.rect.x - (sorted[i - 1]!.rect.x + sorted[i - 1]!.rect.w);
+      if (gap > R.clusterGapH * th) return 'lines';
+    }
+  } else {
+    for (const q of [...inside].sort((p, s) => p.rect.y - s.rect.y)) {
+      const row = rows.find((r) => Math.min(r.y1, q.rect.y + q.rect.h) - Math.max(r.y0, q.rect.y) >= 0.5 * Math.min(r.y1 - r.y0, q.rect.h));
+      if (row) {
+        row.x0 = Math.min(row.x0, q.rect.x);
+        row.x1 = Math.max(row.x1, q.rect.x + q.rect.w);
+        row.y0 = Math.min(row.y0, q.rect.y);
+        row.y1 = Math.max(row.y1, q.rect.y + q.rect.h);
+      } else rows.push({ x0: q.rect.x, x1: q.rect.x + q.rect.w, y0: q.rect.y, y1: q.rect.y + q.rect.h });
+    }
+    if (rows.length < 2 || rows.length > R.chatMaxLines) return 'lines';
+    rows.sort((p, q) => p.y0 - q.y0);
+    for (let i = 1; i < rows.length; i++) {
+      if (Math.abs(rows[i]!.x0 - rows[0]!.x0) > R.chatAlignH * th) return 'lines';
+      if (rows[i]!.y0 - rows[i - 1]!.y1 > R.chatLineGapH * th) return 'lines';
+    }
+  }
+
+  // 7. 內部底色彩度（彩色填滿的是按鈕）
+  const chroma: number[] = [];
+  for (let x = x0; x <= x1; x++)
+    for (const y of [y0 - 1, y1 + 1]) {
+      const j = (y * W + x) * 4;
+      const c = [img.rgba[j]!, img.rgba[j + 1]!, img.rgba[j + 2]!];
+      chroma.push(Math.max(...c) - Math.min(...c));
+    }
+  if (median(chroma) > R.maxChroma) return 'chroma';
+
+  // 8. 靠左，不置中（聊天模式看最短的一行：靠左換行的最後一行右邊空很多，置中的泡泡每一行都置中）
+  const minX = Math.min(...sorted.map((q) => q.rect.x));
+  const textRight = Math.max(...sorted.map((q) => q.rect.x + q.rect.w));
+  const maxX = chat ? Math.min(...rows.map((r) => r.x1)) : textRight;
+  const leftPad = minX - xL, rightPad = xR + 1 - maxX;
+  if (leftPad > R.maxLeftPadH * th) return 'centered';
+  if (Math.abs(leftPad - rightPad) <= R.centeredTol * fw && leftPad >= 0.5 * th) return 'centered';
+
+  // 9. 內部均勻（扣掉文字框，外擴 1 px）
+  let uni = 0, tot = 0;
+  for (let y = yTop + 2; y <= yBot - 2; y += 2)
+    for (let x = xL + 2; x <= xR - 2; x += 2) {
+      if (inside.some((q) => x >= q.rect.x - 1 && x <= q.rect.x + q.rect.w && y >= q.rect.y - 1 && y <= q.rect.y + q.rect.h)) continue;
+      tot++;
+      if (Math.abs(L(x, y) - bgIn) <= R.uniformTol) uni++;
+    }
+  if (tot > 0 && uni / tot < R.uniformFrac) return 'interior';
+
+  if (chat) {
+    // 10. 底部固定：框下方 chatBelowH 字高內沒有水平重疊的文字框（聊天泡泡下面還有別的泡泡或輸入列）
+    const below = boxes.some((q) => !inside.includes(q) && q.rect.y >= yBot - 1 && q.rect.y <= yBot + R.chatBelowH * th && Math.min(q.rect.x + q.rect.w, xR) - Math.max(q.rect.x, xL) > 0.3 * Math.min(q.rect.w, fw));
+    if (below) return 'notBottom';
+    // 11. 送出鈕：文字的送出鈕，或框內文字右邊／框外右側的一塊圖示
+    if (!hasSend(img, boxes, { x: xL, y: yTop, w: fw, h: fh }, textRight, th, bgIn, T)) return 'noSend';
+  }
+
+  return { ...rect, kind };
+}
+
+/**
+ * D5 送出鈕：
+ * - 框外右側 sendReachH 字高內（或框內），有一個文字完全是送出字樣的文字框；或
+ * - 框內文字右邊（底色 = 內部底色）、或框外右側（底色 = 框外上方那一列），有一塊不是文字的墨跡：
+ *   外接框寬高各 sendMinH ～ sendMaxH 字高、長寬比 ≤ 2、墨跡佔外接框 ≥ sendFill，而且碰不到搜尋範圍的上下緣（線條會碰到）。
+ */
+function hasSend(img: Img, boxes: readonly TextBox[], r: Rect, textRight: number, th: number, bgIn: number, T: number): boolean {
+  const { luma, w: W, h: H } = img;
+  const xR = r.x + r.w - 1, yTop = r.y, yBot = r.y + r.h - 1;
+  const reach = Math.ceil(R.sendReachH * th);
+  const words = boxes.filter((q) => q.rect.x >= textRight && q.rect.x <= xR + reach && q.rect.y + q.rect.h / 2 > yTop && q.rect.y + q.rect.h / 2 < yBot);
+  if (words.some((q) => SEND_WORDS.test(q.text.trim()))) return true;
+  const ok = (v: number) => v >= R.sendMinH * th && v <= R.sendMaxH * th;
+  /** 搜尋範圍裡的墨跡（和底色差 ≥ T、不在文字框裡）分成 8 連通的塊；碰到範圍邊緣的塊（框的圓角、邊線）不算 */
+  const blob = (xa: number, xb: number, ya: number, yb: number, bg: number): boolean => {
+    xa = Math.max(0, xa);
+    xb = Math.min(W - 1, xb);
+    ya = Math.max(0, ya);
+    yb = Math.min(H - 1, yb);
+    const rw = xb - xa + 1, rh = yb - ya + 1;
+    if (rw < R.sendMinH * th || rh < R.sendMinH * th) return false;
+    const near = boxes.filter((q) => q.rect.x - 1 <= xb && q.rect.x + q.rect.w >= xa && q.rect.y - 1 <= yb && q.rect.y + q.rect.h >= ya);
+    const ink = new Uint8Array(rw * rh);
+    for (let y = ya; y <= yb; y++)
+      for (let x = xa; x <= xb; x++)
+        if (Math.abs(luma[y * W + x]! - bg) >= T && !near.some((q) => x >= q.rect.x - 1 && x <= q.rect.x + q.rect.w && y >= q.rect.y - 1 && y <= q.rect.y + q.rect.h)) ink[(y - ya) * rw + (x - xa)] = 1;
+    const seen = new Uint8Array(rw * rh);
+    const stack: number[] = [];
+    for (let i = 0; i < ink.length; i++) {
+      if (!ink[i] || seen[i]) continue;
+      let n = 0, bx0 = rw, bx1 = -1, by0 = rh, by1 = -1;
+      seen[i] = 1;
+      stack.push(i);
+      while (stack.length) {
+        const j = stack.pop()!;
+        const x = j % rw, y = (j - x) / rw;
+        n++;
+        bx0 = Math.min(bx0, x);
+        bx1 = Math.max(bx1, x);
+        by0 = Math.min(by0, y);
+        by1 = Math.max(by1, y);
+        for (let dy = -1; dy <= 1; dy++)
+          for (let dx = -1; dx <= 1; dx++) {
+            const nx = x + dx, ny = y + dy;
+            if (nx < 0 || ny < 0 || nx >= rw || ny >= rh) continue;
+            const k = ny * rw + nx;
+            if (ink[k] && !seen[k]) {
+              seen[k] = 1;
+              stack.push(k);
+            }
+          }
+      }
+      if (bx0 === 0 || by0 === 0 || bx1 === rw - 1 || by1 === rh - 1) continue;
+      const bw = bx1 - bx0 + 1, bh = by1 - by0 + 1;
+      if (ok(bw) && ok(bh) && Math.max(bw, bh) <= 2 * Math.min(bw, bh) && n >= R.sendFill * bw * bh) return true;
+    }
+    return false;
+  };
+  // 框內：文字右邊到右邊框內側
+  if (blob(Math.ceil(textRight) + Math.round(0.3 * th), xR - 3, yTop + 2, yBot - 2, bgIn)) return true;
+  // 框外右側：底色取框外上方那一列
+  const bgOut = luma[Math.max(0, yTop - 3) * W + Math.min(W - 1, xR + 3)]!;
+  return blob(xR + 3, xR + reach, yTop - 1, yBot + 1, bgOut);
+}
