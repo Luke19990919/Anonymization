@@ -21,13 +21,13 @@ export type InputRectScan = { rects: InputRect[]; anchors: number; rejected: Par
 
 /**
  * 開關（PM 12-19 D1：可以新增遮罩，但要能退回只補召回）。建置時的 VITE_INPUT_RECTS：
- * - 預設 'add'：框裡的值算輸入框的值（核心 inputBoxIds），框本身也新增遮罩（applyScopeV1 opts.inputRectMode）；
- * - 'recall'：只把框裡的值算輸入框的值，不新增遮罩；
+ * - 預設 'recall'：只把框裡的值算輸入框的值（核心 inputBoxIds），不新增遮罩；
+ * - 'add'：框本身也新增遮罩（applyScopeV1 opts.inputRectMode）。12-31 驗收沒過：有邊框的按鈕、分頁和搜尋提示也被當成輸入框，只供量測；
  * - 'off'：不偵測，等於 v1.8a。
- * 認不得的值當成 'add'（多遮的方向）。
+ * 認不得的值當成預設的 'recall'（驗收通過的模式）。
  */
 export type InputRectMode = 'add' | 'recall' | 'off';
-export const inputRectModeOf = (v: unknown): InputRectMode => (v === 'recall' || v === 'off' ? v : 'add');
+export const inputRectModeOf = (v: unknown): InputRectMode => (v === 'add' || v === 'off' ? v : 'recall');
 export const INPUT_RECTS_MODE: InputRectMode = inputRectModeOf(import.meta.env.VITE_INPUT_RECTS);
 
 export const INPUT_RECT_RULES = {

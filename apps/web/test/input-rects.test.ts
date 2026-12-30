@@ -333,13 +333,13 @@ describe('inputRects: switch and worker wiring (PM 12-19 D1)', () => {
   const worker = readFileSync(resolve(import.meta.dirname, '../src/sender/analysis.worker.ts'), 'utf8');
   const body = worker.slice(worker.indexOf('async function analyze('));
 
-  it('VITE_INPUT_RECTS: default add; recall and off are the only other values; anything else is add (more masking)', () => {
-    expect(inputRectModeOf(undefined)).toBe('add');
-    expect(inputRectModeOf('recall')).toBe('recall');
+  it('VITE_INPUT_RECTS: default recall; add and off must be spelled out; anything else is recall (the accepted mode)', () => {
+    expect(inputRectModeOf(undefined)).toBe('recall');
+    expect(inputRectModeOf('add')).toBe('add');
     expect(inputRectModeOf('off')).toBe('off');
-    expect(inputRectModeOf('Off')).toBe('add');
-    expect(inputRectModeOf('0')).toBe('add');
-    expect(INPUT_RECTS_MODE).toBe('add');
+    expect(inputRectModeOf('Add')).toBe('recall');
+    expect(inputRectModeOf('0')).toBe('recall');
+    expect(INPUT_RECTS_MODE).toBe('recall');
   });
 
   it('computed from this frame right after recognize, inside the try (an error rejects the frame), before the raw pixels are painted over', () => {
