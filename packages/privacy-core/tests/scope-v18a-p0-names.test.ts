@@ -45,6 +45,21 @@ describe('v1.8a P0：輸入框裡的人名照 v1.7a.1 遮', () => {
     });
   }
 
+  it('填寫頁上職稱標籤旁的人名照遮（v1.8a.1，PM 12-19 r2：填寫頁整頁是輸入區域）；同樣的列在展示頁放行', () => {
+    // 報稅表單多一列「負責人」（例如扣繳單位的負責人欄）：規則遮了值的話，填寫頁上照遮
+    const form = [...taxForm(), T('l_boss', '負責人', 80, 200 + 6 * 56), T('v_boss', '黃志明', 300, 200 + 6 * 56)];
+    const f = run(form);
+    expect(f.scope.piiFormPage).toBe(true);
+    const ruleMasked = f.decisions.find((d) => d.boxId === 'v_boss')?.action === 'mask';
+    expect(ruleMasked).toBe(true);
+    expect(masked(f.scope).has('v_boss')).toBe(true);
+    // 同樣的「負責人 黃志明」在門市資訊的展示頁：放行（第 11 頁型）
+    const shop = [T('title', '門市資訊', 80, 80, 28), T('l_boss', '負責人', 80, 200), T('v_boss', '黃志明', 300, 200), T('l_hours', '營業時間', 80, 256), T('v_hours', '週一至週五', 300, 256)];
+    const s = run(shop);
+    expect(s.scope.piiFormPage).toBeUndefined();
+    if (s.decisions.find((d) => d.boxId === 'v_boss')?.action === 'mask') expect(masked(s.scope).has('v_boss')).toBe(false);
+  });
+
   it('姓名欄裡讀不出字的框照遮（姓名欄的區域留在 regions 裡）', () => {
     const u = U('u_self', 300, 200, 90, H);
     const boxes = taxForm().map((b) => (b.id === 'v_self' ? u : b));
@@ -121,6 +136,24 @@ describe('v1.8a r2（PM 12-19，QA s2）：名字的判準', () => {
     const r = check(boxes, ['v1', 'g2', 'v3']);
     expect(r.some((x) => x.rule)).toBe(true);
     for (const x of r) if (x.rule) expect(x.masked, x.id).toBe(true);
+  });
+
+  it('契約當事人欄（承租人、出租人、立約人、借款人、保證人、買方、賣方、要保人、被保險人、受益人）照遮；同頁的職稱照舊放行（v1.8a.1，PM 12-19）', () => {
+    const parties = ['承租人', '出租人', '立約人', '借款人', '保證人', '買方', '賣方', '要保人', '被保險人', '受益人'];
+    const pool = ['陳冠宇', '林雅婷', '黃志明', '周子晴', '王淑芬', '陳柏宇', '張嘉玲', '吳承翰', '劉怡君', '蔡宗翰'];
+    // 黏字（「承租人：陳冠宇」，第 11 頁型）和分開的框各一版
+    const glued = [T('title', '租賃契約摘要', 80, 60, 28), ...parties.map((p, i) => T(`g${i}`, `${p}：${pool[i]}`, 80 + (i % 2) * 520, 140 + Math.floor(i / 2) * 56)), T('role', '承辦人：吳奕辰', 80, 460)];
+    const g = check(glued, [...parties.map((_, i) => `g${i}`), 'role']);
+    // 黏字版要不要遮由規則（src/policy）決定：12-30 的規則只遮承租人、要保人、被保險人、受益人四個（出租人、立約人、借款人、
+    // 保證人、買方、賣方的黏字沒有命中，已回報 PM／AI 科學家）。範圍層只保證「規則遮的不放行」
+    expect(g.filter((x) => x.rule && x.id !== 'role').length).toBeGreaterThanOrEqual(1);
+    for (const x of g) if (x.rule && x.id !== 'role') expect(x.masked, x.id).toBe(true);
+    const role = g.find((x) => x.id === 'role');
+    if (role?.rule) expect(role.masked).toBe(false);
+    const split = [T('title', '借款契約摘要', 80, 60, 28), ...parties.flatMap((p, i) => [T(`l${i}`, p, 80, 140 + i * 50), T(`v${i}`, pool[i] as string, 260, 140 + i * 50)])];
+    const s = check(split, parties.map((_, i) => `v${i}`));
+    expect(s.filter((x) => x.rule).length).toBeGreaterThanOrEqual(5);
+    for (const x of s) if (x.rule) expect(x.masked, x.id).toBe(true);
   });
 
   /** Windows 通知（第 45 頁 stack、第 46 頁 reply 的版型）：app 標頭、「…」、關閉鈕 X，下面寄件人、標題、內文。 */

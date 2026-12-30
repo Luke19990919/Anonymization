@@ -37,6 +37,7 @@ import { INK_DELTA, RecCache, medianBoxHeight } from './rec-cache';
 import { mergeSegments } from './segments';
 import { FAIL_CLOSED_AMOUNTS, digitNeighborScan, lineCandidates } from './lines';
 import { SCOPE_V1, amountContext, cardMasks, scopeProbe, scopeUnreadable, withCardMasks, withCardOrigins, type ScopeProbe } from './scope-v1';
+import { INPUT_RECTS_MODE, detectInputRects, type InputRect, type InputRectReject } from './input-rects';
 import { isUnreadable, unreadableCandidates } from './unreadable';
 import { maskProbe, type ProbeMaskInfo } from './mask-probe';
 import { spanBoxIds, spanOffOutcome, stripSpans } from './span-off';
@@ -59,8 +60,11 @@ let outCanvas: OffscreenCanvas | null = null;
 let idSeq = 0;
 const nextId = () => `b${++idSeq}`;
 
-/** 上一幀（只在記憶體）：像素與文字框，供整幀未變時沿用。complete = false：有框因 rec 預算被整框遮蔽，不可沿用。 */
-type Cache = { key: string; pixels: Uint8Array; boxes: TextBox[]; complete: boolean; notRecognized: Set<string>; incomplete: Incomplete; nonBlankP: Map<string, number> };
+/**
+ * 上一幀（只在記憶體）：像素與文字框，供整幀未變時沿用。complete = false：有框因 rec 預算被整框遮蔽，不可沿用。
+ * inputRects（v1.8b）：同一份像素和文字框算出的輸入框外框，和文字框一起沿用（只有幾何）。
+ */
+type Cache = { key: string; pixels: Uint8Array; boxes: TextBox[]; complete: boolean; notRecognized: Set<string>; incomplete: Incomplete; nonBlankP: Map<string, number>; inputRects: readonly InputRect[] };
 
 /** rec 沒跑完的幀（v8 阻擋項）：'budget' = 有預算內沒送的段落；'nosplit' = 只有找不到切點的框；null = 完整 */
 export type Incomplete = 'budget' | 'nosplit' | null;
@@ -306,6 +310,11 @@ let probeScope: ScopeProbe | undefined;
  * 只有幾何，NOTEXT／LIGHT 也送；QA 量 nosplit 的鄰框範圍用（12-18）。正式建置裡不存在（check:dist 有這個欄位名的標記）。
  */
 let probeSkipped: number[][] | undefined;
+/**
+ * 量測建置：這一幀的輸入框外框（v1.8b，input-rects.ts），每框 [x, y, w, h, kind]（kind 0 = 框線、1 = 填色；分析座標），
+ * 加上錨點數和各排除理由的次數（整幀沒變、沿用快取時 anchors = -1）。只有幾何，NOTEXT／LIGHT 也送；正式建置裡不存在（check:dist 標記）。
+ */
+let probeInputRects: { rects: number[][]; anchors: number; rejected: Partial<Record<InputRectReject, number>> } | undefined;
 /** 量測建置：這一幀各階段的耗時（ms）（QA 12-18：逾時重現要逐幀分得出 classify／scope／planMasks／卡片） */
 let probeStages: { classify: number; scope: number; plan: number; cards: number } | undefined;
 /** 量測建置：這一幀花在探針（maskOrigins、spanOutcome、maskProbe）上的時間，算在 analysisMs 裡；QA 用 analysisMs − probeMs 對照正式建置（PM 12-16） */
@@ -331,6 +340,7 @@ async function analyze(
     probeRec = undefined;
     probeMs = undefined;
     probeStages = undefined;
+    probeInputRects = undefined;
   }
   const rctx = ctx2d(rawCanvas);
   rctx.drawImage(source, 0, 0);
@@ -347,6 +357,7 @@ async function analyze(
   let notRecognized = new Set<string>();
   let incomplete: Incomplete = null;
   let nonBlankP = new Map<string, number>();
+  let inputRects: readonly InputRect[] = [];
   try {
     const d = rctx.getImageData(0, 0, w, h).data;
     pixels = new Uint8Array(d.buffer, d.byteOffset, d.byteLength);
@@ -361,6 +372,7 @@ async function analyze(
       notRecognized = cache.notRecognized;
       incomplete = cache.incomplete;
       nonBlankP = cache.nonBlankP;
+      inputRects = cache.inputRects;
     } else {
       if (!useCache || cache?.key !== key) recCache.clear();
       const r = await recognize(pixels, luma, w, h, useCache, deadline);
@@ -371,6 +383,12 @@ async function analyze(
       nonBlankP = r.nonBlankP;
       ocrFraction = r.segments ? r.recomputed / r.segments : 1; // 重新辨識的 rec 段落比例（段落數 ≥ det 框數）
       medianBoxH = medianBoxHeight(boxes);
+      // v1.8b 輸入框外框（input-rects.ts）：只用這一幀的像素和 det 框，在原始像素被蓋掉之前算；出錯和辨識失敗一樣整幀拒絕
+      if (INPUT_RECTS_MODE !== 'off') {
+        const irScan = detectInputRects(luma, pixels, w, h, boxes);
+        inputRects = irScan.rects;
+        if (import.meta.env.VITE_PERF_PROBE === '1') probeInputRects = { rects: [], anchors: irScan.anchors, rejected: irScan.rejected };
+      }
     }
   } catch (e) {
     cache = null; // 下一幀整頁重跑
@@ -404,13 +422,16 @@ async function analyze(
     if (import.meta.env.VITE_PERF_PROBE === '1') probeScope = undefined;
     if (import.meta.env.VITE_PERF_PROBE === '1') probeSkipped = undefined;
     const ct0 = import.meta.env.VITE_PERF_PROBE === '1' ? { ...classifyTiming } : null;
+    // v1.8b：輸入框外框交給核心（applyScopeV1 opts，設計 §5.1）。兩個呼叫點用同一份；
+    // 'off' 不傳任何 opts → 和 v1.8a 位元相同。只傳幾何（分析幀像素），不傳 kind
+    const scopeOpts = INPUT_RECTS_MODE === 'off' ? {} : { inputRects: inputRects.map((r) => ({ x: r.x, y: r.y, w: r.w, h: r.h })), inputRectMode: INPUT_RECTS_MODE };
     if (SEMANTIC_MODEL_BUILD) {
       // 模型的 rule／rid 特徵要 explain() 的完整判定；規則候選由同一份判定導出（和 classify() 相同，見 candidates.ts）
       const { decisions, page } = explain(boxes, pageCtx);
       classifyTiming.classify += performance.now() - t;
       t = performance.now();
       if (SCOPE_V1) {
-        scope = applyScopeV1(boxes, decisions, page, pageCtx);
+        scope = applyScopeV1(boxes, decisions, page, pageCtx, scopeOpts);
         ruleCands = scope.candidates;
       } else ruleCands = candidatesFromDecisions(decisions);
       classifyTiming.scope += performance.now() - t;
@@ -447,7 +468,7 @@ async function analyze(
       const { decisions, page } = explain(boxes, pageCtx);
       classifyTiming.classify += performance.now() - t;
       t = performance.now();
-      scope = applyScopeV1(boxes, decisions, page, pageCtx);
+      scope = applyScopeV1(boxes, decisions, page, pageCtx, scopeOpts);
       ruleCands = scope.candidates;
       classifyTiming.scope += performance.now() - t;
     } else {
@@ -514,6 +535,7 @@ async function analyze(
       if (cards.length) origins = withCardOrigins(origins, masks);
       if (scope) probeScope = scopeProbe(scope, lineScope.released, unreadableSplit, scan.keptUnreadable, scope.regions, boxes);
       probeSkipped = boxes.filter((b) => notRecognized.has(b.id)).map((b) => [b.rect.x, b.rect.y, b.rect.w, b.rect.h, b.fontPx ?? b.rect.h]);
+      probeInputRects = { rects: inputRects.map((r) => [r.x, r.y, r.w, r.h, r.kind === 'filled' ? 1 : 0]), anchors: probeInputRects?.anchors ?? -1, rejected: probeInputRects?.rejected ?? {} };
       probeMs = performance.now() - tp;
     }
   } catch (e) {
@@ -549,7 +571,7 @@ async function analyze(
     cache = null;
     throw new Reject('INCOMPLETE', false, paintFault ?? 'verify:PIXEL');
   }
-  if (useCache) cache = { key, pixels, boxes, complete: budgetMasked === 0, notRecognized, incomplete, nonBlankP };
+  if (useCache) cache = { key, pixels, boxes, complete: budgetMasked === 0, notRecognized, incomplete, nonBlankP, inputRects };
   framesAnalyzed++;
   if (SEMANTIC_MODEL_BUILD) maybeInjectDeviceLost(framesAnalyzed);
   return {
@@ -612,6 +634,7 @@ async function onFrame(m: Extract<ToWorker, { type: 'frame' }>): Promise<void> {
         ...(import.meta.env.VITE_PERF_PROBE === '1' && probeMs !== undefined ? { probeMs: Math.round(probeMs * 10) / 10 } : {}),
         ...(import.meta.env.VITE_PERF_PROBE === '1' && probeScope ? { probeScope } : {}),
         ...(import.meta.env.VITE_PERF_PROBE === '1' && probeSkipped ? { probeSkipped } : {}),
+        ...(import.meta.env.VITE_PERF_PROBE === '1' && probeInputRects ? { probeInputRects } : {}),
         ...(import.meta.env.VITE_PERF_PROBE === '1' && probeStages ? { probeStages } : {}),
         // 第 6 欄：理由代碼；第 7 欄：逐框特徵（不含文字）。前 5 欄不變，QA 既有的讀法照常可用
         ...(import.meta.env.VITE_PERF_PROBE === '1' && !LIGHT

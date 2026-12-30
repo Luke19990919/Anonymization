@@ -5,8 +5,8 @@ import { personRecordIds, publicContactJudge, type ContactJudge } from './contac
 import { inProductCard, productCardRects, type FinancePage, type MoneyIx } from './money.js';
 import { reasonClassV1 } from './reasons-v1.js';
 import { compact } from '../policy/text.js';
-import { analyzeRegions, hasDigitRun, isButtonText, isPlaceholderText, linkLike, regionOf, type PageAnalysisV1, type ScopeCandidateKind } from './regions.js';
-import { SCOPE_PROFILE, SCOPE_REASONS, type NotifCard, type OutRegion, type Region, type ScopeOutClass, type ScopeRelease, type ScopeResult } from './types.js';
+import { analyzeRegions, formInputValue, hasDigitRun, isButtonText, isPlaceholderText, linkLike, regionOf, unreadableBox, type PageAnalysisV1, type ScopeCandidateKind } from './regions.js';
+import { SCOPE_PROFILE, SCOPE_REASONS, type InputRectMode, type NotifCard, type OutRegion, type Region, type ScopeOutClass, type ScopeRelease, type ScopeResult } from './types.js';
 import { maskedText, piiShape, yearContextOf } from './shape.js';
 
 /**
@@ -294,15 +294,16 @@ const NAME_RELEASE_RE = /^NAME_|^SCOPE_PROFILE_NAME$/;
  * - 個資填寫頁上整框的人名（嵌在句子裡的 NAME_EMBEDDED 除外：「王小明您好」）；
  * - 左邊同一列或正上方緊鄰姓名類標籤（下面的 NAME_LABEL_RE，含英文 Name、Full name、Recipient、Contact、Cardholder、Account name）的人名；
  * - r2（PM 12-19，QA s2）：標籤和名字黏在同一框的（「姓名林美華」「Name John Smith」）；Windows 通知區塊（app 標頭＋關閉鈕 X 下方）裡的人名。
- * 職稱或角色標籤（負責人、承辦人、師傅、主管…，規則的 NAME_ROLE_LABEL）旁的人名是展示，放行（輸入框裡的照遮，v1.8b）。
+ * 職稱或角色標籤（負責人、承辦人、師傅、主管…，規則的 NAME_ROLE_LABEL）旁的人名是展示，放行；個資填寫頁上和輸入框裡（v1.8a.1 inputRects）的照遮。
  * 框外的人名（問候語、聊天、清單、通知版面後面的名字）照舊放行。
  */
 /** 姓名類的欄位標籤（PM 12-19 r2：中文和英文；結尾比對緊湊形式）。職稱、角色（負責人、承辦人…）不在這裡。 */
 // 英文只收 PM 列的（Name、Full name、Recipient、Contact、Cardholder、Account name）和同類的 first/last/legal name；Nickname、Username、Display name 不算（暱稱不遮）
-const NAME_LABEL_RE = /(?:姓名|名字|申報人|納稅義務人|配偶|聯絡人|收件人|寄件人|持卡人|戶名|被保險人|要保人|受益人|法定代理人|監護人|審核人|核准人|建立者|修改者|^name|fullname|firstname|lastname|givenname|familyname|legalname|accountname|accountholder|cardholder(?:name)?|recipient(?:name)?|contact(?:name|person)?)$/;
+// 契約當事人（v1.8a.1，PM 12-19：QA 第 11 頁「承租人：陳冠宇」照職稱放行了）：承租人、出租人、立約人、借款人、保證人、買方、賣方，和要保人、被保險人、受益人同一類
+const NAME_LABEL_RE = /(?:姓名|名字|申報人|納稅義務人|配偶|聯絡人|收件人|寄件人|持卡人|戶名|被保險人|要保人|受益人|法定代理人|監護人|承租人|出租人|立約人|借款人|保證人|買方|賣方|審核人|核准人|建立者|修改者|^name|fullname|firstname|lastname|givenname|familyname|legalname|accountname|accountholder|cardholder(?:name)?|recipient(?:name)?|contact(?:name|person)?)$/;
 /** 標籤和名字黏在同一框（「姓名林美華」「收件人：陳家豪」「Name John Smith」，緊湊形式）。 */
 // 審核人、核准人、建立者、修改者（PM 12-19 r2）：紀錄、稽核欄位的行為者，照遮（和「稽核 actor 照遮」一致）
-const NAME_LABEL_PREFIX_RE = /^(?:姓名|申報人|配偶|聯絡人|收件人|寄件人|持卡人|戶名|審核人|核准人|建立者|修改者)(?=.)/;
+const NAME_LABEL_PREFIX_RE = /^(?:姓名|申報人|配偶|聯絡人|收件人|寄件人|持卡人|戶名|被保險人|要保人|受益人|承租人|出租人|立約人|借款人|保證人|買方|賣方|審核人|核准人|建立者|修改者)(?=.)/;
 const NAME_LABEL_PREFIX_EN_RE = /^\s*(?:full\s*name|account\s*name|cardholder(?:\s*name)?|recipient|contact|name)\s*(?:[:：]\s*|\s)\S/i;
 /** 職稱或角色標籤（PM 12-19 r2 核准的清單：展示，放行；個資填寫頁的欄位裡照遮，輸入框是 v1.8b）。 */
 const ROLE_LABEL_RE = /(?:負責人|承辦人|經辦人|經辦|師傅|主管|經理|店長|業務|專員|技師|醫師|老師|講師|窗口|代表人|管理員|作者|講者|主持人|owner|manager|assignee|author|host)$/;
@@ -366,8 +367,9 @@ function acceptedRelease(reason0: string, text: string, box: TextBox, J: Judge):
     if (J.names.toastNear(box)) return false; // Windows 通知的區塊
     const owner = J.owner(box.id);
     // 職稱或角色標籤（「負責人：王淑芬」「承辦人 黃志明」、規則的 NAME_ROLE_LABEL）：展示，放行
-    // 個資表單頁的欄位裡可能是輸入框（v1.8b 的 inputRects 之前分不出）→ 照遮
-    if ((ROLE_LABEL_PREFIX_RE.test(ct) || reason === 'NAME_ROLE_LABEL' || J.names.roleNear(box) || J.names.roleOwner(owner)) && !(J.piiForm && owner?.field)) return true;
+    // 個資填寫頁上照遮（v1.8a.1，PM 12-19 r2「填寫頁欄位裡的職稱照遮」）：填寫頁整頁是輸入區域（PM 12-17），職稱標籤（「負責人」）本身不會變成欄位區域，
+    // 所以用頁面判斷，不用 owner.field
+    if ((ROLE_LABEL_PREFIX_RE.test(ct) || reason === 'NAME_ROLE_LABEL' || J.names.roleNear(box) || J.names.roleOwner(owner)) && !J.piiForm) return true;
     if (reason === 'NAME_FIELD' || reason === 'LABEL_ADJ_NAME' || owner?.field) return false;
     if (J.piiForm && reason !== 'NAME_EMBEDDED') return false;
     return !J.names.labelNear(box);
@@ -399,6 +401,61 @@ function shapeUnreadableRegions(regions: readonly Region[], inputRegionIds: Read
     });
   }
   return out;
+}
+
+/**
+ * v1.8a.1 inputRects（前端設計 §5.1）：文字框歸到哪個輸入框。交集面積 ÷ 文字框面積 ≥ 0.6，而且文字框的垂直中心在框裡；跨兩個框取交集大的。
+ * placeholder、按鈕字、選單字（formInputValue）和欄位標籤（exclude：欄位區域的種子框、登入頁的標籤框）不算框裡的值。
+ */
+function assignInputRects(boxes: readonly TextBox[], rects: readonly Rect[], exclude: ReadonlySet<string>): { ids: string[]; byRect: string[][] } {
+  const byRect: string[][] = rects.map(() => []);
+  const ids: string[] = [];
+  for (const b of boxes) {
+    if (exclude.has(b.id) || !formInputValue(b)) continue;
+    const area = b.rect.w * b.rect.h;
+    if (!(area > 0)) continue;
+    const cy = b.rect.y + b.rect.h / 2;
+    let best = -1, bestArea = 0;
+    rects.forEach((r, i) => {
+      if (cy < r.y || cy > r.y + r.h) return;
+      const w = Math.min(b.rect.x + b.rect.w, r.x + r.w) - Math.max(b.rect.x, r.x), h = Math.min(b.rect.y + b.rect.h, r.y + r.h) - Math.max(b.rect.y, r.y);
+      const a = w > 0 && h > 0 ? w * h : 0;
+      if (a >= 0.6 * area && a > bestArea) { best = i; bestArea = a; }
+    });
+    if (best >= 0) { byRect[best]!.push(b.id); ids.push(b.id); }
+  }
+  return { ids: ids.sort(), byRect: byRect.map((l) => l.sort()) };
+}
+
+/** 前端給的框：只收有限、正面積的，夾在影格內（Region.rect 的約定）。 */
+function cleanInputRects(rects: readonly Rect[], ctx: PageContext): Rect[] {
+  const out: Rect[] = [];
+  for (const r of rects) {
+    if (![r.x, r.y, r.w, r.h].every(Number.isFinite) || r.w <= 0 || r.h <= 0) continue;
+    const x = Math.max(0, r.x), y = Math.max(0, r.y);
+    const w = Math.min(r.x + r.w, ctx.frameWidth) - x, h = Math.min(r.y + r.h, ctx.frameHeight) - y;
+    if (w > 0 && h > 0) out.push({ x, y, w, h });
+  }
+  return out;
+}
+
+/**
+ * v1.8a.1：輸入框裡讀不出字的框。add：每個框是一個 'input' 區域（id 'input:N'，種子 = 歸到它的值）；
+ * recall：只收回 v1.7a.1 遮、v1.8a 拿掉的區域和框的交集（id '<區域>~inputN'，種類照原區域），不會比 v1.7a.1 多遮。
+ */
+function withInputRegions(out: Region[], base: readonly Region[], rects: readonly Rect[], byRect: readonly string[][], mode: InputRectMode): Region[] {
+  if (mode === 'add') return [...out, ...rects.map((rect, i): Region => ({ id: `input:${i}`, kind: 'input', rect, seedBoxIds: [...byRect[i]!] }))];
+  const outIds = new Set(out.map((r) => r.id));
+  const res = [...out];
+  for (const r of base) {
+    if (outIds.has(r.id)) continue;
+    rects.forEach((q, i) => {
+      const x = Math.max(r.rect.x, q.x), y = Math.max(r.rect.y, q.y);
+      const w = Math.min(r.rect.x + r.rect.w, q.x + q.w) - x, h = Math.min(r.rect.y + r.rect.h, q.y + q.h) - y;
+      if (w > 0 && h > 0) res.push({ ...r, id: `${r.id}~input${i}`, rect: { x, y, w, h } });
+    });
+  }
+  return res;
 }
 
 function shapeUnreadableKinds(regions: readonly Region[], inputRegionIds: ReadonlySet<string>, chatStrict: boolean): Region[] {
@@ -475,7 +532,13 @@ function judge(c: Pick<Candidate, 'boxId' | 'reason'> & { category?: string }, b
  * unreadable 只留 regionOf(box, scope.regions) !== null 的（加上前端的數字片段例外）
  * ```
  */
-export function applyScopeV1(boxes: readonly TextBox[], decisions: readonly Decision[], page: PageAnalysisV1, ctx: PageContext, opts: { chatStrict?: boolean } = {}): ScopeResult {
+/**
+ * applyScopeV1 的選項。inputRects（v1.8a.1，前端設計 §5.1）：前端在 worker 裡從像素找到的輸入框外框，分析影格像素座標（和 TextBox.rect 同單位）。
+ * 沒有或是空陣列 → 結果和 v1.8a 完全相同（前端的開關 'off' 就不傳）。inputRectMode 預設 'add'（PM 12-19 D1）。
+ */
+export type ScopeV1Opts = { chatStrict?: boolean; inputRects?: readonly Rect[]; inputRectMode?: InputRectMode };
+
+export function applyScopeV1(boxes: readonly TextBox[], decisions: readonly Decision[], page: PageAnalysisV1, ctx: PageContext, opts: ScopeV1Opts = {}): ScopeResult {
   const ra = analyzeRegions(boxes, decisions, page, ctx);
   const chatStrict = opts.chatStrict ?? CHAT_STRICT_DEFAULT;
   const byId = new Map(boxes.map((b) => [b.id, b]));
@@ -500,7 +563,12 @@ export function applyScopeV1(boxes: readonly TextBox[], decisions: readonly Deci
   // v1.7a.1（PM 12-19，暫時借用）：登入頁密碼欄的帶狀遮罩走 notifCards 的「整個矩形照畫」通道（web 的 cardMasks），id 是 login-pw#k。
   // 探針的 cards 計數會多算、遮罩來源標成 notif；v1.7b 由前端改成 ScopeResult 的獨立欄位
   const notifCards = [...ra.regions.filter((r) => r.kind === 'notif').map((r) => ({ id: r.id, rect: r.rect })), ...(ra.loginPwBands ?? []).map((rect, i) => ({ id: `login-pw#${i}`, rect }))];
-  const inputIds = ra.inputIds ?? [];
+  // v1.8a.1 inputRects：框裡的值和 v1.8a 的輸入框內容取聯集（沒有框 → 和 v1.8a 相同）
+  const rects = opts.inputRects?.length ? cleanInputRects(opts.inputRects, ctx) : [];
+  const rectMode: InputRectMode = opts.inputRectMode ?? 'add';
+  const labelIds = new Set<string>([...loginLabels, ...ra.regions.filter((r) => r.kind === 'field').flatMap((r) => r.seedBoxIds)]);
+  const ir = rects.length ? assignInputRects(boxes, rects, labelIds) : null;
+  const inputIds = ir ? [...new Set([...(ra.inputIds ?? []), ...ir.ids])].sort() : ra.inputIds ?? [];
   const J = makeJudge(boxes, judgeRegions, owner, names, money, plates, personal, financeOnly, ra.login === true, new Set([...loginRelease, ...loginLabels]), ra.accountPage === true, { inputIds: new Set(inputIds), cards: notifCards, soft: (ra.notifSoft ?? []).map((rect) => ({ rect })), chatStrict, piiForm: form });
 
   const candidates: Candidate[] = [];
@@ -541,19 +609,36 @@ export function applyScopeV1(boxes: readonly TextBox[], decisions: readonly Deci
     candidates.push({ boxId: b.id, category: 'email', reason: SCOPE_REASONS.EMAIL_FUZZY, confidence: 1 });
     kept.add(b.id);
   }
+  // v1.8a.1 'add'（PM 12-19 D1）：框裡讀得出字、還沒遮的值補遮，v1.7a.1 放行的也遮（按鈕字、placeholder 在 assignInputRects 就排除了，
+  // 和 judge 的 button_or_placeholder 同一組條件）；讀不出字的框由 'input' 區域遮
+  let rel = released;
+  if (ir && rectMode === 'add') {
+    const added = new Set<string>();
+    for (const id of ir.ids) {
+      const b = byId.get(id);
+      if (kept.has(id) || !b || unreadableBox(b)) continue;
+      candidates.push({ boxId: id, category: 'input_field', reason: SCOPE_REASONS.INPUT_RECT, confidence: 1 });
+      kept.add(id);
+      added.add(id);
+    }
+    if (added.size) rel = released.filter((r) => !added.has(r.boxId));
+  }
   candidates.sort((a, b) => (a.boxId < b.boxId ? -1 : a.boxId > b.boxId ? 1 : a.reason < b.reason ? -1 : a.reason > b.reason ? 1 : 0));
-  released.sort((a, b) => (a.boxId < b.boxId ? -1 : a.boxId > b.boxId ? 1 : a.reason < b.reason ? -1 : 1));
+  rel.sort((a, b) => (a.boxId < b.boxId ? -1 : a.boxId > b.boxId ? 1 : a.reason < b.reason ? -1 : 1));
+  const baseUnread = ra.accountPage ? accountPageUnreadable(ra.regions, candidates, boxes) : unreadableRegions(ra.regions, boxes);
+  const shaped = shapeUnreadableRegions(baseUnread, new Set(ra.inputRegionIds ?? []), chatStrict, ra.notifSoft ?? []);
+  const unreadableOut = ir ? withInputRegions(shaped, baseUnread, rects, ir.byRect, rectMode) : shaped;
   const outRegions: OutRegion[] = ra.login ? (ra.loginOut ?? []).map((rect) => ({ kind: 'login' as const, rect })) : outRegionsOf(money, ctx, boxes, names);
   return {
     profile: SCOPE_PROFILE,
-    regions: shapeUnreadableRegions(ra.accountPage ? accountPageUnreadable(ra.regions, candidates, boxes) : unreadableRegions(ra.regions, boxes), new Set(ra.inputRegionIds ?? []), chatStrict, ra.notifSoft ?? []),
+    regions: unreadableOut,
     judgeRegions: ra.regions, loginPage: ra.login === true, loginReleaseIds: loginRelease, loginLabelIds: loginLabels,
     ...(ra.accountPage ? { accountPage: true } : {}),
     ...(inputIds.length ? { inputBoxIds: inputIds } : {}),
     ...(chatStrict ? { chatStrict: true } : {}),
     ...(ra.notifSoft?.length ? { notifSoft: ra.notifSoft } : {}),
     ...(form ? { piiFormPage: true } : {}),
-    candidates, notifCards, released, fieldValues: ra.fieldValues, nameBoxIds: [...names].sort(), outRegions,
+    candidates, notifCards, released: rel, fieldValues: ra.fieldValues, nameBoxIds: [...names].sort(), outRegions,
   };
 }
 

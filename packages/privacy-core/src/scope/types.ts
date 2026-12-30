@@ -8,12 +8,17 @@ import type { Candidate, Rect } from '../types.js';
  */
 export const SCOPE_PROFILE = 'v1.8a' as const;
 
+/** v1.8a.1 inputRects 的模式（前端設計 §5.1、PM 12-19 D1）：add = 框裡的值都遮（新增遮罩）；recall = 只收回 v1.7a.1 有遮的。 */
+export type InputRectMode = 'add' | 'recall';
+
 /**
  * 區域種類。field：欄位標籤和值（也包括證件號碼欄頭下的整欄）；notif：通知卡片；chat：聊天清單的一列；profile：個人資料頁或聯絡人、員工、客戶抽屜；
  * conversation：對話窗格（PM 12-17：對話視窗裡不放行任何 v8.2 的遮蔽，整個氣泡遮是 v1.1）；page：isPiiForm 的頁面整頁（PM 12-17）；
  * finance：金融或消費頁的整頁（v1.2，使用者 12-17「自己的錢要遮，商品價格不遮」：銀行、信用卡、電子錢包、帳單、購物車、結帳、訂單紀錄）。
+ * input：v1.8a.1 前端從像素找到的輸入框外框（applyScopeV1 的 opts.inputRects，id 'input:N'）；只出現在 ScopeResult.regions（框裡讀不出字的框照遮），
+ * 不在 judgeRegions、不是 field（不牽動欄位歸屬、欄位類型、SCOPE_FIELD_VALUE）。
  */
-export type RegionKind = 'field' | 'notif' | 'chat' | 'profile' | 'conversation' | 'page' | 'finance';
+export type RegionKind = 'field' | 'notif' | 'chat' | 'profile' | 'conversation' | 'page' | 'finance' | 'input';
 
 /** 欄位類型（由標籤決定；沒有標籤的輸入框是 'unlabeled'）。 */
 export type FieldType =
@@ -54,6 +59,11 @@ export const SCOPE_REASONS = {
    * 自己的錢的標籤旁的單一金額（「本期應繳金額 NT$3,200」「小計 $1,290」，任何地方）；金融或消費頁（'finance' 區域）裡的金額（價格、行情、商品卡片的價格除外）。
    */
   OWN_MONEY: 'SCOPE_OWN_MONEY',
+  /**
+   * v1.8a.1（PM 12-19 D1，inputRectMode 'add'）：前端 inputRects 框裡、v1.7a.1 沒遮的值（placeholder、按鈕字、選單字、欄位標籤除外）。
+   * 唯一會比 v1.7a.1 多遮的 scope 理由（通知卡片之外）；'recall' 模式不會出現。
+   */
+  INPUT_RECT: 'SCOPE_INPUT_RECT',
 } as const;
 
 /** 通知卡片的整卡遮罩（kind 'notif' 的區域）。前端以 inkStatus 'OK' 的合成框交給 planMasks（12-17 接法）。 */

@@ -597,7 +597,9 @@ export class SanitizedPipeline {
           ...((globalThis as { __anonMasks?: unknown[] }).__anonMasks ?? []).slice(-3),
           // capturedAt：擷取時間的 epoch ms（QA usability：依時間分頁、丟掉換頁後的幀、算閃爍）
           // frame：分析影格的尺寸與 dpiScale（classify 的 PageContext；AI 科學家用來在 Node 重跑同一份輸入）
-          { capturedAt: Math.round(performance.timeOrigin + capturedAt), frame: { width: result.width, height: result.height, dpiScale }, mode: result.mode, masks: result.probeMasks, boxes: result.probeBoxes, probeMode: result.probeMode, ...model },
+          // inputRects（v1.8b）：輸入框外框的幾何和排除計數（QA 量「表格、選單、商品頁新增 0」「登入、表單頁回收 ≥ 90%」用）
+          { capturedAt: Math.round(performance.timeOrigin + capturedAt), frame: { width: result.width, height: result.height, dpiScale }, mode: result.mode, masks: result.probeMasks, boxes: result.probeBoxes, probeMode: result.probeMode, ...model,
+            ...(import.meta.env.VITE_PERF_PROBE === '1' && result.probeInputRects ? { inputRects: result.probeInputRects } : {}) },
         ];
       this.stats.unreadableBoxes += result.unreadableBoxes;
       const probeInfo = {
