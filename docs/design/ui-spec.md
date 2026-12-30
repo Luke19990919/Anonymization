@@ -196,6 +196,13 @@ QA 驗收：
 - 報讀器（v8.1；所有 `ul.checklist` 都適用：S2、S4 本機準備、主持人端 H2）：狀態圖示是裝飾，CSS 給它空的替代文字（`content: "!" / ""`），不會被念成「驚嘆號」。`pass`、`fail` 時，在 `.checklist__label` 後面放 `span.visually-hidden.checklist__status`，文字用 `a11y.checkPass`／`a11y.checkFail`（「{label}：通過／未通過」），同時把可見的 `.checklist__label` 設成 `aria-hidden="true"`，避免重複朗讀。`pending`、`running` 時，清空 `.checklist__status`，並移除 label 的 `aria-hidden`。
 - 任一項失敗就停在該項，後面各項維持 `pending`。這時 `.screen__actions` 顯示 `sender.selfcheck.retry`，加上對應的失敗說明。
 - 全部通過後，自動把焦點移到「下一步」按鈕，但不自動跳頁，讓受測者自己確認。
+- **第 5 項拿不到備用連線路線（2026-12-30，PM 裁定）**：信令連上了，但拿不到 TURN 憑證。
+  - 拿憑證遇到暫時錯誤時，前端會重試（最多 3 次，總共約 10 秒內）。running 超過 2 秒，就把 `.checklist__detail` 換成 `sender.selfcheck.network.relayWait`。只換一次，不倒數。
+  - 最後還是拿不到：`data-state="warn"`（第三種狀態，**不是** `pass`）。`.checklist__detail` 用 `.network.noRelay`；報讀用 `a11y.checkWarn`（「{label}：注意」），規則和 pass、fail 相同（label 設 `aria-hidden`）。不能顯示或讀成「通過」：這次的問題就是自檢顯示通過、實際卻連不上，讓使用者白試好幾次。
+  - 圖示和 fail＋warning 的外觀一樣（琥珀色驚嘆號），說明文字用一般文字色。CSS 在 `base.css` 的 `.checklist__item[data-state="warn"]`，不用 inline style（CSP 不允許）。
+  - checklist 下方加 `.alert[data-tone="warning"][role="status"]`，放在 `#selfcheck-alert-slot`：title `.network.noRelay.title`、body `.network.noRelay.body`。
+  - 「下一步」照常可以按，焦點移過去，並加 `aria-describedby` 指向提示的標題和內文。旁邊同時顯示次要按鈕「重新檢查」（沿用 `#btn-retry` 和 `.retry`）。
+  - 復原方式不寫「關閉分頁重來」：同樣的網路重開一次還是連不上（PM 12-30）。
 - 效能測試的門檻由核心工程師和 AI 科學家決定，UI 只顯示「通過／不足」和實測值。
 - **第 1 項有兩種失敗**，文案不同：
   - 缺少必要 API → `sender.selfcheck.browser.fail`，顯示重試。
@@ -285,6 +292,10 @@ QA 驗收：
 - 導言 `sender.preparing.lead`：「準備完成前，不會送出任何畫面。」
 - 預防提示 `sender.sharing.keepVisible`（2026-12-19）：導言下方、checklist 上方，一般內文 `<p>`，和 S5 共用同一個 key。準備時受測者正看著這個頁面，是說這件事最好的時機；開始測試以後，他多半不會再看這個分頁。分享頁在背景分頁、被縮到最小或被完全蓋住時，瀏覽器會放慢處理（見 S5「處理跟不上時暫停傳送」）。macOS 的 Chrome 會把完全被蓋住的視窗當成隱藏，所以文案要求「露出一部分」，不只是「獨立視窗」。
 - `.btn.btn--secondary`「取消」：停止擷取，回到 S3。
+- **建立加密連線的重試和等待（2026-12-30）**：`sender.preparing.connect` 維持 `running`，只換 `.checklist__detail`，每次只換一次，不倒數，報讀器不會一直重複朗讀。
+  - 第一次 ICE 失敗、用新的連線資訊重建一次時：`sender.preparing.connect.retrying`。
+  - 等新的備用路線憑證生效時（最長約 2 分鐘）：`sender.preparing.connect.relayWait`。
+  - 重建後還是失敗才進 S8。分享開始以後斷線不重試，照樣立即結束（fail-closed）。
 
 **首幀寬限（ADR-011 補充 A）**：
 - 第一張畫面要整頁辨識，可能要好幾秒。這段時間 `sender.preparing.warmup` 維持 `data-state="running"`，`.checklist__detail` 顯示 `sender.preparing.warmup.running`，說明可能要一點時間、最多約 15 秒、這段時間不會送出任何畫面。
@@ -412,6 +423,10 @@ QA 驗收：
 - 標題：`sender.lost.title`。導言要說明不會自動重新連線，以及原因。
 - 本次結果卡與 S6 相同。下一步說明 `sender.newLink.text` 放在卡片下方、診斷行上方。行動：只有「關閉這個分頁」，同 S6。
 - **診斷行**：和 S7 相同（位置在本次結果卡片下方、按鈕上方，條件和數字的定義也相同）。網路斷線時數字也無害，還能幫忙分辨是網路問題，還是電腦太忙（PM 2026-12-18）。
+- **技術代碼（2026-12-30）**：診斷行下面（沒有診斷行時就放在卡片下方、按鈕上方），兩行 `.fine-print`：`sender.lost.code.label`（中英並列），再來是代碼本身（`<code>`，只出現一次，不翻譯）。
+  - 放在任何 `role="alert"` 的元素外面，進畫面前就填好。只顯示在本機，不送出，也不寫進紀錄。
+  - 代碼是固定的英文代碼：`ice_failed`、`ice_timeout`、`answer_failed`、`start_failed`、`connect_failed`、`sig_close_<WebSocket 關閉碼>`；拿不到備用路線時後面接 `+no_relay`。不含 IP、網址、ID 或其他數值。
+  - 拿不到代碼時，兩行都不出現。說明寫在代碼自己的那一行，所以不依賴 `sender.diag.label`（那一句寫的是「這行只有處理時間」，不適合放在代碼上面）。
 
 ### 受測者端錯誤總表
 
@@ -433,6 +448,7 @@ QA 驗收：
 | `selftest_coverage_failed`（測試畫面沒遮好） | S2 #4 | checklist fail + 重新檢查，不給「再測一次」 | `sender.selfcheck.perf.fail.coverage` |
 | 自檢途中的其他例外 | S2 #4 | checklist fail + 重新檢查 | `sender.selfcheck.perf.fail` |
 | `signaling_unreachable` | S2 #5 | checklist fail + 重試 | `sender.selfcheck.network.fail` |
+| `relay_unavailable`（2026-12-30） | S2 #5 | checklist **warn**＋warning alert，可以繼續，也可以重新檢查 | `sender.selfcheck.network.noRelay`、`.noRelay.title`、`.noRelay.body`、`a11y.checkWarn` |
 | `picker_cancelled` | S3 | alert info | `sender.select.error.cancelled` |
 | `wrong_surface` | S3 | alert warning | `sender.select.error.wrongSurface` |
 | `page_zoom` | S3 | alert warning | `sender.select.error.pageZoom.*` |
@@ -468,6 +484,8 @@ QA 驗收：
 
 - overlay：`.spinner`、標題 `viewer.waiting.title`、說明 `viewer.waiting.body`。
 - 正在連信令時用 `viewer.connecting.title`。
+- **等待備用連線路線（2026-12-30）**：受測者端在重試或等待備用路線，或者管理者端自己拿憑證重試超過 2 秒時，overlay 的內文用 `viewer.relayWait`，標題維持原樣。不寫時間長短：管理者端可能要等到 2 分鐘。
+- **連線中斷的技術代碼（2026-12-30，PM 確認）**：`viewer.lost.*` 下方加 `.fine-print` `viewer.lost.code.label`，再加代碼（`<code>`）。代碼：`ice_failed`、`offer_failed`、`hb_timeout`、`sig_close_<關閉碼>`，可以接 `+no_relay`。規則和受測者端相同：只在本機顯示，拿不到代碼就不出現。
 - **受測者端準備中**（ADR-011 補充 A 的首幀寬限）：已收到受測者的心跳，但 `lastReleaseAgeMs = -1`（還沒放行過任何畫面），而且還沒有 video 時，overlay 改成 `viewer.preparing.title`／`viewer.preparing.body`，保留轉圈圖示。仍是 `data-state="waiting"`，不需要新 CSS。首幀逾時後，管理者端收到 `terminate{reason:"performance_insufficient"}`，見下方「處理速度不足而結束」。
 - `.stage` 下方是 `.card`「觀看須知」（`viewer.guide.*`），順序是 1、2、3、5、6、4：
   - 看到的是遮蔽後畫面（`.1`）；
@@ -963,7 +981,7 @@ python3 -I docs/design/tools/copy-export.py --check  # 只檢查 JSON 是否和 
 | `.diagram.local` | 你的電腦 | Your computer |
 | `.diagram.local.note` | 在這裡完成遮蔽 | Masked here |
 | `.diagram.cloud` | 連線服務 | Relay service |
-| `.diagram.cloud.note` | 只傳連線資訊與加密後的遮蔽畫面 | Connection info and encrypted masked video only |
+| `.diagram.cloud.note` | 只傳連線資訊與加密後的遮蔽畫面；看得到兩端的 IP 位址，看不到畫面內容 | Connection info and encrypted masked video only. It can see both sides' IP addresses, but not the screen |
 | `.diagram.viewer` | 管理者 | Facilitator |
 | `.diagram.viewer.note` | 只看得到遮蔽後的畫面 | Sees masked video only |
 | `.diagram.caption` | 原始畫面只在「你的電腦」框內處理。灰色方塊代表遮罩。 | Your original screen is processed only inside "Your computer". Grey blocks represent masks. |
@@ -1040,9 +1058,13 @@ python3 -I docs/design/tools/copy-export.py --check  # 只檢查 JSON 是否和 
 | `.perf.fail.coverage` | 測試畫面沒有全部遮好，為了安全，這台電腦目前無法開始分享。你的螢幕沒有被讀取，也沒有送出任何畫面。請按「重新檢查」；如果還是一樣，請聯絡管理者。 | The test image wasn't fully masked, so for safety sharing can't start on this computer. Your screen hasn't been read and nothing has been sent. Select Check again. If this keeps happening, contact the facilitator. |
 | `.perf.fail` | 遮蔽測試沒有完成，這台電腦目前無法開始分享。你的螢幕沒有被讀取，也沒有送出任何畫面。請按「重新檢查」。 | The masking test didn't finish, so sharing can't start on this computer. Your screen hasn't been read and nothing has been sent. Select Check again. |
 | `.network` | 連線服務 | Relay service |
-| `.network.running` | 連線服務只傳遞連線資訊，不經手原始畫面。 | The relay only carries connection info, never your original screen. |
+| `.network.running` | 連線服務只傳遞連線資訊和加密後的遮蔽畫面，不經手原始畫面。 | The relay only carries connection info and encrypted masked video, never your original screen. |
 | `.network.pass` | 已連線 | Connected |
 | `.network.fail` | 無法連線，請檢查網路後重試。 | Can't connect. Check your network and try again. |
+| `.network.relayWait` | 正在準備備用連線路線，可能要幾秒鐘… | Preparing the backup connection route. This may take a few seconds… |
+| `.network.noRelay` | 可以繼續，但備用連線路線目前無法使用 | You can continue, but the backup connection route isn't available right now |
+| `.network.noRelay.title` | 有些網路可能會連不上 | The connection may fail on some networks |
+| `.network.noRelay.body` | 沒有備用路線時，兩台電腦只能直接連線。公司網路、不同的網路，有時候連同一個家用網路，直接連線都可能失敗。你可以先繼續，連不上時系統會自動再試一次。如果還是連不上，可以試著讓兩台電腦連到同一個網路，或請管理者稍後建立新的測試。現在也可以等一下，再按「重新檢查」。 | Without the backup route, the two computers can only connect directly. A direct connection can fail on office networks, between different networks, and sometimes even on the same home network. You can continue; if it can't connect, it will try once more automatically. If it still fails, try putting both computers on the same network, or ask the facilitator to set up a new session later. You can also wait a moment and select Check again. |
 | `.status.pending` | 等待中 | Waiting |
 | `.status.running` | 檢查中… | Checking… |
 | `.next` | 下一步：選擇要分享的螢幕 | Next: choose a screen |
@@ -1096,6 +1118,8 @@ python3 -I docs/design/tools/copy-export.py --check  # 只檢查 JSON 是否和 
 | `.warmup.pass` | 暖機完成 | Warm-up complete |
 | `.connect` | 建立加密連線 | Creating encrypted connection |
 | `.connect.pass` | 已建立加密連線 | Encrypted connection ready |
+| `.connect.retrying` | 第一次沒有連上，正在重試一次… | Didn't connect the first time. Trying once more… |
+| `.connect.relayWait` | 正在等待備用連線路線就緒，最長約 2 分鐘。這段時間不會送出任何畫面。 | Waiting for the backup connection route to be ready, up to about 2 minutes. Nothing is sent meanwhile. |
 | `.cancel` | 取消 | Cancel |
 | `.error.viewerTimeout` | 管理者還沒加入。如果已經等了好幾分鐘，你手上的連結可能已經失效（例如管理者重新建立了這次測試）。請向管理者索取新的連結，或先取消。 | The facilitator hasn't joined yet. If you've waited several minutes, your link may no longer work (for example, the facilitator set up the session again). Ask them for a new link, or cancel. |
 
@@ -1175,12 +1199,14 @@ python3 -I docs/design/tools/copy-export.py --check  # 只檢查 JSON 是否和 
 |---|---|---|
 | `.title` | 連線中斷，分享已結束 | Connection lost; sharing has ended |
 | `.lead` | 網路連線中斷了。為了安全，系統不會自動重新連線。 | The connection dropped. For safety, it won't reconnect automatically. |
+| `.code.label` | 技術代碼（如果管理者問起連線為什麼中斷，可以唸給他們聽。只顯示在這台電腦上，不會送出，也不含畫面內容或個資） | Technical code (if the facilitator asks why the connection dropped, you can read it to them. It's shown only on this computer, never sent, and contains nothing from your screen and no personal information) |
 
 ### 5.11 管理者頁 `viewer.*`
 
 | key | 繁中 | English |
 |---|---|---|
 | `.connecting.title` | 正在連線… | Connecting… |
+| `.relayWait` | 連線需要多一點時間準備。準備好以後，畫面會自動出現。 | The connection needs a little more time to get ready. The screen will appear automatically once it's ready. |
 | `.waiting.title` | 等待受測者開始分享 | Waiting for the participant to start sharing |
 | `.waiting.body` | 受測者完成環境檢查並選好螢幕後，畫面就會自動出現。 | The screen will appear once the participant finishes the system check and picks a screen. |
 | `.preparing.title` | 受測者電腦正在準備遮蔽 | The participant's computer is preparing masking |
@@ -1231,6 +1257,7 @@ python3 -I docs/design/tools/copy-export.py --check  # 只檢查 JSON 是否和 
 | `.terminated.performance.next` | 這個頁面不會自動重新連線。如需繼續，請建立新的測試，再把新的連結傳給受測者；在那之前，受測者可以先關閉其他耗用效能的程式，或改用另一台電腦。 | This page won't reconnect automatically. To continue, set up a new session and send the participant the new link. Before that, they can close other demanding programs or switch to another computer. |
 | `.lost.title` | 連線中斷，畫面已移除 | Connection lost; view removed |
 | `.lost.body` | 與受測者的連線中斷。為了安全，系統不會自動重新連線，也不會保留最後一個畫面。 | The connection to the participant dropped. For safety, it won't reconnect or keep the last frame. |
+| `.lost.code.label` | 技術代碼（回報問題時可以附上） | Technical code (include it when reporting a problem) |
 | `.replaced.title` | 這個測試已在另一個分頁開啟 | This session is open in another tab |
 | `.replaced.body` | 這個分頁已不再顯示畫面，之後請改用另一個分頁。 | This tab no longer shows the view. Please use the other tab from now on. |
 | `.recording.none` | 本次未啟用錄影 | Recording was not enabled for this session |
@@ -1257,6 +1284,7 @@ python3 -I docs/design/tools/copy-export.py --check  # 只檢查 JSON 是否和 
 | `.stepOf` | 第 {current} 步，共 {total} 步 | Step {current} of {total} |
 | `.checkPass` | {label}：通過 | {label}: passed |
 | `.checkFail` | {label}：未通過 | {label}: failed |
+| `.checkWarn` | {label}：注意 | {label}: attention |
 | `.host.snapshot` | 畫面 {index} 的遮蔽結果 | Masking result for screen {index} |
 | `.host.box.text` | 標記這段文字為漏遮 | Mark this text as missed |
 | `.host.box.uncertain` | 系統不確定的內容 {n}，按下可標記為漏遮 | Uncertain item {n}; press to mark as missed |

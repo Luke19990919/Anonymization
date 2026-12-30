@@ -37,11 +37,20 @@ export class SenderTransport {
     } catch {
       /* 不支援時忽略 */
     }
-    pc.onicecandidate = (e) => this.ev.send({ type: 'ice', candidate: candidateJson(e.candidate) });
+    // 候選一律排在 offer 之後送出（PM 12-30）：管理者端收到 offer 之前的候選沒有連線可以套用
+    let offered = false;
+    const early: Array<IceCandidateJson | null> = [];
+    pc.onicecandidate = (e) => {
+      const candidate = candidateJson(e.candidate);
+      if (offered) this.ev.send({ type: 'ice', candidate });
+      else early.push(candidate);
+    };
     pc.onconnectionstatechange = () => this.ev.onState(pc.connectionState);
     const offer = await pc.createOffer();
     await pc.setLocalDescription(offer);
     if (offer.sdp) this.ev.send({ type: 'offer', sdp: offer.sdp });
+    offered = true;
+    for (const candidate of early.splice(0)) this.ev.send({ type: 'ice', candidate });
   }
 
   async answer(sdp: string): Promise<void> {

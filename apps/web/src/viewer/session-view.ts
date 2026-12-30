@@ -9,11 +9,12 @@ import { HeartbeatMonitor } from '../shared/heartbeat';
 import { setTitle, t } from '../shared/i18n';
 import { candidateJson, type SignalMsg, type WithholdReason } from '../shared/protocol';
 import { getSession } from '../shared/session-api';
+import { CONNECT_MAX_ATTEMPTS, VIEWER_CONNECT_TOTAL_MS, lostCode, sigCloseCode, type LostBase } from '../shared/connect-retry';
 import { connectSession, fetchSessionIceServers, type Signaling } from '../shared/signaling';
 import { STALE_RULES, StaleTracker } from '../shared/stale';
 import { formatElapsed } from '../shared/ui';
 import { classifyHostClose, expiryNoticeAt, formatHHMM } from '../host/flow';
-import { attachStream, endKindForSignal, getView, leavePaused, setStale, showEnd, showError, showPaused, showPreparing, showReplaced, showWaiting, type EndKind } from './stage';
+import { attachStream, endKindForSignal, getView, leavePaused, setStale, showEnd, showError, showPaused, showPreparing, showRelayWait, showReplaced, showWaiting, type EndKind } from './stage';
 
 export type SessionViewEvents = {
   /** 受測者送出 offer（工作階段轉成 sharing）：離開提醒換成 viewer.live.leaveNote。 */
@@ -39,6 +40,18 @@ export async function startSessionView(sessionId: string, hostKey: string, ev: S
   let sig: Signaling | null = null;
   let pc: RTCPeerConnection | null = null;
   let iceServers: RTCIceServer[] = [];
+  /**
+   * 建立連線（PM 12-30）：relay = 這次有沒有拿到備用連線路線（只用在觸發代碼 +no_relay）；connected = 曾經連上過；
+   * offers = 收到幾個 offer。第一次連上之前 PC failed 不結束，等受測者端重建的 offer（最多 CONNECT_MAX_ATTEMPTS 個），
+   * 期間沒有中繼就重拿一次憑證；總上限 VIEWER_CONNECT_TOTAL_MS（比受測者端長）。連上以後斷線照樣立即結束。
+   * offer 依序處理（offerChain）：每個 offer 回一個 answer，受測者端靠順序擋掉舊連線的 answer（connect-retry.ts）。
+   */
+  let relay = false;
+  let connected = false;
+  let offers = 0;
+  let connectTotalTimer: number | undefined;
+  let iceRefresh: Promise<void> | null = null;
+  let offerChain: Promise<void> = Promise.resolve();
   let finished = false;
   let sharing = false;
   let watchTimer: number | undefined;
@@ -84,6 +97,7 @@ export async function startSessionView(sessionId: string, hostKey: string, ev: S
     finished = true;
     window.clearInterval(watchTimer);
     window.clearTimeout(expiryTimer);
+    window.clearTimeout(connectTotalTimer);
     expiry.hidden = true;
     pc?.close();
     pc = null;
@@ -93,9 +107,9 @@ export async function startSessionView(sessionId: string, hostKey: string, ev: S
     ev.onEnd();
   }
 
-  function finish(kind: EndKind): void {
+  function finish(kind: EndKind, code?: LostBase): void {
     if (finished) return;
-    showEnd(view, kind, { newTest: ev.onNewTest }); // 先移除畫面
+    showEnd(view, kind, { newTest: ev.onNewTest, ...(kind === 'lost' && code ? { code: lostCode(code, relay) } : {}) }); // 先移除畫面
     teardown();
     setTitle('title.viewer.ended');
   }
@@ -141,10 +155,19 @@ export async function startSessionView(sessionId: string, hostKey: string, ev: S
   }
 
   async function onOffer(sdp: string): Promise<void> {
+    if (finished) return; // 依序處理：排在後面的 offer 在結束後不再建立連線
     if (!sharing) {
       sharing = true;
       ev.onSharing();
     }
+    offers += 1;
+    if (offers === 1) {
+      connectTotalTimer = window.setTimeout(() => {
+        if (!connected) finish('lost', 'ice_timeout');
+      }, VIEWER_CONNECT_TOTAL_MS);
+    }
+    if (iceRefresh) await iceRefresh; // 上一代失敗時重拿的憑證
+    if (finished) return;
     pc?.close();
     pc = new RTCPeerConnection({ iceServers });
     const conn = pc;
@@ -164,14 +187,45 @@ export async function startSessionView(sessionId: string, hostKey: string, ev: S
       setTitle('title.viewer.live');
       view.overlay.setAttribute('aria-label', t('viewer.live.announce'));
     };
-    conn.onicecandidate = (e) => sig?.send({ type: 'ice', candidate: candidateJson(e.candidate) });
+    // 這一代的候選一律排在 answer 之後送出（PM 12-30）：受測者端丟掉 answer 之前到的候選（connect-retry.ts）
+    let answered = false;
+    const early: Array<ReturnType<typeof candidateJson>> = [];
+    conn.onicecandidate = (e) => {
+      const candidate = candidateJson(e.candidate);
+      if (answered) sig?.send({ type: 'ice', candidate });
+      else early.push(candidate);
+    };
     conn.onconnectionstatechange = () => {
-      if (conn.connectionState === 'failed' || conn.connectionState === 'closed') finish('lost');
+      if (conn !== pc) return; // 已經換成新一代的連線
+      const st = conn.connectionState;
+      if (st === 'connected' && !connected) {
+        connected = true;
+        window.clearTimeout(connectTotalTimer);
+      } else if (st === 'failed' || st === 'closed') {
+        // 第一次連上之前：受測者端會重建一次，等新的 offer（總上限之內）；連上以後或已經重建過：立即結束
+        if (!connected && st === 'failed' && offers < CONNECT_MAX_ATTEMPTS) return awaitRebuild();
+        finish('lost', 'ice_failed');
+      }
     };
     await conn.setRemoteDescription({ type: 'offer', sdp });
     const answer = await conn.createAnswer();
     await conn.setLocalDescription(answer);
+    if (finished) return; // offer 依序處理（offerChain），這裡的 conn 一定是目前的 pc
     if (answer.sdp) sig?.send({ type: 'answer', sdp: answer.sdp });
+    answered = true;
+    for (const candidate of early.splice(0)) sig?.send({ type: 'ice', candidate });
+  }
+
+  /** 第一次連上之前 PC failed：顯示等待說明；沒有中繼就重拿一次憑證，給下一個 offer 用。 */
+  function awaitRebuild(): void {
+    showRelayWait(view);
+    if (relay || iceRefresh) return;
+    iceRefresh = fetchSessionIceServers(sessionId, { role: 'viewer', hostKey }).then((r) => {
+      if (r.relay) {
+        relay = true;
+        iceServers = r.iceServers;
+      }
+    });
   }
 
   async function onSignal(m: SignalMsg): Promise<void> {
@@ -182,11 +236,18 @@ export async function startSessionView(sessionId: string, hostKey: string, ev: S
       return;
     }
     switch (m.type) {
-      case 'offer':
-        await onOffer(m.sdp).catch(() => finish('lost'));
+      case 'offer': {
+        const sdp = m.sdp;
+        offerChain = offerChain.then(() => onOffer(sdp)).catch(() => finish('lost', 'offer_failed'));
+        await offerChain;
         return;
+      }
       case 'ice':
-        if (pc && m.candidate) await pc.addIceCandidate(m.candidate).catch(() => undefined);
+        // 排在 offer 之後處理：onOffer 等重拿憑證時 pc 還是舊連線，新一代的候選不能套到舊的 pc 上
+        offerChain = offerChain.then(async () => {
+          if (!finished && pc && m.candidate) await pc.addIceCandidate(m.candidate).catch(() => undefined);
+        });
+        await offerChain;
         return;
       case 'heartbeat': {
         const now = performance.now();
@@ -210,13 +271,14 @@ export async function startSessionView(sessionId: string, hostKey: string, ev: S
     if (kind === 'replaced') replaced();
     else if (kind === 'timeLimit') finish('time_limit');
     else if (kind === 'ended') finish('user_stop');
-    else finish('lost'); // 信令斷線：控制通道與心跳都沒了，不能保證收得到 terminate → 立即移除畫面
+    else finish('lost', sigCloseCode(code)); // 信令斷線：控制通道與心跳都沒了，不能保證收得到 terminate → 立即移除畫面
   }
 
   if (typeof RTCPeerConnection === 'undefined') return fail('browser');
   showWaiting(view, true);
-  const ice = await fetchSessionIceServers(sessionId, { role: 'viewer', hostKey });
+  const ice = await fetchSessionIceServers(sessionId, { role: 'viewer', hostKey }, fetch, { onRetry: () => showRelayWait(view) });
   iceServers = ice.iceServers;
+  relay = ice.relay; // 拿不到中繼照樣用 STUN（同網路可直連），記在觸發代碼裡（+no_relay），不默默退回
   try {
     sig = await connectSession(sessionId, { role: 'viewer', hostKey }, { onMessage: (m) => void onSignal(m), onClose });
   } catch {
@@ -228,7 +290,7 @@ export async function startSessionView(sessionId: string, hostKey: string, ev: S
     if (finished) return;
     const now = performance.now();
     if (monitor.expired(now)) {
-      finish('lost');
+      finish('lost', 'hb_timeout');
       return;
     }
     // 每 250 ms 推算延遲（兩次心跳之間也會累加），只在 live／stale 時生效；字太小暫停時照常計算、不顯示

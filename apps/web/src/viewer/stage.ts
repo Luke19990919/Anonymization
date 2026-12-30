@@ -14,7 +14,11 @@ export const ERROR_KINDS = ['browser', 'network'] as const;
 export type ErrorKind = (typeof ERROR_KINDS)[number];
 export const errorKey = (kind: ErrorKind): string => `viewer.error.${kind}`;
 /** showEnd 的選項。newTest：v1 在 ended／terminated／lost 加「建立新的測試」（ui-spec §4A.v1）。 */
-export type EndOptions = { newTest?: () => void };
+export type EndOptions = {
+  newTest?: () => void;
+  /** lost 時只在本機顯示的觸發代碼（PM 12-30；不送出、不記錄）。說明一行＋<code> 一行，結構同受測者端 S8。 */
+  code?: string;
+};
 
 export type StageView = {
   stage: HTMLElement;
@@ -118,6 +122,15 @@ export function showPreparing(view: StageView): void {
   body.className = 'muted';
   body.textContent = t('viewer.preparing.body');
   view.result.replaceChildren(body);
+}
+
+/**
+ * 建立連線要多一點時間（PM 12-30：受測者端正在重試或等備用連線路線就緒，最長約 2 分鐘）：
+ * 還在 waiting、沒有 video 時才換內文，標題維持原樣（設計師 12-30）。
+ */
+export function showRelayWait(view: StageView): void {
+  if (view.stage.dataset.state !== 'waiting' || view.stage.querySelector('video')) return;
+  view.result.replaceChildren(para(view.stage.ownerDocument, 'muted', t('viewer.relayWait')));
 }
 
 export function setStale(view: StageView, v: StaleView): void {
@@ -250,6 +263,17 @@ export function showEnd(view: StageView, kind: EndKind, opts: EndOptions = {}): 
     rows.push(para(doc, 'muted', t('viewer.terminated.performance.next')));
   } else if (state === 'terminated') {
     rows.push(para(doc, 'muted', t('viewer.terminated.next')), para(doc, 'fine-print', t('viewer.terminated.copies')));
+  }
+  if (state === 'lost' && opts.code) {
+    const label = doc.createElement('p');
+    label.className = 'fine-print';
+    setCopy(label, 'viewer.lost.code.label');
+    const line = doc.createElement('p');
+    line.className = 'fine-print';
+    const code = doc.createElement('code');
+    code.textContent = opts.code;
+    line.append(code);
+    rows.push(label, line);
   }
   if (opts.newTest) rows.push(newTestButton(doc, opts.newTest));
   view.result.replaceChildren(...rows);

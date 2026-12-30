@@ -268,13 +268,13 @@ describe('signaling client v2 (contract §2.5)', () => {
   });
   it('sender page (12-18): the TURN request after the viewer joins carries resumeSecret (signaling refuses it otherwise once joined)', () => {
     const main = readFileSync(new URL('../src/sender/main.ts', import.meta.url), 'utf8');
-    const i = main.indexOf('async function maybeConnect');
+    const i = main.indexOf('async function connectAttempt'); // 12-30：maybeConnect 開始、connectAttempt 拿憑證（含重建）
     expect(i).toBeGreaterThan(0);
     const body = main.slice(i, main.indexOf('\n}\n', i));
     expect(body).toContain('fetchSessionIceServers(sessionId, resumeSecret ? { ...senderCreds(), resumeSecret } : senderCreds())');
     // S2 第 5 項（checked，加入前）照舊不帶 secret
     const j = main.indexOf('async function checkNetwork');
-    expect(main.slice(j, main.indexOf('\n}\n', j))).toContain('fetchSessionIceServers(sessionId, senderCreds())');
+    expect(main.slice(j, main.indexOf('\n}\n', j))).toContain('fetchSessionIceServers(sessionId, senderCreds(), fetch, { onRetry })');
   });
 });
 

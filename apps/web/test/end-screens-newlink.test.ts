@@ -83,7 +83,8 @@ describe('end screens in the host flow: no dead-end "share again" (PM 12-18 A)',
     expect(off).toBeGreaterThan(0);
     for (const s of ["sig?.send({ type: 'terminate', reason });", 's?.close()', 'pipeline?.stop();']) expect(stop.indexOf(s), s).toBeGreaterThan(off);
     // 2. 信令關閉只在分享中（active）處理；結束之後收到的 close code 一律忽略
-    expect(MAIN).toContain('if (active) endSession(senderCloseOutcome(code));');
+    // 12-30：lost 多帶只在本機顯示的觸發代碼，所以拆成兩行；「結束之後的 close 一律忽略」不變
+    expect(MAIN).toMatch(/if \(!active\) return;\n\s*const o = senderCloseOutcome\(code\);/);
     expect(MAIN.match(/senderCloseOutcome\(/g)).toHaveLength(1);
     // 3. endSession 一開始就檢查 active：結束畫面只會顯示一次，之後的任何結束事件都不換畫面
     expect(fn(MAIN, 'function endSession(e: EndKind): void {').split('\n')[1]).toBe('  if (!active) return;');
