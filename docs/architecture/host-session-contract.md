@@ -34,7 +34,7 @@ WebSocket 的角色仍是 `sender`（受測者，送出遮蔽後的畫面）和 
 
 | 端點 | 呼叫者 | 內容 | 回應 |
 |---|---|---|---|
-| `POST /session` | 主持人頁（H1 選完產品類型後；v1 沒有選單，固定送 `general`） | `{ domain }`，只接受 `@anon/privacy-core/session` 的 `isSupportedDomain` | `201 { sessionId, hostKey, expiresAt }`；body 格式錯或 domain 不支援回 `400`；超過限速回 `429` |
+| `POST /session` | 主持人頁（H1 選完產品類型後；v1 沒有選單，固定送 `general`） | `{ domain, passcode }`：domain 只接受 `@anon/privacy-core/session` 的 `isSupportedDomain`；passcode 是主持人通行碼（ADR-002 補充 C），1–128 字元 | `201 { sessionId, hostKey, expiresAt }`；body 格式錯、domain 不支援、passcode 是空字串或超過 128 字元回 `400`；通行碼錯或沒帶回 `401 unauthorized`（同一個 body）；伺服器沒設定通行碼回 `503 not_configured`；超過限速回 `429` |
 | `POST /session/:id/checked` | 主持人頁（H2d 確認後） | `{ hostKey, fingerprint }` | `204`；body 格式錯（hostKey 不是 32 hex、fingerprint 不是 64 hex）回 `400`；hostKey 錯誤回 `403`；狀態不對回 `409`；不存在或已到期回 `404` |
 | `GET /session/:id` | 受測者頁（E0）、主持人頁 | — | `{ state, domain, fingerprint?, expiresAt }`；不存在或已到期回 `404` |
 
@@ -43,7 +43,7 @@ WebSocket 的角色仍是 `sender`（受測者，送出遮蔽後的畫面）和 
 
 - `sessionId` 和 `hostKey` 都是伺服器用 `crypto.getRandomValues` 產生的 128-bit 值。sessionId 沿用 roomId 的格式 `^[0-9a-f]{32}$`。
 - DO 仍用 `idFromName(sessionId)`，**同一個 DO 同時是工作階段和房間**。
-- **限速（B10）**：`POST /session` 依 IP 套用 `SESSION_RATE_LIMITER`。這是新的 Workers Rate Limiting binding，做法比照 `TURN_RATE_LIMITER`，暫定每分鐘 10 次。Origin 檢查擋不住非瀏覽器的請求，所以要靠限速。主持人身分驗證（Access）仍列在 §6 待決 2。
+- **限速（B10）**：`POST /session` 依 IP 套用 `SESSION_RATE_LIMITER`。這是新的 Workers Rate Limiting binding，做法比照 `TURN_RATE_LIMITER`，暫定每分鐘 10 次。Origin 檢查擋不住非瀏覽器的請求，所以要靠限速。主持人身分驗證改用通行碼（2026-12-30，ADR-002 補充 C）：另外依 IP 套用 `PASSCODE_RATE_LIMITER`（每分鐘 5 次，對錯都計）。
 - **查詢不建立狀態（C12）**：`GET /session/:id` 碰到隨機的 id 時，會建立空的 DO，但不寫入任何 storage，所以成本可以忽略。只有 `POST /session` 會寫入 state。
 
 ### 2.3 伺服器端狀態與狀態機
@@ -265,7 +265,8 @@ fingerprint = sha256_hex( UTF-8( JSON.stringify([
 - **viewer 取代**：`joined` 時舊 viewer `4000`、sender 收到新的 join；`sharing` 時舊 viewer `4000`、sender 收到 `peer-left`（§2.5 的例外）。
 - **sender 的 TURN 憑證**：`joined`、`sharing` 時沒帶或帶錯 resumeSecret，就拒發（PM 12-18），而且不計數、不呼叫 Cloudflare；`checked` 時不用 secret。受測者加入後，轉寄連結的人連打 11 次全部 `403`，受測者自己的請求照樣成功。
 - **TURN 錯誤表、上限、撤銷**（§2.5 B6）：各種 403 的 body 相同；sender 第 11 張、viewer 第 21 張回 `429` 而且不呼叫 Cloudflare；`used`、到期刪除時撤銷全部 username；撤銷失敗會重試；產生期間結束就立刻撤銷。
-- **400**：`POST /session` 的 domain 不支援或多欄位、`/checked` 的 fingerprint 不是 64 hex、`/turn-credentials` 的 body 格式錯。
+- **主持人通行碼**（ADR-002 補充 C）：對 → `201`；錯或沒帶 → `401`（body 相同）；沒設定或太短 → `503`；每個 IP 每分鐘第 6 次 → `429`；受測者端的端點不用通行碼；回應和日誌都沒有通行碼。
+- **400**：`POST /session` 的 domain 不支援或多欄位、passcode 格式錯、`/checked` 的 fingerprint 不是 64 hex、`/turn-credentials` 的 body 格式錯。
 - **CORS**：三個 POST 端點的 `OPTIONS` preflight 都正確回應；不允許的 Origin 不回 `Allow-Origin`。
 - **憑證不外洩**：轉送出去的 join 不含 hostKey 和 resumeSecret；URL 不含任何憑證；程式碼沒有任何 log。
 - **限速**：`POST /session` 超過限制回 `429`。
@@ -285,6 +286,7 @@ fingerprint = sha256_hex( UTF-8( JSON.stringify([
 
 1. **舊流程在同一個部署就停用**，不開 `LEGACY_ROOMS`。staging 只有假資料，沒有要過渡的使用者。§3 的過渡選項不實作。
 2. **主持人身分驗證**：staging 整站已經有 Access，本輪不加。公開上線前要怎麼驗證主持人，由 PM 列進給使用者的待決清單。`POST /session` 照做依 IP 限速。
+   - **2026-12-30 更新**：站台不再有 Access，改用主持人通行碼（ADR-002 補充 C）。
 3. **時效**：工作階段 2 小時、`used` 之後 10 分鐘刪除、`RESUME_GRACE_MS` 30 s、`POST /session` 每分鐘 10 次。
    - 分享中到期選 (a)：進入 `sharing` 時，把 expiresAt 重設為從那一刻起 3 小時。這就是硬上限，不再延長。
    - 到期前 10 分鐘，主持人端要看到提示。DO 在 `sharing` 時把 expiresAt 放進 `GET /session/:id` 的回應，主持人頁自己計時。

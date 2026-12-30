@@ -7,6 +7,8 @@ import { SESSION_KEY, sha256Hex, type SessionRecord } from '../src/session';
 import { FakeState } from './fakes/do';
 
 const ORIGIN = 'https://app.example';
+/** 主持人通行碼（ADR-002 補充 C）：合成的測試值 */
+const PASS = 'qz4417-kx27nightowl-pass';
 
 /** ROOMS 的替身：idFromName(name) = name，每個 id 一個 Room（同一個 id 拿到同一個） */
 function makeEnv(extra: Partial<Env> = {}) {
@@ -24,6 +26,9 @@ function makeEnv(extra: Partial<Env> = {}) {
   };
   const env = {
     ALLOWED_ORIGINS: ORIGIN,
+    HOST_PASSCODE: PASS,
+    // 通行碼限速（每分鐘 5 次）另外在 passcode.test.ts 測；這裡放行，才能測 POST /session 本身的每分鐘 10 次
+    PASSCODE_RATE_LIMITER: { limit: async () => ({ success: true }) },
     ROOMS: { idFromName: (n: string) => n, get: (id: string) => get(id).room } as unknown as Env['ROOMS'],
     ...extra,
   } as Env;
@@ -37,7 +42,7 @@ const call = (env: Env, path: string, init: RequestInit & { ip?: string } = {}) 
 const post = (env: Env, path: string, body: unknown, ip?: string) => call(env, path, { method: 'POST', body: typeof body === 'string' ? body : JSON.stringify(body), ...(ip ? { ip } : {}) });
 
 async function createSession(env: Env): Promise<{ sessionId: string; hostKey: string; expiresAt: number }> {
-  const res = await post(env, '/session', { domain: 'general' });
+  const res = await post(env, '/session', { domain: 'general', passcode: PASS });
   expect(res.status).toBe(201);
   return (await res.json()) as { sessionId: string; hostKey: string; expiresAt: number };
 }
@@ -45,7 +50,7 @@ async function createSession(env: Env): Promise<{ sessionId: string; hostKey: st
 describe('POST /session', () => {
   it('201 { sessionId, hostKey, expiresAt }：兩個 128-bit hex；DO 只存 hostKey 的雜湊', async () => {
     const { env, get } = makeEnv();
-    const res = await post(env, '/session', { domain: 'general' });
+    const res = await post(env, '/session', { domain: 'general', passcode: PASS });
     expect(res.status).toBe(201);
     expect(res.headers.get('Access-Control-Allow-Origin')).toBe(ORIGIN);
     expect(res.headers.get('Cache-Control')).toBe('no-store');
@@ -73,7 +78,7 @@ describe('POST /session', () => {
     const { env } = makeEnv();
     const ip = nextIp();
     const codes = [];
-    for (let i = 0; i < 11; i++) codes.push((await post(env, '/session', { domain: 'general' }, ip)).status);
+    for (let i = 0; i < 11; i++) codes.push((await post(env, '/session', { domain: 'general', passcode: PASS }, ip)).status);
     expect(codes.slice(0, 10).every((c) => c === 201)).toBe(true);
     expect(codes[10]).toBe(429);
   });
