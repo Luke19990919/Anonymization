@@ -220,13 +220,48 @@ const SECTION_WORD_RE = /(?:總覽|明細|紀錄|記錄|設定|管理|中心|總
 const SIGNIN_ACCOUNT_LABEL_RE =
   /^(?:signin|login|logon)(?:with|using)(?:your)?(?:[a-z]{2,12})?(?:accountname|account|username|userid|loginid|loginname)$|^(?:使用|以|用)?(?:您的|你的)?(?:[a-z]{2,12})?(?:帳戶|帳號|账户|账号)(?:名稱|名称)?(?:登入|登錄|登录)$/;
 
+/**
+ * v1.8a.1 標籤容錯（PM 12-19 P0，QA 第 29 頁 DPR 1：「使用帳戶名稱登入」被 OCR 讀成「使用帳戶名登入」→ 沒有帳號欄位，帳號「kx27nightowl」放掉）。
+ * 登入／帳號標籤的標準寫法是有限的字串（下面展開，不含品牌字）；整框（緊湊形式、拿掉品牌字）≥ 4 個字，和其中一個的編輯距離 ≤ 1 就算。
+ * 含登出的詞（「使用帳號登出」和「…登入」只差一個字）不算；「用帳戶名稱登入」型的還要有登入的動詞（SIGNIN_VERB_RE）。
+ */
+const cross = (...parts: readonly (readonly string[])[]): string[] => parts.reduce<string[]>((acc, p) => acc.flatMap((a) => p.map((x) => a + x)), ['']);
+const SIGNIN_ACCOUNT_CANON: readonly string[] = [
+  ...cross(['', '使用', '以', '用'], ['', '您的', '你的'], ['帳戶', '帳號', '账户', '账号'], ['', '名稱', '名称'], ['登入', '登錄', '登录']),
+  ...cross(['signin', 'login', 'logon'], ['with', 'using'], ['', 'your'], ['accountname', 'account', 'username', 'userid', 'loginid', 'loginname']),
+];
+const LOGIN_ACCOUNT_CANON: readonly string[] = [...cross(['使用者', '用戶', '登入', '網銀', '會員'], ['代號']), '使用者名稱', 'usercode', 'username', 'loginid'];
+const LOGOUT_WORD_RE = /登出|注銷|註銷|注销|logout|logoff|signout/;
+/** 容錯的「用帳戶名稱登入」還是要有登入的動詞（OCR 常把「入」讀成「人」「八」）：「帳號登記」和「帳號登錄」只差一個字，但不是登入。 */
+const SIGNIN_VERB_RE = /登[入錄录人八]|sign|log/;
+/** 編輯距離 ≤ 1（以字元計，不是 UTF-16 單位）。 */
+function editAtMost1(a: readonly string[], b: readonly string[]): boolean {
+  if (Math.abs(a.length - b.length) > 1) return false;
+  let i = 0;
+  while (i < a.length && i < b.length && a[i] === b[i]) i++;
+  if (a.length === b.length) return a.slice(i + 1).join('') === b.slice(i + 1).join('');
+  return a.length > b.length ? a.slice(i + 1).join('') === b.slice(i).join('') : a.slice(i).join('') === b.slice(i + 1).join('');
+}
+function nearLabel(sc: string, canon: readonly string[]): boolean {
+  const s = [...sc];
+  if (s.length < 4 || LOGOUT_WORD_RE.test(sc)) return false;
+  return canon.some((c) => editAtMost1(s, [...c]));
+}
+/** 「用帳戶名稱登入」型的帳號標籤（緊湊形式），含 OCR 讀錯一個字的（品牌字先拿掉：中文的帳戶前面、英文的 with／using(your) 後面）。 */
+export function signinAccountLabel(sc: string): boolean {
+  if (SIGNIN_ACCOUNT_LABEL_RE.test(sc)) return true;
+  if (!SIGNIN_VERB_RE.test(sc)) return false;
+  const noBrand = sc.replace(/[a-z]{2,12}(?=(?:帳|账))/, '').replace(/^((?:signin|login|logon)(?:with|using)(?:your)?)[a-z]{2,12}(?=accountname|account|username|userid|loginid|loginname)/, '$1');
+  return nearLabel(sc, SIGNIN_ACCOUNT_CANON) || (noBrand !== sc && nearLabel(noBrand, SIGNIN_ACCOUNT_CANON));
+}
+
 /** 整框是欄位標籤 → 類型；不是 → null。 */
 function asLabel(cache: LabelCache, t: string): LabelInfo | null {
   let v = cache.label.get(t);
   if (v !== undefined) return v;
   v = null;
   const sc = compact(t);
-  if (SIGNIN_ACCOUNT_LABEL_RE.test(sc)) {
+  if (signinAccountLabel(sc)) {
     v = { type: 'account', term: sc };
     cache.label.set(t, v);
     return v;
@@ -372,7 +407,8 @@ function detectFields(ix: Ix, decisions: ReadonlyMap<string, Decision>, cache: L
     if (!text || isPlaceholderText(text) || (titleFont > 0 && b.fontPx >= titleFont)) continue;
     // 12-18（a）：整框是標籤（「Email address」「護照號碼 Passport no.」）先認，不拆成「標籤 值」，否則標籤自己會被當成值遮掉
     // v1.7a D-L3：登入頁專用的帳號標籤（「使用者代號」）
-    const loginAcct = login && LOGIN_ACCOUNT_LABEL_RE.test(compact(text)) ? { type: 'account' as const, term: compact(text) } : null;
+    // v1.8a.1：OCR 讀錯一個字的也算（「使用者代虢」）
+    const loginAcct = login && loginAccountLabel(compact(text)) ? { type: 'account' as const, term: compact(text) } : null;
     const whole = loginAcct ?? asLabel(cache, b.text ?? '');
     if (whole) {
       isLabel.add(b);
@@ -452,7 +488,7 @@ function detectFields(ix: Ix, decisions: ReadonlyMap<string, Decision>, cache: L
     // 12-18（gate 第 2 輪 b）：表格欄頭的右邊是下一個欄頭（詞庫沒有的「英文名」「等級」「居留期限」），不是值
     // v1.7a.1：登入頁上，或標籤是「用帳戶名稱登入」型（判定不是登入頁時也一樣），同一列右邊的登入介面字（「OR SIGN IN WITH QR」
     // 「或使用 QR 碼登入」：含登入的詞，而且有空白或中文）不是值。d0affb8 不認這種標籤，所以不算放行
-    const loginForm = login || SIGNIN_ACCOUNT_LABEL_RE.test(compact(tx(ix, lb)));
+    const loginForm = login || signinAccountLabel(compact(tx(ix, lb)));
     const rightCands = column ? [] : row.filter((o) => usable(o) && o.rect.x >= right(L) - 0.25 * h && o.rect.x < rightEnd && !(loginForm && loginUiText(tx(ix, o)))).sort(xSort);
     // placeholder、按鈕字不是值（空欄位）；遇到就停
     const cutPlaceholder = (vals: TextBox[]): TextBox[] => {
@@ -1179,6 +1215,8 @@ const OWN_MONEY_REASONS: ReadonlySet<string> = new Set(['BALANCE_LABEL_INLINE', 
 const LOGIN_FIELD_TYPES: ReadonlySet<FieldType> = new Set(['id', 'account', 'password', 'phone', 'email', 'birthday', 'card']);
 /** 登入頁專用的帳號標籤（D-L3：只在登入頁生效；「代號」單獨出現時常不是個資）。 */
 const LOGIN_ACCOUNT_LABEL_RE = /^(?:使用者|用戶|登入|網銀|會員)代號$|^使用者名稱$|^(?:usercode|username|loginid)$/;
+/** 登入頁專用的帳號標籤（緊湊形式），含 OCR 讀錯一個字的（v1.8a.1，「使用者代虢」）。 */
+export const loginAccountLabel = (sc: string): boolean => LOGIN_ACCOUNT_LABEL_RE.test(sc) || nearLabel(sc, LOGIN_ACCOUNT_CANON);
 
 // ---------------------------------------------------------------------------------------------
 // v1.7a.1 D-B1 本人帳戶頁（使用者 12-19：餘額查詢頁只遮帳號和那幾個餘額金額，logo、選單、功能、注意事項都不遮；QA 第 28 頁）
@@ -1284,7 +1322,7 @@ function loginPasswordBands(fields: readonly Draft[], byId: ReadonlyMap<string, 
 }
 
 /** 讀不出字的框（和前端 apps/web/src/sender/unreadable.ts 相同：空字串或信心 < 0.6）。 */
-const unreadableBox = (b: TextBox): boolean => (b.text ?? '').trim() === '' || !(b.confidence >= 0.6);
+export const unreadableBox = (b: TextBox): boolean => (b.text ?? '').trim() === '' || !(b.confidence >= 0.6);
 
 /** 登入頁的 OUT 區域：表單外框 F（登入欄位區域的聯集，四周加 1 個字高）以外的四條帶狀區域。沒有欄位 → 沒有 OUT（fail-closed）。 */
 export function loginOutBands(fields: readonly Rect[], W: number, H: number, pad: number): Rect[] {
@@ -1331,8 +1369,8 @@ function typedLoginValue(b: TextBox): boolean {
   return !LOGIN_CHECKBOX_RE.test(compact(t)) && !loginUiText(t);
 }
 
-/** ② 個資填寫頁的值：不是選單字、按鈕字、placeholder。讀不出字的框算（OCR 讀不出的小字 autofill）。 */
-function formInputValue(b: TextBox): boolean {
+/** ② 個資填寫頁的值：不是選單字、按鈕字、placeholder。讀不出字的框算（OCR 讀不出的小字 autofill）。v1.8a.1 的 inputRects 也用這個條件。 */
+export function formInputValue(b: TextBox): boolean {
   const t = b.text ?? '';
   return !linkLike(t) && !isButtonText(t) && !isPlaceholderText(t);
 }
@@ -1368,7 +1406,7 @@ function inputContent(regions: readonly Region[], fieldValues: RegionAnalysis['f
   return { ids: [...ids].sort(), regionIds: [...regionIds].sort() };
 }
 
-const KIND_ORDER: Record<RegionKind, number> = { field: 0, notif: 1, chat: 2, profile: 3, conversation: 4, page: 5, finance: 6 };
+const KIND_ORDER: Record<RegionKind, number> = { field: 0, notif: 1, chat: 2, profile: 3, conversation: 4, page: 5, finance: 6, input: 7 };
 
 /** 完整分析（regions ＋ 欄位值歸屬 ＋ v1 新候選的框）。applyScopeV1 用；前端只需要 detectRegions 或 applyScopeV1 的結果。 */
 export function analyzeRegions(boxes: readonly TextBox[], decisions: readonly Decision[], page: PageAnalysisV1, ctx: PageContext): RegionAnalysis {
@@ -1426,7 +1464,7 @@ export function analyzeRegions(boxes: readonly TextBox[], decisions: readonly De
   const drafts = [...fields, ...notif, ...chats, ...profile, ...convo, ...formPage, ...financePage].sort(
     (a, b) => KIND_ORDER[a.kind] - KIND_ORDER[b.kind] || a.rect.y - b.rect.y || a.rect.x - b.rect.x || ((a.seeds[0] ?? '') < (b.seeds[0] ?? '') ? -1 : (a.seeds[0] ?? '') > (b.seeds[0] ?? '') ? 1 : a.rect.w - b.rect.w || a.rect.h - b.rect.h),
   );
-  const count: Record<RegionKind, number> = { field: 0, notif: 0, chat: 0, profile: 0, conversation: 0, page: 0, finance: 0 };
+  const count: Record<RegionKind, number> = { field: 0, notif: 0, chat: 0, profile: 0, conversation: 0, page: 0, finance: 0, input: 0 };
   const regions: Region[] = [];
   const fieldValues: RegionAnalysis['fieldValues'] = [];
   const scopeBoxes: RegionAnalysis['scopeBoxes'] = [];

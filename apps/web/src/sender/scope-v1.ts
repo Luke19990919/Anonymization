@@ -100,7 +100,7 @@ export function scopeProbe(
   regions: readonly Region[],
   boxes: readonly TextBox[],
 ): ScopeProbe {
-  const byKind: ScopeProbe['regions'] = { field: 0, notif: 0, chat: 0, profile: 0, conversation: 0, page: 0, finance: 0 };
+  const byKind: ScopeProbe['regions'] = { field: 0, notif: 0, chat: 0, profile: 0, conversation: 0, page: 0, finance: 0, input: 0 };
   for (const r of scope.regions) byKind[r.kind]++;
   const why: ScopeProbe['released'] = { outside_region: 0, out_of_scope: 0, unmasked_field: 0, button_or_placeholder: 0, public_contact: 0, no_shape: 0 };
   for (const r of scope.released) why[r.why]++;

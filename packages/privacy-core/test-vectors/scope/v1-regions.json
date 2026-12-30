@@ -23977,6 +23977,700 @@
     ],
     "outRegions": []
    }
+  },
+  {
+   "name": "v18a1_contract_parties",
+   "why": "v1.8a.1（PM 12-19）：契約當事人（承租人、出租人、保證人…）是欄位，和申報人、持卡人同一類 → 標籤和名字黏在同一框、或分開的框，規則遮的人名照遮；「承辦人」是職稱（展示），放行。",
+   "ctx": {
+    "frameWidth": 1786,
+    "frameHeight": 1161
+   },
+   "boxes": [
+    {
+     "id": "title",
+     "text": "租賃契約摘要",
+     "confidence": 0.98,
+     "fontPx": 16,
+     "rect": {
+      "x": 80,
+      "y": 60,
+      "w": 168,
+      "h": 28
+     }
+    },
+    {
+     "id": "g_lessee",
+     "text": "承租人：陳冠宇",
+     "confidence": 0.98,
+     "fontPx": 16,
+     "rect": {
+      "x": 80,
+      "y": 140,
+      "w": 147,
+      "h": 21
+     }
+    },
+    {
+     "id": "g_lessor",
+     "text": "出租人：林雅婷",
+     "confidence": 0.98,
+     "fontPx": 16,
+     "rect": {
+      "x": 600,
+      "y": 140,
+      "w": 147,
+      "h": 21
+     }
+    },
+    {
+     "id": "l_guar",
+     "text": "保證人",
+     "confidence": 0.98,
+     "fontPx": 16,
+     "rect": {
+      "x": 80,
+      "y": 196,
+      "w": 63,
+      "h": 21
+     }
+    },
+    {
+     "id": "v_guar",
+     "text": "黃志明",
+     "confidence": 0.98,
+     "fontPx": 16,
+     "rect": {
+      "x": 260,
+      "y": 196,
+      "w": 63,
+      "h": 21
+     }
+    },
+    {
+     "id": "l_buyer",
+     "text": "買方",
+     "confidence": 0.98,
+     "fontPx": 16,
+     "rect": {
+      "x": 80,
+      "y": 252,
+      "w": 42,
+      "h": 21
+     }
+    },
+    {
+     "id": "v_buyer",
+     "text": "周子晴",
+     "confidence": 0.98,
+     "fontPx": 16,
+     "rect": {
+      "x": 260,
+      "y": 252,
+      "w": 63,
+      "h": 21
+     }
+    },
+    {
+     "id": "g_staff",
+     "text": "承辦人：吳奕辰",
+     "confidence": 0.98,
+     "fontPx": 16,
+     "rect": {
+      "x": 80,
+      "y": 330,
+      "w": 147,
+      "h": 21
+     }
+    },
+    {
+     "id": "note",
+     "text": "本摘要僅供雙方確認",
+     "confidence": 0.98,
+     "fontPx": 16,
+     "rect": {
+      "x": 80,
+      "y": 400,
+      "w": 189,
+      "h": 21
+     }
+    }
+   ],
+   "unreadable": [],
+   "must": {
+    "mask": [
+     "g_lessee",
+     "v_guar",
+     "v_buyer"
+    ],
+    "keep": [
+     "title",
+     "l_guar",
+     "l_buyer",
+     "g_staff",
+     "note"
+    ],
+    "unreadableInRegion": [],
+    "unreadableOutside": []
+   },
+   "expect": {
+    "profile": "v1.8a",
+    "regions": [],
+    "judgeRegions": [],
+    "loginPage": false,
+    "loginReleaseIds": [],
+    "loginLabelIds": [],
+    "candidates": [
+     {
+      "boxId": "g_lessee",
+      "category": "personal_info",
+      "reason": "NAME_ROLE_LABEL",
+      "confidence": 0.7
+     },
+     {
+      "boxId": "v_buyer",
+      "category": "personal_info",
+      "reason": "NAME_PATTERN",
+      "confidence": 0.6
+     },
+     {
+      "boxId": "v_guar",
+      "category": "personal_info",
+      "reason": "NAME_PATTERN",
+      "confidence": 0.6
+     }
+    ],
+    "notifCards": [],
+    "released": [
+     {
+      "boxId": "g_staff",
+      "reason": "LABEL_ADJ_NAME",
+      "why": "no_shape"
+     }
+    ],
+    "fieldValues": [],
+    "nameBoxIds": [
+     "g_lessee",
+     "g_staff",
+     "v_buyer",
+     "v_guar"
+    ],
+    "outRegions": []
+   }
+  },
+  {
+   "name": "v18a1_settings_not_notification_p16",
+   "why": "r2（QA 第 16 頁）：左側選單的「通知」上下都緊接左緣對齊的選單項目 → 不是通知面板標題；右側「最近登入」有「地點 · 日期」紀錄列 → 不是通知卡片。整頁不新增遮罩（v1.8a 曾新增 21 個）。",
+   "ctx": {
+    "frameWidth": 1920,
+    "frameHeight": 1080
+   },
+   "boxes": [
+    {
+     "id": "title",
+     "text": "帳戶設定",
+     "confidence": 0.98,
+     "fontPx": 16,
+     "rect": {
+      "x": 20,
+      "y": 20,
+      "w": 136,
+      "h": 34
+     }
+    },
+    {
+     "id": "s0",
+     "text": "個人資料",
+     "confidence": 0.98,
+     "fontPx": 16,
+     "rect": {
+      "x": 26,
+      "y": 80,
+      "w": 112,
+      "h": 28
+     }
+    },
+    {
+     "id": "s1",
+     "text": "隱私權",
+     "confidence": 0.98,
+     "fontPx": 16,
+     "rect": {
+      "x": 26,
+      "y": 124,
+      "w": 84,
+      "h": 28
+     }
+    },
+    {
+     "id": "s2",
+     "text": "通知",
+     "confidence": 0.98,
+     "fontPx": 16,
+     "rect": {
+      "x": 26,
+      "y": 168,
+      "w": 56,
+      "h": 28
+     }
+    },
+    {
+     "id": "s3",
+     "text": "付款方式",
+     "confidence": 0.98,
+     "fontPx": 16,
+     "rect": {
+      "x": 26,
+      "y": 212,
+      "w": 112,
+      "h": 28
+     }
+    },
+    {
+     "id": "s4",
+     "text": "登入紀錄",
+     "confidence": 0.98,
+     "fontPx": 16,
+     "rect": {
+      "x": 26,
+      "y": 256,
+      "w": 112,
+      "h": 28
+     }
+    },
+    {
+     "id": "s5",
+     "text": "已連結的服務",
+     "confidence": 0.98,
+     "fontPx": 16,
+     "rect": {
+      "x": 26,
+      "y": 300,
+      "w": 168,
+      "h": 28
+     }
+    },
+    {
+     "id": "fl0",
+     "text": "顯示名稱",
+     "confidence": 0.98,
+     "fontPx": 16,
+     "rect": {
+      "x": 334,
+      "y": 220,
+      "w": 112,
+      "h": 28
+     }
+    },
+    {
+     "id": "fv0",
+     "text": "Brightfern",
+     "confidence": 0.98,
+     "fontPx": 16,
+     "rect": {
+      "x": 512,
+      "y": 220,
+      "w": 154.00000000000003,
+      "h": 28
+     }
+    },
+    {
+     "id": "fl1",
+     "text": "國籍",
+     "confidence": 0.98,
+     "fontPx": 16,
+     "rect": {
+      "x": 334,
+      "y": 280,
+      "w": 56,
+      "h": 28
+     }
+    },
+    {
+     "id": "fv1",
+     "text": "中華民國（臺灣）",
+     "confidence": 0.98,
+     "fontPx": 16,
+     "rect": {
+      "x": 512,
+      "y": 280,
+      "w": 224,
+      "h": 28
+     }
+    },
+    {
+     "id": "fl2",
+     "text": "會員等級",
+     "confidence": 0.98,
+     "fontPx": 16,
+     "rect": {
+      "x": 334,
+      "y": 340,
+      "w": 112,
+      "h": 28
+     }
+    },
+    {
+     "id": "fv2",
+     "text": "金卡會員",
+     "confidence": 0.98,
+     "fontPx": 16,
+     "rect": {
+      "x": 512,
+      "y": 340,
+      "w": 112,
+      "h": 28
+     }
+    },
+    {
+     "id": "fl3",
+     "text": "註冊日期",
+     "confidence": 0.98,
+     "fontPx": 16,
+     "rect": {
+      "x": 334,
+      "y": 400,
+      "w": 112,
+      "h": 28
+     }
+    },
+    {
+     "id": "fv3",
+     "text": "2021年3月4日",
+     "confidence": 0.98,
+     "fontPx": 16,
+     "rect": {
+      "x": 512,
+      "y": 400,
+      "w": 176.4,
+      "h": 28
+     }
+    },
+    {
+     "id": "fl4",
+     "text": "介面語言",
+     "confidence": 0.98,
+     "fontPx": 16,
+     "rect": {
+      "x": 334,
+      "y": 460,
+      "w": 112,
+      "h": 28
+     }
+    },
+    {
+     "id": "fv4",
+     "text": "繁體中文",
+     "confidence": 0.98,
+     "fontPx": 16,
+     "rect": {
+      "x": 512,
+      "y": 460,
+      "w": 112,
+      "h": 28
+     }
+    },
+    {
+     "id": "save",
+     "text": "儲存變更",
+     "confidence": 0.98,
+     "fontPx": 16,
+     "rect": {
+      "x": 355,
+      "y": 540,
+      "w": 112,
+      "h": 28
+     }
+    },
+    {
+     "id": "recent",
+     "text": "最近登入",
+     "confidence": 0.98,
+     "fontPx": 16,
+     "rect": {
+      "x": 1314,
+      "y": 82,
+      "w": 112,
+      "h": 28
+     }
+    },
+    {
+     "id": "d0",
+     "text": "MacBook · Chrome",
+     "confidence": 0.98,
+     "fontPx": 16,
+     "rect": {
+      "x": 1330,
+      "y": 136,
+      "w": 228.80000000000007,
+      "h": 26
+     }
+    },
+    {
+     "id": "t0",
+     "text": "台北市·今天14:32",
+     "confidence": 0.98,
+     "fontPx": 16,
+     "rect": {
+      "x": 1331,
+      "y": 160,
+      "w": 215.80000000000007,
+      "h": 26
+     }
+    },
+    {
+     "id": "d1",
+     "text": "iPhone · App",
+     "confidence": 0.98,
+     "fontPx": 16,
+     "rect": {
+      "x": 1330,
+      "y": 200,
+      "w": 171.60000000000002,
+      "h": 26
+     }
+    },
+    {
+     "id": "t1",
+     "text": "新北市·昨天22:10",
+     "confidence": 0.98,
+     "fontPx": 16,
+     "rect": {
+      "x": 1331,
+      "y": 224,
+      "w": 215.80000000000007,
+      "h": 26
+     }
+    },
+    {
+     "id": "d2",
+     "text": "Windows · Edge",
+     "confidence": 0.98,
+     "fontPx": 16,
+     "rect": {
+      "x": 1330,
+      "y": 264,
+      "w": 200.20000000000005,
+      "h": 26
+     }
+    },
+    {
+     "id": "t2",
+     "text": "台中市·12月14日",
+     "confidence": 0.98,
+     "fontPx": 16,
+     "rect": {
+      "x": 1331,
+      "y": 288,
+      "w": 201.5,
+      "h": 26
+     }
+    },
+    {
+     "id": "d3",
+     "text": "iPad · Safari",
+     "confidence": 0.98,
+     "fontPx": 16,
+     "rect": {
+      "x": 1330,
+      "y": 328,
+      "w": 185.90000000000003,
+      "h": 26
+     }
+    },
+    {
+     "id": "t3",
+     "text": "高雄市·12月9日",
+     "confidence": 0.98,
+     "fontPx": 16,
+     "rect": {
+      "x": 1331,
+      "y": 352,
+      "w": 187.2,
+      "h": 26
+     }
+    }
+   ],
+   "unreadable": [],
+   "must": {
+    "mask": [],
+    "keep": [
+     "title",
+     "s0",
+     "s1",
+     "s2",
+     "s3",
+     "s4",
+     "s5",
+     "fl0",
+     "fl1",
+     "fl2",
+     "fl3",
+     "fl4",
+     "fv2",
+     "fv4",
+     "save",
+     "recent",
+     "d0",
+     "d1",
+     "d2",
+     "d3",
+     "t0",
+     "t1",
+     "t2",
+     "t3"
+    ],
+    "unreadableInRegion": [],
+    "unreadableOutside": []
+   },
+   "expect": {
+    "profile": "v1.8a",
+    "regions": [
+     {
+      "id": "field#0~soft0",
+      "kind": "field",
+      "rect": {
+       "x": 12,
+       "y": 203.6,
+       "w": 798,
+       "h": 76.4
+      },
+      "seedBoxIds": [
+       "s3"
+      ],
+      "field": {
+       "type": "other",
+       "masked": true
+      }
+     },
+     {
+      "id": "field#0~soft1",
+      "kind": "field",
+      "rect": {
+       "x": 12,
+       "y": 203.6,
+       "w": 798,
+       "h": 76.4
+      },
+      "seedBoxIds": [
+       "s3"
+      ],
+      "field": {
+       "type": "other",
+       "masked": true
+      }
+     },
+     {
+      "id": "field#1~soft0",
+      "kind": "field",
+      "rect": {
+       "x": 334,
+       "y": 280,
+       "w": 56,
+       "h": 28
+      },
+      "seedBoxIds": [
+       "fl1"
+      ],
+      "field": {
+       "type": "nationality",
+       "masked": false
+      }
+     },
+     {
+      "id": "field#1~soft1",
+      "kind": "field",
+      "rect": {
+       "x": 334,
+       "y": 280,
+       "w": 56,
+       "h": 28
+      },
+      "seedBoxIds": [
+       "fl1"
+      ],
+      "field": {
+       "type": "nationality",
+       "masked": false
+      }
+     }
+    ],
+    "judgeRegions": [
+     {
+      "id": "field#0",
+      "kind": "field",
+      "rect": {
+       "x": 12,
+       "y": 203.6,
+       "w": 798,
+       "h": 76.4
+      },
+      "seedBoxIds": [
+       "s3"
+      ],
+      "field": {
+       "type": "other",
+       "masked": true
+      }
+     },
+     {
+      "id": "field#1",
+      "kind": "field",
+      "rect": {
+       "x": 334,
+       "y": 280,
+       "w": 56,
+       "h": 28
+      },
+      "seedBoxIds": [
+       "fl1"
+      ],
+      "field": {
+       "type": "nationality",
+       "masked": false
+      }
+     }
+    ],
+    "loginPage": false,
+    "loginReleaseIds": [],
+    "loginLabelIds": [],
+    "notifSoft": [
+     {
+      "x": 0,
+      "y": 4,
+      "w": 1598.8000000000002,
+      "h": 416
+     },
+     {
+      "x": 0,
+      "y": 68,
+      "w": 1598.8000000000002,
+      "h": 416
+     },
+     {
+      "x": 1317,
+      "y": 123,
+      "w": 254.80000000000018,
+      "h": 116
+     },
+     {
+      "x": 1317,
+      "y": 211,
+      "w": 242.80000000000018,
+      "h": 180
+     }
+    ],
+    "candidates": [],
+    "notifCards": [],
+    "released": [],
+    "fieldValues": [
+     {
+      "boxId": "fl0",
+      "regionId": "field#0"
+     }
+    ],
+    "nameBoxIds": [],
+    "outRegions": []
+   }
   }
  ],
  "digitNeighbor": {
