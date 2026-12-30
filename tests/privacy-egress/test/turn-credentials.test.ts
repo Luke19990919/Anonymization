@@ -1,4 +1,5 @@
-// ADR-002 §4、補充 A：/turn-credentials 發的 TURN 憑證 TTL 有上限（11400 秒 = 3 小時分享上限 ＋ 10 分鐘），工作階段結束時撤銷。
+// ADR-002 §4、補充 A／B：/turn-credentials 發的 TURN 憑證有效期有上限（Cloudflare 11400 秒 = 3 小時分享上限 ＋ 10 分鐘；
+// Metered 18600 秒 = 工作階段 2 小時 ＋ 分享 3 小時 ＋ 10 分鐘），工作階段結束時撤銷。
 import { describe, expect, it } from 'vitest';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
@@ -36,6 +37,54 @@ describe.skipIf(!mod)('services/signaling TURN credentials (ADR-002 §4)', () =>
     expect(files.filter((f) => src[f]!.includes('generate-ice-servers'))).toEqual(['turn.ts']);
     expect(files.filter((f) => f !== 'turn.ts' && /\bttl\b\s*:/.test(src[f]!))).toEqual([]);
     if (src['room.ts']) expect(src['room.ts']).toMatch(/\bgetIceServers\(/);
+  });
+});
+
+/**
+ * Metered（ADR-002 補充 B，PM 12-30）：每個工作階段一張、兩端共用，Metered 到期是硬切，所以有效期要涵蓋整個工作階段，
+ * 上限 = 工作階段 2 小時 + 分享上限 3 小時 + 10 分鐘 = 18600 秒。Cloudflare 的 11400 秒上限（上面）不變。
+ * 只有 turn.ts 能呼叫 metered.live、決定 expiryInSeconds；createMeteredCredential 超過上限就拒絕（不呼叫 Metered）。
+ */
+const MAX_METERED_EXPIRY_SECONDS = 2 * 3600 + 3 * 3600 + 600;
+type MeteredModule = {
+  METERED_MAX_EXPIRY_S?: number;
+  createMeteredCredential?: (env: Record<string, string>, expiryInSeconds: number, fetchImpl: typeof fetch) => Promise<unknown>;
+  meteredExpirySeconds?: (sharing: boolean, expiresAt: number, now: number) => number;
+};
+const mm = mod as MeteredModule | undefined;
+const METERED_ENV = { METERED_DOMAIN: 'qz4417.metered.live', METERED_SECRET_KEY: 'test-metered-secret' };
+
+describe.skipIf(!mm?.createMeteredCredential)('services/signaling Metered credentials (ADR-002 addendum B)', () => {
+  it(`METERED_MAX_EXPIRY_S <= ${MAX_METERED_EXPIRY_SECONDS}`, () => {
+    expect(mm!.METERED_MAX_EXPIRY_S).toBeDefined();
+    expect(mm!.METERED_MAX_EXPIRY_S!).toBeLessThanOrEqual(MAX_METERED_EXPIRY_SECONDS);
+  });
+
+  it(`createMeteredCredential refuses expiryInSeconds > ${MAX_METERED_EXPIRY_SECONDS} without calling Metered; at the cap it sends exactly that`, async () => {
+    const seen: number[] = [];
+    const fakeFetch = (async (_url: unknown, init?: RequestInit) => {
+      seen.push((JSON.parse(String(init?.body ?? '{}')) as { expiryInSeconds: number }).expiryInSeconds);
+      return new Response(JSON.stringify({ username: 'u', password: 'p', apiKey: 'k' }));
+    }) as typeof fetch;
+    for (const e of [MAX_METERED_EXPIRY_SECONDS + 1, 86_400, 30 * 86_400]) expect(await mm!.createMeteredCredential!(METERED_ENV, e, fakeFetch)).toBeNull();
+    expect(seen).toEqual([]);
+    expect(await mm!.createMeteredCredential!(METERED_ENV, Math.min(MAX_METERED_EXPIRY_SECONDS, mm!.METERED_MAX_EXPIRY_S ?? 0), fakeFetch)).not.toBeNull();
+    expect(seen.every((e) => e <= MAX_METERED_EXPIRY_SECONDS)).toBe(true);
+  });
+
+  it('the expiry the DO asks for stays within the cap in the worst case (a fresh session, 2 h left)', () => {
+    const now = 1_000_000;
+    expect(mm!.meteredExpirySeconds!(false, now + 2 * 3600_000, now)).toBeLessThanOrEqual(MAX_METERED_EXPIRY_SECONDS);
+    expect(mm!.meteredExpirySeconds!(true, now + 3 * 3600_000, now)).toBeLessThanOrEqual(MAX_METERED_EXPIRY_SECONDS);
+  });
+
+  it('only turn.ts talks to metered.live or sets expiryInSeconds', () => {
+    const dir = join(REPO_ROOT, 'services/signaling/src');
+    const files = readdirSync(dir).filter((f) => f.endsWith('.ts'));
+    const src = Object.fromEntries(files.map((f) => [f, readFileSync(join(dir, f), 'utf8')]));
+    expect(files.filter((f) => f !== 'turn.ts' && /metered\.live|\/api\/v\d+\/turn\//.test(src[f]!))).toEqual([]);
+    expect(files.filter((f) => f !== 'turn.ts' && /\bexpiryInSeconds\b\s*:/.test(src[f]!))).toEqual([]);
+    if (src['room.ts']) expect(src['room.ts']).toMatch(/\bmeteredExpirySeconds\(/);
   });
 });
 

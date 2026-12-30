@@ -2,7 +2,7 @@
 // host-session-contract v2 §2.5 B6：body {sessionId, role, hostKey?, resumeSecret?}；發不發由工作階段的 DO 依狀態決定，
 // 發出去的 username 存在 DO，工作階段結束（used、到期）時撤銷（ADR-002 補充 A）。依 IP 限速、每個工作階段有張數上限。
 import { isOriginAllowed } from './protocol';
-import { parseTurnBody, readJsonObject, type TurnRequest } from './session';
+import { SESSION_TTL_MS, SHARING_TTL_MS, parseTurnBody, readJsonObject, type TurnRequest } from './session';
 
 export type IceServer = { urls: string | string[]; username?: string; credential?: string };
 
@@ -38,6 +38,22 @@ const METERED_HOST_RE = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.metered\.live$/;
 export const METERED_READY_MS = 120_000;
 /** Metered 憑證有效期在工作階段最晚的結束時間之後再多留的秒數。 */
 export const METERED_MARGIN_S = 600;
+/**
+ * Metered 憑證有效期的上限（秒）= 工作階段 2 小時 + 分享上限 3 小時 + 10 分鐘 = 18600（PM 12-30，privacy-egress 檢查）。
+ * 超過就不建立（{@link createMeteredCredential} 回 null）。Cloudflare 的 {@link TURN_TTL_SECONDS} 上限不變。
+ */
+export const METERED_MAX_EXPIRY_S = (SESSION_TTL_MS + SHARING_TTL_MS) / 1000 + METERED_MARGIN_S;
+
+/**
+ * Metered 憑證要給多長的有效期（秒）：涵蓋工作階段最晚可能的結束時間。Metered 到期是硬切，通話中也會斷，所以不能短。
+ * - 還沒分享：expiresAt（建立後 2 小時）之前隨時可能開始分享，再加分享上限 3 小時；
+ * - 分享中：expiresAt 已經是硬上限。
+ * 兩種都再加 {@link METERED_MARGIN_S}。
+ */
+export function meteredExpirySeconds(sharing: boolean, expiresAt: number, now: number): number {
+  const end = sharing ? expiresAt : expiresAt + SHARING_TTL_MS;
+  return Math.ceil((end - now) / 1000) + METERED_MARGIN_S;
+}
 /** 對 Metered 的單次呼叫逾時（毫秒）；markChecked 的回應最多因此多慢這麼久。 */
 export const METERED_TIMEOUT_MS = 5_000;
 /** 建立中的標記多久之後視為失效（呼叫逾時 + 餘裕），之後的請求可以再試一次。 */
@@ -83,7 +99,7 @@ export async function createMeteredCredential(
   fetchImpl: typeof fetch = fetch,
 ): Promise<{ u: string; apiKey: string } | null> {
   const host = meteredHost(env);
-  if (!host || !Number.isInteger(expiryInSeconds) || expiryInSeconds <= 0) return null;
+  if (!host || !Number.isInteger(expiryInSeconds) || expiryInSeconds <= 0 || expiryInSeconds > METERED_MAX_EXPIRY_S) return null;
   const res = await meteredFetch(fetchImpl, `https://${host}/api/v1/turn/credential?secretKey=${encodeURIComponent(env.METERED_SECRET_KEY ?? '')}`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -129,6 +145,21 @@ export async function getMeteredIceServers(env: TurnEnv, apiKey: string, fetchIm
     out.push(s);
   }
   return out;
+}
+
+/**
+ * Metered 模式 /turn-credentials 的 200 body：`{ iceServers, turn, ttl?, turnReadyInMs? }`（前端 12-30 談定）。
+ * ttl = 憑證剩下的秒數；turnReadyInMs = 還要多久生效（0–{@link METERED_READY_MS}，已生效就省略）。turn:false 時兩個都不帶。
+ */
+export function meteredIceBody(list: IceServer[], cred: Pick<MeteredCred, 'createdAt' | 'exp'>, now: number): { iceServers: IceServer[]; turn: boolean; ttl?: number; turnReadyInMs?: number } {
+  const turn = hasTurnRelay(list);
+  const readyIn = Math.min(METERED_READY_MS, Math.max(0, cred.createdAt + METERED_READY_MS - now));
+  return {
+    iceServers: list,
+    turn,
+    ...(turn ? { ttl: Math.max(0, Math.floor((cred.exp - now) / 1000)) } : {}),
+    ...(turn && readyIn > 0 ? { turnReadyInMs: Math.ceil(readyIn) } : {}),
+  };
 }
 
 /** 清單裡有沒有可用的中繼：scheme 是 turn: 或 turns:，而且帶 username 和 credential。 */

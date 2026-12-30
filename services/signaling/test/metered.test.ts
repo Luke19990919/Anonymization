@@ -155,7 +155,7 @@ describe('Metered API 呼叫（假的 fetch）', () => {
     const notJson = vi.fn(async () => new Response('<html>', { status: 200 }));
     expect(await createMeteredCredential(M_ENV, 60, notJson as unknown as typeof fetch)).toBeNull();
     const never = vi.fn();
-    for (const e of [0, -1, 1.5, Number.NaN]) expect(await createMeteredCredential(M_ENV, e, never as unknown as typeof fetch)).toBeNull();
+    for (const e of [0, -1, 1.5, Number.NaN, 18_601]) expect(await createMeteredCredential(M_ENV, e, never as unknown as typeof fetch)).toBeNull();
     expect(await createMeteredCredential({ METERED_DOMAIN: 'evil.example', METERED_SECRET_KEY: SECRET_MARK }, 60, never as unknown as typeof fetch)).toBeNull();
     expect(never).not.toHaveBeenCalled();
   });

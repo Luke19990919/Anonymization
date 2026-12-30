@@ -25,15 +25,14 @@ import {
   type TurnRequest,
 } from './session';
 import {
-  METERED_MARGIN_S,
   METERED_PENDING_MS,
-  METERED_READY_MS,
   STUN_ONLY,
   TURN_TTL_SECONDS,
   createMeteredCredential,
   getIceServers,
   getMeteredIceServers,
-  hasTurnRelay,
+  meteredExpirySeconds,
+  meteredIceBody,
   json,
   revokeMeteredCredentialsDetailed,
   revokeTurnCredentialsDetailed,
@@ -255,7 +254,7 @@ export class Room extends DurableObject<RoomEnv> {
    * 確保工作階段有一張 Metered 憑證（每個工作階段一張，兩端共用）：
    * - 已經有 → 'ok'；另一個請求正在建立（標記未滿 {@link METERED_PENDING_MS}）→ 'pending'；
    * - 否則先寫入建立中的標記，再呼叫 Metered。有效期涵蓋工作階段最晚可能的結束時間：還沒分享時 = expiresAt + 分享上限 3 小時，
-   *   分享中 = expiresAt（已經是硬上限），再加 {@link METERED_MARGIN_S}。Metered 到期是硬切，通話中也會斷，所以不能短。
+   *   分享中 = expiresAt（已經是硬上限），再加 10 分鐘（turn.ts 的 meteredExpirySeconds，上限 METERED_MAX_EXPIRY_S）。Metered 到期是硬切，通話中也會斷，所以不能短。
    * - 呼叫期間工作階段被刪除、變成 used，或已經有別的憑證 → 立刻撤銷這張（失敗就照舊排重試），回 'failed'。
    */
   private async ensureMetered(s: SessionRecord, now: number): Promise<'ok' | 'pending' | 'failed'> {
@@ -264,8 +263,7 @@ export class Room extends DurableObject<RoomEnv> {
     const mark = now;
     s.meteredPendingAt = mark;
     await this.ctx.storage.put(SESSION_KEY, s);
-    const end = s.state === 'sharing' ? s.expiresAt : s.expiresAt + SHARING_TTL_MS;
-    const expiryInSeconds = Math.ceil((end - now) / 1000) + METERED_MARGIN_S;
+    const expiryInSeconds = meteredExpirySeconds(s.state === 'sharing', s.expiresAt, now);
     const c = await createMeteredCredential(this.env, expiryInSeconds, this.deps.fetch);
     // 呼叫 Metered 的期間可能有其他事件（input gate 打開），重新讀
     const cur = await this.load();
@@ -311,7 +309,7 @@ export class Room extends DurableObject<RoomEnv> {
    * Cloudflare 模式：先保留張數再呼叫 Cloudflare，每次發一張新的；拿到的 username 記在工作階段，結束時撤銷。
    *   joined／sharing 發的憑證在呼叫期間 resumeHash 換了，或離開 joined／sharing → 撤銷，回 403；工作階段已經結束 → 立刻撤銷，回 403／404。
    * Metered 模式（ADR-002 補充 B）：兩端共用工作階段的那一張（還沒有就先建立；另一個請求正在建立 → 503），每次發放只向 Metered 取 iceServers。
-   *   回應帶 ttl（剩下的秒數）和 turnReadyInMs（還要多久才生效，已生效就省略）。Metered 失敗 → 200 只有 STUN、turn:false。
+   *   回應由 turn.ts 的 meteredIceBody 組成：帶剩下的秒數和 turnReadyInMs（還要多久才生效，已生效就省略）。Metered 失敗 → 200 只有 STUN、turn:false。
    */
   async issueTurn(r: TurnRequest): Promise<TurnIssueResult> {
     const now = this.deps.now();
@@ -383,16 +381,7 @@ export class Room extends DurableObject<RoomEnv> {
     const cur = await this.load();
     if (!cur || cur.state === 'used' || this.senderStale(s, cur, r)) return cur ? FORBIDDEN : NOT_FOUND;
     if (!list) return STUN_FALLBACK;
-    const t = this.deps.now();
-    const turn = hasTurnRelay(list);
-    const readyIn = Math.min(METERED_READY_MS, Math.max(0, m.createdAt + METERED_READY_MS - t));
-    const body = {
-      iceServers: list,
-      turn,
-      ...(turn ? { ttl: Math.max(0, Math.floor((m.exp - t) / 1000)) } : {}),
-      ...(turn && readyIn > 0 ? { turnReadyInMs: Math.ceil(readyIn) } : {}),
-    };
-    return { status: 200, body };
+    return { status: 200, body: meteredIceBody(list, m, this.deps.now()) };
   }
 
   // ---------------------------------------------------------------------------------------------
