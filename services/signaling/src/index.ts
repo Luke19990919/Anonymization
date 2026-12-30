@@ -2,16 +2,18 @@
 import { isSupportedDomain } from '@anon/privacy-core/session';
 import { isOriginAllowed, isRole, isValidRoomId } from './protocol';
 import { Room } from './room';
+import { checkPasscode, passcodeShapeOk, type PasscodeEnv } from './passcode';
 import { parseCheckedBody, randomHex128, readJsonObject, sha256Hex } from './session';
 import { MemoryRateLimiter, corsHeaders, defaultTurnLimiter, handleTurnCredentials, json, type RateLimiterLike, type TurnEnv } from './turn';
 
 export { Room };
 
-export interface Env extends TurnEnv {
+export interface Env extends TurnEnv, PasscodeEnv {
   ROOMS: DurableObjectNamespace<Room>;
   /** POST /session 依 IP 限速（host-session-contract v2 §2.2 B10；wrangler.toml [[ratelimits]]） */
   SESSION_RATE_LIMITER?: { limit(opts: { key: string }): Promise<{ success: boolean }> };
 }
+
 
 /** 沒有 Rate Limiting binding 時的 isolate 內備援（每個 IP 每分鐘 10 次，§6 裁定 3）。 */
 const sessionFallbackLimiter = new MemoryRateLimiter(10, 60_000);
@@ -23,7 +25,11 @@ function sessionLimiter(env: Env): RateLimiterLike {
 
 const room = (env: Env, id: string) => env.ROOMS.get(env.ROOMS.idFromName(id));
 
-/** POST /session（§2.2）：201 { sessionId, hostKey, expiresAt }。 */
+/**
+ * POST /session（§2.2）：body `{ domain, passcode }` → 201 { sessionId, hostKey, expiresAt }。
+ * 通行碼（ADR-002 補充 C）：沒設定 → 503 not_configured；錯或沒帶 → 401 unauthorized（同一個 body）；每個 IP 每分鐘 5 次（每次都計，不論對錯）。
+ * 比對是兩邊各做 sha256 再等長比較（hashEquals），時間和通行碼的長度、內容無關。通行碼不記錄、不回傳。
+ */
 async function createSession(req: Request, env: Env, cors: Record<string, string>): Promise<Response> {
   const ip = req.headers.get('CF-Connecting-IP') ?? 'unknown';
   if (!(await sessionLimiter(env).allow(`session:${ip}`, Date.now()))) {
@@ -31,7 +37,13 @@ async function createSession(req: Request, env: Env, cors: Record<string, string
   }
   const body = await readJsonObject(req);
   const domain = body?.domain;
-  if (!body || Object.keys(body).some((k) => k !== 'domain') || !isSupportedDomain(domain)) return json({ error: 'bad_request' }, 400, cors);
+  const passcode = body?.passcode;
+  if (!body || Object.keys(body).some((k) => k !== 'domain' && k !== 'passcode') || !isSupportedDomain(domain)) return json({ error: 'bad_request' }, 400, cors);
+  if (!passcodeShapeOk(passcode)) return json({ error: 'bad_request' }, 400, cors);
+  const gate = await checkPasscode(env, passcode, ip, Date.now());
+  if (gate === 'unset') return json({ error: 'not_configured' }, 503, cors);
+  if (gate === 'limited') return json({ error: 'rate_limited' }, 429, { ...cors, 'Retry-After': '60' });
+  if (gate === 'denied') return json({ error: 'unauthorized' }, 401, cors);
   // sessionId 和 hostKey 都是 128-bit 隨機值；DO 只存 hostKey 的 sha256。撞號（實際上不會發生）換一個再試一次
   for (let i = 0; i < 2; i++) {
     const sessionId = randomHex128();

@@ -28,15 +28,18 @@ const ROOT = resolve(import.meta.dirname, '..');
 const read = (p: string) => readFileSync(join(ROOT, p), 'utf8');
 const ID = '0123456789abcdef0123456789abcdef';
 const KEY = 'fedcba9876543210fedcba9876543210';
+/** 假的主持人通行碼（測試用，不是真的值）。 */
+const PASS = 'test-passcode-not-real';
 
 type Call = 'create' | 'checked' | 'get' | 'fp';
 function fakeApi(plan: { create?: (Result<{ sessionId: string; hostKey: string; expiresAt: number }>)[]; checked?: Result<null>[]; get?: Result<SessionInfo>[] }) {
   const calls: Call[] = [];
   const err = <T>(e: SessionApiError): Result<T> => ({ ok: false, error: e });
   const api: CreateApi = {
-    createSession: async (domain) => {
+    createSession: async (domain, passcode) => {
       calls.push('create');
       expect(domain).toBe(V1_DOMAIN);
+      expect(passcode).toBe(PASS); // 12-30：通行碼原樣交給 createSession（只在建立時）
       return plan.create?.shift() ?? { ok: true, value: { sessionId: ID, hostKey: KEY, expiresAt: 1 } };
     },
     markChecked: async (id, key, fp) => {
@@ -63,7 +66,7 @@ describe('H1 create flow: POST /session → POST /checked, retry re-sends only t
     const { api, calls } = fakeApi({});
     const st = initialCreateState();
     let created = 0;
-    const r = await runCreate(st, api, () => created++);
+    const r = await runCreate(st, api, () => created++, PASS);
     expect(r).toEqual({ ok: true, session: { sessionId: ID, hostKey: KEY } });
     expect(calls).toEqual(['create', 'fp', 'checked']);
     expect(created).toBe(1);
@@ -72,9 +75,9 @@ describe('H1 create flow: POST /session → POST /checked, retry re-sends only t
     const { api, calls } = fakeApi({ create: [{ ok: false, error: 'network' }] });
     const st = initialCreateState();
     let created = 0;
-    expect(await runCreate(st, api, () => created++)).toEqual({ ok: false, error: 'network', failedAt: 'create' });
+    expect(await runCreate(st, api, () => created++, PASS)).toEqual({ ok: false, error: 'network', failedAt: 'create' });
     expect(st.session).toBeNull();
-    expect((await runCreate(st, api, () => created++)).ok).toBe(true);
+    expect((await runCreate(st, api, () => created++, PASS)).ok).toBe(true);
     expect(calls).toEqual(['create', 'create', 'fp', 'checked']);
     expect(created).toBe(1);
   });
@@ -82,9 +85,9 @@ describe('H1 create flow: POST /session → POST /checked, retry re-sends only t
     const { api, calls } = fakeApi({ checked: [{ ok: false, error: 'network' }, { ok: false, error: 'rate_limited' }] });
     const st = initialCreateState();
     let created = 0;
-    expect((await runCreate(st, api, () => created++)).ok).toBe(false);
-    expect((await runCreate(st, api, () => created++)).ok).toBe(false);
-    expect((await runCreate(st, api, () => created++)).ok).toBe(true);
+    expect((await runCreate(st, api, () => created++, PASS)).ok).toBe(false);
+    expect((await runCreate(st, api, () => created++, PASS)).ok).toBe(false);
+    expect((await runCreate(st, api, () => created++, PASS)).ok).toBe(true);
     expect(calls.filter((c) => c === 'create')).toHaveLength(1);
     expect(calls.filter((c) => c === 'checked')).toHaveLength(3);
     expect(created).toBe(1);
@@ -92,29 +95,29 @@ describe('H1 create flow: POST /session → POST /checked, retry re-sends only t
   it('/checked 409 after a lost response: GET says checked → success without re-posting', async () => {
     const { api, calls } = fakeApi({ checked: [{ ok: false, error: 'conflict' }], get: [info('checked')] });
     const st = initialCreateState();
-    expect((await runCreate(st, api, () => undefined)).ok).toBe(true);
+    expect((await runCreate(st, api, () => undefined, PASS)).ok).toBe(true);
     expect(calls).toEqual(['create', 'fp', 'checked', 'get']);
     expect(st.checked).toBe(true);
   });
   it('/checked 409 and GET says something else → the session is dropped; the retry creates a new one', async () => {
     const { api, calls } = fakeApi({ checked: [{ ok: false, error: 'conflict' }], get: [info('joined')] });
     const st = initialCreateState();
-    expect(await runCreate(st, api, () => undefined)).toEqual({ ok: false, error: 'conflict', failedAt: 'checked' });
+    expect(await runCreate(st, api, () => undefined, PASS)).toEqual({ ok: false, error: 'conflict', failedAt: 'checked' });
     expect(st.session).toBeNull();
-    expect((await runCreate(st, api, () => undefined)).ok).toBe(true);
+    expect((await runCreate(st, api, () => undefined, PASS)).ok).toBe(true);
     expect(calls.filter((c) => c === 'create')).toHaveLength(2);
   });
   it('/checked 409 and the GET itself fails on the network → keep the session, retry later', async () => {
     const { api } = fakeApi({ checked: [{ ok: false, error: 'conflict' }], get: [{ ok: false, error: 'network' }] });
     const st = initialCreateState();
-    expect(await runCreate(st, api, () => undefined)).toEqual({ ok: false, error: 'network', failedAt: 'checked' });
+    expect(await runCreate(st, api, () => undefined, PASS)).toEqual({ ok: false, error: 'network', failedAt: 'checked' });
     expect(st.session).not.toBeNull();
   });
   it('/checked 404 or 403 → the session is unusable: dropped', async () => {
     for (const error of ['not_found', 'forbidden'] as const) {
       const { api } = fakeApi({ checked: [{ ok: false, error }] });
       const st = initialCreateState();
-      expect(await runCreate(st, api, () => undefined)).toEqual({ ok: false, error, failedAt: 'checked' });
+      expect(await runCreate(st, api, () => undefined, PASS)).toEqual({ ok: false, error, failedAt: 'checked' });
       expect(st.session).toBeNull();
     }
   });
@@ -162,7 +165,7 @@ describe('leave note and beforeunload phases (ui-spec §4A.8)', () => {
     expect(m).toMatch(/window\.addEventListener\('beforeunload', onBeforeUnload\)/);
     expect(m).toMatch(/window\.removeEventListener\('beforeunload', onBeforeUnload\)/);
     expect(m).toMatch(/guardsUnload\(p\) \|\| \(p === 'create' && state\.session !== null\)/);
-    expect(m).toMatch(/runCreate\(state, [^\n]*\(\) => setUnloadGuard\(true\)\)/);
+    expect(m).toMatch(/runCreate\(state, [^\n]*\(\) => setUnloadGuard\(true\), state\.session \? '' : passcodeInput\.value\)/);
   });
 });
 

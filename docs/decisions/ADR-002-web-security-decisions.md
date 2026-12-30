@@ -68,3 +68,27 @@
 - **已知限制**：
   - 500 MB 額度用完時 Metered 會停用憑證。如果這時 Metered 的 iceServers API 照樣回清單（文件沒有寫），伺服器會回 `turn:true`，但中繼實際上連不上。前端會在 ICE 失敗後重試一次，還失敗就判定成沒有中繼；伺服器端沒有預先偵測額度用完。
   - Workers 的自動追蹤或日誌功能如果開啟，可能記錄子請求的 URL（含 secretKey）。§1 已經關閉 observability，開啟前要重新檢查。
+
+## 補充 C：建立工作階段要主持人通行碼（PM，2026-12-30；使用者同意）
+
+- **問題**：站台已經不用登入（沒有 Access），任何人都能 `POST /session` 建立工作階段，再拿 TURN 憑證、用掉 Metered 的額度（每月 500 MB）。
+- **決定**：
+  - `POST /session` 的 body 改成 `{ domain, passcode }`。通行碼是 Worker 祕密 `HOST_PASSCODE`，由使用者自己用 `wrangler secret put HOST_PASSCODE` 設定，不寫在任何設定檔、dist 或 `VITE_*` 變數裡。
+  - 受測者端完全不變：`/checked`、`GET /session/:id`、`/turn-credentials`、`/room` 都不用通行碼，因為它們本來就要帶 sessionId 加 hostKey 或 resumeSecret，只有建立得了工作階段的人拿得到。
+  - **長度**：去掉前後空白後 16–128 字元才算設定。建議用產生器做 ≥ 20 字元的隨機字串，例如 `openssl rand -base64 18`。真正擋住猜測的是長度，限速只是第二層。
+  - **沒設定就 fail-closed**：沒設、太短或太長，`POST /session` 一律回 `503 {"error":"not_configured"}`，任何人都建不了。程式不判斷是不是 staging，只看祕密。
+    - 唯一的例外是 `ALLOW_OPEN_SESSIONS="1"`，而且沒設通行碼：只給本機 `wrangler dev`（放在不提交的 `.dev.vars`）和測試用。privacy-egress 檢查任何 wrangler 設定檔都不能有它。
+    - **注意**：太短的通行碼和沒設定的回應一樣都是 503，主持人頁只會顯示「服務尚未設定」，不會說明原因。部署的人要自己確認長度（見下面的部署步驟）。
+  - **錯誤**：通行碼錯或沒帶都回 `401 {"error":"unauthorized"}`，body 相同。用 401 是為了和 403（forbidden_origin、hostKey 錯誤）分開。
+  - **比對**：兩邊先做 sha256，再做等長比較（`hashEquals` → `crypto.subtle.timingSafeEqual`），所以時間和通行碼的長度、內容都無關。
+  - **限速**：原本的 `SESSION_RATE_LIMITER`（每個 IP 每分鐘 10 次）保留，另外加 `PASSCODE_RATE_LIMITER`（namespace 1003，每個 IP 每 60 秒 5 次）。需要通行碼時每個請求都計一次，不論對錯：Rate Limiting binding 沒有「只查不計」的 API，每次都計也不會洩漏對錯。這是 Worker 設定，不是帳號層級的變更。
+  - **日誌**：不記錄通行碼，也不記錄答錯次數。
+  - **前端**：主持人頁 H1 用 `<form>` 加 `type="password"`、`autocomplete="current-password"` 的欄位，再加一個隱藏的 username 欄位。**網站本身不記住通行碼**（不用 localStorage、sessionStorage、cookie），交給瀏覽器的密碼管理器。理由：
+    1. 通行碼比 hostKey 更長效（可以一直建工作階段），v1 的 hostKey 都只放在分頁記憶體；
+    2. 共用電腦上，下一個使用者可以直接用 localStorage 裡的值，密碼管理器則要經過作業系統帳號或主密碼；
+    3. 擴充功能和 XSS 讀得到 localStorage。
+- **部署順序**：使用者要**先**設好 `HOST_PASSCODE`（`wrangler secret put HOST_PASSCODE --config deploy/staging/wrangler.jsonc`，16–128 字元），**再**部署這一版。順序反過來的話，部署後到設好祕密之前，主持人自己也建不了測試（503）。換通行碼時，已經建立的工作階段（包括正在分享的）不受影響。
+- **剩餘風險**：
+  - 拿到通行碼的人仍然可以建立工作階段、用掉 TURN 額度，只受限速保護；
+  - Rate Limiting binding 以機房為單位、是近似值，分散式的猜測擋不住，要靠通行碼長度；
+  - 通行碼外洩時，只能用換新祕密的方式撤銷。

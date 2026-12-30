@@ -9,8 +9,12 @@ import { SESSION_ID_RE } from './session-link';
 
 export type SessionState = 'created' | 'checked' | 'joined' | 'sharing' | 'used';
 export type SessionInfo = { state: SessionState; domain: string; fingerprint: string | null; expiresAt: number | null };
-/** bad_request：伺服器回 400（body 格式錯、domain 不支援、fingerprint 不是 64 hex；核心 B1 12-17） */
-export type SessionApiError = 'not_found' | 'forbidden' | 'conflict' | 'rate_limited' | 'bad_request' | 'bad_response' | 'network';
+/**
+ * bad_request：伺服器回 400（body 格式錯、domain 不支援、fingerprint 不是 64 hex；核心 B1 12-17）。
+ * unauthorized：POST /session 的主持人通行碼錯誤或沒帶（401，兩種情況伺服器回應相同；核心 12-30）。
+ * not_configured：伺服器沒有設定主持人通行碼（POST /session 回 503 {"error":"not_configured"}）。
+ */
+export type SessionApiError = 'not_found' | 'forbidden' | 'conflict' | 'rate_limited' | 'bad_request' | 'unauthorized' | 'not_configured' | 'bad_response' | 'network';
 export type Result<T> = { ok: true; value: T } | { ok: false; error: SessionApiError };
 
 type Fetch = (input: string, init?: RequestInit) => Promise<Response>;
@@ -20,6 +24,7 @@ const STATES: readonly SessionState[] = ['created', 'checked', 'joined', 'sharin
 
 function statusError(status: number): SessionApiError {
   if (status === 400) return 'bad_request';
+  if (status === 401) return 'unauthorized';
   if (status === 404) return 'not_found';
   if (status === 403) return 'forbidden';
   if (status === 409) return 'conflict';
@@ -52,9 +57,14 @@ async function json(res: Response): Promise<Record<string, unknown> | null> {
 }
 
 /** H1：建立工作階段。201 { sessionId, hostKey, expiresAt }。 */
-export async function createSession(domain: string, f: Fetch = fetch): Promise<Result<{ sessionId: string; hostKey: string; expiresAt: number }>> {
-  const res = await call(f, '/session', post({ domain }));
+/**
+ * H1「建立測試」：POST /session，body `{ domain, passcode }`（核心 12-30）。
+ * 主持人通行碼只放在 POST body：不放 URL、不寫進 localStorage／sessionStorage／cookie、不記錄（PM 12-30）；呼叫端也不保留它。
+ */
+export async function createSession(domain: string, passcode: string, f: Fetch = fetch): Promise<Result<{ sessionId: string; hostKey: string; expiresAt: number }>> {
+  const res = await call(f, '/session', post({ domain, passcode }));
   if (!res) return { ok: false, error: 'network' };
+  if (res.status === 503) return { ok: false, error: (await json(res))?.error === 'not_configured' ? 'not_configured' : 'bad_response' };
   if (res.status !== 201) return { ok: false, error: statusError(res.status) };
   const d = await json(res);
   if (!d || typeof d.sessionId !== 'string' || !SESSION_ID_RE.test(d.sessionId) || typeof d.hostKey !== 'string' || !HEX32.test(d.hostKey) || !Number.isFinite(d.expiresAt)) {

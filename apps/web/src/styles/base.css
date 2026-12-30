@@ -849,12 +849,28 @@ main > .steps:not([hidden]) ~ .screen {
   font-weight: var(--weight-medium);
 }
 
+/* 欄位說明和錯誤（主持人通行碼，2026-12-30）：說明用次要文字色，錯誤用 danger 文字色，不只靠顏色：錯誤一定有文字。 */
+.field__hint {
+  font-size: var(--text-sm);
+  color: var(--color-text-muted);
+}
+
+.field__error {
+  font-size: var(--text-sm);
+  font-weight: var(--weight-medium);
+  color: var(--color-danger);
+}
+
 .input {
   min-height: var(--target-min);
   padding: var(--space-2) var(--space-3);
   background: var(--color-surface);
   border: var(--border-width) solid var(--color-border-strong);
   border-radius: var(--radius-sm);
+}
+
+.input[aria-invalid="true"] {
+  border-color: var(--color-danger);
 }
 
 /* 同意勾選：整列可點，checkbox 放大到 24px */

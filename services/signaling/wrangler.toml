@@ -21,6 +21,8 @@ ALLOWED_ORIGINS = ""
 #   wrangler secret put TURN_KEY_API_TOKEN
 #   wrangler secret put METERED_DOMAIN       （<app>.metered.live；和下一個都有就改用 Metered，ADR-002 補充 B）
 #   wrangler secret put METERED_SECRET_KEY
+#   wrangler secret put HOST_PASSCODE        （主持人通行碼，16–128 字元；沒設定時 POST /session 一律 503，ADR-002 補充 C）
+# 本機開發不想設通行碼時，在 .dev.vars 放一行開放建立的旗標（名稱見 src/passcode.ts）；部署設定裡不能有它。
 # 本機開發可放在 .dev.vars（已被 .gitignore 排除）。
 
 # /turn-credentials 依 IP 限速（ADR-002 §4）：每個 IP 每 60 秒 10 次
@@ -35,6 +37,12 @@ simple = { limit = 10, period = 60 }
 name = "SESSION_RATE_LIMITER"
 namespace_id = "1002"
 simple = { limit = 10, period = 60 }
+
+# 主持人通行碼的依 IP 限速（ADR-002 補充 C）：每個 IP 每 60 秒 5 次，對錯都計。namespace_id 和上面兩個分開
+[[ratelimits]]
+name = "PASSCODE_RATE_LIMITER"
+namespace_id = "1003"
+simple = { limit = 5, period = 60 }
 
 # privacy-core 的 session 子路徑直接打包原始碼（只有產品類型白名單，不會拉進 classify）
 [alias]
