@@ -21,7 +21,7 @@ export function hostFingerprint(): Promise<string> {
 export type SessionCreds = { sessionId: string; hostKey: string };
 
 export type CreateApi = {
-  createSession(domain: string): Promise<Result<{ sessionId: string; hostKey: string; expiresAt: number }>>;
+  createSession(domain: string, passcode: string): Promise<Result<{ sessionId: string; hostKey: string; expiresAt: number }>>;
   markChecked(sessionId: string, hostKey: string, fingerprint: string): Promise<Result<null>>;
   getSession(sessionId: string): Promise<Result<SessionInfo>>;
   fingerprint(): Promise<string>;
@@ -42,9 +42,10 @@ export type CreateStep =
  * - `/checked` 回 404／403：這個 session 不能用了，丟掉；下次重試會建立新的。
  * onCreated 在 POST /session 成功時呼叫一次（beforeunload 從這時開始，DESIGN §8）。
  */
-export async function runCreate(st: CreateState, api: CreateApi, onCreated: () => void): Promise<CreateStep> {
+export async function runCreate(st: CreateState, api: CreateApi, onCreated: () => void, passcode: string): Promise<CreateStep> {
   if (!st.session) {
-    const r = await api.createSession(V1_DOMAIN);
+    // 主持人通行碼只在建立工作階段時用（核心 12-30）；重試 /checked 不用它
+    const r = await api.createSession(V1_DOMAIN, passcode);
     if (!r.ok) return { ok: false, error: r.error, failedAt: 'create' };
     st.session = { sessionId: r.value.sessionId, hostKey: r.value.hostKey };
     st.checked = false;
@@ -76,6 +77,30 @@ export async function runCreate(st: CreateState, api: CreateApi, onCreated: () =
     st.checked = true;
   }
   return { ok: true, session: s };
+}
+
+/**
+ * H1 建立失敗時畫面要做的事（核心 12-30、PM 12-30）：
+ * - passcode：通行碼錯（401）→ 清空欄位、游標回到欄位、提示在欄位下方，不自動重試；
+ * - notConfigured：伺服器沒設定通行碼（503）→ host.create.notConfigured 提示，沒有重試鈕，不清空欄位；
+ * - rateLimited：建立時被限速（429：IP 限速或通行碼每 IP 每分鐘 5 次）→ host.create.rateLimited 提示，沒有重試鈕，不清空欄位；
+ * - retry：其他（連不上、/checked 失敗）→ 照舊顯示「連不上服務」和「重試」（只重送失敗的那個請求）。
+ * 設計師 12-30：這幾則提示放在同一個位置，同時只顯示一則。
+ */
+export type CreateErrorAction = 'passcode' | 'notConfigured' | 'rateLimited' | 'retry';
+export function createErrorAction(step: Extract<CreateStep, { ok: false }>): CreateErrorAction {
+  if (step.failedAt !== 'create') return 'retry';
+  if (step.error === 'unauthorized') return 'passcode';
+  if (step.error === 'not_configured') return 'notConfigured';
+  if (step.error === 'rate_limited') return 'rateLimited';
+  return 'retry';
+}
+
+/** 送出前的檢查：去掉前後空白後不能是空的，也不能超過 128 字元（伺服器同樣去空白後比對；核心 12-30）。 */
+export const PASSCODE_MAX = 128;
+export function passcodeReady(v: string): boolean {
+  const s = v.trim();
+  return s.length > 0 && v.length <= PASSCODE_MAX;
 }
 
 /** 觀看端的關閉分類（ui-spec §4「分享時間上限」、§4A.8）。 */

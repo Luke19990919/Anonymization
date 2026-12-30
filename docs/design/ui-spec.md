@@ -665,6 +665,16 @@ v1 的範圍比本章其餘各節小。**4A.0–4A.7 是 v1.1 的完整設計**�
 
 **H1 建立測試** `data-screen="create"`：
 - 標題 `host.create.title`，導言 `host.create.lead`。
+- **主持人通行碼（2026-12-30，設計稿 core/passcode）**：放在 `.screen__actions` 上方，和建立按鈕放在同一個 `<form>` 裡，讓密碼管理器認得。
+  - `.field`：`<label class="field__label" for="passcode">` `host.create.passcode.label`；`<input class="input" id="passcode" type="password" name="passcode" autocomplete="current-password">`；下面一行 `<p class="field__hint" id="passcode-hint">` `host.create.passcode.hint`。input 的 `aria-describedby="passcode-hint"`。
+  - 隱藏的 `autocomplete="username"` 欄位用固定值「主持人」，不翻譯，也不用文案 key，換語言時才不會在密碼管理器裡多出第二筆。
+  - 說明一定要寫「不用給受測者」：受測者完全不需要通行碼，H3 的連結和文案都不變。
+  - 通行碼只放在分頁記憶體，只放在 `POST /session` 的 JSON body。網站不用 localStorage、sessionStorage 或 cookie 記住它，也不會出現在 URL 裡。文案只提密碼管理器，不提供、也不承諾「記住這台電腦」。
+  - **沒填**：按下建立時欄位是空的，就不送出請求，在說明下面顯示 `<p class="field__error" id="passcode-error">` `host.create.passcode.empty`。input 設 `aria-invalid="true"`，`aria-describedby="passcode-hint passcode-error"`，焦點回到欄位。**建立按鈕不設 disabled**（12-30，前端和 UIUX 一致）：Chrome 自動填入的密碼，要等使用者和頁面互動後網頁才讀得到。如果按鈕 disabled，欄位看起來已經填好，按鈕卻是灰的，點下去也不會觸發任何事件。所以按鈕一律可以按，送出前才檢查欄位：空的就顯示這一句，不送出請求（伺服器不會收到沒帶通行碼的請求）。另外，disabled 的按鈕報讀器常常跳過。
+  - **不正確（401 `unauthorized`）**：清空欄位，焦點回到欄位，顯示 `host.create.passcode.wrong`，`aria-invalid` 和 `aria-describedby` 同上。不自動重試。使用者開始輸入時就移除錯誤和 `aria-invalid`。
+  - **網站還沒設定（503 `not_configured`）**：和欄位無關，用建立按鈕上方的 `.alert[data-tone="warning"][role="alert"]`（和 `#create-network` 同一個位置，同時只顯示一則）：title `host.create.notConfigured.title`、body `.notConfigured.body`。不清空欄位。設定值太短也回這個代碼，所以文案兩種原因都提到。
+  - **嘗試太多次（429 `rate_limited`）**：同一個位置的 warning alert：`host.create.rateLimited.title`、`.body`。不清空欄位，不倒數。
+  - 換成其他錯誤或成功時，清掉以上的錯誤狀態。
 - 試跑說明：一則 `.alert[data-tone="info"]`，標題 `host.dryRun.title`，下面一行 `host.dryRun.when`（什麼時候要試跑），`<ol class="alert__list">` 放 `host.dryRun.1`–`.4`，最後一行 `<strong>` `host.dryRun.stop`。放在建立按鈕**上方**，主持人決定要建立練習還是正式測試之前就會看到。
 - `.btn--primary` `host.create.cta`。按下後按鈕設 `disabled`、`aria-busy="true"`；請求失敗時顯示 `host.session.network.*`（§4A.8）。
 - 分頁標題 `title.host.create`。H1 不顯示 `host.leaveNote`：這時還沒有建立測試，重新整理不會失去任何東西。
@@ -907,6 +917,9 @@ z2（表單填寫與編輯）、z3（自由版面）是**版面類型**，不是
 |---|---|---|---|
 | E0 查詢連結時連不上 | 受測者 | E0 的版面加一顆 `.btn--primary` `common.retry`（E0 唯一的按鈕）。按下後設 `disabled`、`aria-busy="true"`，重新查詢，結果照上方 E0 對應走；失敗就維持原畫面，焦點回到按鈕 | `sender.entry.error.network.*` |
 | 主持人頁的請求連不上（v1 只有 H1 建立測試：`POST /session` 或接著的 `POST /checked`） | 主持人 | 建立按鈕上方一則 `.alert[data-tone="warning"]`、`role="alert"`，裡面放 `.btn--secondary` `common.retry`。只重送失敗的那個請求：`POST /session` 成功、`POST /checked` 失敗時，只重送 `POST /checked`，不會多建立一個測試 | `host.session.network.*` |
+| 建立測試時通行碼沒填或不正確（401，2026-12-30） | 主持人 | 欄位下方的 `.field__error`，`aria-invalid`，焦點回到欄位；不正確時清空欄位 | `host.create.passcode.empty`、`.wrong` |
+| 網站還沒設定通行碼，或設定值不到 16 個字元（503 `not_configured`，2026-12-30） | 主持人 | 建立按鈕上方的 `.alert[data-tone="warning"]`、`role="alert"`，沒有重試按鈕（設定好以後直接再按建立）。429 不沿用 `host.session.network.*`：那段寫的是「連不上服務、請確認網路」，會讓人以為是網路問題 | `host.create.notConfigured.*` |
+| 建立測試嘗試太多次（429 `rate_limited`，2026-12-30） | 主持人 | 同上的 warning alert，不倒數 | `host.create.rateLimited.*` |
 
 **舊連結頁（靜態，B2）**：`view.html#room=…` 等舊流程的路徑，改成一頁靜態說明 `legacy.*`（§5.15）。
 - 讀者可能是受測者，也可能是拿著舊觀看連結的管理者，頁面分不出來。所以主文寫給受測者，最後一行 `legacy.host` 加上連到 `/host` 的 `legacy.host.link`，給管理者看（PM 2026-12-17 核准）。
@@ -1304,6 +1317,14 @@ H1–H3（§4A）。文案裡稱主持人為「你」，稱受測者為「受測
 | `.create.title` | 建立測試 | Set up a session |
 | `.create.lead` | 每次測試會產生一個受測者連結，只能給一位受測者分享一次。 | Each session creates one participant link, which one participant can use to share once. |
 | `.create.cta` | 建立測試 | Set up session |
+| `.create.passcode.label` | 主持人通行碼 | Host passcode |
+| `.create.passcode.hint` | 由負責這個網站的人提供，只有建立測試時要輸入，不用給受測者。這個網站不會記住通行碼，要不要儲存，由瀏覽器的密碼管理器詢問你。 | Provided by whoever runs this site. You only need it to set up a session; don't give it to the participant. This site doesn't remember it; your browser's password manager may offer to save it. |
+| `.create.passcode.empty` | 請輸入主持人通行碼。 | Enter the host passcode. |
+| `.create.passcode.wrong` | 通行碼不正確，請重新輸入。如果是瀏覽器自動填入的，通行碼可能已經換過，請向負責這個網站的人確認。 | That passcode isn't correct. Enter it again. If your browser filled it in, the passcode may have changed; check with whoever runs this site. |
+| `.create.notConfigured.title` | 這個網站目前還不能建立測試 | This site can't set up sessions yet |
+| `.create.notConfigured.body` | 可能是還沒設定主持人通行碼，或設定的通行碼不到 16 個字元。請負責這個網站的人設定一組至少 16 個字元的通行碼，設定好以後再按一次「建立測試」。 | The host passcode may not be set up yet, or it's shorter than 16 characters. Ask whoever runs this site to set one with at least 16 characters, then select Set up session again. |
+| `.create.rateLimited.title` | 嘗試次數太多 | Too many attempts |
+| `.create.rateLimited.body` | 請等大約 1 分鐘，再按一次「建立測試」。 | Wait about a minute, then select Set up session again. |
 | `.dryRun.title` | 正式測試前，先用一次練習測試自己試跑 | Before a real session, do a practice run yourself |
 | `.dryRun.when` | 什麼時候要試跑：第一次測試某個產品、產品版本或要測的畫面有變動時，以及每個測試日開始時。不需要每位受測者前都試跑。 | When to do one: the first time you test a product, whenever the product version or the screens to test change, and at the start of each test day. You don't need one before every participant. |
 | `.dryRun.1` | 建立一次練習用的測試，用另一個視窗或另一台裝置，自己打開受測者連結。 | Set up a practice session and open its participant link yourself, in another window or on another device. |

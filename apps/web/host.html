@@ -69,10 +69,39 @@
               <div><button class="btn btn--secondary" type="button" id="btn-create-retry" data-copy="common.retry" data-copy-en="inline"></button></div>
             </div>
           </div>
+          <!-- 主持人通行碼的兩種伺服器錯誤（ui-spec §4A.v1，2026-12-30）：和 #create-network 同一個位置，同時只顯示一則，沒有重試鈕 -->
+          <div class="alert" data-tone="warning" role="alert" id="create-not-configured" hidden>
+            <svg class="icon" aria-hidden="true"><use href="#i-alert" /></svg>
+            <div class="alert__body stack">
+              <p class="alert__title" data-copy="host.create.notConfigured.title"></p>
+              <p data-copy="host.create.notConfigured.body"></p>
+            </div>
+          </div>
+          <div class="alert" data-tone="warning" role="alert" id="create-rate-limited" hidden>
+            <svg class="icon" aria-hidden="true"><use href="#i-alert" /></svg>
+            <div class="alert__body stack">
+              <p class="alert__title" data-copy="host.create.rateLimited.title"></p>
+              <p data-copy="host.create.rateLimited.body"></p>
+            </div>
+          </div>
         </div>
-        <div class="screen__actions">
-          <button class="btn btn--primary" type="button" id="btn-create" data-copy="host.create.cta" data-copy-en="inline"></button>
-        </div>
+        <!--
+          主持人通行碼（核心 12-30、ui-spec §4A.v1）：和建立按鈕放在同一個 form，讓密碼管理器認得。
+          method="dialog"：即使腳本沒有攔下 submit，也不會導覽、不會把欄位放進 URL。通行碼只在 POST /session 的 JSON body。
+          隱藏的帳號欄位是固定值、不翻譯，換語言時密碼管理器不會多一筆。
+        -->
+        <form class="stack" id="create-form" method="dialog" novalidate>
+          <input class="visually-hidden" type="text" id="passcode-username" name="username" autocomplete="username" value="主持人" tabindex="-1" aria-hidden="true" readonly />
+          <div class="field">
+            <label class="field__label" for="passcode" data-copy="host.create.passcode.label" data-copy-en="inline"></label>
+            <input class="input" id="passcode" type="password" name="passcode" autocomplete="current-password" maxlength="128" aria-describedby="passcode-hint" />
+            <p class="field__hint" id="passcode-hint" data-copy="host.create.passcode.hint" data-copy-en="block"></p>
+            <p class="field__error" id="passcode-error" hidden></p>
+          </div>
+          <div class="screen__actions">
+            <button class="btn btn--primary" type="submit" id="btn-create" data-copy="host.create.cta" data-copy-en="inline"></button>
+          </div>
+        </form>
       </section>
 
       <!-- H3 受測者連結（§4A.3 版面，v1 的改動見 §4A.v1） -->

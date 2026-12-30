@@ -64,17 +64,18 @@ describe('session API (contract §2.2)', () => {
 
   it('createSession: 201 with a valid body', async () => {
     const f = fake(201, { sessionId: ID, hostKey: KEY, expiresAt: 123 });
-    expect(await createSession('eduAdmin', f)).toEqual({ ok: true, value: { sessionId: ID, hostKey: KEY, expiresAt: 123 } });
+    expect(await createSession('eduAdmin', 'test-passcode-not-real', f)).toEqual({ ok: true, value: { sessionId: ID, hostKey: KEY, expiresAt: 123 } });
     expect(f.calls[0]!.url).toMatch(/\/session$/);
-    expect(JSON.parse(String(f.calls[0]!.init.body))).toEqual({ domain: 'eduAdmin' });
+    expect(JSON.parse(String(f.calls[0]!.init.body))).toEqual({ domain: 'eduAdmin', passcode: 'test-passcode-not-real' });
+    expect(f.calls[0]!.url).not.toContain('test-passcode-not-real');
     expect(f.calls[0]!.init.credentials).toBe('same-origin');
   });
   it('createSession: 429, malformed body, network error', async () => {
-    expect(await createSession('eduAdmin', fake(429))).toEqual({ ok: false, error: 'rate_limited' });
-    expect(await createSession('fitness', fake(400))).toEqual({ ok: false, error: 'bad_request' });
-    expect(await createSession('eduAdmin', fake(201, { sessionId: 'x', hostKey: KEY, expiresAt: 1 }))).toEqual({ ok: false, error: 'bad_response' });
-    expect(await createSession('eduAdmin', fake(201, { sessionId: ID, hostKey: KEY }))).toEqual({ ok: false, error: 'bad_response' });
-    expect(await createSession('eduAdmin', async () => Promise.reject(new TypeError('cors')))).toEqual({ ok: false, error: 'network' });
+    expect(await createSession('eduAdmin', 'p', fake(429))).toEqual({ ok: false, error: 'rate_limited' });
+    expect(await createSession('fitness', 'p', fake(400))).toEqual({ ok: false, error: 'bad_request' });
+    expect(await createSession('eduAdmin', 'p', fake(201, { sessionId: 'x', hostKey: KEY, expiresAt: 1 }))).toEqual({ ok: false, error: 'bad_response' });
+    expect(await createSession('eduAdmin', 'p', fake(201, { sessionId: ID, hostKey: KEY }))).toEqual({ ok: false, error: 'bad_response' });
+    expect(await createSession('eduAdmin', 'p', async () => Promise.reject(new TypeError('cors')))).toEqual({ ok: false, error: 'network' });
   });
   it('markChecked: hostKey only in the body, status codes mapped', async () => {
     const f = fake(204);
