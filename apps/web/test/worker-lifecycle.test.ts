@@ -75,11 +75,13 @@ describe('main：所有結束路徑', () => {
     // 電腦較忙的那一列：data-state 維持 fail，另加 data-tone="warning"（ui-spec §10）；任何 setCheck 都會清掉
     expect(busy).toMatch(/setCheck\('perf', 'fail', t\('sender\.selfcheck\.perf\.busy', \{ seconds \}\)\);\s*\$\('\[data-check="perf"\]'\)\.dataset\.tone = 'warning';/);
     expect(m).not.toMatch(/dataset\.variant/);
-    const sc = fn(m, "function setCheck(id: string, state: CheckState, detail = ''): void {");
+    // 12-30：setCheck 的內容搬到 checklist.ts 的 renderCheck（為了 DOM 測試），另外多了 warn（PM 12-30）
+    expect(fn(m, "function setCheck(id: string, state: CheckState, detail = ''): void {")).toMatch(/renderCheck\(\$\(`\[data-check="\$\{id\}"\]`\), state, detail\);/);
+    const sc = fn(src('checklist.ts'), "export function renderCheck(li: HTMLElement, state: CheckState, detail = ''): void {");
     expect(sc).toMatch(/li\.dataset\.state = state;\s*delete li\.dataset\.tone;/);
-    // 報讀器：pass／fail 時讀「{label}：通過／未通過」，可見標題 aria-hidden；pending／running 時清空並還原
-    expect(sc).toMatch(/if \(state === 'pass' \|\| state === 'fail'\) \{/);
-    expect(sc).toMatch(/t\(state === 'pass' \? 'a11y\.checkPass' : 'a11y\.checkFail', \{ label: label\.textContent \?\? '' \}\)/);
+    // 報讀器：pass／warn／fail 時讀「{label}：通過／注意／未通過」，可見標題 aria-hidden；pending／running 時清空並還原
+    expect(sc).toMatch(/if \(state === 'pass' \|\| state === 'warn' \|\| state === 'fail'\) \{/);
+    expect(sc).toMatch(/const a11y = state === 'pass' \? 'a11y\.checkPass' : state === 'warn' \? 'a11y\.checkWarn' : 'a11y\.checkFail';\s*status\.textContent = t\(a11y, \{ label: label\.textContent \?\? '' \}\)/);
     expect(sc).toMatch(/label\.setAttribute\('aria-hidden', 'true'\);\s*\} else \{\s*if \(status\) status\.textContent = '';\s*label\.removeAttribute\('aria-hidden'\);/);
     // 自檢途中被重新開始：舊結果不再改畫面（run token，核心審查 12-16）
     const perf2 = fn(m, 'async function checkPerf(): Promise<boolean> {');
@@ -89,7 +91,7 @@ describe('main：所有結束路徑', () => {
     const net = fn(m, 'async function checkNetwork(): Promise<void> {');
     expect(net).toMatch(/^\s*const run = selfcheckNo;/);
     expect(net).toMatch(/await newResume\(\);[^\n]*\n\s*if \(run !== selfcheckNo\) return;/);
-    expect(net).toMatch(/await Promise\.all\(\[checkSignalingHealth\(\), fetchSessionIceServers\(sessionId, senderCreds\(\)\)\]\);\s*if \(run !== selfcheckNo\) return;/);
+    expect(net).toMatch(/await Promise\.all\(\[checkSignalingHealth\(\), fetchSessionIceServers\(sessionId, senderCreds\(\), fetch, \{ onRetry \}\)\]\);\s*if \(run !== selfcheckNo\) return;/);
     expect(net).toMatch(/if \(!selfcheckAllPass\(\)\) return selfcheckFail\('network', 'sender\.selfcheck\.network\.fail'\);\s*selfcheckPassedRun = run;/);
     expect(net.indexOf('selfcheckPassedRun = run')).toBeLessThan(net.indexOf('next.hidden = false'));
     // goSelect 只接受這一輪全部通過；goSelfcheck 每次換一個 run

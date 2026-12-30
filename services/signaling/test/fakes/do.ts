@@ -99,7 +99,7 @@ export type Harness = {
 export const TURN_ENV: TurnEnv = { TURN_KEY_ID: 'kid', TURN_KEY_API_TOKEN: 'tok' };
 
 /** Cloudflare 的回應：每次產生不同的 username（u1、u2…）。revoke 的回應可以換。 */
-export function makeHarness(opts: { env?: TurnEnv; revokeStatus?: () => number; generate?: () => Response } = {}): Harness {
+export function makeHarness(opts: { env?: TurnEnv; revokeStatus?: () => number; generate?: () => Response; fetch?: (url: string, init?: RequestInit) => Promise<Response> } = {}): Harness {
   const state = new FakeState();
   const clock = { t: 1_000_000 };
   const fetchCalls: Harness['fetchCalls'] = [];
@@ -107,6 +107,7 @@ export function makeHarness(opts: { env?: TurnEnv; revokeStatus?: () => number; 
   let n = 0;
   const fakeFetch = (async (url: string, init?: RequestInit) => {
     fetchCalls.push({ url, init });
+    if (opts.fetch) return opts.fetch(url, init);
     if (url.endsWith('/revoke')) return new Response(null, { status: opts.revokeStatus?.() ?? 204 });
     if (opts.generate) return opts.generate();
     n += 1;

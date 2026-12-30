@@ -762,6 +762,20 @@ main > .steps:not([hidden]) ~ .screen {
   color: var(--color-text);
 }
 
+/* S2 第 5 項拿不到備用連線路線（2026-12-30）：第三種狀態 warn，可以繼續，但不是「通過」。
+ * 報讀用 a11y.checkWarn（「{label}：注意」）。外觀和上面的「電腦較忙」相同：琥珀色驚嘆號，說明用一般文字色。 */
+.checklist__item[data-state="warn"]::before {
+  content: "!";
+  content: "!" / "";
+  color: var(--color-warning);
+  background: var(--color-warning-soft);
+  border-color: var(--color-warning);
+}
+
+.checklist__item[data-state="warn"] .checklist__detail {
+  color: var(--color-text);
+}
+
 .checklist__item[data-state="pending"] {
   color: var(--color-text-muted);
 }

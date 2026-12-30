@@ -9,7 +9,8 @@ import type { JoinCreds, SignalMsg, TerminateReason, WithholdReason } from '../s
 import type { ReleaseStatus } from '../shared/release-status';
 import { getSession } from '../shared/session-api';
 import { parseSenderLink } from '../shared/session-link';
-import { checkSignalingHealth, connectSession, fetchSessionIceServers, type Signaling } from '../shared/signaling';
+import { CONNECT_ATTEMPT_MS, OfferGenerations, SENDER_CONNECT_TOTAL_MS, lostCode, retryPlan, sigCloseCode, type LostBase } from '../shared/connect-retry';
+import { checkSignalingHealth, connectSession, fetchSessionIceServers, type IceFetch, type Signaling } from '../shared/signaling';
 import { $, el, formatElapsed, setStep, showScreen, type Tone } from '../shared/ui';
 import { captureScreen, type CaptureResult } from './capture';
 import { entryVerdict, senderCloseOutcome, type EntryError } from './entry';
@@ -20,6 +21,7 @@ import { gpuLabel, type GpuInfo } from './gpu-info';
 import { perfUi, sequentialSelftest, type SelftestOutcome } from './selftest-gate';
 import { newResumeSecret, resumeHash } from './resume';
 import { SenderTransport } from './transport';
+import { checksAllowNext, networkCheckState, renderCheck, type CheckState } from './checklist';
 import { isChromium, watchDisplay } from '../shared/zoom';
 
 const uaData = () => (navigator as Navigator & { userAgentData?: { brands?: Array<{ brand: string }> } }).userAgentData;
@@ -29,13 +31,13 @@ type EndKind =
   | { kind: 'browser' }
   | { kind: 'peerLeft' }
   | { kind: 'privacy'; reason: FatalReason }
-  | { kind: 'lost' }
+  /** code：只在本機顯示的觸發代碼（PM 12-30；不送出、不記錄） */
+  | { kind: 'lost'; code: LostBase }
   /** B2：DO 在 sharing 到期時以 4411 關閉 → S6，導言是時間上限版本 */
   | { kind: 'timeLimit' }
   /** B2：S4 加入被拒（4404／4410／4412）→ E0 的錯誤畫面 */
   | { kind: 'entry'; error: EntryError };
 
-type CheckState = 'pending' | 'running' | 'pass' | 'fail';
 
 /** E0 通過的工作階段（連結的 s=）。B2：不再自己產生房間 */
 let sessionId = '';
@@ -64,6 +66,19 @@ let releaseStatus: ReleaseStatus | 'paused' | null = null;
 let shownPauseReason: WithholdReason | null = null;
 /** 分享中監看頁面縮放、dpr、螢幕尺寸（ADR-004 補充 A） */
 let stopDisplayWatch: (() => void) | null = null;
+/**
+ * 建立連線（PM 12-30）：第幾代連線、answer 和 ICE 候選的世代檢查（connect-retry.ts）、這次有沒有拿到中繼、
+ * 憑證生效時間（本機 performance.now()）、第一次嘗試開始的時間、計時器（每次嘗試的逾時、等待生效、總上限）。
+ * stopAll 全部清掉；分享開始（connected）後清掉計時器，之後斷線照樣立即結束。
+ */
+let offerGens = new OfferGenerations();
+/** 上一代拿到的設定：已經有中繼就沿用（同一張憑證，核心 12-30），不再多送一次 /turn-credentials */
+let connectIce: IceFetch | null = null;
+let connectReadyAt = 0;
+let connectStartedAt = 0;
+let connectAttemptTimer: number | undefined;
+let connectWaitTimer: number | undefined;
+let connectTotalTimer: number | undefined;
 /** S2 第 4 項「再測一次速度」已經用了幾次（v8.1 P2，上限 CONFIG.selftestBusyRetries）；重新檢查（goSelfcheck）歸零 */
 let perfRetriesUsed = 0;
 /** 顯示卡診斷（gpu-info.ts）：worker 暖機後拿到；只給 S2 第 4 項速度不夠時的那一行小字用（renderPerfGpu），不送出、不記錄 */
@@ -122,27 +137,7 @@ function dropWorker(): void {
 
 // ───────────── S2 環境自檢 ─────────────
 function setCheck(id: string, state: CheckState, detail = ''): void {
-  const li = $(`[data-check="${id}"]`);
-  li.dataset.state = state;
-  delete li.dataset.tone; // 只有「電腦較忙」會在 setCheck 之後加上 warning；任何狀態改變都清掉
-  $('.checklist__detail', li).textContent = detail;
-  // 顯示卡那一行（只有第 4 項有）：和 data-tone 一樣，任何狀態改變都先藏起來，速度不夠時 renderPerfGpu 再打開
-  const gpuLine = li.querySelector<HTMLElement>('.checklist__gpu');
-  if (gpuLine) gpuLine.hidden = true;
-  // 報讀器讀到的是「{label}：通過／未通過」（電腦較忙仍是未通過）；可見的標題 aria-hidden，避免重複朗讀（ui-spec S2，設計師 12-16）
-  const label = $('.checklist__label', li);
-  let status = li.querySelector<HTMLElement>('.checklist__status');
-  if (state === 'pass' || state === 'fail') {
-    if (!status) {
-      status = el('span', { class: 'visually-hidden checklist__status' });
-      label.after(status);
-    }
-    status.textContent = t(state === 'pass' ? 'a11y.checkPass' : 'a11y.checkFail', { label: label.textContent ?? '' });
-    label.setAttribute('aria-hidden', 'true');
-  } else {
-    if (status) status.textContent = '';
-    label.removeAttribute('aria-hidden');
-  }
+  renderCheck($(`[data-check="${id}"]`), state, detail);
 }
 
 /**
@@ -238,6 +233,7 @@ async function goSelfcheck(): Promise<void> {
   const next = $<HTMLButtonElement>('#btn-next');
   const retry = $<HTMLButtonElement>('#btn-retry');
   next.hidden = true;
+  next.removeAttribute('aria-describedby'); // 上一輪沒有備用連線路線時加的（showNoRelay）
   retry.hidden = true;
   setRetryMode('full');
   perfRetriesUsed = 0; // 重新檢查：受測者可能剛關掉其他程式或重新啟動瀏覽器（ui-spec S2）
@@ -398,15 +394,44 @@ async function checkNetwork(): Promise<void> {
   setCheck('network', 'running', t('sender.selfcheck.network.running'));
   await newResume(); // B2 S2：resumeSecret 只在記憶體
   if (run !== selfcheckNo) return;
-  const [healthy, ice] = await Promise.all([checkSignalingHealth(), fetchSessionIceServers(sessionId, senderCreds())]);
+  // 拿憑證遇到暫時錯誤會重試（signaling.ts）：第 5 項 running 超過 2 秒時把說明換成等待提示一次（設計師 12-30）
+  const t0 = performance.now();
+  const onRetry = () => {
+    window.setTimeout(() => {
+      const li = $('[data-check="network"]');
+      if (run === selfcheckNo && li.dataset.state === 'running') setCheck('network', 'running', t('sender.selfcheck.network.relayWait'));
+    }, Math.max(0, 2_000 - (performance.now() - t0)));
+  };
+  const [healthy, ice] = await Promise.all([checkSignalingHealth(), fetchSessionIceServers(sessionId, senderCreds(), fetch, { onRetry })]);
   if (run !== selfcheckNo) return; // 第 5 項途中重新開始：舊的結果不能打開新一輪的「下一步」
-  if (!healthy || !ice.ok) return selfcheckFail('network', 'sender.selfcheck.network.fail');
-  setCheck('network', 'pass', t('sender.selfcheck.network.pass'));
+  // 12-30：伺服器回 200 但沒有中繼（turn:false 或沒有 turn: URL）→ warn，不是通過；同網路仍可能直連，所以可以繼續
+  const net = networkCheckState(healthy, ice);
+  if (net.state === 'fail') return selfcheckFail('network', net.key);
+  setCheck('network', net.state, t(net.key));
   if (!selfcheckAllPass()) return selfcheckFail('network', 'sender.selfcheck.network.fail');
   selfcheckPassedRun = run;
   const next = $<HTMLButtonElement>('#btn-next');
   next.hidden = false;
+  if (!ice.relay) showNoRelay(next);
   next.focus();
+}
+
+/**
+ * S2 第 5 項 warn（沒有備用連線路線，設計師 12-30）：checklist 下方的 warning 提示（role="status"），
+ * 「下一步」可以按、焦點在「下一步」、aria-describedby 指向提示；旁邊同時顯示「重新檢查」。
+ */
+function showNoRelay(next: HTMLButtonElement): void {
+  const base = 'sender.selfcheck.network.noRelay';
+  const box = el('div', { class: 'alert', 'data-tone': 'warning', role: 'status' });
+  const title = el('p', { class: 'alert__title', id: 'no-relay-title' });
+  setCopy(title, `${base}.title`);
+  const body = el('div', { class: 'alert__body stack', id: 'no-relay-body' });
+  body.append(el('p', {}, t(`${base}.body`)));
+  box.append(title, body);
+  $('#selfcheck-alert-slot').replaceChildren(box);
+  next.setAttribute('aria-describedby', 'no-relay-title no-relay-body');
+  setRetryMode('full');
+  $<HTMLButtonElement>('#btn-retry').hidden = false;
 }
 
 const SELFTEST_W = 1920;
@@ -488,7 +513,7 @@ function blockSemanticMismatch(): void {
 /** 這一輪 S2 顯示中的每一項都是 pass（語意模型那一列沒開旗標時是 hidden，不算） */
 function selfcheckAllPass(): boolean {
   const items = [...document.querySelectorAll<HTMLElement>('[data-screen="selfcheck"] [data-check]')].filter((li) => !li.hidden);
-  return items.length > 0 && items.every((li) => li.dataset.state === 'pass');
+  return checksAllowNext(items); // 只有第 5 項（連線服務）可以是 warn（PM 12-30）
 }
 
 // ───────────── S3 選擇螢幕 ─────────────
@@ -600,11 +625,13 @@ async function startPreparing(r: Extract<CaptureResult, { ok: true }>): Promise<
     sig = await connectSession(sessionId, senderCreds(), {
       onMessage: (m) => void onSignal(m),
       onClose: (code) => {
-        if (active) endSession(senderCloseOutcome(code)); // 加入被拒 → E0；4411 → S6 時間上限；其他 → S8
+        if (!active) return;
+        const o = senderCloseOutcome(code); // 加入被拒 → E0；4411 → S6 時間上限；其他 → S8
+        endSession(o.kind === 'lost' ? { kind: 'lost', code: sigCloseCode(code) } : o);
       },
     });
   } catch {
-    endSession({ kind: 'lost' });
+    endSession({ kind: 'lost', code: 'connect_failed' });
     return;
   }
   hbTimer = window.setInterval(() => {
@@ -635,10 +662,17 @@ async function onSignal(m: SignalMsg): Promise<void> {
       setCheck('viewer', 'pass', t('sender.preparing.viewer.pass'));
       await maybeConnect();
       return;
-    case 'answer':
-      await transport?.answer(m.sdp).catch(() => endSession({ kind: 'lost' }));
+    case 'answer': {
+      // 第 n 個 answer 對應第 n 個 offer；舊連線遲到的 answer 丟掉（connect-retry.ts OfferGenerations）
+      if (!offerGens.takeAnswer()) return;
+      const tr = transport;
+      await tr?.answer(m.sdp).catch(() => {
+        if (transport === tr) endSession({ kind: 'lost', code: 'answer_failed' });
+      });
       return;
+    }
     case 'ice':
+      if (!offerGens.acceptIce()) return; // 目前這一代的 answer 之前到的候選屬於舊連線
       await transport?.ice(m.candidate);
       return;
     case 'terminate':
@@ -654,28 +688,85 @@ async function onSignal(m: SignalMsg): Promise<void> {
 
 /** 第一個影格放行且管理者已加入後才建立 WebRTC 連線（準備完成前不送任何畫面）。 */
 async function maybeConnect(): Promise<void> {
-  if (!active || !firstReleased || !viewerJoined || transport || !pipeline) return;
-  setCheck('connect', 'running', '');
+  if (!active || !firstReleased || !viewerJoined || offerGens.current > 0 || !pipeline) return;
+  connectStartedAt = performance.now();
+  // 總上限（PM 12-30，約 3 分鐘）：涵蓋兩次嘗試和等待憑證生效；到了還沒連上就結束
+  connectTotalTimer = window.setTimeout(() => {
+    if (active && !sharingSince) endSession({ kind: 'lost', code: 'ice_timeout' });
+  }, SENDER_CONNECT_TOTAL_MS);
+  await connectAttempt();
+}
+
+/**
+ * 建立一代連線：拿憑證 → 新的 SenderTransport（只會送 maskedCanvas，和第一次相同）→ heartbeat → offer。
+ * 舊的連線在 connectFailed 已經關掉；這裡再確認一次。等待中和重建時都不碰 pipeline，所以不會送出任何未放行的影格。
+ */
+async function connectAttempt(): Promise<void> {
   const p = pipeline;
+  if (!active || !p || sharingSince) return;
+  const gen = offerGens.next();
+  setCheck('connect', 'running', gen > 1 ? t('sender.preparing.connect.retrying') : '');
   // 12-18：受測者加入以後（joined）signaling 只對帶正確 resumeSecret 的 sender 發 TURN（轉寄連結不能拿）
-  const { iceServers } = await fetchSessionIceServers(sessionId, resumeSecret ? { ...senderCreds(), resumeSecret } : senderCreds());
-  if (!active || pipeline !== p || transport) return;
-  transport = new SenderTransport(p.maskedCanvas, iceServers, {
-    send: (msg) => sig?.send(msg),
+  const ice = connectIce?.relay ? connectIce : await fetchSessionIceServers(sessionId, resumeSecret ? { ...senderCreds(), resumeSecret } : senderCreds());
+  if (!active || pipeline !== p || gen !== offerGens.current) return;
+  connectIce = ice; // 拿不到中繼照樣用 STUN 試（同網路可直連），但記在觸發代碼裡（+no_relay），不默默退回
+  connectReadyAt = performance.now() + ice.readyInMs;
+  transport?.close();
+  const tr = new SenderTransport(p.maskedCanvas, ice.iceServers, {
+    send: (msg) => {
+      if (transport === tr) sig?.send(msg); // 舊連線的候選不送出
+    },
     onState: (s) => {
-      if (!active) return;
+      if (!active || transport !== tr) return;
       if (s === 'connected' && !sharingSince) {
+        clearConnectTimers();
         setCheck('connect', 'pass', t('sender.preparing.connect.pass'));
         enterSharing();
-      } else if (s === 'failed') endSession({ kind: 'lost' });
+      } else if (s === 'failed') {
+        if (sharingSince) endSession({ kind: 'lost', code: 'ice_failed' }); // 分享開始後：立即結束，不重試
+        else connectFailed(tr, 'ice_failed');
+      }
     },
   });
-  const tr = transport;
+  transport = tr;
+  window.clearTimeout(connectAttemptTimer);
+  connectAttemptTimer = window.setTimeout(() => connectFailed(tr, 'ice_timeout'), CONNECT_ATTEMPT_MS);
   // 契約 §2.4：offer 之前同步送一次 heartbeat（帶 lastReleaseAgeMs）
   await startAfterHeartbeat(
     () => sig?.send(heartbeatMsg(p)),
     () => tr.start(),
-  ).catch(() => endSession({ kind: 'lost' }));
+  ).catch(() => {
+    if (transport === tr) endSession({ kind: 'lost', code: 'start_failed' });
+  });
+}
+
+/** 第一次連上之前的失敗：還能重試就關掉這一代、等憑證生效（最多 2 分鐘）再重建一次；不能就結束。 */
+function connectFailed(tr: SenderTransport, code: 'ice_failed' | 'ice_timeout'): void {
+  if (!active || transport !== tr || sharingSince) return;
+  window.clearTimeout(connectAttemptTimer);
+  const plan = retryPlan(offerGens.current, connectReadyAt, connectStartedAt, performance.now());
+  if (!plan) {
+    endSession({ kind: 'lost', code });
+    return;
+  }
+  tr.close();
+  transport = null;
+  setCheck('connect', 'running', t(plan.waitMs > 0 ? 'sender.preparing.connect.relayWait' : 'sender.preparing.connect.retrying'));
+  connectWaitTimer = window.setTimeout(() => void connectAttempt(), plan.waitMs);
+}
+
+/** S8 的觸發代碼（設計師 12-30）：說明一行、代碼一行（<code>），只在本機顯示，不送出、不記錄。要在 showScreen 之前填好。 */
+function renderLostCode(code: string): void {
+  const box = $('#lost-code'); // 說明那一行是 index.html 的 data-copy（applyCopy）
+  $('#lost-code-value').textContent = code;
+  box.hidden = false;
+}
+
+function clearConnectTimers(): void {
+  window.clearTimeout(connectAttemptTimer);
+  window.clearTimeout(connectWaitTimer);
+  window.clearTimeout(connectTotalTimer);
+  connectAttemptTimer = connectWaitTimer = connectTotalTimer = undefined;
 }
 
 async function cancelPreparing(): Promise<void> {
@@ -786,6 +877,9 @@ function stopAll(reason: TerminateReason | null): StopDiag | null {
   window.clearInterval(hbTimer);
   window.clearInterval(uiTimer);
   window.clearTimeout(viewerHintTimer);
+  clearConnectTimers();
+  offerGens = new OfferGenerations();
+  connectIce = null;
   const s = sig;
   window.setTimeout(() => s?.close(), 200); // 讓 terminate 先送出
   worker?.terminate();
@@ -826,6 +920,8 @@ function renderDiag(screen: 'terminated' | 'lost', d: StopDiag | null): void {
 
 function endSession(e: EndKind): void {
   if (!active) return;
+  // stopAll 會清掉 connectIce：先記下這次有沒有中繼。還沒拿過憑證（建立連線之前就斷）→ 不加 +no_relay
+  const relayForCode = connectIce ? connectIce.relay : true;
   // contracts v0.9：還沒送出任何畫面就因速度不足結束 → performance_insufficient；送出過任何一幀 → privacy_failure
   const diag = stopAll(
     e.kind === 'privacy'
@@ -874,6 +970,7 @@ function endSession(e: EndKind): void {
       setTitle('title.sender.terminated');
       return;
     case 'lost':
+      renderLostCode(lostCode(e.code, relayForCode));
       renderDiag('lost', diag);
       showScreen('lost');
       setTitle('title.sender.stopped');

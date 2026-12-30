@@ -154,7 +154,9 @@ describe('S2 item 4: when the line shows', () => {
   });
 
   it('any setCheck hides it first (like data-tone), so a retry or a new check never shows an old line', () => {
-    const sc = slice(MAIN, "function setCheck(id: string, state: CheckState, detail = ''): void {", '\n}\n');
+    // 12-30：setCheck 的內容搬到 checklist.ts 的 renderCheck
+    expect(slice(MAIN, "function setCheck(id: string, state: CheckState, detail = ''): void {", '\n}\n')).toContain('renderCheck(');
+    const sc = slice(strip(src('../src/sender/checklist.ts')), "export function renderCheck(li: HTMLElement, state: CheckState, detail = ''): void {", '\n}\n');
     expect(sc).toMatch(/const gpuLine = li\.querySelector<HTMLElement>\('\.checklist__gpu'\);\s*if \(gpuLine\) gpuLine\.hidden = true;/);
   });
 
