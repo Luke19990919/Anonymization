@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { SCOPE_REASONS, applyScopeV1, explain, toLuma, type Rect, type TextBox } from '@anon/privacy-core';
-import { GLYPH_MAX, INK_UNIT_FLOOR, INPUT_RECTS_MODE, INPUT_RECT_RULES, detectInputRects, glyphClass, glyphStats, inkExtent, inputRectModeOf, textUnit, type InputRectReject } from '../src/sender/input-rects';
+import { GLYPH_MAX, INK_UNIT_FLOOR, INPUT_RECTS_MODE, INPUT_RECT_RULES, detectInputRects, glyphClass, glyphStats, inkExtent, inputRectModeOf, textUnit, REASON_CODE, type InputRectOpts, type InputRectReject } from '../src/sender/input-rects';
 
 /**
  * v1.8b 輸入框框線偵測（設計 input-rects-design.md，PM 12-19 核准；偏向精確，寧可漏）。
@@ -62,8 +62,8 @@ class Canvas {
       }
     return { id, text, rect: r, confidence: 0.95, fontPx: r.h };
   }
-  detect(boxes: TextBox[]) {
-    return detectInputRects(toLuma(this.rgba, this.w, this.h, 'RGBA'), this.rgba, this.w, this.h, boxes);
+  detect(boxes: TextBox[], opts: InputRectOpts = {}) {
+    return detectInputRects(toLuma(this.rgba, this.w, this.h, 'RGBA'), this.rgba, this.w, this.h, boxes, opts);
   }
 }
 
@@ -210,14 +210,16 @@ describe('inputRects: things that are not inputs (precision first)', () => {
     expect(rejectedAs(s, 'size')).toBe(true);
   });
 
-  it('a highlight 25 px high around one line (det 20, ink 16): v1.8.1 refused it as size, fix A takes it as an input (known change)', () => {
+  it('a highlight 25 px high around one line (det 20, ink 16): v1.8.1 refused it as size, fix A finds it only in the ink pass (inkOnly; recall unchanged)', () => {
     const c = new Canvas();
     c.box({ x: 100, y: 98, w: 300, h: 25 }, { border: GRAY });
     const s = c.detect([c.text('v', { x: 106, y: 100, w: 80, h: 20 })]);
     // 修正 A 帶來的已知改變（PM 12-31）：minHeightH 是下限類，改乘墨跡高 16 → 25 ≥ 1.3 × 16。v1.8.1 乘 det 高 20 → 25 < 26 → size。
-    // recall 模式只把框裡的值算輸入框的值，不會多遮；B（add 需要證據）要用「v1.8.1 非輸入框、新版輸入框」的清單評估誤判。
-    expect(s.rects).toHaveLength(1);
-    expect(near(s.rects[0]!, { x: 100, y: 98, w: 300, h: 25 })).toBe(true);
+    // 第三案（PM 12-31）：只有墨跡那一輪找得到 → inkOnly，recall（rects）和 v1.8.1 相同；B 要有打字證據才鎖，這一框列入 B 的誤判評估。
+    expect(s.rects).toEqual([]);
+    expect(s.ink.rects).toHaveLength(1);
+    expect(s.ink.rects[0]!.inkOnly).toBe(true);
+    expect(near(s.ink.rects[0]!, { x: 100, y: 98, w: 300, h: 25 })).toBe(true);
   });
 
   it('a tight highlight around one line (height < 1.3 ink heights) → size', () => {
@@ -387,7 +389,7 @@ describe('inputRects: switch and worker wiring (PM 12-19 D1)', () => {
 
   it('computed from this frame right after recognize, inside the try (an error rejects the frame), before the raw pixels are painted over', () => {
     const tryAt = body.indexOf('  try {\n    const d = rctx.getImageData(');
-    const call = body.indexOf("if (INPUT_RECTS_MODE !== 'off') {\n        const irScan = detectInputRects(luma, pixels, w, h, boxes);\n        inputRects = irScan.rects;");
+    const call = body.indexOf("if (INPUT_RECTS_MODE !== 'off') {\n        const irScan = detectInputRects(luma, pixels, w, h, boxes, irTrace ? { trace: irTrace } : {});\n        inputRects = irScan.rects;\n        inkRects = irScan.ink.rects;");
     const rec = body.indexOf('const r = await recognize(pixels, luma, w, h, useCache, deadline);');
     const fin = body.indexOf('rctx.fillRect(0, 0, w, h);');
     expect(tryAt).toBeGreaterThan(0);
@@ -399,11 +401,12 @@ describe('inputRects: switch and worker wiring (PM 12-19 D1)', () => {
   });
 
   it('cached with the boxes and reused only when the boxes are reused', () => {
-    expect(worker).toMatch(/type Cache = \{[^}]*inputRects: readonly InputRect\[\] \};/);
+    expect(worker).toMatch(/type Cache = \{[^}]*inputRects: readonly InputRect\[\]; inkRects: readonly InkRect\[\] \};/);
     const unchanged = body.slice(body.indexOf('if (unchanged && cache) {'), body.indexOf('} else {', body.indexOf('if (unchanged && cache) {')));
     expect(unchanged).toContain('boxes = cache.boxes;');
     expect(unchanged).toContain('inputRects = cache.inputRects;');
-    expect(body).toContain('if (useCache) cache = { key, pixels, boxes, complete: budgetMasked === 0, notRecognized, incomplete, nonBlankP, inputRects };');
+    expect(unchanged).toContain('inkRects = cache.inkRects;');
+    expect(body).toContain('if (useCache) cache = { key, pixels, boxes, complete: budgetMasked === 0, notRecognized, incomplete, nonBlankP, inputRects, inkRects };');
   });
 });
 
@@ -431,11 +434,13 @@ describe('inputRects probe (measurement builds only: geometry and reject counts,
     expect(bad).toEqual([]);
   });
 
-  it('rows are [x, y, w, h, kind] of the input rects; counts come from this frame’s scan, −1 anchors when reused from the cache', () => {
+  it('rows are [x, y, w, h, kind] of the input rects (ink rows add rightPadH); counts, per-anchor reasons and pass times come from this frame’s scan, −1 anchors when reused from the cache', () => {
     const set = worker.split('\n').filter((l) => /^\s*probeInputRects = \{ rects: inputRects/.test(l));
     expect(set).toHaveLength(1);
-    expect(set[0]!.trim()).toBe("probeInputRects = { rects: inputRects.map((r) => [r.x, r.y, r.w, r.h, r.kind === 'filled' ? 1 : 0]), anchors: probeInputRects?.anchors ?? -1, rejected: probeInputRects?.rejected ?? {}, ...(probeInputRects?.glyph ? { glyph: probeInputRects.glyph } : {}) };");
-    expect(worker).toContain(`if (${GATE}) probeInputRects = { rects: [], anchors: irScan.anchors, rejected: irScan.rejected, glyph: glyphStats(luma, w, h, boxes) };`);
+    expect(set[0]!.trim()).toBe("probeInputRects = { rects: inputRects.map((r) => [r.x, r.y, r.w, r.h, r.kind === 'filled' ? 1 : 0]), anchors: probeInputRects?.anchors ?? -1, rejected: probeInputRects?.rejected ?? {}, ...(probeInputRects?.glyph ? { glyph: probeInputRects.glyph } : {}), ink: inkRects.map((r) => [r.x, r.y, r.w, r.h, r.kind === 'filled' ? 1 : 0, r.rightPadH]), ...(probeInputRects?.ms ? { inkAnchors: probeInputRects.inkAnchors, inkRejected: probeInputRects.inkRejected, inkAborted: probeInputRects.inkAborted, ms: probeInputRects.ms, per: probeInputRects.per } : {}) };");
+    expect(worker).toContain(`if (${GATE}) probeInputRects = { rects: [], anchors: irScan.anchors, rejected: irScan.rejected, glyph: glyphStats(luma, w, h, boxes), inkAnchors: irScan.ink.anchors, inkRejected: irScan.ink.rejected, inkAborted: irScan.ink.aborted, ms: [irScan.ink.ms.v181, irScan.ink.ms.ink], per: irTrace };`);
+    // 逐錨點的理由只在量測建置收：正式建置 irTrace 是 undefined，detectInputRects 不收 trace
+    expect(worker).toContain(`const irTrace: number[][] | undefined = ${GATE} ? [] : undefined;`);
   });
 
   it('copied into the __anonMasks entry as inputRects, behind the VITE_PERF_PROBE constant; probeInputRects is a check:dist marker', async () => {
@@ -904,16 +909,107 @@ describe('inputRects fix A: lower bounds in ink height, upper bounds in det heig
   };
 
   for (const [inkH, caretIn] of [[13, false], [14, false], [13, true]] as const) {
-    it(`page 46: det 26 in a 32 px box is found with ${inkH} ink rows${caretIn ? ' and the caret inside the det box (QA: 18)' : ''} (v1.8.1: 32 / 26 < minHeightH → size)`, () => {
+    it(`page 46: det 26 in a 32 px box is found in the ink pass (inkOnly) with ${inkH} ink rows${caretIn ? ' and the caret inside the det box (QA: 18)' : ''} (v1.8.1: 32 / 26 < minHeightH → size)`, () => {
       expect(32 / 26).toBeLessThan(INPUT_RECT_RULES.minHeightH);
       const { c, t, R } = p46(inkH, caretIn);
       if (caretIn) expect(inkExtent(toLuma(c.rgba, c.w, c.h, 'RGBA'), c.w, c.h, t.rect)?.h).toBe(18);
       const s = c.detect([t]);
-      const hit = s.rects.find((r) => near(r, R, 2));
-      expect(hit, JSON.stringify({ rects: s.rects, rejected: s.rejected })).toBeDefined();
+      expect(s.rects, "第一輪（recall）和 v1.8.1 相同").toEqual([]);
+      const hit = s.ink.rects.find((r) => near(r, R, 2));
+      expect(hit, JSON.stringify({ ink: s.ink })).toBeDefined();
       expect(hit!.kind).toBe('outline');
     });
   }
+
+  // QA 第 46 頁 c1 的真實像素（harness 畫的假資料頁，QA PNG 加 raw 第 244 幀的 det 框，12-31 實測亮度）：
+  // 聚焦的 2 px 底線（814–815，亮度 100）疊在 1.5 px 框線上（816，137），底邊 3 列。PNG 不進 repo，這裡照實測亮度畫。
+  // scratch 用 QA 的 PNG 跑過：v181 單行 grid、聊天 grid；墨跡那一輪找到 [1554,784,298,31]、rightPadH 4.13。這個夾具要給出一樣的結果。
+  const p46real = (bottom: 'thick' | 'double') => {
+    const c = new Canvas(1920, 1080, [249, 249, 249]);
+    const BLUE: RGB = [43, 108, 212];
+    // 亮度 v（100 = 框線藍）：藍色往白色混，混到 luma 約等於 v
+    const lv = (v: number): RGB => BLUE.map((k) => Math.round(k + ((255 - k) * (v - 100)) / 155)) as unknown as RGB;
+    const px = (x: number, y: number, v: number) => c.set(x, y, v === 249 ? [249, 249, 249] : lv(v));
+    c.fill({ x: 1554, y: 785, w: 298, h: 29 }, WHITE);
+    for (let x = 1555; x <= 1848; x++) {
+      px(x, 783, 137);
+      px(x, 784, 139);
+      px(x, 814, 100);
+      px(x, 815, 100);
+      if (bottom === 'thick') px(x, 816, 137);
+      else px(x, 817, 100); // 反例：真的雙線，中間隔一列底色（816）
+    }
+    for (let y = 786; y <= 812; y++) {
+      px(1552, y, 212);
+      px(1553, y, 100);
+      px(1554, y, y <= 787 ? 177 : 216);
+    }
+    for (let y = 787; y <= 811; y++) {
+      px(1851, y, 139);
+      px(1852, y, 137);
+    }
+    // 圓角（實測）
+    px(1554, 784, 174); px(1554, 785, 100); px(1553, 813, 137); px(1554, 813, 139); px(1554, 814, 100); px(1554, 815, 174);
+    px(1849, 783, 174); px(1849, 784, 100); px(1849, 785, 216); px(1852, 786, 212); px(1852, 812, 174); px(1852, 813, 174);
+    for (const [x, y] of [[1850, 784], [1850, 785], [1851, 785], [1851, 786], [1850, 812], [1851, 812], [1850, 813], [1851, 813], [1849, 814], [1850, 814], [1849, 815]] as const) px(x, y, x === 1849 ? 100 : 139);
+    if (bottom === 'thick') px(1849, 816, 212);
+    const t = inked(c, 'reply', { x: 1558, y: 785, w: 166, h: 26 }, 13, [26, 26, 26], '收到，我下午三點前回覆', 793);
+    c.fill({ x: 1718, y: 791, w: 2, h: 18 }, [26, 26, 26]); // 游標，在 det 框裡（QA：墨跡 18 列）
+    return { c, t };
+  };
+  const traceOf = (c: Canvas, t: TextBox) => {
+    const trace: number[][] = [];
+    const s = c.detect([t], { trace });
+    return { s, v181: trace.find((r) => r[5] === 0)!, ink: trace.find((r) => r[5] === 1) };
+  };
+
+  it('page 46 real pixels: the focus underline on the stroke makes a 3-row bottom edge; v1.8.1 reads row 816 as a parallel line (grid), the ink pass merges it and finds the input (inkOnly)', () => {
+    const { c, t } = p46real('thick');
+    const { s, v181, ink } = traceOf(c, t);
+    // 第一輪（recall）和 v1.8.1 相同：單行 grid、聊天輸入列也 grid，量到的邊 784..814 × 1554..1851（和 QA PNG 一樣）
+    expect(s.rects).toEqual([]);
+    expect(v181.slice(4, 11)).toEqual([REASON_CODE.grid, 0, REASON_CODE.grid, 784, 814, 1554, 1851]);
+    // 墨跡那一輪：粗邊併成同一條邊 → 找到；單行就成立，沒試聊天（−2）
+    expect(ink!.slice(4, 7)).toEqual([0, 1, -2]);
+    expect(s.ink.rects).toHaveLength(1);
+    const r = s.ink.rects[0]!;
+    expect(near(r, { x: 1554, y: 784, w: 298, h: 31 }), JSON.stringify(r)).toBe(true);
+    expect(r.kind).toBe('outline');
+    expect(r.rightPadH).toBeCloseTo(4.13, 1);
+  });
+
+  it('inkDeadline: when time is up the ink pass is abandoned (aborted, no inkOnly rects) and the v1.8.1 pass is unchanged', () => {
+    const { c, t } = p46real('thick');
+    const full = c.detect([t]);
+    let clock = 0;
+    const cut = c.detect([t], { inkDeadline: 5, now: () => (clock += 10) });
+    expect(cut.ink.aborted).toBe(true);
+    expect(cut.ink.rects).toEqual([]);
+    expect(cut.ink.anchors).toBe(0);
+    expect({ rects: cut.rects, anchors: cut.anchors, rejected: cut.rejected }).toEqual({ rects: full.rects, anchors: full.anchors, rejected: full.rejected });
+    expect(full.ink.aborted).toBe(false);
+    expect(full.ink.rects).toHaveLength(1);
+  });
+
+  it('counter-example: a real double line (one background row between) stays grid in both passes', () => {
+    const { c, t } = p46real('double');
+    const { s, v181, ink } = traceOf(c, t);
+    expect(s.rects).toEqual([]);
+    expect(s.ink.rects).toEqual([]);
+    expect(v181[4]).toBe(REASON_CODE.grid);
+    expect(ink![4]).toBe(REASON_CODE.grid);
+  });
+
+  it('counter-example: a table grid (lines through the corners) stays grid in the ink pass too', () => {
+    const c = new Canvas();
+    for (let i = 0; i <= 3; i++) c.fill({ x: 100, y: 80 + i * 36, w: 451, h: 2 }, GRAY);
+    for (let j = 0; j <= 3; j++) c.fill({ x: 100 + j * 150, y: 80, w: 2, h: 110 }, GRAY);
+    const { s, v181, ink } = traceOf(c, c.text('v', { x: 260, y: 124, w: 80, h: 20 }));
+    expect(s.rects).toEqual([]);
+    expect(s.ink.rects).toEqual([]);
+    expect(v181[4]).toBe(REASON_CODE.grid);
+    expect(ink![4]).toBe(REASON_CODE.grid);
+  });
 
   it('page 46: ink is measured inside the det box even though its top row is the border', () => {
     const { c, t } = p46(14);

@@ -37,7 +37,8 @@ import { INK_DELTA, RecCache, medianBoxHeight } from './rec-cache';
 import { mergeSegments } from './segments';
 import { FAIL_CLOSED_AMOUNTS, digitNeighborScan, lineCandidates } from './lines';
 import { SCOPE_V1, amountContext, cardMasks, scopeProbe, scopeUnreadable, withCardMasks, withCardOrigins, type ScopeProbe } from './scope-v1';
-import { INPUT_RECTS_MODE, detectInputRects, glyphStats, type InputRect, type InputRectReject } from './input-rects';
+import { INPUT_RECTS_MODE, detectInputRects, glyphStats, type InkRect, type InputRect, type InputRectReject } from './input-rects';
+import { InputLocks, caretIn, scopeInputRects, textIn } from './input-locks';
 import { isUnreadable, unreadableCandidates } from './unreadable';
 import { maskProbe, type ProbeMaskInfo } from './mask-probe';
 import { spanBoxIds, spanOffOutcome, stripSpans } from './span-off';
@@ -64,7 +65,7 @@ const nextId = () => `b${++idSeq}`;
  * 上一幀（只在記憶體）：像素與文字框，供整幀未變時沿用。complete = false：有框因 rec 預算被整框遮蔽，不可沿用。
  * inputRects（v1.8b）：同一份像素和文字框算出的輸入框外框，和文字框一起沿用（只有幾何）。
  */
-type Cache = { key: string; pixels: Uint8Array; boxes: TextBox[]; complete: boolean; notRecognized: Set<string>; incomplete: Incomplete; nonBlankP: Map<string, number>; inputRects: readonly InputRect[] };
+type Cache = { key: string; pixels: Uint8Array; boxes: TextBox[]; complete: boolean; notRecognized: Set<string>; incomplete: Incomplete; nonBlankP: Map<string, number>; inputRects: readonly InputRect[]; inkRects: readonly InkRect[] };
 
 /** rec 沒跑完的幀（v8 阻擋項）：'budget' = 有預算內沒送的段落；'nosplit' = 只有找不到切點的框；null = 完整 */
 export type Incomplete = 'budget' | 'nosplit' | null;
@@ -92,6 +93,9 @@ function faultRand(seed: number, frame: number, i: number): number {
 }
 let cache: Cache | null = null;
 const recCache = new RecCache();
+// v1.8.2 修正 B：輸入框的上鎖表（只有幾何和數字，最多 64 筆，不送出 worker）；locksKey = 建表時的畫面尺寸
+const inputLocks = new InputLocks();
+let locksKey = '';
 let lastBoxes: TextBox[] = []; // 只在量測建置使用（合成畫面除錯）
 
 /**
@@ -314,7 +318,7 @@ let probeSkipped: number[][] | undefined;
  * 量測建置：這一幀的輸入框外框（v1.8b，input-rects.ts），每框 [x, y, w, h, kind]（kind 0 = 框線、1 = 填色；分析座標），
  * 加上錨點數和各排除理由的次數（整幀沒變、沿用快取時 anchors = -1）。只有幾何，NOTEXT／LIGHT 也送；正式建置裡不存在（check:dist 標記）。
  */
-let probeInputRects: { rects: number[][]; anchors: number; rejected: Partial<Record<InputRectReject, number>>; glyph?: number[][] } | undefined;
+let probeInputRects: { rects: number[][]; anchors: number; rejected: Partial<Record<InputRectReject, number>>; glyph?: number[][]; ink?: number[][]; inkAnchors?: number; inkRejected?: Partial<Record<InputRectReject, number>>; inkAborted?: boolean; ms?: number[]; per?: number[][] } | undefined;
 /** 量測建置：這一幀各階段的耗時（ms）（QA 12-18：逾時重現要逐幀分得出 classify／scope／planMasks／卡片） */
 let probeStages: { classify: number; scope: number; plan: number; cards: number } | undefined;
 /** 量測建置：這一幀花在探針（maskOrigins、spanOutcome、maskProbe）上的時間，算在 analysisMs 裡；QA 用 analysisMs − probeMs 對照正式建置（PM 12-16） */
@@ -358,6 +362,7 @@ async function analyze(
   let incomplete: Incomplete = null;
   let nonBlankP = new Map<string, number>();
   let inputRects: readonly InputRect[] = [];
+  let inkRects: readonly InkRect[] = [];
   try {
     const d = rctx.getImageData(0, 0, w, h).data;
     pixels = new Uint8Array(d.buffer, d.byteOffset, d.byteLength);
@@ -373,6 +378,7 @@ async function analyze(
       incomplete = cache.incomplete;
       nonBlankP = cache.nonBlankP;
       inputRects = cache.inputRects;
+      inkRects = cache.inkRects;
     } else {
       if (!useCache || cache?.key !== key) recCache.clear();
       const r = await recognize(pixels, luma, w, h, useCache, deadline);
@@ -384,10 +390,13 @@ async function analyze(
       ocrFraction = r.segments ? r.recomputed / r.segments : 1; // 重新辨識的 rec 段落比例（段落數 ≥ det 框數）
       medianBoxH = medianBoxHeight(boxes);
       // v1.8b 輸入框外框（input-rects.ts）：只用這一幀的像素和 det 框，在原始像素被蓋掉之前算；出錯和辨識失敗一樣整幀拒絕
+      // 量測建置才收逐錨點的理由（只有幾何和代碼）；正式建置裡 irTrace 折成 undefined
+      const irTrace: number[][] | undefined = import.meta.env.VITE_PERF_PROBE === '1' ? [] : undefined;
       if (INPUT_RECTS_MODE !== 'off') {
-        const irScan = detectInputRects(luma, pixels, w, h, boxes);
+        const irScan = detectInputRects(luma, pixels, w, h, boxes, irTrace ? { trace: irTrace } : {});
         inputRects = irScan.rects;
-        if (import.meta.env.VITE_PERF_PROBE === '1') probeInputRects = { rects: [], anchors: irScan.anchors, rejected: irScan.rejected, glyph: glyphStats(luma, w, h, boxes) };
+        inkRects = irScan.ink.rects; // 修正 A 第三案：只留給 B（打字證據），recall 不用
+        if (import.meta.env.VITE_PERF_PROBE === '1') probeInputRects = { rects: [], anchors: irScan.anchors, rejected: irScan.rejected, glyph: glyphStats(luma, w, h, boxes), inkAnchors: irScan.ink.anchors, inkRejected: irScan.ink.rejected, inkAborted: irScan.ink.aborted, ms: [irScan.ink.ms.v181, irScan.ink.ms.ink], per: irTrace };
       }
     }
   } catch (e) {
@@ -424,7 +433,23 @@ async function analyze(
     const ct0 = import.meta.env.VITE_PERF_PROBE === '1' ? { ...classifyTiming } : null;
     // v1.8b：輸入框外框交給核心（applyScopeV1 opts，設計 §5.1）。兩個呼叫點用同一份；
     // 'off' 不傳任何 opts → 和 v1.8a 位元相同。只傳幾何（分析幀像素），不傳 kind
-    const scopeOpts = INPUT_RECTS_MODE === 'off' ? {} : { inputRects: inputRects.map((r) => ({ x: r.x, y: r.y, w: r.w, h: r.h })), inputRectMode: INPUT_RECTS_MODE };
+    // v1.8.2 修正 B（input-locks.ts）：recall 模式下，有輸入證據的框上鎖，以 add: true 交給核心；inkOnly 的框只有上鎖才交。
+    // 證據在 scope 之前算 → 剛打的第一個字當幀就遮。畫面尺寸變了（換螢幕、縮放）整表清空。
+    let lockRes: ReturnType<InputLocks['update']> | null = null;
+    if (INPUT_RECTS_MODE === 'recall') {
+      if (key !== locksKey) {
+        inputLocks.reset();
+        locksKey = key;
+      }
+      const obsOf = (r: InputRect) => {
+        const t = textIn(r, boxes);
+        const caret = t.textL !== null && t.textR !== null && caretIn(luma, w, h, r, t.textL, t.textR, t.minH);
+        return { x: r.x, y: r.y, w: r.w, h: r.h, ...t, caret };
+      };
+      lockRes = inputLocks.update(performance.now(), [...inputRects.map(obsOf), ...inkRects.map(obsOf)]);
+    }
+    const scopeRects = lockRes ? scopeInputRects(inputRects, inkRects, lockRes.locked.slice(0, inputRects.length), lockRes.locked.slice(inputRects.length)) : inputRects.map((r) => ({ x: r.x, y: r.y, w: r.w, h: r.h }));
+    const scopeOpts = INPUT_RECTS_MODE === 'off' ? {} : { inputRects: scopeRects, inputRectMode: INPUT_RECTS_MODE };
     if (SEMANTIC_MODEL_BUILD) {
       // 模型的 rule／rid 特徵要 explain() 的完整判定；規則候選由同一份判定導出（和 classify() 相同，見 candidates.ts）
       const { decisions, page } = explain(boxes, pageCtx);
@@ -535,7 +560,7 @@ async function analyze(
       if (cards.length) origins = withCardOrigins(origins, masks);
       if (scope) probeScope = scopeProbe(scope, lineScope.released, unreadableSplit, scan.keptUnreadable, scope.regions, boxes);
       probeSkipped = boxes.filter((b) => notRecognized.has(b.id)).map((b) => [b.rect.x, b.rect.y, b.rect.w, b.rect.h, b.fontPx ?? b.rect.h]);
-      probeInputRects = { rects: inputRects.map((r) => [r.x, r.y, r.w, r.h, r.kind === 'filled' ? 1 : 0]), anchors: probeInputRects?.anchors ?? -1, rejected: probeInputRects?.rejected ?? {}, ...(probeInputRects?.glyph ? { glyph: probeInputRects.glyph } : {}) };
+      probeInputRects = { rects: inputRects.map((r) => [r.x, r.y, r.w, r.h, r.kind === 'filled' ? 1 : 0]), anchors: probeInputRects?.anchors ?? -1, rejected: probeInputRects?.rejected ?? {}, ...(probeInputRects?.glyph ? { glyph: probeInputRects.glyph } : {}), ink: inkRects.map((r) => [r.x, r.y, r.w, r.h, r.kind === 'filled' ? 1 : 0, r.rightPadH]), ...(probeInputRects?.ms ? { inkAnchors: probeInputRects.inkAnchors, inkRejected: probeInputRects.inkRejected, inkAborted: probeInputRects.inkAborted, ms: probeInputRects.ms, per: probeInputRects.per } : {}) };
       probeMs = performance.now() - tp;
     }
   } catch (e) {
@@ -571,7 +596,7 @@ async function analyze(
     cache = null;
     throw new Reject('INCOMPLETE', false, paintFault ?? 'verify:PIXEL');
   }
-  if (useCache) cache = { key, pixels, boxes, complete: budgetMasked === 0, notRecognized, incomplete, nonBlankP, inputRects };
+  if (useCache) cache = { key, pixels, boxes, complete: budgetMasked === 0, notRecognized, incomplete, nonBlankP, inputRects, inkRects };
   framesAnalyzed++;
   if (SEMANTIC_MODEL_BUILD) maybeInjectDeviceLost(framesAnalyzed);
   return {

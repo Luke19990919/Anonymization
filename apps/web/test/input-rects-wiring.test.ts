@@ -20,11 +20,26 @@ describe('v1.8b: inputRects reach applyScopeV1 (design §5.1)', () => {
   it("scopeOpts: 'off' passes nothing; otherwise geometry only (no kind) plus the build's mode", () => {
     const decl = code.filter((l) => /\bconst scopeOpts\b/.test(l));
     expect(decl).toHaveLength(1);
-    expect(decl[0]!.trim()).toBe(
-      "const scopeOpts = INPUT_RECTS_MODE === 'off' ? {} : { inputRects: inputRects.map((r) => ({ x: r.x, y: r.y, w: r.w, h: r.h })), inputRectMode: INPUT_RECTS_MODE };",
-    );
+    expect(decl[0]!.trim()).toBe("const scopeOpts = INPUT_RECTS_MODE === 'off' ? {} : { inputRects: scopeRects, inputRectMode: INPUT_RECTS_MODE };");
+    // v1.8.2 修正 B：recall 模式交上鎖表算過的框（scopeInputRects：v181 全部、上鎖的 add: true；inkOnly 只有上鎖才交）；其餘模式照 v1.8.1 只傳幾何
+    expect(code.filter((l) => /\bconst scopeRects\b/.test(l)).map((l) => l.trim())).toEqual([
+      'const scopeRects = lockRes ? scopeInputRects(inputRects, inkRects, lockRes.locked.slice(0, inputRects.length), lockRes.locked.slice(inputRects.length)) : inputRects.map((r) => ({ x: r.x, y: r.y, w: r.w, h: r.h }));',
+    ]);
     // scopeOpts 只在宣告和兩個呼叫點出現
     expect(code.filter((l) => /\bscopeOpts\b/.test(l))).toHaveLength(3);
+  });
+
+  it("v1.8.2 B: the lock table runs only in 'recall', before scopeOpts, on this frame's v181 and ink rects (with the caret check); a new frame size clears it", () => {
+    const at = src.indexOf("if (INPUT_RECTS_MODE === 'recall') {");
+    const decl = src.indexOf('const scopeOpts =');
+    expect(at).toBeGreaterThan(0);
+    expect(decl).toBeGreaterThan(at);
+    const block = src.slice(at, decl);
+    expect(block).toContain('if (key !== locksKey) {\n        inputLocks.reset();\n        locksKey = key;\n      }');
+    expect(block).toContain('const caret = t.textL !== null && t.textR !== null && caretIn(luma, w, h, r, t.textL, t.textR, t.minH);');
+    expect(block).toContain('lockRes = inputLocks.update(performance.now(), [...inputRects.map(obsOf), ...inkRects.map(obsOf)]);');
+    expect(code.filter((l) => /inputLocks\.update\(/.test(l))).toHaveLength(1);
+    expect(code.filter((l) => /new InputLocks\(/.test(l)).map((l) => l.trim())).toEqual(['const inputLocks = new InputLocks();']);
   });
 
   it("'off' skips detection too: detectInputRects is called once, inside the INPUT_RECTS_MODE !== 'off' branch", () => {
