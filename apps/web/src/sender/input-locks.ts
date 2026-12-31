@@ -39,6 +39,21 @@ export const LOCK_RULES = {
   /** 兩幀之間最多算多少分析時間（ms） */
   maxDtMs: 1000,
   maxRecords: 64,
+  /**
+   * 「同一個框」的證據（PM 12-31 395b249 誤鎖後裁定）：中間有空檔（上一幀沒看到這筆記錄）或這一幀整頁大幅改變時，
+   * 對應要看框裡文字的幾何：左緣 ±leftTol，右緣縮短不超過 sameShrinkH、增長不超過 sameGrowGapH（有空檔）／sameGrowBigH（連續幀但大幅改變，例如即時搜尋）個 det 框高。
+   */
+  sameShrinkH: 1.5,
+  sameGrowGapH: 1.5,
+  sameGrowBigH: 4,
+  /** 整頁大幅改變：上一幀輸入框以外的 det 框，這一幀仍在原位（IoU ≥ sameIoU）的比例 < bigChangeFrac；框數 < bigChangeMinBoxes 也算 */
+  bigChangeFrac: 0.5,
+  bigChangeMinBoxes: 5,
+  /** 捲動：輸入框以外的 det 框裡，同尺寸（±1 px）、純水平或純垂直、位移一致的至少 max(scrollMinBoxes, scrollFrac × 框數) 個 */
+  scrollMinBoxes: 3,
+  scrollFrac: 0.3,
+  /** 捲動後的位置容差（px） */
+  scrollTol: 2,
 } as const;
 
 /** 一幀裡的一個輸入框和框裡的文字（只有幾何） */
@@ -68,12 +83,26 @@ type Rec = {
   emptyF: number;
   /** 最近一次原位變化、最近一次看到游標的幀序號 */
   changeF: number; caretF: number;
+  /** 上鎖的原因代碼（LOCK_REASON_CODE）和上鎖的幀序號（量測探針用） */
+  why: number; lockF: number; createdF: number;
 };
 
-export type LockReason = 'grow2' | 'pasteFromEmpty' | 'caret' | 'caretNearChange' | 'inherit';
+export type LockReason = 'grow2' | 'pasteFromEmpty' | 'caret' | 'caretNearChange';
+/** 量測探針的代碼（只有數字） */
+export const LOCK_REASON_CODE: Record<LockReason, number> = { grow2: 1, pasteFromEmpty: 2, caret: 3, caretNearChange: 4 };
+/** 對應方式：0 新記錄、1 連續幀 IoU（無條件）、2 IoU＋同一個框的證據（有空檔、整頁大幅改變、休眠）、3 捲動、4 後備（估不出捲動時的一對一同字位移） */
+export const MATCH_CODE = { none: 0, continuous: 1, sameText: 2, scroll: 3, fallback: 4 } as const;
 
-/** records：全部記錄（含休眠）；locked：使用中而且上鎖的；dormant：休眠的 */
-export type LockStats = { records: number; locked: number; dormant: number; lockedNow: Partial<Record<LockReason, number>> };
+/**
+ * records：全部記錄（含休眠）；locked：使用中而且上鎖的；dormant：休眠的。
+ * probe（量測建置才送出）：frame = [幀序號, 整頁大幅改變 0/1, 捲動 dx, 捲動 dy（沒有捲動 = 0, 0）, 原位比例 ×100（−1 = 框數不足）]；
+ * rows = 這一幀每個框（和 obs 同順序）[x, y, w, h, 上鎖 0/1, 對應方式（MATCH_CODE 0–4）, 上鎖原因（LOCK_REASON_CODE 1–4，沒上鎖 0）, 上鎖的幀序號（沒上鎖 −1）, 當幀游標 0/1, 記錄建立的幀序號]。只有幾何和代碼。
+ */
+export type LockStats = {
+  records: number; locked: number; dormant: number;
+  lockedNow: Partial<Record<LockReason, number>>;
+  probe: { frame: number[]; rows: number[][] };
+};
 
 const iou = (a: Rect, b: Rect): number => {
   const ix = Math.max(0, Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x));
@@ -101,19 +130,59 @@ export class InputLocks {
   private clock = 0;
   private lastNow: number | null = null;
   private frame = 0;
+  /** 上一幀輸入框以外的 det 框（只有幾何，判斷整頁大幅改變和捲動） */
+  private prevOther: Rect[] = [];
   constructor(private readonly R: typeof LOCK_RULES = LOCK_RULES) {}
 
-  /** 換頁凍結、分享結束：全部清空 */
+  /** 畫面尺寸改變、分享結束：全部清空 */
   reset(): void {
     this.recs = [];
     this.lastNow = null;
+    this.prevOther = [];
+  }
+
+  /**
+   * 整頁比對（只用幾何）：上一幀輸入框以外的 det 框，這一幀有多少仍在原位；沒在原位的，有沒有一致的純水平或純垂直位移（捲動）。
+   * 框的中心在任何一個輸入框（obs）裡的不算（輸入框裡的字本來就會變）。
+   */
+  private page(frameBoxes: readonly Rect[], obs: readonly Rect[]): { big: boolean; frac: number; shift: { dx: number; dy: number } | null } {
+    const R = this.R;
+    const inInput = (b: Rect) => obs.some((o) => { const cx = b.x + b.w / 2, cy = b.y + b.h / 2; return cx >= o.x && cx <= o.x + o.w && cy >= o.y && cy <= o.y + o.h; });
+    const cur = frameBoxes.filter((b) => !inInput(b));
+    const prev = this.prevOther;
+    this.prevOther = cur.map((b) => ({ x: b.x, y: b.y, w: b.w, h: b.h }));
+    if (prev.length < R.bigChangeMinBoxes) return { big: true, frac: -1, shift: null };
+    const stay = prev.filter((p) => cur.some((c) => iou(c, p) >= R.sameIoU)).length;
+    const frac = stay / prev.length;
+    if (frac >= R.bigChangeFrac) return { big: false, frac, shift: null };
+    // 捲動：同尺寸、純水平或純垂直、位移一致的框夠多
+    const tally = new Map<string, { dx: number; dy: number; n: number }>();
+    for (const c of cur) {
+      const seen = new Set<string>();
+      for (const p of prev) {
+        if (Math.abs(c.w - p.w) > 1 || Math.abs(c.h - p.h) > 1) continue;
+        const dx = Math.round(c.x - p.x), dy = Math.round(c.y - p.y);
+        if (!((Math.abs(dx) <= 1) !== (Math.abs(dy) <= 1))) continue; // 純水平或純垂直，而且有位移
+        const k = Math.abs(dx) <= 1 ? `0,${dy}` : `${dx},0`;
+        if (seen.has(k)) continue;
+        seen.add(k);
+        const t = tally.get(k) ?? { dx: Math.abs(dx) <= 1 ? 0 : dx, dy: Math.abs(dy) <= 1 ? 0 : dy, n: 0 };
+        t.n += 1;
+        tally.set(k, t);
+      }
+    }
+    let best: { dx: number; dy: number; n: number } | null = null;
+    for (const t of tally.values()) if (!best || t.n > best.n) best = t;
+    const need = Math.max(R.scrollMinBoxes, R.scrollFrac * cur.length);
+    return { big: true, frac, shift: best && best.n >= need ? { dx: best.dx, dy: best.dy } : null };
   }
 
   /**
    * 一幀：對應記錄、更新證據，回傳和 obs 同順序的「是否上鎖」。在 scope 之前呼叫，所以剛打的第一個字當幀就遮。
    * now：這一幀的時間（ms，performance.now）；兩幀之間最多算 maxDtMs。
+   * frameBoxes：這一幀全部 det 框的幾何（判斷整頁大幅改變和捲動）。
    */
-  update(now: number, obs: readonly LockObs[]): { locked: boolean[]; stats: LockStats } {
+  update(now: number, obs: readonly LockObs[], frameBoxes: readonly Rect[]): { locked: boolean[]; stats: LockStats } {
     const R = this.R;
     this.clock += this.lastNow === null ? 0 : Math.max(0, Math.min(R.maxDtMs, now - this.lastNow));
     this.lastNow = now;
@@ -121,40 +190,100 @@ export class InputLocks {
     const T = this.clock, F = this.frame;
     const lockedNow: Partial<Record<LockReason, number>> = {};
     const lock = (r: Rec, why: LockReason) => {
-      if (!r.locked) lockedNow[why] = (lockedNow[why] ?? 0) + 1;
+      if (!r.locked) {
+        lockedNow[why] = (lockedNow[why] ?? 0) + 1;
+        r.why = LOCK_REASON_CODE[why];
+        r.lockF = F;
+      }
       r.locked = true;
     };
+    const pg = this.page(frameBoxes, obs);
 
-    // 1. 對應：先 IoU，再同尺寸（捲動）；同尺寸的候選不唯一 → 有一個上鎖就全部當上鎖（偏向遮）
+    // 同一個框的證據：框裡文字的幾何（左緣 ±leftTol；右緣縮短 ≤ sameShrinkH、增長 ≤ growH 個 det 框高）。都沒字也算同一個
+    const sameText = (o: LockObs, r: Rec, growH: number): boolean => {
+      if (o.textL === null || o.textR === null || r.relL === null || r.relR === null) return o.textR === null && r.relR === null;
+      const unit = Math.max(o.minH, 1);
+      const d = o.textR - o.x - r.relR;
+      return Math.abs(o.textL - o.x - r.relL) <= R.leftTol && d >= -R.sameShrinkH * unit && d <= growH * unit;
+    };
+
+    // 1. 對應（PM 12-31 裁定）：
+    //    (a) IoU ≥ sameIoU：上一幀看得到這筆記錄、而且這一幀整頁沒有大幅改變 → 無條件接上（逐幀連續，打字靠它）；
+    //        中間有空檔（彈窗、det 漏讀、休眠）→ 要同一個框的證據（增長 ≤ sameGrowGapH）；
+    //        連續幀但整頁大幅改變（換頁、即時搜尋）→ 要同一個框的證據（增長 ≤ sameGrowBigH）。
+    //    (b) 捲動（整頁有一致的純水平或純垂直位移）：同尺寸、位置剛好是舊位置加位移、同一個框的證據。休眠的記錄不參加。
+    //    其餘是新記錄。不再有「候選不唯一就全部上鎖」。
     const used = new Set<Rec>();
     const match: (Rec | null)[] = obs.map(() => null);
-    const inheritLock: boolean[] = obs.map(() => false);
+    const how: number[] = obs.map(() => MATCH_CODE.none);
     obs.forEach((o, i) => {
       let best: Rec | null = null, bi: number = R.sameIoU;
       for (const r of this.recs) {
         if (used.has(r)) continue;
         const v = iou(o, r);
-        if (v >= bi) { best = r; bi = v; }
+        if (v < bi) continue;
+        const continuous = r.lastSeenF === F - 1;
+        if (!(continuous && !pg.big) && !sameText(o, r, continuous ? R.sameGrowBigH : R.sameGrowGapH)) continue;
+        best = r;
+        bi = v;
       }
-      if (best) { match[i] = best; used.add(best); }
+      if (best) {
+        match[i] = best;
+        used.add(best);
+        how[i] = best.lastSeenF === F - 1 && !pg.big ? MATCH_CODE.continuous : MATCH_CODE.sameText;
+      }
     });
-    // 休眠的記錄：上一幀時已經超過 releaseMs 沒看到（只剩上鎖、有字的，見第 3 步）
     const dormant = (r: Rec) => T - r.lastSeenT >= R.releaseMs;
-    obs.forEach((o, i) => {
-      if (match[i]) return;
-      const cands = this.recs.filter((r) => !used.has(r) && !dormant(r) && Math.abs(r.w - o.w) <= R.sizeTol && Math.abs(r.h - o.h) <= R.sizeTol);
-      if (cands.length === 1) { match[i] = cands[0]!; used.add(cands[0]!); }
-      else if (cands.some((r) => r.locked)) inheritLock[i] = true;
-    });
+    if (pg.shift) {
+      const { dx, dy } = pg.shift;
+      obs.forEach((o, i) => {
+        if (match[i]) return;
+        let best: Rec | null = null, bd = Infinity;
+        for (const r of this.recs) {
+          if (used.has(r) || dormant(r)) continue;
+          if (Math.abs(r.w - o.w) > R.sizeTol || Math.abs(r.h - o.h) > R.sizeTol) continue;
+          const ex = Math.abs(o.x - (r.x + dx)), ey = Math.abs(o.y - (r.y + dy));
+          if (ex > R.scrollTol || ey > R.scrollTol) continue;
+          if (!sameText(o, r, r.lastSeenF === F - 1 ? R.sameGrowBigH : R.sameGrowGapH)) continue;
+          if (ex + ey < bd) { best = r; bd = ex + ey; }
+        }
+        if (best) {
+          match[i] = best;
+          used.add(best);
+          how[i] = MATCH_CODE.scroll;
+        }
+      });
+    }
+
+    // (c) 後備（PM 12-31）：估不出捲動位移時（文字很少的頁面、小視窗、只有一小塊在捲），下面全部成立仍算同一個框：
+    //     同尺寸（±sizeTol）、純水平或純垂直位移；文字幾何完全相同（相對左右緣 ±leftTol、det 框數相同，不給增長容差）；
+    //     舊位置這一幀已經沒有框；一對一（雙方都只有這一個候選）；舊記錄上一幀看得到（休眠的不參加）。
+    if (!pg.shift) {
+      const exact = (o: LockObs, r: Rec): boolean =>
+        o.textL !== null && o.textR !== null && r.relL !== null && r.relR !== null && o.nDet === r.nDet &&
+        Math.abs(o.textL - o.x - r.relL) <= R.leftTol && Math.abs(o.textR - o.x - r.relR) <= R.leftTol;
+      const pureMove = (o: Rect, r: Rect) => (Math.abs(o.x - r.x) <= 1) !== (Math.abs(o.y - r.y) <= 1);
+      const vacated = (r: Rect) => !obs.some((q) => iou(q, r) >= R.sameIoU);
+      const cand = obs.map((o, i) =>
+        match[i] ? [] : this.recs.filter((r) => !used.has(r) && r.lastSeenF === F - 1 && Math.abs(r.w - o.w) <= R.sizeTol && Math.abs(r.h - o.h) <= R.sizeTol && pureMove(o, r) && exact(o, r) && vacated(r)),
+      );
+      cand.forEach((cs, i) => {
+        if (cs.length !== 1) return;
+        const r = cs[0]!;
+        if (cand.filter((c) => c.includes(r)).length !== 1) return;
+        match[i] = r;
+        used.add(r);
+        how[i] = MATCH_CODE.fallback;
+      });
+    }
 
     // 2. 更新證據
     const out = obs.map((o, i) => {
       const relL = o.textL === null ? null : o.textL - o.x, relR = o.textR === null ? null : o.textR - o.x;
       let r = match[i];
       if (!r) {
-        r = { x: o.x, y: o.y, w: o.w, h: o.h, relL, relR, nDet: o.nDet, grows: 0, growT0: T, locked: false, lastSeenT: T, lastSeenF: F, emptySinceT: relR === null ? T : null, emptyF: relR === null ? 1 : 0, changeF: -Infinity, caretF: -Infinity };
+        r = { x: o.x, y: o.y, w: o.w, h: o.h, relL, relR, nDet: o.nDet, grows: 0, growT0: T, locked: false, lastSeenT: T, lastSeenF: F, emptySinceT: relR === null ? T : null, emptyF: relR === null ? 1 : 0, changeF: -Infinity, caretF: -Infinity, why: 0, lockF: 0, createdF: F };
         this.recs.push(r);
-        if (inheritLock[i]) lock(r, 'inherit');
       } else {
         const thr = Math.max(R.minGrowPx, R.growH * o.minH);
         const wasEmpty = r.relR === null;
@@ -218,7 +347,12 @@ export class InputLocks {
       this.recs = this.recs.sort((a, b) => rank(a) - rank(b) || b.lastSeenT - a.lastSeenT).slice(0, R.maxRecords);
     }
     const isDormant = (r: Rec) => T - r.lastSeenT >= R.releaseMs;
-    return { locked: out.map((r) => r.locked), stats: { records: this.recs.length, locked: this.recs.filter((r) => r.locked && !isDormant(r)).length, dormant: this.recs.filter(isDormant).length, lockedNow } };
+    const rows = out.map((r, i) => [Math.round(r.x), Math.round(r.y), Math.round(r.w), Math.round(r.h), r.locked ? 1 : 0, how[i]!, r.locked ? r.why : 0, r.locked ? r.lockF : -1, obs[i]!.caret ? 1 : 0, r.createdF]);
+    const frame = [F, pg.big ? 1 : 0, pg.shift?.dx ?? 0, pg.shift?.dy ?? 0, pg.frac < 0 ? -1 : Math.round(pg.frac * 100)];
+    return {
+      locked: out.map((r) => r.locked),
+      stats: { records: this.recs.length, locked: this.recs.filter((r) => r.locked && !isDormant(r)).length, dormant: this.recs.filter(isDormant).length, lockedNow, probe: { frame, rows } },
+    };
   }
 }
 

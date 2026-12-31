@@ -11,6 +11,26 @@ const C1_DET = { x: 1558, y: 785, h: 26 };
 const P30: Rect = { x: 1247, y: 72, w: 79, h: 25 };
 const P30_DET = { x: 1249, y: 71, w: 63, h: 24 };
 
+/**
+ * 頁面上輸入框以外的 det 框（標題、標籤、說明）：每幀都在原位 → 整頁沒有大幅改變。
+ * 換頁用 PAGE_B（位置、寬度都不同），捲動用 shifted(CHROME, dy)。
+ */
+const CHROME: Rect[] = [
+  { x: 120, y: 96, w: 160, h: 30 }, { x: 120, y: 180, w: 84, h: 20 }, { x: 640, y: 180, w: 112, h: 20 }, { x: 120, y: 280, w: 98, h: 20 },
+  { x: 120, y: 380, w: 70, h: 20 }, { x: 640, y: 380, w: 140, h: 20 }, { x: 120, y: 480, w: 56, h: 20 }, { x: 900, y: 600, w: 220, h: 22 },
+];
+const PAGE_B: Rect[] = [
+  { x: 120, y: 96, w: 128, h: 30 }, { x: 120, y: 180, w: 112, h: 20 }, { x: 640, y: 180, w: 168, h: 20 }, { x: 120, y: 280, w: 84, h: 20 },
+  { x: 120, y: 380, w: 140, h: 20 }, { x: 640, y: 380, w: 112, h: 20 }, { x: 300, y: 720, w: 260, h: 22 }, { x: 980, y: 640, w: 90, h: 22 },
+];
+const shifted = (bs: Rect[], dy: number, dx = 0): Rect[] => bs.map((b) => ({ ...b, x: b.x + dx, y: b.y + dy }));
+/** 測試用：update 預設帶 CHROME（頁面沒變） */
+class Locks extends InputLocks {
+  up(now: number, obs: readonly LockObs[], boxes: readonly Rect[] = CHROME) {
+    return this.update(now, obs, boxes);
+  }
+}
+
 /** 一個框、框裡一段字（寬 textW，0 = 沒字） */
 const ob = (r: Rect, det: { x: number; h: number }, textW: number, opts: { nDet?: number; caret?: boolean; dx?: number } = {}): LockObs => ({
   ...r,
@@ -21,7 +41,7 @@ const ob = (r: Rect, det: { x: number; h: number }, textW: number, opts: { nDet?
   caret: opts.caret ?? false,
 });
 /** 每 0.5 秒分析一幀（和實際的分析間隔接近） */
-const frames = (seq: LockObs[][], locks = new InputLocks(), dt = 500, t0 = 0) => seq.map((obs, k) => locks.update(t0 + k * dt, obs).locked);
+const frames = (seq: LockObs[][], locks = new Locks(), dt = 500, t0 = 0) => seq.map((obs, k) => locks.up(t0 + k * dt, obs).locked);
 const c1 = (w: number, o?: Parameters<typeof ob>[3]) => ob(C1, C1_DET, w, o);
 const btn = (w: number, o?: Parameters<typeof ob>[3]) => ob(P30, P30_DET, w, o);
 
@@ -47,119 +67,120 @@ describe('正例：第 46 頁 c1', () => {
   });
 
   it('上鎖後捲動（同尺寸，位置往上 120 px）：跟著移，仍然上鎖', () => {
-    const locks = new InputLocks();
+    const locks = new Locks();
     frames([[c1(0)], [c1(0)], [c1(14)]], locks);
+    // 整頁一起往上 120 px（其他 det 框同尺寸、同位移）→ 捲動
     const moved = { ...c1(14), y: C1.y - 120 };
-    expect(locks.update(2000, [moved]).locked).toEqual([true]);
+    expect(locks.up(1500, [moved], shifted(CHROME, -120)).locked).toEqual([true]);
   });
 
   it('清空欄位：框裡沒字連續 2 秒 → 解除；之後出現提示字（從空白增長）會再上鎖（PM 接受：提示字被遮 2 秒以上）', () => {
-    const locks = new InputLocks();
+    const locks = new Locks();
     const r = frames([[c1(0)], [c1(0)], [c1(14)], [c1(0)], [c1(0)], [c1(0)], [c1(0)], [c1(0)]], locks);
     expect(r.map((x) => x[0])).toEqual([true, true, true, true, true, true, true, false].map((v, i) => (i < 2 ? false : v)));
   });
 
   it('休眠超過 30 秒（看不見）→ 記錄丟掉；再出現時沒有證據', () => {
-    const locks = new InputLocks();
+    const locks = new Locks();
     frames([[c1(0)], [c1(0)], [c1(14)]], locks);
-    let s = locks.update(1500, []).stats;
-    for (let k = 4; k <= 64; k++) s = locks.update(k * 500, []).stats; // 最後看到 1000 ms，到 32000 ms
+    let s = locks.up(1500, []).stats;
+    for (let k = 4; k <= 64; k++) s = locks.up(k * 500, []).stats; // 最後看到 1000 ms，到 32000 ms
     expect(s.records).toBe(0);
-    expect(locks.update(65 * 500, [c1(14)]).locked).toEqual([false]);
+    expect(locks.up(65 * 500, [c1(14)]).locked).toEqual([false]);
   });
 
   it('休眠：彈窗蓋住 5 秒後再出現（同位置同尺寸）→ 第一幀就繼承上鎖；休眠期間不輸出', () => {
-    const locks = new InputLocks();
+    const locks = new Locks();
     frames([[c1(0)], [c1(0)], [c1(14)]], locks);
-    let s = locks.update(1500, []).stats;
-    for (let k = 4; k <= 12; k++) s = locks.update(k * 500, []).stats; // 6000 ms：已經休眠
+    let s = locks.up(1500, []).stats;
+    for (let k = 4; k <= 12; k++) s = locks.up(k * 500, []).stats; // 6000 ms：已經休眠
     expect(s).toMatchObject({ locked: 0, dormant: 1 });
-    expect(locks.update(13 * 500, [c1(14)]).locked).toEqual([true]);
+    expect(locks.up(13 * 500, [c1(14)]).locked).toEqual([true]);
   });
 
   it('休眠接近 30 秒（29 秒）再出現 → 仍然繼承', () => {
-    const locks = new InputLocks();
+    const locks = new Locks();
     frames([[c1(0)], [c1(0)], [c1(14)]], locks);
-    for (let k = 3; k <= 60; k++) locks.update(k * 500, []); // 最後看到 1000 ms，到 30000 ms → 29 秒
-    expect(locks.update(60 * 500 + 1, [c1(14)]).locked).toEqual([true]);
+    for (let k = 3; k <= 60; k++) locks.up(k * 500, []); // 最後看到 1000 ms，到 30000 ms → 29 秒
+    expect(locks.up(60 * 500 + 1, [c1(14)]).locked).toEqual([true]);
   });
 
   it('框還在但已清空 → 2 秒後真正解除（不休眠）；之後看不見再出現，不繼承', () => {
-    const locks = new InputLocks();
+    const locks = new Locks();
     frames([[c1(0)], [c1(0)], [c1(14)], [c1(0)], [c1(0)], [c1(0)], [c1(0)], [c1(0)]], locks); // 第 7 幀解除
-    for (let k = 8; k <= 14; k++) locks.update(k * 500, []);
-    expect(locks.update(15 * 500, [c1(30)]).locked).toEqual([false]);
+    for (let k = 8; k <= 14; k++) locks.up(k * 500, []);
+    expect(locks.up(15 * 500, [c1(30)]).locked).toEqual([false]);
   });
 
   it('清空中（還不到 2 秒）就看不見：沒字的框不休眠，再出現不繼承', () => {
-    const locks = new InputLocks();
+    const locks = new Locks();
     frames([[c1(0)], [c1(0)], [c1(14)], [c1(0)]], locks);
-    for (let k = 4; k <= 10; k++) locks.update(k * 500, []);
-    expect(locks.update(11 * 500, [c1(30)]).locked).toEqual([false]);
+    for (let k = 4; k <= 10; k++) locks.up(k * 500, []);
+    expect(locks.up(11 * 500, [c1(30)]).locked).toEqual([false]);
   });
 
   it('休眠：同位置但尺寸不同（IoU < 0.9）→ 不繼承', () => {
-    const locks = new InputLocks();
+    const locks = new Locks();
     frames([[c1(0)], [c1(0)], [c1(14)]], locks);
-    for (let k = 3; k <= 10; k++) locks.update(k * 500, []);
+    for (let k = 3; k <= 10; k++) locks.up(k * 500, []);
     const narrower = { ...c1(14), w: 240 }; // IoU = 240 / 298 ≈ 0.81
-    expect(locks.update(11 * 500, [narrower]).locked).toEqual([false]);
+    expect(locks.up(11 * 500, [narrower]).locked).toEqual([false]);
   });
 
   it('休眠：同尺寸但位置不同（捲動後才露出）→ 不繼承（已知限制 11）', () => {
-    const locks = new InputLocks();
+    const locks = new Locks();
     frames([[c1(0)], [c1(0)], [c1(14)]], locks);
-    for (let k = 3; k <= 10; k++) locks.update(k * 500, []);
-    expect(locks.update(11 * 500, [{ ...c1(14), y: C1.y - 200 }]).locked).toEqual([false]);
+    for (let k = 3; k <= 10; k++) locks.up(k * 500, []);
+    expect(locks.up(11 * 500, [{ ...c1(14), y: C1.y - 200 }]).locked).toEqual([false]);
   });
 
   it('上限：滿了先丟休眠的記錄，使用中的鎖不會被擠掉', () => {
     const many = (n: number, y0: number) => Array.from({ length: n }, (_, i) => ({ ...c1(10), x: 10 + (i % 8) * 230, y: y0 + Math.floor(i / 8) * 40, w: 200 + i, h: 30 }));
     // (1) 休眠的先丟
-    const a = new InputLocks();
+    const a = new Locks();
     frames([[c1(0)], [c1(0)], [c1(14)]], a);
-    for (let k = 3; k <= 8; k++) a.update(k * 500, []); // 休眠
-    const s = a.update(9 * 500, many(64, 0)).stats;
+    for (let k = 3; k <= 8; k++) a.up(k * 500, []); // 休眠
+    const s = a.up(9 * 500, many(64, 0)).stats;
     expect(s).toMatchObject({ records: 64, dormant: 0 });
-    expect(a.update(10 * 500, [c1(14)]).locked).toEqual([false]);
+    expect(a.up(10 * 500, [c1(14)]).locked).toEqual([false]);
     // (2) 使用中的鎖留下：c1 這一幀沒被看到（還不到 2 秒，不是休眠），而且是表裡最久沒看到的，仍然不會被 70 個新框擠掉
-    const b = new InputLocks();
+    const b = new Locks();
     frames([[c1(0)], [c1(0)], [c1(14)]], b);
-    b.update(1500, many(70, 0));
-    expect(b.update(2000, [c1(14)]).locked).toEqual([true]);
+    b.up(1500, many(70, 0));
+    expect(b.up(2000, [c1(14)]).locked).toEqual([true]);
   });
 
   it('換頁（PM 12-31 裁定 (a)，沒有 locks-reset）：換到沒有那個框的頁面，2 秒後解除，表裡沒有記錄', () => {
-    const locks = new InputLocks();
+    const locks = new Locks();
     frames([[c1(0)], [c1(0)], [c1(14)]], locks);
     const other = { ...btn(40) }; // 新頁面只有別的框
-    const s1 = locks.update(1500, [other]).stats;
+    const s1 = locks.up(1500, [other]).stats;
     expect(s1.locked).toBe(1); // 還不到 2 秒
     let s = s1;
-    for (let k = 4; k <= 8; k++) s = locks.update(k * 500, [other]).stats;
+    for (let k = 4; k <= 8; k++) s = locks.up(k * 500, [other]).stats;
     // c1 進入休眠（上鎖、有字、看不見）：不輸出遮罩，只等同位置同尺寸的框
     expect(s).toMatchObject({ locked: 0, dormant: 1, records: 2 });
   });
 
   it('同頁短暫彈窗蓋住（少於 2 秒）再出現：仍然上鎖', () => {
-    const locks = new InputLocks();
+    const locks = new Locks();
     frames([[c1(0)], [c1(0)], [c1(14)]], locks);
-    for (let k = 3; k <= 5; k++) locks.update(k * 500, []); // 1.5 秒看不到
-    expect(locks.update(6 * 500, [c1(14)]).locked).toEqual([true]);
+    for (let k = 3; k <= 5; k++) locks.up(k * 500, []); // 1.5 秒看不到
+    expect(locks.up(6 * 500, [c1(14)]).locked).toEqual([true]);
   });
 
   it('暫停期間不計時：兩幀之間隔 30 秒（busy、hold），最多只算 maxDtMs → 不會因暫停解除', () => {
-    const locks = new InputLocks();
+    const locks = new Locks();
     frames([[c1(0)], [c1(0)], [c1(14)]], locks);
-    expect(locks.update(31_000, [c1(14)]).locked).toEqual([true]);
+    expect(locks.up(31_000, [c1(14)]).locked).toEqual([true]);
     expect(LOCK_RULES.maxDtMs).toBeLessThan(LOCK_RULES.releaseMs);
   });
 
   it('reset（換頁凍結、分享結束）清空全部', () => {
-    const locks = new InputLocks();
+    const locks = new Locks();
     frames([[c1(0)], [c1(0)], [c1(14)]], locks);
     locks.reset();
-    expect(locks.update(5000, [c1(14)]).locked).toEqual([false]);
+    expect(locks.up(5000, [c1(14)]).locked).toEqual([false]);
   });
 });
 
@@ -174,7 +195,7 @@ describe('反例：不得上鎖', () => {
   });
 
   it('往上數的計時器：增長之間隔很久（9→10、99→100，超過 growWindowMs）→ 不上鎖', () => {
-    const locks = new InputLocks();
+    const locks = new Locks();
     // 多一位數約多 0.55 字高（> 門檻 12）：第一次增長在第 20 幀，第二次在 90 秒後
     const seq: number[] = [...Array(20).fill(40), ...Array(180).fill(53), ...Array(10).fill(66)];
     expect(frames(seq.map((w) => [btn(w)]), locks).flat()).not.toContain(true);
@@ -217,7 +238,7 @@ describe('E2 游標（偵測另外做；這裡只驗規則）', () => {
   });
 
   it('游標在空白的框裡（沒字、也沒提示字）不單獨成立；縮短（整段選取後貼上較短的內容）而沒看到游標 → 不上鎖', () => {
-    expect(new InputLocks().update(0, [c1(0, { caret: true })]).locked).toEqual([false]);
+    expect(new Locks().up(0, [c1(0, { caret: true })]).locked).toEqual([false]);
     expect(frames([[c1(150)], [c1(150)], [c1(60)], [c1(60)]]).flat()).not.toContain(true);
   });
 
@@ -226,7 +247,7 @@ describe('E2 游標（偵測另外做；這裡只驗規則）', () => {
   });
 
   it('時間窗不會讓解除之後立刻再上鎖', () => {
-    const locks = new InputLocks();
+    const locks = new Locks();
     const r = frames([[c1(150)], [c1(150, { caret: true })], [c1(0)], [c1(0)], [c1(0)], [c1(0)], [c1(0)], [c1(0)], [c1(0)]], locks);
     // 第 2 幀（1000 ms）清空 → 3000 ms（第 6 幀）解除，之後不再上鎖
     expect(r.map((x) => x[0])).toEqual([false, true, true, true, true, true, false, false, false]);
@@ -234,24 +255,168 @@ describe('E2 游標（偵測另外做；這裡只驗規則）', () => {
 });
 
 describe('位置對應', () => {
-  it('同尺寸的候選不唯一（一欄同尺寸的輸入框）：有一個上鎖，新出現的同尺寸框繼承上鎖（偏向遮）', () => {
-    const locks = new InputLocks();
-    const a = (y: number, w: number) => ({ ...c1(w), y });
-    frames([[a(300, 0), a(400, 50)], [a(300, 0), a(400, 50)], [a(300, 14), a(400, 50)]], locks);
-    // 兩個框都往下捲到看不見，換成第三個同尺寸、位置不同的框 → IoU 對不上，同尺寸候選有兩個，其中一個上鎖
-    expect(locks.update(1500, [a(700, 30)]).locked).toEqual([true]);
+  // 395b249 誤鎖（QA r11 49–53 輪流）：第 50、51 頁的欄位位置和尺寸完全一樣，換頁在兩個連續分析幀之間發生
+  const X0 = 320;
+  const fld = (y: number, w: number, o?: Parameters<typeof ob>[3], x = X0) => ob({ x, y, w: 460, h: 44 }, { x: x + 14, h: 22 }, w, o);
+  // QA 實際幾何（DPR 1）：第 50/51 頁同一格 320,404,460×44；第 52 頁三格 320,254、820,254、320,354（都是 460×44）；第 53 頁 1216,780,488×32
+  const p53 = (w: number) => ob({ x: 1216, y: 780, w: 488, h: 32 }, { x: 1228, h: 20 }, w);
+  const PAGE_C: Rect[] = PAGE_B.map((b, i) => ({ x: b.x + 37, y: b.y + 11 + i * 3, w: b.w + 9, h: b.h }));
+  const PAGE_D: Rect[] = CHROME.map((b) => ({ ...b, x: b.x + 500, w: b.w + 30 }));
+
+  it('第 49–53 頁輪流（QA 的實際幾何）：第 50 頁會員帳號因游標上鎖 → 第 51 頁統一編號（只有提示字）、第 52 頁三格都不繼承；第 53 頁打字仍鎖；回到第 50 頁仍鎖', () => {
+    const locks = new Locks();
+    let t = 0;
+    const step = (obs: LockObs[], boxes: Rect[]) => locks.up((t += 500), obs, boxes).locked;
+    // 第 50 頁：會員帳號有值、看得到游標
+    expect(step([fld(404, 132, { caret: true })], CHROME)).toEqual([true]);
+    expect(step([fld(404, 132, { caret: true })], CHROME)).toEqual([true]);
+    // 下一個分析幀就是第 51 頁：同一格，只有提示字「8位數字」
+    const r51 = locks.up((t += 500), [fld(404, 58)], PAGE_B);
+    expect(r51.locked).toEqual([false]);
+    expect(r51.stats.probe.frame[1]).toBe(1); // 整頁大幅改變
+    expect(step([fld(404, 58)], PAGE_B)).toEqual([false]);
+    // 第 52 頁：三格 460×44（倒數框、剩餘 mm:ss、藍色焦點倒數）
+    const p52 = [fld(254, 70), fld(254, 90, {}, 820), fld(354, 96)];
+    expect(step(p52, PAGE_C)).toEqual([false, false, false]);
+    expect(step(p52, PAGE_C)).toEqual([false, false, false]);
+    // 第 53 頁：打字 → 上鎖
+    expect([100, 114, 128].map((w) => step([p53(w)], PAGE_D)[0])).toEqual([false, false, true]);
+    // 回到第 50 頁（休眠的鎖，同位置、同字）→ 仍鎖；再到第 51 頁 → 不繼承
+    expect(step([fld(404, 132)], CHROME)).toEqual([true]);
+    expect(step([fld(404, 58)], PAGE_B)).toEqual([false]);
   });
 
-  it('只有一個同尺寸的候選 → 直接對應，證據延續', () => {
-    const locks = new InputLocks();
-    frames([[c1(100)], [{ ...c1(114), y: 600 }], [{ ...c1(128), y: 500 }]], locks);
-    expect(locks.update(1500, [{ ...c1(128), y: 450 }]).locked).toEqual([true]);
+  it('換頁到同位置同尺寸、右緣一樣但左緣不同的字（例如靠右對齊的金額）→ 不繼承', () => {
+    const locks = new Locks();
+    frames([[fld(404, 104)], [fld(404, 118)], [fld(404, 132)]], locks);
+    const o = fld(404, 132);
+    expect(locks.up(1500, [{ ...o, textL: o.textL! + 60 }], PAGE_B).locked).toEqual([false]);
+  });
+
+  it('換頁時舊位置還有框（字不同）、另一個同尺寸同字寬的框在純垂直位移處 → 後備不接上（舊位置沒空出來）', () => {
+    const locks = new Locks();
+    frames([[fld(404, 104)], [fld(404, 118)], [fld(404, 132)]], locks);
+    expect(locks.up(1500, [fld(404, 58), fld(504, 132)], PAGE_B).locked).toEqual([false, false]);
+  });
+
+  it('換頁到同位置、同尺寸、字寬也一樣的欄位 → 繼承（已知限制 10，多遮）', () => {
+    const locks = new Locks();
+    frames([[fld(204, 104)], [fld(204, 118)], [fld(204, 132)]], locks);
+    expect(locks.up(1500, [fld(204, 132)], PAGE_B).locked).toEqual([true]);
+  });
+
+
+  it('即時搜尋：每打一個字，下面的結果整片更新（整頁大幅改變）→ 搜尋框照樣接上、照樣上鎖；一次多打 3 個字（4 個 det 框高以內）也接上', () => {
+    const locks = new Locks();
+    const results = (k: number): Rect[] => Array.from({ length: 8 }, (_, i) => ({ x: 120 + ((k * 37) % 90), y: 300 + i * 52 + ((k * 13) % 30), w: 300 + ((k * 53 + i * 17) % 200), h: 22 }));
+    const seq = [30, 44, 58, 100, 142].map((w) => [fld(120, w)]);
+    const r = seq.map((obs, k) => locks.up(k * 500, obs, results(k)));
+    expect(r.map((x) => x.locked[0])).toEqual([false, false, true, true, true]);
+    expect(r.slice(1).every((x) => x.stats.probe.frame[1] === 1)).toBe(true);
+  });
+
+  it('相鄰同尺寸的欄位：上鎖的那個暫時看不見，旁邊沒上鎖的不會繼承；同尺寸的新框出現在別處也不會；上鎖的回來仍鎖', () => {
+    const locks = new Locks();
+    frames([[fld(204, 104), fld(304, 60)], [fld(204, 118), fld(304, 60)], [fld(204, 132), fld(304, 60)]], locks);
+    expect(locks.up(1500, [fld(304, 60)]).locked).toEqual([false]); // det 漏讀上面那格
+    expect(locks.up(2000, [fld(304, 60), fld(504, 132)]).locked).toEqual([false, false]); // 同尺寸、同字寬，但位置不同、整頁沒捲動
+    expect(locks.up(2500, [fld(204, 132), fld(304, 60)]).locked).toEqual([true, false]);
+  });
+
+  it('捲動：整頁一致位移時跟著移；捲動同時多打一個字（1.5 個 det 框高以內）仍鎖', () => {
+    const locks = new Locks();
+    frames([[c1(100)], [c1(114)], [c1(128)]], locks);
+    expect(locks.up(1500, [{ ...c1(128), y: C1.y - 80 }], shifted(CHROME, -80)).locked).toEqual([true]);
+    expect(locks.up(2000, [{ ...c1(142), y: C1.y - 160 }], shifted(CHROME, -160)).locked).toEqual([true]);
+  });
+
+  it('捲動時，同尺寸同字的框出現在「舊位置＋位移」以外的地方 → 不接上', () => {
+    const locks = new Locks();
+    frames([[c1(100)], [c1(114)], [c1(128)]], locks);
+    expect(locks.up(1500, [{ ...c1(128), y: C1.y - 300 }], shifted(CHROME, -80)).locked).toEqual([false]);
+  });
+
+  it('捲動的位移有 ±1 px 的水平抖動（次像素取整）仍算同一個位移；捲動同時多打一字仍鎖', () => {
+    const P5: Rect[] = [{ x: 100, y: 200, w: 150, h: 20 }, { x: 100, y: 260, w: 90, h: 20 }, { x: 100, y: 320, w: 210, h: 20 }, { x: 100, y: 380, w: 60, h: 20 }, { x: 100, y: 440, w: 120, h: 20 }];
+    const locks = new Locks();
+    [100, 114, 128].forEach((w, k) => locks.up(k * 500, [c1(w)], P5));
+    const cur = [...P5.slice(0, 4).map((b, i) => ({ ...b, x: b.x + [-1, 0, 1, 1][i]!, y: b.y - 80 })), P5[4]!];
+    const r = locks.up(1500, [{ ...c1(142), y: C1.y - 80 }], cur);
+    expect(r.stats.probe.frame.slice(1, 4)).toEqual([1, 0, -80]);
+    expect(r.locked).toEqual([true]);
+  });
+
+  it('同位移的框只有 2 個（< scrollMinBoxes 3），其餘整批換掉：不算捲動；字也變了 → 不接上', () => {
+    const locks = new Locks();
+    frames([[c1(100)], [c1(114)], [c1(128)]], locks);
+    const cur = [...shifted(CHROME.slice(0, 2), -80), PAGE_B[0]!, PAGE_B[6]!, PAGE_B[7]!];
+    const r = locks.up(1500, [{ ...c1(142), y: C1.y - 80 }], cur);
+    expect(r.stats.probe.frame.slice(1, 4)).toEqual([1, 0, 0]);
+    expect(r.locked).toEqual([false]);
+  });
+
+  // 只有一小塊在捲：2 個框跟著輸入框位移 −80（少於 scrollMinBoxes 3，估不出捲動），其餘 6 個留在原位（整頁沒有大幅改變）→ 後備條件
+  const pane = CHROME.map((b, i) => ({ ...b, y: b.y + (i < 2 ? -80 : 0) }));
+
+  it('只有一小塊在捲（2 個框同位移）、文字完全相同 → 後備條件接上，仍鎖', () => {
+    const locks = new Locks();
+    frames([[c1(100)], [c1(114)], [c1(128)]], locks);
+    const r = locks.up(1500, [{ ...c1(128), y: C1.y - 80 }], pane);
+    expect(r.locked).toEqual([true]);
+    expect(r.stats.probe.rows[0]![5]).toBe(4); // 對應方式 4 = 後備
+  });
+
+  it('只有一小塊在捲、文字不同（多一個字，後備不給增長容差）→ 不繼承', () => {
+    const locks = new Locks();
+    frames([[c1(100)], [c1(114)], [c1(128)]], locks);
+    expect(locks.up(1500, [{ ...c1(142), y: C1.y - 80 }], pane).locked).toEqual([false]);
+  });
+
+  it('後備：舊位置這一幀還有框（不是移走）、或候選不唯一 → 不接上', () => {
+    const a = new Locks();
+    frames([[c1(100)], [c1(114)], [c1(128)]], a);
+    expect(a.up(1500, [{ ...c1(128), y: C1.y - 80 }, c1(128)], pane).locked).toEqual([false, true]); // 移走的那個不接上；留在原位的照常
+    const b = new Locks();
+    frames([[c1(100)], [c1(114)], [c1(128)]], b);
+    expect(b.up(1500, [{ ...c1(128), y: C1.y - 80 }, { ...c1(128), y: C1.y + 80 }], pane).locked).toEqual([false, false]);
+  });
+
+  it('只有 2 個框的頁面（框數 < 5，估不出捲動）捲動 → 後備接上，仍鎖', () => {
+    const two: Rect[] = [{ x: 200, y: 300, w: 180, h: 22 }, { x: 200, y: 900, w: 90, h: 22 }];
+    const locks = new Locks();
+    const seq = [100, 114, 128].map((w) => [c1(w)]);
+    seq.forEach((obs, k) => locks.up(k * 500, obs, two));
+    expect(locks.up(1500, [{ ...c1(128), y: C1.y - 60 }], shifted(two, -60)).locked).toEqual([true]);
+  });
+
+
+  it('框夠多的頁面大幅捲動：只剩輸入框和 1 個框同位移，其餘整批換掉（估不出捲動）→ 後備接上，已打的字仍鎖', () => {
+    const locks = new Locks();
+    frames([[c1(100)], [c1(114)], [c1(128)]], locks);
+    const redrawn = [{ ...CHROME[0]!, y: CHROME[0]!.y - 300 }, ...PAGE_B.slice(1)];
+    const r = locks.up(1500, [{ ...c1(128), y: C1.y - 300 }], redrawn);
+    expect(r.stats.probe.frame.slice(1, 4)).toEqual([1, 0, 0]); // 大幅改變、沒有捲動位移
+    expect(r.locked).toEqual([true]);
+  });
+
+  it('探針（量測建置才送出）：每個框 [x, y, w, h, 上鎖, 對應方式, 上鎖原因, 上鎖的幀, 游標, 記錄建立的幀]；frame = [幀序號, 大幅改變, dx, dy, 原位比例]', () => {
+    const locks = new Locks();
+    frames([[c1(100)], [c1(114)], [c1(128)]], locks); // 第 1–3 幀，第 3 幀增長第二次 → 上鎖
+    const r = locks.up(1500, [c1(128), btn(40, { caret: true })]);
+    expect(r.stats.probe.rows).toEqual([
+      [C1.x, C1.y, C1.w, C1.h, 1, 1, 1, 3, 0, 1],
+      [P30.x, P30.y, P30.w, P30.h, 1, 0, 3, 4, 1, 4], // 新記錄、當幀游標上鎖
+    ]);
+    expect(r.stats.probe.frame).toEqual([4, 0, 0, 0, 100]);
+    const s = locks.up(2000, [{ ...c1(128), y: C1.y - 80 }], shifted(CHROME, -80));
+    expect(s.stats.probe.rows).toEqual([[C1.x, C1.y - 80, C1.w, C1.h, 1, 3, 1, 3, 0, 1]]);
+    expect(s.stats.probe.frame).toEqual([5, 1, 0, -80, 0]);
   });
 
   it('記錄最多 maxRecords 筆', () => {
-    const locks = new InputLocks();
+    const locks = new Locks();
     const obs = Array.from({ length: 80 }, (_, i) => ({ ...c1(10), x: i * 7, w: 100 + i * 5 }));
-    expect(locks.update(0, obs).stats.records).toBe(LOCK_RULES.maxRecords);
+    expect(locks.up(0, obs).stats.records).toBe(LOCK_RULES.maxRecords);
   });
 });
 
@@ -283,7 +448,7 @@ describe('交給核心（端到端：上鎖才產生遮罩）', () => {
   });
 
   it('c1 打字後上鎖 → add: true 交給核心，回覆框的字以 SCOPE_INPUT_RECT_LOCKED 遮；失焦後（字不變）同樣遮', () => {
-    const locks = new InputLocks();
+    const locks = new Locks();
     const seq = [[c1(0)], [c1(0)], [c1(166)], [c1(166)], [c1(166)]];
     const r = frames(seq, locks);
     for (const k of [2, 3, 4]) {

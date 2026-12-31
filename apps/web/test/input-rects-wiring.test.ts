@@ -37,7 +37,7 @@ describe('v1.8b: inputRects reach applyScopeV1 (design §5.1)', () => {
     const block = src.slice(at, decl);
     expect(block).toContain('if (key !== locksKey) {\n        inputLocks.reset();\n        locksKey = key;\n      }');
     expect(block).toContain('const caret = t.textL !== null && t.textR !== null && caretIn(luma, w, h, r, t.textL, t.textR, t.minH);');
-    expect(block).toContain('lockRes = inputLocks.update(performance.now(), [...inputRects.map(obsOf), ...inkRects.map(obsOf)]);');
+    expect(block).toContain('lockRes = inputLocks.update(performance.now(), [...inputRects.map(obsOf), ...inkRects.map(obsOf)], boxes.map((b) => b.rect));');
     expect(code.filter((l) => /inputLocks\.update\(/.test(l))).toHaveLength(1);
     expect(code.filter((l) => /new InputLocks\(/.test(l)).map((l) => l.trim())).toEqual(['const inputLocks = new InputLocks();']);
   });

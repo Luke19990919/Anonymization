@@ -318,7 +318,7 @@ let probeSkipped: number[][] | undefined;
  * 量測建置：這一幀的輸入框外框（v1.8b，input-rects.ts），每框 [x, y, w, h, kind]（kind 0 = 框線、1 = 填色；分析座標），
  * 加上錨點數和各排除理由的次數（整幀沒變、沿用快取時 anchors = -1）。只有幾何，NOTEXT／LIGHT 也送；正式建置裡不存在（check:dist 標記）。
  */
-let probeInputRects: { rects: number[][]; anchors: number; rejected: Partial<Record<InputRectReject, number>>; glyph?: number[][]; ink?: number[][]; inkAnchors?: number; inkRejected?: Partial<Record<InputRectReject, number>>; inkAborted?: boolean; ms?: number[]; per?: number[][] } | undefined;
+let probeInputRects: { rects: number[][]; anchors: number; rejected: Partial<Record<InputRectReject, number>>; glyph?: number[][]; ink?: number[][]; inkAnchors?: number; inkRejected?: Partial<Record<InputRectReject, number>>; inkAborted?: boolean; ms?: number[]; per?: number[][]; locks?: { frame: number[]; rows: number[][] } } | undefined;
 /** 量測建置：這一幀各階段的耗時（ms）（QA 12-18：逾時重現要逐幀分得出 classify／scope／planMasks／卡片） */
 let probeStages: { classify: number; scope: number; plan: number; cards: number } | undefined;
 /** 量測建置：這一幀花在探針（maskOrigins、spanOutcome、maskProbe）上的時間，算在 analysisMs 裡；QA 用 analysisMs − probeMs 對照正式建置（PM 12-16） */
@@ -446,7 +446,7 @@ async function analyze(
         const caret = t.textL !== null && t.textR !== null && caretIn(luma, w, h, r, t.textL, t.textR, t.minH);
         return { x: r.x, y: r.y, w: r.w, h: r.h, ...t, caret };
       };
-      lockRes = inputLocks.update(performance.now(), [...inputRects.map(obsOf), ...inkRects.map(obsOf)]);
+      lockRes = inputLocks.update(performance.now(), [...inputRects.map(obsOf), ...inkRects.map(obsOf)], boxes.map((b) => b.rect));
     }
     const scopeRects = lockRes ? scopeInputRects(inputRects, inkRects, lockRes.locked.slice(0, inputRects.length), lockRes.locked.slice(inputRects.length)) : inputRects.map((r) => ({ x: r.x, y: r.y, w: r.w, h: r.h }));
     const scopeOpts = INPUT_RECTS_MODE === 'off' ? {} : { inputRects: scopeRects, inputRectMode: INPUT_RECTS_MODE };
@@ -560,7 +560,7 @@ async function analyze(
       if (cards.length) origins = withCardOrigins(origins, masks);
       if (scope) probeScope = scopeProbe(scope, lineScope.released, unreadableSplit, scan.keptUnreadable, scope.regions, boxes);
       probeSkipped = boxes.filter((b) => notRecognized.has(b.id)).map((b) => [b.rect.x, b.rect.y, b.rect.w, b.rect.h, b.fontPx ?? b.rect.h]);
-      probeInputRects = { rects: inputRects.map((r) => [r.x, r.y, r.w, r.h, r.kind === 'filled' ? 1 : 0]), anchors: probeInputRects?.anchors ?? -1, rejected: probeInputRects?.rejected ?? {}, ...(probeInputRects?.glyph ? { glyph: probeInputRects.glyph } : {}), ink: inkRects.map((r) => [r.x, r.y, r.w, r.h, r.kind === 'filled' ? 1 : 0, r.rightPadH]), ...(probeInputRects?.ms ? { inkAnchors: probeInputRects.inkAnchors, inkRejected: probeInputRects.inkRejected, inkAborted: probeInputRects.inkAborted, ms: probeInputRects.ms, per: probeInputRects.per } : {}) };
+      probeInputRects = { rects: inputRects.map((r) => [r.x, r.y, r.w, r.h, r.kind === 'filled' ? 1 : 0]), anchors: probeInputRects?.anchors ?? -1, rejected: probeInputRects?.rejected ?? {}, ...(probeInputRects?.glyph ? { glyph: probeInputRects.glyph } : {}), ink: inkRects.map((r) => [r.x, r.y, r.w, r.h, r.kind === 'filled' ? 1 : 0, r.rightPadH]), ...(probeInputRects?.ms ? { inkAnchors: probeInputRects.inkAnchors, inkRejected: probeInputRects.inkRejected, inkAborted: probeInputRects.inkAborted, ms: probeInputRects.ms, per: probeInputRects.per } : {}), ...(lockRes ? { locks: lockRes.stats.probe } : {}) };
       probeMs = performance.now() - tp;
     }
   } catch (e) {
