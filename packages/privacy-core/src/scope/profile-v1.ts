@@ -6,7 +6,7 @@ import { inProductCard, productCardRects, type FinancePage, type MoneyIx } from 
 import { reasonClassV1 } from './reasons-v1.js';
 import { compact } from '../policy/text.js';
 import { analyzeRegions, formInputValue, hasDigitRun, isButtonText, isPlaceholderText, linkLike, regionOf, unreadableBox, type PageAnalysisV1, type ScopeCandidateKind } from './regions.js';
-import { SCOPE_PROFILE, SCOPE_REASONS, type InputRectMode, type NotifCard, type OutRegion, type Region, type ScopeOutClass, type ScopeRelease, type ScopeResult } from './types.js';
+import { SCOPE_PROFILE, SCOPE_REASONS, type InputRect, type InputRectMode, type NotifCard, type OutRegion, type Region, type ScopeOutClass, type ScopeRelease, type ScopeResult } from './types.js';
 import { maskedText, piiShape, yearContextOf } from './shape.js';
 
 /**
@@ -405,18 +405,20 @@ function shapeUnreadableRegions(regions: readonly Region[], inputRegionIds: Read
 
 /**
  * v1.8a.1 inputRects（前端設計 §5.1）：文字框歸到哪個輸入框。交集面積 ÷ 文字框面積 ≥ 0.6，而且文字框的垂直中心在框裡；跨兩個框取交集大的。
- * placeholder、按鈕字、選單字（formInputValue）和欄位標籤（exclude：欄位區域的種子框、登入頁的標籤框）不算框裡的值。
+ * placeholder、按鈕字、選單字（formInputValue）和欄位標籤（exclude：欄位區域的種子框、登入頁的標籤框）不算框裡的值，
+ * 上鎖的框除外（v1.8b 逐框 add：locked[i]，框裡的字一律算，只看幾何）。被排除的字只能歸到上鎖的框。
  */
-function assignInputRects(boxes: readonly TextBox[], rects: readonly Rect[], exclude: ReadonlySet<string>): { ids: string[]; byRect: string[][] } {
+function assignInputRects(boxes: readonly TextBox[], rects: readonly Rect[], exclude: ReadonlySet<string>, locked: readonly boolean[]): { ids: string[]; byRect: string[][] } {
   const byRect: string[][] = rects.map(() => []);
   const ids: string[] = [];
   for (const b of boxes) {
-    if (exclude.has(b.id) || !formInputValue(b)) continue;
+    const value = !exclude.has(b.id) && formInputValue(b);
     const area = b.rect.w * b.rect.h;
     if (!(area > 0)) continue;
     const cy = b.rect.y + b.rect.h / 2;
     let best = -1, bestArea = 0;
     rects.forEach((r, i) => {
+      if (!value && !locked[i]) return;
       if (cy < r.y || cy > r.y + r.h) return;
       const w = Math.min(b.rect.x + b.rect.w, r.x + r.w) - Math.max(b.rect.x, r.x), h = Math.min(b.rect.y + b.rect.h, r.y + r.h) - Math.max(b.rect.y, r.y);
       const a = w > 0 && h > 0 ? w * h : 0;
@@ -427,34 +429,49 @@ function assignInputRects(boxes: readonly TextBox[], rects: readonly Rect[], exc
   return { ids: ids.sort(), byRect: byRect.map((l) => l.sort()) };
 }
 
-/** 前端給的框：只收有限、正面積的，夾在影格內（Region.rect 的約定）。 */
-function cleanInputRects(rects: readonly Rect[], ctx: PageContext): Rect[] {
+/** 單框的模式：v1.8b 逐框 add 的 'locked'（InputRect.add === true）、'add'（全域 add，有排除）、'recall'。 */
+type RectMode = 'locked' | InputRectMode;
+
+/**
+ * 前端給的框：只收有限、正面積的，夾在影格內（Region.rect 的約定）。單框的 add 決定模式（true → locked、false → recall），沒有就照全域模式。
+ * 輸出的索引是清理後的（'input:N' 的 N），不保證等於前端陣列的位置。
+ */
+function cleanInputRects(rects: readonly InputRect[], ctx: PageContext, mode: InputRectMode): { rects: Rect[]; modes: RectMode[] } {
   const out: Rect[] = [];
+  const modes: RectMode[] = [];
   for (const r of rects) {
     if (![r.x, r.y, r.w, r.h].every(Number.isFinite) || r.w <= 0 || r.h <= 0) continue;
     const x = Math.max(0, r.x), y = Math.max(0, r.y);
     const w = Math.min(r.x + r.w, ctx.frameWidth) - x, h = Math.min(r.y + r.h, ctx.frameHeight) - y;
-    if (w > 0 && h > 0) out.push({ x, y, w, h });
+    if (!(w > 0 && h > 0)) continue;
+    out.push({ x, y, w, h });
+    modes.push(r.add === true ? 'locked' : r.add === false ? 'recall' : mode);
   }
-  return out;
+  return { rects: out, modes };
 }
 
 /**
- * v1.8a.1：輸入框裡讀不出字的框。add：每個框是一個 'input' 區域（id 'input:N'，種子 = 歸到它的值）；
+ * v1.8a.1：輸入框裡讀不出字的框。add、locked：每個框是一個 'input' 區域（id 'input:N'，種子 = 歸到它的值）；
  * recall：只收回 v1.7a.1 遮、v1.8a 拿掉的區域和框的交集（id '<區域>~inputN'，種類照原區域），不會比 v1.7a.1 多遮。
+ * 順序：v1.8a 的區域、recall 框的交集（區域優先）、add／locked 框的 'input' 區域。全部同一模式時和 v1.8a.1 位元相同。
  */
-function withInputRegions(out: Region[], base: readonly Region[], rects: readonly Rect[], byRect: readonly string[][], mode: InputRectMode): Region[] {
-  if (mode === 'add') return [...out, ...rects.map((rect, i): Region => ({ id: `input:${i}`, kind: 'input', rect, seedBoxIds: [...byRect[i]!] }))];
+function withInputRegions(out: Region[], base: readonly Region[], rects: readonly Rect[], byRect: readonly string[][], modes: readonly RectMode[]): Region[] {
   const outIds = new Set(out.map((r) => r.id));
   const res = [...out];
-  for (const r of base) {
-    if (outIds.has(r.id)) continue;
-    rects.forEach((q, i) => {
-      const x = Math.max(r.rect.x, q.x), y = Math.max(r.rect.y, q.y);
-      const w = Math.min(r.rect.x + r.rect.w, q.x + q.w) - x, h = Math.min(r.rect.y + r.rect.h, q.y + q.h) - y;
-      if (w > 0 && h > 0) res.push({ ...r, id: `${r.id}~input${i}`, rect: { x, y, w, h } });
-    });
+  if (modes.some((m) => m === 'recall')) {
+    for (const r of base) {
+      if (outIds.has(r.id)) continue;
+      rects.forEach((q, i) => {
+        if (modes[i] !== 'recall') return;
+        const x = Math.max(r.rect.x, q.x), y = Math.max(r.rect.y, q.y);
+        const w = Math.min(r.rect.x + r.rect.w, q.x + q.w) - x, h = Math.min(r.rect.y + r.rect.h, q.y + q.h) - y;
+        if (w > 0 && h > 0) res.push({ ...r, id: `${r.id}~input${i}`, rect: { x, y, w, h } });
+      });
+    }
   }
+  rects.forEach((rect, i) => {
+    if (modes[i] !== 'recall') res.push({ id: `input:${i}`, kind: 'input', rect, seedBoxIds: [...byRect[i]!] });
+  });
   return res;
 }
 
@@ -534,9 +551,10 @@ function judge(c: Pick<Candidate, 'boxId' | 'reason'> & { category?: string }, b
  */
 /**
  * applyScopeV1 的選項。inputRects（v1.8a.1，前端設計 §5.1）：前端在 worker 裡從像素找到的輸入框外框，分析影格像素座標（和 TextBox.rect 同單位）。
- * 沒有或是空陣列 → 結果和 v1.8a 完全相同（前端的開關 'off' 就不傳）。inputRectMode 預設 'add'（PM 12-19 D1）。
+ * 沒有或是空陣列 → 結果和 v1.8a 完全相同（前端的開關 'off' 就不傳）。
+ * inputRectMode 是沒有 add 的框的模式，預設 'recall'（v1.8b，12-31 驗收 add 沒過；v1.8a.1 是 'add'）。框的 add 見 InputRect。
  */
-export type ScopeV1Opts = { chatStrict?: boolean; inputRects?: readonly Rect[]; inputRectMode?: InputRectMode };
+export type ScopeV1Opts = { chatStrict?: boolean; inputRects?: readonly InputRect[]; inputRectMode?: InputRectMode };
 
 export function applyScopeV1(boxes: readonly TextBox[], decisions: readonly Decision[], page: PageAnalysisV1, ctx: PageContext, opts: ScopeV1Opts = {}): ScopeResult {
   const ra = analyzeRegions(boxes, decisions, page, ctx);
@@ -563,11 +581,10 @@ export function applyScopeV1(boxes: readonly TextBox[], decisions: readonly Deci
   // v1.7a.1（PM 12-19，暫時借用）：登入頁密碼欄的帶狀遮罩走 notifCards 的「整個矩形照畫」通道（web 的 cardMasks），id 是 login-pw#k。
   // 探針的 cards 計數會多算、遮罩來源標成 notif；v1.7b 由前端改成 ScopeResult 的獨立欄位
   const notifCards = [...ra.regions.filter((r) => r.kind === 'notif').map((r) => ({ id: r.id, rect: r.rect })), ...(ra.loginPwBands ?? []).map((rect, i) => ({ id: `login-pw#${i}`, rect }))];
-  // v1.8a.1 inputRects：框裡的值和 v1.8a 的輸入框內容取聯集（沒有框 → 和 v1.8a 相同）
-  const rects = opts.inputRects?.length ? cleanInputRects(opts.inputRects, ctx) : [];
-  const rectMode: InputRectMode = opts.inputRectMode ?? 'add';
+  // v1.8a.1 inputRects：框裡的值和 v1.8a 的輸入框內容取聯集（沒有框 → 和 v1.8a 相同）。v1.8b：沒有 add 的框預設 'recall'
+  const { rects, modes } = cleanInputRects(opts.inputRects ?? [], ctx, opts.inputRectMode ?? 'recall');
   const labelIds = new Set<string>([...loginLabels, ...ra.regions.filter((r) => r.kind === 'field').flatMap((r) => r.seedBoxIds)]);
-  const ir = rects.length ? assignInputRects(boxes, rects, labelIds) : null;
+  const ir = rects.length ? assignInputRects(boxes, rects, labelIds, modes.map((m) => m === 'locked')) : null;
   const inputIds = ir ? [...new Set([...(ra.inputIds ?? []), ...ir.ids])].sort() : ra.inputIds ?? [];
   const J = makeJudge(boxes, judgeRegions, owner, names, money, plates, personal, financeOnly, ra.login === true, new Set([...loginRelease, ...loginLabels]), ra.accountPage === true, { inputIds: new Set(inputIds), cards: notifCards, soft: (ra.notifSoft ?? []).map((rect) => ({ rect })), chatStrict, piiForm: form });
 
@@ -611,23 +628,28 @@ export function applyScopeV1(boxes: readonly TextBox[], decisions: readonly Deci
   }
   // v1.8a.1 'add'（PM 12-19 D1）：框裡讀得出字、還沒遮的值補遮，v1.7a.1 放行的也遮（按鈕字、placeholder 在 assignInputRects 就排除了，
   // 和 judge 的 button_or_placeholder 同一組條件）；讀不出字的框由 'input' 區域遮
+  // v1.8b 逐框 add：上鎖的框裡的字用 SCOPE_INPUT_RECT_LOCKED（assignInputRects 沒排除提示字、按鈕字、標籤）
   let rel = released;
-  if (ir && rectMode === 'add') {
+  if (ir && modes.some((m) => m !== 'recall')) {
     const added = new Set<string>();
-    for (const id of ir.ids) {
-      const b = byId.get(id);
-      if (kept.has(id) || !b || unreadableBox(b)) continue;
-      candidates.push({ boxId: id, category: 'input_field', reason: SCOPE_REASONS.INPUT_RECT, confidence: 1 });
-      kept.add(id);
-      added.add(id);
-    }
+    ir.byRect.forEach((ids, i) => {
+      const m = modes[i];
+      if (m === 'recall') return;
+      for (const id of ids) {
+        const b = byId.get(id);
+        if (kept.has(id) || !b || unreadableBox(b)) continue;
+        candidates.push({ boxId: id, category: 'input_field', reason: m === 'locked' ? SCOPE_REASONS.INPUT_RECT_LOCKED : SCOPE_REASONS.INPUT_RECT, confidence: 1 });
+        kept.add(id);
+        added.add(id);
+      }
+    });
     if (added.size) rel = released.filter((r) => !added.has(r.boxId));
   }
   candidates.sort((a, b) => (a.boxId < b.boxId ? -1 : a.boxId > b.boxId ? 1 : a.reason < b.reason ? -1 : a.reason > b.reason ? 1 : 0));
   rel.sort((a, b) => (a.boxId < b.boxId ? -1 : a.boxId > b.boxId ? 1 : a.reason < b.reason ? -1 : 1));
   const baseUnread = ra.accountPage ? accountPageUnreadable(ra.regions, candidates, boxes) : unreadableRegions(ra.regions, boxes);
   const shaped = shapeUnreadableRegions(baseUnread, new Set(ra.inputRegionIds ?? []), chatStrict, ra.notifSoft ?? []);
-  const unreadableOut = ir ? withInputRegions(shaped, baseUnread, rects, ir.byRect, rectMode) : shaped;
+  const unreadableOut = ir ? withInputRegions(shaped, baseUnread, rects, ir.byRect, modes) : shaped;
   const outRegions: OutRegion[] = ra.login ? (ra.loginOut ?? []).map((rect) => ({ kind: 'login' as const, rect })) : outRegionsOf(money, ctx, boxes, names);
   return {
     profile: SCOPE_PROFILE,

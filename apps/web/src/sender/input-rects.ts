@@ -17,7 +17,22 @@ import type { Rect, TextBox } from '@anon/privacy-core';
 
 export type InputRect = Rect & { kind: 'outline' | 'filled' };
 export type InputRectReject = 'noEdges' | 'notClosed' | 'grid' | 'size' | 'lines' | 'chroma' | 'centered' | 'interior' | 'notBottom' | 'noSend';
-export type InputRectScan = { rects: InputRect[]; anchors: number; rejected: Partial<Record<InputRectReject, number>> };
+export type InputRectScan = { rects: InputRect[]; anchors: number; rejected: Partial<Record<InputRectReject, number>>; ink: InkScan };
+/**
+ * 修正 A 第三案（PM 12-31）：只有墨跡單位才找得到的框（inkOnly）。recall 不用，只留給 B（要有打字證據才加遮）。
+ * rightPadH：框裡文字右邊的空白 ÷ 框高（G1，只供探針評估，不是上鎖條件）。aborted：時間不夠，墨跡那一輪中途放棄。
+ */
+export type InkRect = InputRect & { inkOnly: true; rightPadH: number };
+/** ms：兩輪各自的耗時（量測用，PM 12-31：交每幀 p50／p95 對照） */
+export type InkScan = { rects: InkRect[]; anchors: number; rejected: Partial<Record<InputRectReject, number>>; aborted: boolean; ms: { v181: number; ink: number } };
+/**
+ * inkDeadline：墨跡那一輪的截止時間（now() 的值）；超過就放棄，不影響 v1.8.1 那一輪。
+ * trace：量測建置才給（VITE_PERF_PROBE）；逐錨點的理由和量到的邊，只有幾何和代碼，不帶文字。
+ */
+export type InputRectOpts = { inkDeadline?: number; now?: () => number; trace?: number[][] };
+/** 逐錨點理由代碼（探針 per 欄位）：0 = 找到框、−1 = 不能當錨點 */
+export const REASON_CODE: Record<InputRectReject, number> = { noEdges: 1, notClosed: 2, grid: 3, size: 4, lines: 5, chroma: 6, centered: 7, interior: 8, notBottom: 9, noSend: 10 };
+export const TRACE_MAX = 200;
 
 /**
  * 開關（PM 12-19 D1：可以新增遮罩，但要能退回只補召回）。建置時的 VITE_INPUT_RECTS：
@@ -27,8 +42,9 @@ export type InputRectScan = { rects: InputRect[]; anchors: number; rejected: Par
  * 認不得的值當成預設的 'recall'（驗收通過的模式）。
  */
 export type InputRectMode = 'add' | 'recall' | 'off';
-export const inputRectModeOf = (v: unknown): InputRectMode => (v === 'add' || v === 'off' ? v : 'recall');
-export const INPUT_RECTS_MODE: InputRectMode = inputRectModeOf(import.meta.env.VITE_INPUT_RECTS);
+export const inputRectModeOf = (v: unknown): InputRectMode => (v === 'add' ? 'add' : v === 'off' ? 'off' : 'recall');
+/** 直接比對 import.meta.env，建置時折成常數；和 inputRectModeOf 同一條規則（測試逐值比對） */
+export const INPUT_RECTS_MODE: InputRectMode = import.meta.env.VITE_INPUT_RECTS === 'add' ? 'add' : import.meta.env.VITE_INPUT_RECTS === 'off' ? 'off' : 'recall';
 
 export const INPUT_RECT_RULES = {
   /** 邊的對比門檻：T = clamp(contrastFrac × 文字對比, min, max)。分析圖每 CSS px 至少 1 像素（display.ts），1 px 的線最差對比減半 */
@@ -53,6 +69,8 @@ export const INPUT_RECT_RULES = {
    * 離文字 caretReachH 字高以內、不超過 maxSideW 寬、碰不到上下邊內側一列的直線 → 不是邊，跳過。真的邊框會接到上下邊。
    */
   caretReachH: 0.5,
+  /** 粗邊（修正 A，只在墨跡那一輪）：和邊相連、整條是墨跡的列（欄）最多再算 thickEdge 列進同一條邊 */
+  thickEdge: 2,
   /** 上下邊的直線段（扣掉圓角）是邊的比例 */
   lineCover: 0.85,
   /** 內部底色的彩度上限（RGB 最大差；彩色填滿的是按鈕） */
@@ -97,6 +115,25 @@ export const INPUT_RECT_RULES = {
   sendFill: 0.2,
 } as const;
 
+/**
+ * 墨跡字高的下限（v1.8b 修正 A，PM 12-31）：只用在「不得小於」的門檻，thInk = max(墨跡高, INK_UNIT_FLOOR × det 框高)，
+ * 防止極矮的墨跡（圓點、符號、數字）讓過矮的框通過。null = 不設下限。
+ * 0.59 = QA 12-31 全部量測（DPR 1 和 2，去重）的中文墨跡高／det 框高中位數（PM 裁定：中文墨跡高接近真實字高）。
+ * 不得超過 0.94（第 46 頁：0.94 × 26 ≤ 32 / 1.3）。
+ */
+export const INK_UNIT_FLOOR: number | null = 0.59;
+
+/**
+ * 下限類門檻的字高單位（修正 A）：墨跡高，不超過 det 框高。
+ * det 框上下的留白不固定（QA raw winA 第 46 頁：14 px 的字，det 框 26 px；12-19 的合成測試是 20 px），
+ * 用 det 框高時，比字高略高的輸入框（30 ～ 32 px）會被 minHeightH 排除（'size'）。上限類門檻照舊用 det 框高。
+ * inkH = null（量不到墨跡）→ det 框高（和 v1.8.1 相同）。floor 預設 INK_UNIT_FLOOR（參數只給測試用）。
+ */
+export function textUnit(detH: number, inkH: number | null, floor: number | null = INK_UNIT_FLOOR): number {
+  if (inkH === null || !(inkH > 0)) return detH;
+  return Math.min(detH, floor === null ? inkH : Math.max(inkH, floor * detH));
+}
+
 /** 文字的送出鈕（框右側的文字框；整個框的文字完全相同才算） */
 const SEND_WORDS = /^(?:送出|傳送|发送|發送|送信|send)$/iu;
 
@@ -124,20 +161,98 @@ function centerInside(b: TextBox, r: Rect): boolean {
 }
 
 /**
+ * 墨跡範圍（v1.8b 修正 A，PM 12-31）：det 框裡真正有字的那幾列。det 框上下的留白不固定（同樣 14 px 的字，det 框 20 ～ 26 px），
+ * 所以「字高」改用墨跡高度。底色取 det 框自己那一圈（不取框外那一列：det 框可能緊貼輸入框的邊）。
+ * 一列裡和底色差 ≥ 門檻的像素 ≥ 2 個就算有墨跡；橫跨 ≥ lineCover 寬的列是框線或底線，不是字，不算。
+ * null = 量不到（框太小、沒有對比）。
+ */
+export function inkExtent(luma: Uint8Array, W: number, H: number, r: Rect): { top: number; bottom: number; h: number; bg: number } | null {
+  const x0 = Math.max(0, Math.floor(r.x)), x1 = Math.min(W - 1, Math.ceil(r.x + r.w) - 1);
+  const y0 = Math.max(0, Math.floor(r.y)), y1 = Math.min(H - 1, Math.ceil(r.y + r.h) - 1);
+  if (x1 - x0 < 2 || y1 - y0 < 2) return null;
+  // 底色：det 框四周那一圈的中位數（det 框在字的外面留白；粗體字可能佔框裡一半以上的像素，所以不用整框的中位數）
+  const rim: number[] = [];
+  for (let x = x0; x <= x1; x++) rim.push(luma[y0 * W + x]!, luma[y1 * W + x]!);
+  for (let y = y0 + 1; y < y1; y++) rim.push(luma[y * W + x0]!, luma[y * W + x1]!);
+  const bg = median(rim);
+  const px: number[] = [];
+  for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x += 2) px.push(luma[y * W + x]!);
+  const d = px.map((v) => Math.abs(v - bg)).sort((p, q) => p - q);
+  const contrast = d[Math.floor(d.length * 0.9)] ?? 0;
+  if (contrast < 2 * R.minContrast) return null;
+  const t = Math.max(R.minContrast, 0.5 * contrast);
+  let top = -1, bottom = -1;
+  for (let y = y0; y <= y1; y++) {
+    let n = 0;
+    for (let x = x0; x <= x1; x++) if (Math.abs(luma[y * W + x]! - bg) >= t) n++;
+    if (n < 2 || n >= R.lineCover * (x1 - x0 + 1)) continue;
+    if (top < 0) top = y;
+    bottom = y;
+  }
+  return top < 0 ? null : { top, bottom, h: bottom - top + 1, bg };
+}
+
+/** 量測用（只在 VITE_PERF_PROBE 建置呼叫）：字的類別代碼，不帶文字。0 中文、1 純小寫拉丁、2 數字、3 其他 */
+export function glyphClass(text: string): 0 | 1 | 2 | 3 {
+  const s = text.replace(/\s+/g, '');
+  if (s === '') return 3;
+  if (/^[\p{Script=Han}\u3000-\u303f\uff00-\uffef]+$/u.test(s) && /\p{Script=Han}/u.test(s)) return 0;
+  if (/^[a-z.,'’-]+$/.test(s) && /[a-z]/.test(s)) return 1;
+  if (/^[0-9.,:/\-]+$/.test(s) && /[0-9]/.test(s)) return 2;
+  return 3;
+}
+
+/** 量測用：每個 det 框 [類別, det 高, 墨跡高]（取整數；最多 GLYPH_MAX 筆）。只在 VITE_PERF_PROBE 建置呼叫 */
+export const GLYPH_MAX = 400;
+export function glyphStats(luma: Uint8Array, W: number, H: number, boxes: readonly TextBox[]): number[][] {
+  const out: number[][] = [];
+  for (const b of boxes) {
+    if (out.length >= GLYPH_MAX) break;
+    const ink = inkExtent(luma, W, H, b.rect);
+    if (ink) out.push([glyphClass(b.text), Math.round(b.rect.h), ink.h]);
+  }
+  return out;
+}
+
+/**
  * 找出畫面上的輸入框。boxes：det 框（含讀不出字的框），座標是分析幀像素。
  * 回傳接受的長方形，以及被排除的候選數量（遙測用，不含文字）。
+ * 兩輪（修正 A 第三案，PM 12-31）：
+ * - 第一輪 rects／anchors／rejected：v1.8.1 的寫法（字高 = det 框高、從 det 框起算），recall 只用這一輪，結果和 v1.8.1 逐框相同；
+ * - 第二輪 ink：第一輪全部跑完之後，才用墨跡單位重試沒找到框的錨點。找到的框標成 inkOnly，不影響第一輪的框數、去重和順序；
+ *   超過 opts.inkDeadline 就放棄第二輪（aborted），第一輪照常。
  */
-export function detectInputRects(luma: Uint8Array, rgba: Uint8Array, w: number, h: number, boxes: readonly TextBox[]): InputRectScan {
+export function detectInputRects(luma: Uint8Array, rgba: Uint8Array, w: number, h: number, boxes: readonly TextBox[], opts: InputRectOpts = {}): InputRectScan {
   const img: Img = { luma, rgba, w, h };
   const rects: InputRect[] = [];
   const rejected: InputRectScan['rejected'] = {};
   let anchors = 0;
-  if (luma.length !== w * h || rgba.length !== w * h * 4) return { rects, anchors, rejected };
+  const ink: InkScan = { rects: [], anchors: 0, rejected: {}, aborted: false, ms: { v181: 0, ink: 0 } };
+  if (luma.length !== w * h || rgba.length !== w * h * 4) return { rects, anchors, rejected, ink };
+  const now = opts.now ?? (() => performance.now());
+  /** 量測用（opts.trace）：每個錨點一筆 [det x, y, w, h, 單行的理由代碼, 輪次, 聊天輸入列的理由代碼（−2 = 沒試）, yTop, yBot, xL, xR, 墨跡上緣, 墨跡下緣]（邊是單行那一次量到的），最多 TRACE_MAX 筆 */
+  const codeOf = (r: InputRect | InputRectReject | null): number => (r === null ? -1 : typeof r === 'string' ? REASON_CODE[r] : 0);
+  const note = (b: TextBox, single: InputRect | InputRectReject | null, pass: 0 | 1, ch: number, t: number[] | undefined): void => {
+    if (!opts.trace || !t || opts.trace.length >= TRACE_MAX) return;
+    const code = codeOf(single);
+    opts.trace.push([Math.round(b.rect.x), Math.round(b.rect.y), Math.round(b.rect.w), Math.round(b.rect.h), code, pass, ch, ...t]);
+  };
+  const t0 = now();
   for (const b of boxes) {
     if (rects.some((r) => centerInside(b, r))) continue; // 已經在找到的輸入框裡
-    let r = fromAnchor(img, b, boxes, false);
+    const t = opts.trace ? [-1, -1, -1, -1, -1, -1] : undefined;
+    let r = fromAnchor(img, b, boxes, false, false, t);
+    const single = r;
+    let ch = -2;
     // D5：單行不成立時，下半部的錨點再試一次聊天輸入列（null = 不在下半部，保留單行的結果）
-    if (typeof r === 'string') r = fromAnchor(img, b, boxes, true) ?? r;
+    if (typeof r === 'string') {
+      const c = fromAnchor(img, b, boxes, true, false);
+      ch = codeOf(c);
+      if (c !== null) {
+        r = c;
+      }
+    }
+    note(b, single, 0, ch, t);
     if (r === null) continue;
     anchors += 1;
     if (typeof r === 'string') {
@@ -147,23 +262,64 @@ export function detectInputRects(luma: Uint8Array, rgba: Uint8Array, w: number, 
     if (rects.some((q) => iou(q, r) >= R.mergeIoU)) continue;
     rects.push(r);
   }
-  return { rects, anchors, rejected };
+  const t1 = now();
+  ink.ms.v181 = t1 - t0;
+  for (const b of boxes) {
+    if (opts.inkDeadline !== undefined && now() > opts.inkDeadline) {
+      ink.aborted = true;
+      break;
+    }
+    if (rects.some((r) => centerInside(b, r)) || ink.rects.some((r) => centerInside(b, r))) continue;
+    const t = opts.trace ? [-1, -1, -1, -1, -1, -1] : undefined;
+    let r = fromAnchor(img, b, boxes, false, true, t);
+    const single = r;
+    let ch = -2;
+    if (typeof r === 'string') {
+      const c = fromAnchor(img, b, boxes, true, true);
+      ch = codeOf(c);
+      if (c !== null) {
+        r = c;
+      }
+    }
+    note(b, single, 1, ch, t);
+    if (r === null) continue;
+    ink.anchors += 1;
+    if (typeof r === 'string') {
+      ink.rejected[r] = (ink.rejected[r] ?? 0) + 1;
+      continue;
+    }
+    const found = r;
+    if (rects.some((q) => iou(q, found) >= R.mergeIoU) || ink.rects.some((q) => iou(q, found) >= R.mergeIoU)) continue;
+    const inside = boxes.filter((q) => centerInside(q, found));
+    const textRight = Math.max(...inside.map((q) => q.rect.x + q.rect.w));
+    ink.rects.push({ ...found, inkOnly: true, rightPadH: Math.round(((found.x + found.w - textRight) / found.h) * 100) / 100 });
+  }
+  ink.ms.ink = now() - t1;
+  return { rects, anchors, rejected, ink };
 }
 
 /**
  * 一個錨點：null = 不能當錨點（太小、貼邊、沒有文字對比；聊天模式還要在畫面下半部）；字串 = 排除原因；否則是找到的輸入框。
  * chat = D5 聊天輸入列：上下邊找得比較遠、跳過其他文字框；內容要 2 ～ 3 行靠左的文字；框要在底部、旁邊有送出鈕或圖示。
  */
-function fromAnchor(img: Img, b: TextBox, boxes: readonly TextBox[], chat: boolean): InputRect | InputRectReject | null {
+function fromAnchor(img: Img, b: TextBox, boxes: readonly TextBox[], chat: boolean, inkUnit: boolean, tr?: number[]): InputRect | InputRectReject | null {
   const { luma, w: W, h: H } = img;
   const L = (x: number, y: number): number => luma[y * W + x]!;
   const th = Math.round(b.rect.h);
   const x0 = Math.floor(b.rect.x), x1 = Math.ceil(b.rect.x + b.rect.w) - 1;
-  const y0 = Math.floor(b.rect.y), y1 = Math.ceil(b.rect.y + b.rect.h) - 1;
-  if (th < 6 || x1 - x0 < 2 || x0 < 2 || y0 < 3 || x1 > W - 3 || y1 > H - 4) return null;
-  if (chat && y1 < R.chatBottomFrac * H) return null;
+  const dy0 = Math.floor(b.rect.y), dy1 = Math.ceil(b.rect.y + b.rect.h) - 1;
+  if (th < 6 || x1 - x0 < 2 || x0 < 2 || dy0 < 3 || x1 > W - 3 || dy1 > H - 4) return null;
+  if (chat && dy1 < R.chatBottomFrac * H) return null;
+  // 修正 A（PM 12-31），只在第二輪（inkUnit）：真實字高在墨跡高和 det 框高之間。「不得大於」的門檻（搜尋距離、最高、間距、內距上限…）照舊乘 th（det 框高）；
+  // 「不得小於」的門檻（minHeightH、聊天框最矮與最窄、minInnerPadH）改乘 thInk（墨跡高，textUnit）；文字的上下緣改用墨跡的上下緣（det 框的留白可能壓到輸入框的邊）。
+  // 第一輪（!inkUnit）：thInk = th、上下緣 = det 框，和 v1.8.1 逐行相同。第二輪量不到墨跡時結果和第一輪相同，直接跳過。
+  const ink = inkUnit ? inkExtent(luma, W, H, b.rect) : null;
+  if (inkUnit && !ink) return null;
+  const thInk = ink ? textUnit(th, ink.h) : th;
+  const y0 = ink ? ink.top : dy0, y1 = ink ? ink.bottom : dy1;
+  if (tr) { tr[4] = ink ? ink.top : -1; tr[5] = ink ? ink.bottom : -1; }
 
-  // 內部底色：緊貼文字框上下的那一列（輸入框的內距）
+  // 內部底色：緊貼文字上下的那一列（輸入框的內距）
   const pad: number[] = [];
   for (let x = x0; x <= x1; x++) pad.push(L(x, y0 - 1), L(x, y1 + 1));
   const bgIn = median(pad);
@@ -178,14 +334,15 @@ function fromAnchor(img: Img, b: TextBox, boxes: readonly TextBox[], chat: boole
   // 1. 上下邊：文字框寬度內 5 條垂直掃描線，往外找第一個不是內部底色的像素，5 條要一致（差 ≤ 1）
   // 聊天模式：其他行的文字不是邊，掃描時跳過附近文字框（外擴 1 px）裡的像素
   const reach = Math.ceil((chat ? R.chatSearchH : R.vSearchH) * th);
-  const near = chat ? boxes.filter((q) => q !== b && q.rect.x <= x1 + 1 && q.rect.x + q.rect.w >= x0 - 1 && q.rect.y <= y1 + reach && q.rect.y + q.rect.h >= y0 - reach) : [];
+  const near = chat ? boxes.filter((q) => q !== b && q.rect.x <= x1 + 1 && q.rect.x + q.rect.w >= x0 - 1 && q.rect.y <= dy1 + reach && q.rect.y + q.rect.h >= dy0 - reach) : [];
   const inText = (x: number, y: number): boolean => near.some((q) => x >= q.rect.x - 1 && x <= q.rect.x + q.rect.w && y >= q.rect.y - 1 && y <= q.rect.y + q.rect.h);
   const xs = [1, 2, 3, 4, 5].map((i) => Math.round(x0 + ((x1 - x0) * i) / 6));
   const scan = (dir: -1 | 1): number | null => {
     const hits: number[] = [];
     for (const x of xs) {
       let hit = -1;
-      for (let k = 1; k <= reach; k++) {
+      // 從墨跡上下緣往外掃，最遠到 det 框上下緣外 reach 列（和 v1.8.1 同一個外界）：多掃的只有 det 框自己的留白
+      for (let k = 1, kMax = reach + (dir < 0 ? y0 - dy0 : dy1 - y1); k <= kMax; k++) {
         const y = dir < 0 ? y0 - k : y1 + k;
         if (y < 1 || y > H - 2) break;
         if (chat && inText(x, y)) continue;
@@ -201,6 +358,7 @@ function fromAnchor(img: Img, b: TextBox, boxes: readonly TextBox[], chat: boole
     return dir < 0 ? Math.min(...hits) : Math.max(...hits);
   };
   const yTop = scan(-1), yBot = scan(1);
+  if (tr) { tr[0] = yTop ?? -1; tr[1] = yBot ?? -1; }
   if (yTop === null || yBot === null) return 'noEdges';
   const fh = yBot - yTop + 1;
 
@@ -256,8 +414,10 @@ function fromAnchor(img: Img, b: TextBox, boxes: readonly TextBox[], chat: boole
     return -1;
   };
   const xL = findSide(x0 - 1, -1, Math.max(1, x0 - Math.ceil(R.leftSearchH * th)));
+  if (tr) tr[2] = xL;
   if (xL < 0) return 'notClosed';
   const xR = findSide(x1 + 1, 1, Math.min(W - 2, x0 + Math.floor(R.maxWidthFrac * W)));
+  if (tr) tr[3] = xR;
   if (xR < 0) return 'notClosed';
   const fw = xR - xL + 1;
 
@@ -278,11 +438,32 @@ function fromAnchor(img: Img, b: TextBox, boxes: readonly TextBox[], chat: boole
   const kind: InputRect['kind'] = Math.abs(outside - bgIn) < T ? 'outline' : 'filled';
   if (kind === 'outline') {
     const lineOut = (x: number, y: number): boolean => x >= 0 && y >= 0 && x < W && y < H && off(x, y);
+    // 粗邊（修正 A，只在墨跡那一輪，PM 12-31；QA 第 46 頁：聚焦的底線 2 px 疊在 1.5 px 框線上，底邊 3 列）：
+    // 和邊相連、整條都是墨跡的列（欄），最多往外 thickEdge 列，算同一條邊；中間隔著底色的才是平行線。第一輪 eT…eR = 量到的邊，和 v1.8.1 相同
+    const fullRow = (y: number): boolean => {
+      if (y < 0 || y >= H) return false;
+      let n = 0;
+      for (let x = xL + r0; x <= xR - r0; x++) if (off(x, y)) n++;
+      return n >= R.lineCover * Math.max(1, xR - xL - 2 * r0 + 1);
+    };
+    const fullCol = (x: number): boolean => {
+      if (x < 0 || x >= W) return false;
+      let n = 0;
+      for (let y = cy - m; y <= cy + m; y++) if (off(x, y)) n++;
+      return n >= R.lineCover * (2 * m + 1);
+    };
+    let eT = yTop, eB = yBot, eL = xL, eR = xR;
+    if (inkUnit) {
+      while (eT > yTop - R.thickEdge && fullRow(eT - 1)) eT--;
+      while (eB < yBot + R.thickEdge && fullRow(eB + 1)) eB++;
+      while (eL > xL - R.thickEdge && fullCol(eL - 1)) eL--;
+      while (eR < xR + R.thickEdge && fullCol(eR + 1)) eR++;
+    }
     // 線穿過角：上下邊往左右延伸、左右邊往上下延伸
-    if (lineOut(xL - 3, yTop) || lineOut(xR + 3, yTop) || lineOut(xL - 3, yBot) || lineOut(xR + 3, yBot)) return 'grid';
-    if (lineOut(xL, yTop - 3) || lineOut(xR, yTop - 3) || lineOut(xL, yBot + 3) || lineOut(xR, yBot + 3)) return 'grid';
+    if (lineOut(eL - 3, yTop) || lineOut(eR + 3, yTop) || lineOut(eL - 3, yBot) || lineOut(eR + 3, yBot)) return 'grid';
+    if (lineOut(xL, eT - 3) || lineOut(xR, eT - 3) || lineOut(xL, eB + 3) || lineOut(xR, eB + 3)) return 'grid';
     // 緊貼的平行線（相鄰的格子或雙線）
-    for (const y of [yTop - 2, yTop - 3, yTop - 4, yBot + 2, yBot + 3, yBot + 4]) {
+    for (const y of [eT - 2, eT - 3, eT - 4, eB + 2, eB + 3, eB + 4]) {
       if (y < 0 || y >= H) continue;
       let n = 0;
       for (let x = xL + r0; x <= xR - r0; x++) if (off(x, y)) n++;
@@ -292,7 +473,7 @@ function fromAnchor(img: Img, b: TextBox, boxes: readonly TextBox[], chat: boole
     // 斑馬紋：大約一個框高之外，又有一條同樣底色、同樣寬度的帶
     // 例外（labelAlignH、minInnerPadH）：兩條帶之間是貼齊框外緣的標籤、框裡的字有內距 → 上下排列的表單欄位，這一側不算
     const labelBetween = (dir: -1 | 1, k: number): boolean => {
-      if (x0 - xL < R.minInnerPadH * th) return false;
+      if (x0 - xL < R.minInnerPadH * thInk) return false;
       const lo = dir < 0 ? yTop - k : yBot + 1, hi = dir < 0 ? yTop - 1 : yBot + k;
       const tol = Math.max(2, R.labelAlignH * th);
       return boxes.some((q) => q !== b && q.rect.y >= lo && q.rect.y + q.rect.h <= hi + 1 && Math.abs(q.rect.x - xL) <= tol && q.rect.x + q.rect.w <= xR);
@@ -315,7 +496,7 @@ function fromAnchor(img: Img, b: TextBox, boxes: readonly TextBox[], chat: boole
   }
 
   // 5. 尺寸（聊天模式：2 字高以上、最多 chatMaxHeightH 字高，而且夠寬）
-  if (chat ? fh < 2 * th || fh > R.chatMaxHeightH * th || fw < R.chatMinWidthH * th || fw > R.maxWidthFrac * W : fh < R.minHeightH * th || fh > R.maxHeightH * th || fw < R.minAspect * fh || fw > R.maxWidthFrac * W) return 'size';
+  if (chat ? fh < 2 * thInk || fh > R.chatMaxHeightH * th || fw < R.chatMinWidthH * thInk || fw > R.maxWidthFrac * W : fh < R.minHeightH * thInk || fh > R.maxHeightH * th || fw < R.minAspect * fh || fw > R.maxWidthFrac * W) return 'size';
   const rect: Rect = { x: xL, y: yTop, w: fw, h: fh };
 
   // 6. 內容：單行、一群連續的文字（聊天模式：2 ～ chatMaxLines 行、靠左換行、行距緊）

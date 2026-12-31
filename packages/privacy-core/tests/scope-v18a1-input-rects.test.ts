@@ -57,7 +57,7 @@ describe('v1.8a.1 inputRects：add（PM 12-19 D1）和 recall', () => {
   it('add：框裡沒遮的值補 SCOPE_INPUT_RECT；v1.7a.1 遮、v1.8a 放掉的人名收回；placeholder、按鈕不遮；讀不出字的框由 input 區域遮', () => {
     const p = page();
     const rects = [around(p.vUser, 300), around(p.vName, 300), around(p.ph, 300), around(p.btn), around(p.dots)];
-    const off = run(p.boxes, CTX).scope, add = run(p.boxes, CTX, { inputRects: rects }).scope;
+    const off = run(p.boxes, CTX).scope, add = run(p.boxes, CTX, { inputRects: rects, inputRectMode: 'add' }).scope;
     const r0 = reasons(off), r1 = reasons(add);
     expect(r0.has('v_user')).toBe(false);
     expect(r1.get('v_user')).toBe(SCOPE_REASONS.INPUT_RECT);
@@ -96,7 +96,7 @@ describe('v1.8a.1 inputRects：add（PM 12-19 D1）和 recall', () => {
     const low: Rect = { x: b.rect.x - 12, y: b.rect.y + b.rect.h * 0.6, w: 300, h: 60 }; // 蓋住 b 的下面 40%，中心不在框裡
     const tall: Rect = { x: c.rect.x - 12, y: c.rect.y - 8, w: 300, h: c.rect.h + 16 };
     const big: Rect = { x: d.rect.x - 12, y: d.rect.y - 8, w: d.rect.w * 0.7 + 12, h: d.rect.h + 16 }, rest: Rect = { x: d.rect.x + d.rect.w * 0.2, y: d.rect.y - 8, w: 400, h: d.rect.h + 16 };
-    const { scope } = run(boxes, CTX, { inputRects: [half, low, tall, big, rest] });
+    const { scope } = run(boxes, CTX, { inputRects: [half, low, tall, big, rest], inputRectMode: 'add' });
     const r = reasons(scope);
     expect(r.has('a'), 'a').toBe(false);
     expect(r.has('b'), 'b').toBe(false);
@@ -111,7 +111,7 @@ describe('v1.8a.1 inputRects：add（PM 12-19 D1）和 recall', () => {
     const boxes = [T('title', '聯絡我們', 60, 40, 24), T('l_mail', '客服信箱', 60, 200), mail, T('btn', '送出', 260, 300)];
     const off = run(boxes, CTX).scope;
     expect(off.released.find((r) => r.boxId === 'mail')?.why).toBe('public_contact');
-    const add = run(boxes, CTX, { inputRects: [around(mail)] }).scope;
+    const add = run(boxes, CTX, { inputRects: [around(mail)], inputRectMode: 'add' }).scope;
     expect(reasons(add).get('mail')).toBe(SCOPE_REASONS.INPUT_RECT);
     expect(add.released.some((r) => r.boxId === 'mail')).toBe(false);
     const rec = run(boxes, CTX, { inputRects: [around(mail)], inputRectMode: 'recall' }).scope;
@@ -121,7 +121,7 @@ describe('v1.8a.1 inputRects：add（PM 12-19 D1）和 recall', () => {
 
   it('框超出影格：夾在影格內', () => {
     const v = T('v', 'Tidewater', 1700, 1130);
-    const { scope } = run([T('title', '設定', 60, 40, 24), v], CTX, { inputRects: [{ x: 1690, y: 1120, w: 400, h: 100 }] });
+    const { scope } = run([T('title', '設定', 60, 40, 24), v], CTX, { inputRects: [{ x: 1690, y: 1120, w: 400, h: 100 }], inputRectMode: 'add' });
     expect(scope.regions.find((q) => q.id === 'input:0')?.rect).toEqual({ x: 1690, y: 1120, w: 96, h: 41 });
     expect(reasons(scope).get('v')).toBe(SCOPE_REASONS.INPUT_RECT);
   });
@@ -136,7 +136,7 @@ describe('v1.8a.1 inputRects：不變量（每個向量頁，每個框都當成�
       const offIds = new Set(off.candidates.map((q) => q.boxId));
       const scopeReasons = new Set<string>(Object.values(SCOPE_REASONS));
       const rects = c.boxes.map((b) => around(b));
-      const add = applyScopeV1(c.boxes, decisions, page, c.ctx, { inputRects: rects });
+      const add = applyScopeV1(c.boxes, decisions, page, c.ctx, { inputRects: rects, inputRectMode: 'add' });
       const rec = applyScopeV1(c.boxes, decisions, page, c.ctx, { inputRects: rects, inputRectMode: 'recall' });
       const labels = new Set([...(off.loginLabelIds ?? []), ...off.judgeRegions.filter((r) => r.kind === 'field').flatMap((r) => r.seedBoxIds)]);
       for (const q of add.candidates) {
