@@ -98,6 +98,25 @@ export const INPUT_RECT_RULES = {
   sendFill: 0.2,
 } as const;
 
+/**
+ * 墨跡字高的下限（v1.8b 修正 A，PM 12-31）：只用在「不得小於」的門檻，thInk = max(墨跡高, INK_UNIT_FLOOR × det 框高)，
+ * 防止極矮的墨跡（圓點、符號、數字）讓過矮的框通過。null = 不設下限。
+ * 0.59 = QA 12-31 全部量測（DPR 1 和 2，去重）的中文墨跡高／det 框高中位數（PM 裁定：中文墨跡高接近真實字高）。
+ * 不得超過 0.94（第 46 頁：0.94 × 26 ≤ 32 / 1.3）。
+ */
+export const INK_UNIT_FLOOR: number | null = 0.59;
+
+/**
+ * 下限類門檻的字高單位（修正 A）：墨跡高，不超過 det 框高。
+ * det 框上下的留白不固定（QA raw winA 第 46 頁：14 px 的字，det 框 26 px；12-19 的合成測試是 20 px），
+ * 用 det 框高時，比字高略高的輸入框（30 ～ 32 px）會被 minHeightH 排除（'size'）。上限類門檻照舊用 det 框高。
+ * inkH = null（量不到墨跡）→ det 框高（和 v1.8.1 相同）。floor 預設 INK_UNIT_FLOOR（參數只給測試用）。
+ */
+export function textUnit(detH: number, inkH: number | null, floor: number | null = INK_UNIT_FLOOR): number {
+  if (inkH === null || !(inkH > 0)) return detH;
+  return Math.min(detH, floor === null ? inkH : Math.max(inkH, floor * detH));
+}
+
 /** 文字的送出鈕（框右側的文字框；整個框的文字完全相同才算） */
 const SEND_WORDS = /^(?:送出|傳送|发送|發送|送信|send)$/iu;
 
@@ -214,11 +233,17 @@ function fromAnchor(img: Img, b: TextBox, boxes: readonly TextBox[], chat: boole
   const L = (x: number, y: number): number => luma[y * W + x]!;
   const th = Math.round(b.rect.h);
   const x0 = Math.floor(b.rect.x), x1 = Math.ceil(b.rect.x + b.rect.w) - 1;
-  const y0 = Math.floor(b.rect.y), y1 = Math.ceil(b.rect.y + b.rect.h) - 1;
-  if (th < 6 || x1 - x0 < 2 || x0 < 2 || y0 < 3 || x1 > W - 3 || y1 > H - 4) return null;
-  if (chat && y1 < R.chatBottomFrac * H) return null;
+  const dy0 = Math.floor(b.rect.y), dy1 = Math.ceil(b.rect.y + b.rect.h) - 1;
+  if (th < 6 || x1 - x0 < 2 || x0 < 2 || dy0 < 3 || x1 > W - 3 || dy1 > H - 4) return null;
+  if (chat && dy1 < R.chatBottomFrac * H) return null;
+  // 修正 A（PM 12-31）：真實字高在墨跡高和 det 框高之間。「不得大於」的門檻（搜尋距離、最高、間距、內距上限…）照舊乘 th（det 框高，和 v1.8.1 相同）；
+  // 「不得小於」的門檻（minHeightH、聊天框最矮與最窄、minInnerPadH）改乘 thInk（墨跡高，textUnit）。量不到墨跡時 thInk = th。
+  // 文字的上下緣改用墨跡的上下緣（det 框的留白可能壓到輸入框的邊）。
+  const ink = inkExtent(luma, W, H, b.rect);
+  const thInk = textUnit(th, ink ? ink.h : null);
+  const y0 = ink ? ink.top : dy0, y1 = ink ? ink.bottom : dy1;
 
-  // 內部底色：緊貼文字框上下的那一列（輸入框的內距）
+  // 內部底色：緊貼文字上下的那一列（輸入框的內距）
   const pad: number[] = [];
   for (let x = x0; x <= x1; x++) pad.push(L(x, y0 - 1), L(x, y1 + 1));
   const bgIn = median(pad);
@@ -233,14 +258,15 @@ function fromAnchor(img: Img, b: TextBox, boxes: readonly TextBox[], chat: boole
   // 1. 上下邊：文字框寬度內 5 條垂直掃描線，往外找第一個不是內部底色的像素，5 條要一致（差 ≤ 1）
   // 聊天模式：其他行的文字不是邊，掃描時跳過附近文字框（外擴 1 px）裡的像素
   const reach = Math.ceil((chat ? R.chatSearchH : R.vSearchH) * th);
-  const near = chat ? boxes.filter((q) => q !== b && q.rect.x <= x1 + 1 && q.rect.x + q.rect.w >= x0 - 1 && q.rect.y <= y1 + reach && q.rect.y + q.rect.h >= y0 - reach) : [];
+  const near = chat ? boxes.filter((q) => q !== b && q.rect.x <= x1 + 1 && q.rect.x + q.rect.w >= x0 - 1 && q.rect.y <= dy1 + reach && q.rect.y + q.rect.h >= dy0 - reach) : [];
   const inText = (x: number, y: number): boolean => near.some((q) => x >= q.rect.x - 1 && x <= q.rect.x + q.rect.w && y >= q.rect.y - 1 && y <= q.rect.y + q.rect.h);
   const xs = [1, 2, 3, 4, 5].map((i) => Math.round(x0 + ((x1 - x0) * i) / 6));
   const scan = (dir: -1 | 1): number | null => {
     const hits: number[] = [];
     for (const x of xs) {
       let hit = -1;
-      for (let k = 1; k <= reach; k++) {
+      // 從墨跡上下緣往外掃，最遠到 det 框上下緣外 reach 列（和 v1.8.1 同一個外界）：多掃的只有 det 框自己的留白
+      for (let k = 1, kMax = reach + (dir < 0 ? y0 - dy0 : dy1 - y1); k <= kMax; k++) {
         const y = dir < 0 ? y0 - k : y1 + k;
         if (y < 1 || y > H - 2) break;
         if (chat && inText(x, y)) continue;
@@ -347,7 +373,7 @@ function fromAnchor(img: Img, b: TextBox, boxes: readonly TextBox[], chat: boole
     // 斑馬紋：大約一個框高之外，又有一條同樣底色、同樣寬度的帶
     // 例外（labelAlignH、minInnerPadH）：兩條帶之間是貼齊框外緣的標籤、框裡的字有內距 → 上下排列的表單欄位，這一側不算
     const labelBetween = (dir: -1 | 1, k: number): boolean => {
-      if (x0 - xL < R.minInnerPadH * th) return false;
+      if (x0 - xL < R.minInnerPadH * thInk) return false;
       const lo = dir < 0 ? yTop - k : yBot + 1, hi = dir < 0 ? yTop - 1 : yBot + k;
       const tol = Math.max(2, R.labelAlignH * th);
       return boxes.some((q) => q !== b && q.rect.y >= lo && q.rect.y + q.rect.h <= hi + 1 && Math.abs(q.rect.x - xL) <= tol && q.rect.x + q.rect.w <= xR);
@@ -370,7 +396,7 @@ function fromAnchor(img: Img, b: TextBox, boxes: readonly TextBox[], chat: boole
   }
 
   // 5. 尺寸（聊天模式：2 字高以上、最多 chatMaxHeightH 字高，而且夠寬）
-  if (chat ? fh < 2 * th || fh > R.chatMaxHeightH * th || fw < R.chatMinWidthH * th || fw > R.maxWidthFrac * W : fh < R.minHeightH * th || fh > R.maxHeightH * th || fw < R.minAspect * fh || fw > R.maxWidthFrac * W) return 'size';
+  if (chat ? fh < 2 * thInk || fh > R.chatMaxHeightH * th || fw < R.chatMinWidthH * thInk || fw > R.maxWidthFrac * W : fh < R.minHeightH * thInk || fh > R.maxHeightH * th || fw < R.minAspect * fh || fw > R.maxWidthFrac * W) return 'size';
   const rect: Rect = { x: xL, y: yTop, w: fw, h: fh };
 
   // 6. 內容：單行、一群連續的文字（聊天模式：2 ～ chatMaxLines 行、靠左換行、行距緊）

@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { SCOPE_REASONS, applyScopeV1, explain, toLuma, type Rect, type TextBox } from '@anon/privacy-core';
-import { GLYPH_MAX, INPUT_RECTS_MODE, INPUT_RECT_RULES, detectInputRects, glyphClass, glyphStats, inkExtent, inputRectModeOf, type InputRectReject } from '../src/sender/input-rects';
+import { GLYPH_MAX, INK_UNIT_FLOOR, INPUT_RECTS_MODE, INPUT_RECT_RULES, detectInputRects, glyphClass, glyphStats, inkExtent, inputRectModeOf, textUnit, type InputRectReject } from '../src/sender/input-rects';
 
 /**
  * v1.8b 輸入框框線偵測（設計 input-rects-design.md，PM 12-19 核准；偏向精確，寧可漏）。
@@ -210,10 +210,22 @@ describe('inputRects: things that are not inputs (precision first)', () => {
     expect(rejectedAs(s, 'size')).toBe(true);
   });
 
-  it('a tight highlight around one line (height < 1.3 text heights) → size', () => {
+  it('a highlight 25 px high around one line (det 20, ink 16): v1.8.1 refused it as size, fix A takes it as an input (known change)', () => {
     const c = new Canvas();
     c.box({ x: 100, y: 98, w: 300, h: 25 }, { border: GRAY });
     const s = c.detect([c.text('v', { x: 106, y: 100, w: 80, h: 20 })]);
+    // 修正 A 帶來的已知改變（PM 12-31）：minHeightH 是下限類，改乘墨跡高 16 → 25 ≥ 1.3 × 16。v1.8.1 乘 det 高 20 → 25 < 26 → size。
+    // recall 模式只把框裡的值算輸入框的值，不會多遮；B（add 需要證據）要用「v1.8.1 非輸入框、新版輸入框」的清單評估誤判。
+    expect(s.rects).toHaveLength(1);
+    expect(near(s.rects[0]!, { x: 100, y: 98, w: 300, h: 25 })).toBe(true);
+  });
+
+  it('a tight highlight around one line (height < 1.3 ink heights) → size', () => {
+    const c = new Canvas();
+    // 框緊貼墨跡上下各 2 px（20 < 1.3 × 16）；det 框在框線內側
+    c.box({ x: 100, y: 100, w: 300, h: 20 }, { border: GRAY });
+    c.text('v', { x: 106, y: 100, w: 80, h: 20 });
+    const s = c.detect([{ id: 'v', text: '王小明', rect: { x: 106, y: 101, w: 80, h: 18 }, confidence: 0.95, fontPx: 18 }]);
     expect(s.rects).toEqual([]);
     expect(rejectedAs(s, 'size')).toBe(true);
   });
@@ -821,5 +833,160 @@ describe('inkExtent / glyph probe (v1.8b fix A step 1, PM 12-31)', () => {
     const lines = w.split('\n').filter((l) => /\bglyphStats\(/.test(l));
     expect(lines).toHaveLength(1);
     expect(lines[0]!.trim().startsWith("if (import.meta.env.VITE_PERF_PROBE === '1') probeInputRects = {")).toBe(true);
+  });
+});
+
+describe('inputRects fix A: lower bounds in ink height, upper bounds in det height (PM 12-31)', () => {
+  /**
+   * 實際的 det 框（QA raw），筆畫只畫在 det 框中間 inkH 列（QA 第一批分布：墨跡高／det 高，頁 22–30 DPR 1，去重後）。
+   * 每個框都用分布的兩端和中間試：墨跡越矮，det 框的留白越多。
+   */
+  const inked = (c: Canvas, id: string, det: Rect, inkH: number, col: RGB, text: string, at?: number): TextBox => {
+    const top = at ?? det.y + Math.floor((det.h - inkH) / 2);
+    for (let x = det.x + 2; x < det.x + det.w - 2; x += 3)
+      for (let y = top; y < top + inkH; y++) {
+        c.set(x, y, col);
+        c.set(x + 1, y, col);
+      }
+    return { id, text, rect: det, confidence: 0.95, fontPx: det.h };
+  };
+  /**
+   * QA 12-31 全部量測（頁 0–30、42–48、盲測，DPR 1 和 2，去重）：
+   * 數字 min 0.13（DPR 2）／0.33（DPR 1）、中位 0.56 ～ 0.64、max 1.00；其他 min 0.04、中位 0.59 ～ 0.65、max 1.00；中文中位 0.59（兩種 DPR 都是）
+   */
+  const DIGITS = [0.33, 0.56, 1];
+  const OTHER = [0.38, 0.65, 1];
+  /** 分布最低尾（數字 0.13、其他 0.04、單列墨跡）：墨跡不到 det 框的一成，文字對比（p90）量不到，v1.8.1 和新版都不當錨點 */
+  const THIN = { digits: 0.13, other: 0.04 };
+  const inkOf = (detH: number, r: number) => Math.max(1, Math.round(r * detH));
+
+  it('textUnit: ink height when measured (never above the det height), det height when not; the floor only raises it', () => {
+    expect(textUnit(26, 14, null)).toBe(14);
+    expect(textUnit(26, 30, null)).toBe(26);
+    expect(textUnit(26, null, null)).toBe(26);
+    expect(textUnit(26, 0, null)).toBe(26);
+    expect(textUnit(26, 14, 0.5)).toBe(14);
+    expect(textUnit(26, 10, 0.5)).toBe(13);
+    expect(textUnit(26, 10, 2)).toBe(26);
+    expect(textUnit(26, null, 0.5)).toBe(26);
+  });
+
+  it('the floor is the median Han ink/det ratio (0.59, PM 12-31) and stays within what page 46 allows (≤ 0.94)', () => {
+    expect(INK_UNIT_FLOOR).toBe(0.59);
+    expect(INK_UNIT_FLOOR!).toBeLessThanOrEqual(0.94);
+    expect(textUnit(26, 14)).toBeCloseTo(15.34, 5);
+    expect(textUnit(26, 18)).toBe(18);
+    expect(32).toBeGreaterThanOrEqual(INPUT_RECT_RULES.minHeightH * textUnit(26, 14, 0.94));
+  });
+
+  it('only the lower bounds use the ink height: the upper-bound numbers are unchanged', () => {
+    const src = readFileSync(resolve(import.meta.dirname, '../src/sender/input-rects.ts'), 'utf8');
+    const lower = [...src.matchAll(/[\w.]+ \* thInk\b/g)].map((m) => m[0]);
+    expect(lower.sort()).toEqual(['2 * thInk', 'R.chatMinWidthH * thInk', 'R.minHeightH * thInk', 'R.minInnerPadH * thInk'].sort());
+    for (const k of ['vSearchH', 'leftSearchH', 'maxHeightH', 'chatMaxHeightH', 'chatSearchH', 'maxIconH', 'caretReachH', 'clusterGapH', 'maxLeftPadH', 'labelAlignH', 'chatAlignH', 'chatLineGapH', 'chatBelowH', 'sendReachH', 'sendMinH', 'sendMaxH'])
+      expect(src, k).toMatch(new RegExp(`R\\.${k}(\\)| :[^)]*\\))? \\* th\\b`));
+  });
+
+  // QA raw winA（v1.8.1，DPR 1）：第 46 頁 c1 回覆框。harness：輸入框 x 1553、iy 784、298×32、圓角 4、打了字時框線 #2b6cd4、
+  // 底線 rect(x+18, iy+30, iw-4, 2)；字 14 px 從 iy+8 起；游標 1.5×18 在 iy+7、字後 2 px。det 框 1558,785,166×26（上緣壓在框線上）。
+  // QA 12-31 實測：這一列是 [0, 26, 18]，18 包含 det 框裡的游標（1.5×18，從 iy+7 起）；字本身的墨跡約 13–14（同卡片 14 px 的行 26/13、27/14）。
+  // 游標會閃：同一個框的墨跡高在 13 和 18 之間跳，兩種都要找得到（caretIn = 游標在 det 框裡）。
+  const p46 = (inkH: number, caretIn = false) => {
+    const c = new Canvas(1920, 1080, [249, 249, 249]);
+    const R = { x: 1553, y: 784, w: 298, h: 32 };
+    const BLUE: RGB = [43, 108, 212];
+    c.box(R, { border: BLUE, fill: WHITE, radius: 4, t: 2 });
+    c.fill({ x: 1555, y: 814, w: 294, h: 2 }, BLUE);
+    // 字 14 px 的墨跡約在 793..806；其他墨跡高以同一個中心（800）往上下延伸
+    const t = inked(c, 'reply', { x: 1558, y: 785, w: 166, h: 26 }, inkH, [26, 26, 26], '收到，我下午三點前回覆', 800 - Math.ceil(inkH / 2));
+    c.fill({ x: caretIn ? 1718 : 1724, y: 791, w: 2, h: 18 }, [26, 26, 26]);
+    return { c, t, R };
+  };
+
+  for (const [inkH, caretIn] of [[13, false], [14, false], [13, true]] as const) {
+    it(`page 46: det 26 in a 32 px box is found with ${inkH} ink rows${caretIn ? ' and the caret inside the det box (QA: 18)' : ''} (v1.8.1: 32 / 26 < minHeightH → size)`, () => {
+      expect(32 / 26).toBeLessThan(INPUT_RECT_RULES.minHeightH);
+      const { c, t, R } = p46(inkH, caretIn);
+      if (caretIn) expect(inkExtent(toLuma(c.rgba, c.w, c.h, 'RGBA'), c.w, c.h, t.rect)?.h).toBe(18);
+      const s = c.detect([t]);
+      const hit = s.rects.find((r) => near(r, R, 2));
+      expect(hit, JSON.stringify({ rects: s.rects, rejected: s.rejected })).toBeDefined();
+      expect(hit!.kind).toBe('outline');
+    });
+  }
+
+  it('page 46: ink is measured inside the det box even though its top row is the border', () => {
+    const { c, t } = p46(14);
+    expect(inkExtent(toLuma(c.rgba, c.w, c.h, 'RGBA'), c.w, c.h, t.rect)).toMatchObject({ top: 793, bottom: 806, h: 14 });
+  });
+
+  // 「v1.8.1 找得到的框，新版也要找得到」（PM 12-31 第 3 點）：QA raw u2230d1A（DPR 1）的實際幾何
+  // 第 22 頁圖形驗證碼欄：harness box('圖形驗證碼', 506, 210) = 96,532,210×44、圓角 6、框線 #cfd6df、白色卡片；值 18 px #e00000；det 框 104,539,51×26
+  for (const r of DIGITS) {
+    it(`page 22 captcha field (det 26 in 44) stays found with ink/det ${r}`, () => {
+      const c = new Canvas(1920, 1080, WHITE);
+      const R = { x: 96, y: 532, w: 210, h: 44 };
+      c.box(R, { border: [207, 214, 223], fill: WHITE, radius: 6 });
+      const t = inked(c, 'v', { x: 104, y: 539, w: 51, h: 26 }, inkOf(26, r), [224, 0, 0], '5829');
+      const s = c.detect([t]);
+      expect(s.rects.some((q) => near(q, R, 2)), JSON.stringify({ rects: s.rects, rejected: s.rejected })).toBe(true);
+    });
+  }
+
+  // 第 29 頁帳號欄：harness rrect(LX, 284, FW, 40, 2, field) = 580,284,400×40 填色 #32353c、底 #181b22；det 框 587,291,58×24
+  for (const r of OTHER) {
+    it(`page 29 account field (filled, det 24 in 40) stays found with ink/det ${r}`, () => {
+      const c = new Canvas(1100, 600, [0x18, 0x1b, 0x22]);
+      const R = { x: 580, y: 284, w: 400, h: 40 };
+      c.box(R, { fill: [0x32, 0x35, 0x3c], radius: 2 });
+      const t = inked(c, 'v', { x: 587, y: 291, w: 58, h: 24 }, inkOf(24, r), [0xff, 0x34, 0x34], 'qz4417');
+      const s = c.detect([t]);
+      const hit = s.rects.find((q) => near(q, R, 2));
+      expect(hit, JSON.stringify({ rects: s.rects, rejected: s.rejected })).toBeDefined();
+      expect(hit!.kind).toBe('filled');
+    });
+  }
+
+  // 密碼圓點（第 29 頁）：det 框 591,378,64×9，框 580,364,400×40。v1.8.1 也找不到（40 > maxHeightH × 9）；上限照舊用 det 高，所以結果不變
+  for (const r of OTHER) {
+    it(`page 29 password dots (det 9 in a 40 px box): not found, same as v1.8.1 (ink/det ${r})`, () => {
+      const c = new Canvas(1100, 600, [0x18, 0x1b, 0x22]);
+      c.box({ x: 580, y: 364, w: 400, h: 40 }, { fill: [0x32, 0x35, 0x3c], radius: 2 });
+      const t = inked(c, 'dots', { x: 591, y: 378, w: 64, h: 9 }, inkOf(9, r), [0xe9, 0xec, 0xf0], '');
+      expect(c.detect([t]).rects).toEqual([]);
+    });
+  }
+
+  // 掃描的外界和 v1.8.1 相同（det 框外 reach 列）：小寫拉丁（QA 12-31：detH 中位 10、墨跡比 min 0.40）在內距較大的框裡，
+  // 框邊離 det 框 14 列（≤ 1.5 × 10），離墨跡 17 列。外界若只從墨跡算，這一框會弄丟。
+  it('lowercase Latin (det 10, ink 4) with the border 14 rows past the det box: found by v1.8.1 and still found', () => {
+    const c = new Canvas();
+    const R = { x: 100, y: 86, w: 300, h: 38 };
+    c.box(R, { border: GRAY, radius: 4 });
+    const t = inked(c, 'v', { x: 110, y: 100, w: 60, h: 10 }, 4, INK, 'search');
+    const s = c.detect([t]);
+    expect(s.rects.some((r) => near(r, R, 1)), JSON.stringify({ rects: s.rects, rejected: s.rejected })).toBe(true);
+  });
+
+  it('the thinnest ink in the distribution gives no anchor, same as v1.8.1 (text contrast is the p90 over the det box)', () => {
+    const a = new Canvas(1920, 1080, WHITE);
+    a.box({ x: 96, y: 532, w: 210, h: 44 }, { border: [207, 214, 223], fill: WHITE, radius: 6 });
+    expect(a.detect([inked(a, 'v', { x: 104, y: 539, w: 51, h: 26 }, inkOf(26, THIN.digits), [224, 0, 0], '5829')]).anchors).toBe(0);
+    const b = new Canvas(1100, 600, [0x18, 0x1b, 0x22]);
+    b.box({ x: 580, y: 284, w: 400, h: 40 }, { fill: [0x32, 0x35, 0x3c], radius: 2 });
+    expect(b.detect([inked(b, 'v', { x: 587, y: 291, w: 58, h: 24 }, inkOf(24, THIN.other), [0xff, 0x34, 0x34], 'qz4417')]).anchors).toBe(0);
+    const { c, t } = p46(1);
+    expect(c.detect([t]).anchors).toBe(0);
+  });
+
+  it('a det box with no measurable ink falls back to the det height (same as v1.8.1)', () => {
+    const c = new Canvas();
+    const R = { x: 100, y: 100, w: 300, h: 36 };
+    c.box(R, { border: GRAY });
+    // 每一列都是滿版的墨跡（≥ lineCover）→ inkExtent 當成框線，量不到墨跡
+    c.fill({ x: 110, y: 110, w: 80, h: 16 }, INK);
+    const t: TextBox = { id: 'v', text: '王小明', rect: { x: 110, y: 108, w: 80, h: 20 }, confidence: 0.95, fontPx: 20 };
+    expect(inkExtent(toLuma(c.rgba, c.w, c.h, 'RGBA'), c.w, c.h, t.rect)).toBeNull();
+    expect(c.detect([t]).rects.some((r) => near(r, R, 1))).toBe(true);
   });
 });
