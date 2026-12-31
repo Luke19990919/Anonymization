@@ -12,6 +12,15 @@ export const SCOPE_PROFILE = 'v1.8a' as const;
 export type InputRectMode = 'add' | 'recall';
 
 /**
+ * v1.8b 逐框 add（前端 12-31 介面協議）：前端給的輸入框外框，可以帶單框的模式。
+ * - add: true：上鎖的框（前端看到有人在框裡輸入的證據：游標、字從右緣變長）。框裡的字一律遮（SCOPE_INPUT_RECT_LOCKED），
+ *   提示字、按鈕字、選單字、欄位標籤都不排除；只保留幾何歸屬（交集 ≥ 0.6、垂直中心在框裡）。讀不出字的框由 'input' 區域遮。
+ * - add: false：這一框照 'recall'。
+ * - 沒有 add：照 opts.inputRectMode（沒指定是 'recall'）。
+ */
+export type InputRect = Rect & { add?: boolean };
+
+/**
  * 區域種類。field：欄位標籤和值（也包括證件號碼欄頭下的整欄）；notif：通知卡片；chat：聊天清單的一列；profile：個人資料頁或聯絡人、員工、客戶抽屜；
  * conversation：對話窗格（PM 12-17：對話視窗裡不放行任何 v8.2 的遮蔽，整個氣泡遮是 v1.1）；page：isPiiForm 的頁面整頁（PM 12-17）；
  * finance：金融或消費頁的整頁（v1.2，使用者 12-17「自己的錢要遮，商品價格不遮」：銀行、信用卡、電子錢包、帳單、購物車、結帳、訂單紀錄）。
@@ -64,6 +73,11 @@ export const SCOPE_REASONS = {
    * 唯一會比 v1.7a.1 多遮的 scope 理由（通知卡片之外）；'recall' 模式不會出現。
    */
   INPUT_RECT: 'SCOPE_INPUT_RECT',
+  /**
+   * v1.8b 逐框 add（前端 12-31）：上鎖的框（InputRect.add === true）裡、還沒遮的字，提示字、按鈕字、選單字、欄位標籤也遮。
+   * 和 SCOPE_INPUT_RECT 分開，census 和 QA 才量得出逐框 add 多遮了多少。
+   */
+  INPUT_RECT_LOCKED: 'SCOPE_INPUT_RECT_LOCKED',
 } as const;
 
 /** 通知卡片的整卡遮罩（kind 'notif' 的區域）。前端以 inkStatus 'OK' 的合成框交給 planMasks（12-17 接法）。 */
